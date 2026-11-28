@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """DEV-045 India task: the speed matrix (speed_matrix.py) on the DEV-040 dev trees.
 
-1. Fixed-toolchain Release build of SeedArc from source.zip (commit 0acaa4b, DEV-044) + full CTest
+1. Fixed-toolchain Release build of SeedArc from source.zip (DEV-045: commit 0acaa4b; DEV-047
+   retest with --seedarc-only: commit 813679f, slice-by-8 CRC32C) + full CTest
    + writer cross-check against the MSVC hashes of the same commit (cross-reference.json; the
    default zstd trailer of DEV-044 changed these hashes, `--trailer raw` still gives DEV-040's).
 2. zstd 1.5.7 and xz 5.8.4 tools from the same vcpkg sources as SeedArc's libraries (as DEV-040);
@@ -23,8 +24,9 @@ import zipfile
 
 from bounded_expand_dev import remove_owned, sha, write_json
 
-if sys.argv[1:]:
-    raise SystemExit('usage: speed_matrix_task.py')
+if sys.argv[1:] not in ([], ['--seedarc-only']):
+    raise SystemExit('usage: speed_matrix_task.py [--seedarc-only]')
+seedarc_only = sys.argv[1:] == ['--seedarc-only']  # DEV-047: no external tools needed
 work = Path(os.environ['TASK_WORK']).resolve()
 results = Path(os.environ['TASK_RESULTS']).resolve()
 started = time.monotonic()
@@ -175,7 +177,8 @@ def measure(trees, round_name):
     note(phase='measure ' + round_name)
     run([sys.executable, '-I', work / 'speed_matrix.py', '--tool', tool, '--work', work / ('sw-' + round_name),
          '--out', results / 'speed', '--sevenzip', sevenzip, '--xz', xz, '--pin-cpu', '0',
-         *[f'{n}={p}' for n, p in trees]], 'speed-' + round_name, timeout=10 * 3600)
+         *(['--seedarc-only'] if seedarc_only else []), *[f'{n}={p}' for n, p in trees]],
+        'speed-' + round_name, timeout=10 * 3600)
 
 
 note(phase='unpack append-r1-dev')

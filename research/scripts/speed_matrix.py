@@ -73,6 +73,8 @@ def main():
     for opt in ('--tool', '--work', '--out', '--sevenzip', '--xz'):
         a.add_argument(opt, required=True)
     a.add_argument('--pin-cpu', type=int)
+    a.add_argument('--seedarc-only', action='store_true',
+                   help='skip the tar / xz / 7-Zip cells (DEV-047 retest after a SeedArc-only change)')
     a.add_argument('trees', nargs='+')
     a = a.parse_args()
     tool = str(Path(a.tool).resolve(strict=True))
@@ -183,6 +185,9 @@ def main():
                          reason='admits no more workers', budget_bytes=budget75)
             arc.unlink()
 
+        if a.seedarc_only:
+            shutil.rmtree(d)
+            continue
         tar_path = d / 'tree.tar'
         tar_s = eb.write_tar(root, rel, tar_path)
         emit(tree=name, cell='tar', archive_bytes=tar_path.stat().st_size, wall_s=tar_s)
