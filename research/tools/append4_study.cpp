@@ -36,11 +36,14 @@
 #endif
 #include <array>
 #include <atomic>
+#include <condition_variable>
 #include <cstring>
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <iostream>
+#include <mutex>
+#include <optional>
 #include <ranges>
 #include <thread>
 #include <tuple>
@@ -859,9 +862,10 @@ std::expected<TrailerView, Error> trailer_view(const Header &h, std::span<const 
     v.bytes = v.decoded;
     return v;
 }
-// Appends the trailer (stored as the header says) and the footer.
-std::expected<void, Error> finish_container(std::vector<std::byte> &out, Model &m) {
-    m.trailer_offset = out.size();
+// Appends the trailer (stored as the header says) and the footer. `base`: the container bytes
+// already written before `out` (the streaming writer keeps only the tail in memory).
+std::expected<void, Error> finish_container(std::vector<std::byte> &out, Model &m, std::uint64_t base = 0) {
+    m.trailer_offset = base + out.size();
     auto t = trailer_bytes(m);
     m.trailer_raw_bytes = t.size();
     if (m.header.zstd_trailer()) {
@@ -1612,6 +1616,230 @@ struct Pending {
     std::vector<Frame> frames;                     // solid: offsets set at layout
 };
 
+// The solid encoder's view of its input (DEV-048). MemoryFiles: files already read into memory
+// (every command but recipe-pack); StreamFiles in stream_pack.hpp reads them from disk on demand.
+// `append` adds file i to a frame being joined; `crc` is the value the plan recorded for it.
+struct MemoryFiles {
+    const std::vector<InputFile> &files;
+    std::uint64_t size(std::size_t i) const { return files[i].data.size(); }
+    std::expected<std::uint32_t, Error> crc(std::size_t i) const {
+        return seedarc::experimental::crc32c(files[i].data);
+    }
+    std::expected<bool, Error> same(std::size_t i, std::size_t j) const { return files[i].data == files[j].data; }
+    std::expected<void, Error> append(std::size_t i, std::uint32_t /*crc*/, std::vector<std::byte> &joined) const {
+        joined.insert(joined.end(), files[i].data.begin(), files[i].data.end());
+        return {};
+    }
+};
+
+// Encodes the solid frames of `p` (entries already listed) and hands each encoded frame to
+// `deliver` in frame order. With `streamed`, at most one frame per worker is in flight past the
+// first one not yet delivered, so encoded frames waiting for an earlier one stay bounded, and
+// `--jobs auto` reserves nothing for encoded frames (they are not held until layout: ADR-0009's
+// reserve term). The in-memory path keeps every frame anyway and puts no bound on the window.
+template <class Files, class Deliver>
+std::expected<void, Error> encode_solid(Pending &p, const Files &files, const std::vector<std::uint8_t> &groups,
+                                        std::uint64_t frame_limit, bool streamed, Deliver &&deliver) {
+    const auto count = p.entries.size();
+    // 1. Layout, serial: which files go into which frame (cut as before: path order within a
+    //    group, close a frame when the next file does not fit). Offsets and CRCs are final here.
+    struct FrameInput {
+        std::uint8_t group = 0;
+        std::vector<std::size_t> members; // file indices, in frame order
+        std::uint64_t raw = 0;
+    };
+    //    ADR-0008 dedup recipes: a non-empty file equal to an earlier file of the same group (same
+    //    size and CRC32C, then compared byte for byte) becomes an alias of its first copy. It still
+    //    counts towards the frame budget, so boundaries stay where they would be without dedup.
+    std::vector<FrameInput> plan;
+    const auto base = p.frames.size();
+    const bool dedup = p.gen.recipe && p.gen.recipe->dedup;
+    for (std::size_t g = 0; g < p.gen.groups.size(); ++g) {
+        bool open = false;
+        std::uint64_t budget = 0;
+        std::map<std::pair<std::uint64_t, std::uint32_t>, std::vector<std::size_t>> firsts;
+        for (std::size_t i = 0; i < count; ++i) {
+            if (groups[i] != g) {
+                continue;
+            }
+            const auto size = files.size(i);
+            if (size > frame_limit) {
+                return std::unexpected(Error{ErrorCode::resource_limit,
+                                             "file exceeds the requested solid frame limit"});
+            }
+            if (!open || size > frame_limit - budget) {
+                plan.push_back({static_cast<std::uint8_t>(g), {}, 0});
+                open = true;
+                budget = 0;
+            }
+            budget += size;
+            auto &frame = plan.back();
+            auto &e = p.entries[i];
+            const auto crc = files.crc(i);
+            if (!crc) {
+                return std::unexpected(crc.error());
+            }
+            e.file_crc = *crc;
+            if (dedup && size > 0) {
+                auto &bucket = firsts[{size, e.file_crc}];
+                std::optional<std::size_t> same;
+                for (const auto j : bucket) {
+                    const auto equal = files.same(j, i);
+                    if (!equal) {
+                        return std::unexpected(equal.error());
+                    }
+                    if (*equal) {
+                        same = j;
+                        break;
+                    }
+                }
+                if (same) {
+                    e.frame = p.entries[*same].frame;
+                    e.frame_offset = p.entries[*same].frame_offset;
+                    continue;
+                }
+                bucket.push_back(i);
+            }
+            e.frame = static_cast<std::uint32_t>(base + plan.size() - 1);
+            e.frame_offset = frame.raw;
+            frame.members.push_back(i);
+            frame.raw += size;
+        }
+    }
+    // 2. Compression: every frame is independent, so frames may be encoded by `encode_jobs`
+    //    workers. Each result lands in its own slot and is appended in frame order below, so the
+    //    archive bytes do not depend on the worker count; the first failing frame's error wins.
+    std::vector<std::expected<std::vector<std::byte>, Error>> encoded(
+        plan.size(), std::unexpected(Error{ErrorCode::io_error, "frame not encoded"}));
+    const auto encode_one = [&](std::size_t f) {
+        try {
+            std::vector<std::byte> joined;
+            joined.reserve(static_cast<std::size_t>(std::max<std::uint64_t>(plan[f].raw, 1)));
+            for (const auto i : plan[f].members) {
+                if (auto added = files.append(i, p.entries[i].file_crc, joined); !added) {
+                    encoded[f] = std::unexpected(added.error());
+                    return;
+                }
+            }
+            if (joined.empty()) {
+                joined.push_back(std::byte{0}); // retain a frame for all-empty files
+            }
+            // Recipe generations use their own codec and level; revision 2 keeps Zstd 9.
+            encoded[f] = p.gen.recipe ? research::compress_solid_codec(p.gen.recipe->codec,
+                                                                       p.gen.recipe->level, joined,
+                                                                       p.gen.recipe->extreme,
+                                                                       recipe_dict_size(*p.gen.recipe))
+                                      : research::compress_solid(joined, level);
+        } catch (const std::bad_alloc &) {
+            encoded[f] = std::unexpected(Error{ErrorCode::resource_limit, "out of memory encoding a frame"});
+        }
+    };
+    auto jobs = encode_jobs;
+    if (auto_encode_jobs && !plan.empty()) {
+        std::uint64_t largest = 1, reserve = 0;
+        for (const auto &f : plan) {
+            largest = std::max(largest, f.raw);
+            reserve += streamed ? 0 : f.raw;
+        }
+        const auto codec = p.gen.recipe ? p.gen.recipe->codec : research::solid_zstd;
+        const auto codec_level = p.gen.recipe ? p.gen.recipe->level : level;
+        const auto encoder = research::solid_encoder_memory(codec, codec_level, largest,
+                                                            p.gen.recipe && p.gen.recipe->extreme,
+                                                            p.gen.recipe ? recipe_dict_size(*p.gen.recipe) : 0);
+        const auto physical = physical_memory_bytes();
+        const auto resident = resident_bytes();
+        if (!encoder || (!memory_budget_override && !physical) || !resident) {
+            return std::unexpected(Error{ErrorCode::resource_limit, "--jobs auto cannot read the memory budget"});
+        }
+        const auto budget = memory_budget_override ? *memory_budget_override : *physical / 2;
+        const auto used = *resident + reserve;
+        const auto available = budget > used ? budget - used : 0;
+        const auto per_worker = largest + *encoder;
+        const auto choice = choose_jobs(available, per_worker, std::thread::hardware_concurrency(), plan.size());
+        jobs = choice.jobs;
+        std::cerr << "{\"jobs_auto\":{\"chosen\":" << choice.jobs << ",\"limited_by\":\"" << choice.limited_by
+                  << "\",\"budget_bytes\":" << budget << ",\"resident_bytes\":" << *resident
+                  << ",\"reserve_bytes\":" << reserve << ",\"per_worker_bytes\":" << per_worker
+                  << ",\"frames\":" << plan.size() << "}}\n";
+    }
+    // 3. Delivery in frame order, as soon as every earlier frame is delivered.
+    const auto deliver_frame = [&](std::size_t f) -> std::expected<void, Error> {
+        const auto raw = std::max<std::uint64_t>(plan[f].raw, 1);
+        p.frames.push_back({0, encoded[f]->size(), raw, 0, plan[f].group});
+        auto bytes = std::move(*encoded[f]);
+        encoded[f] = std::vector<std::byte>{}; // delivered: release the slot
+        return deliver(std::move(bytes));
+    };
+    const auto workers = std::min<std::size_t>(jobs, plan.size());
+    if (workers <= 1) {
+        for (std::size_t f = 0; f < plan.size(); ++f) {
+            encode_one(f);
+            if (!encoded[f]) {
+                return std::unexpected(encoded[f].error()); // serial: the first failure, as before
+            }
+            if (auto r = deliver_frame(f); !r) {
+                return r;
+            }
+        }
+        return {};
+    }
+    const auto window = streamed ? workers : plan.size();
+    std::mutex mutex;
+    std::condition_variable progress;
+    std::size_t next_take = 0, next_deliver = 0;
+    std::vector<char> done(plan.size(), 0);
+    bool failed = false;
+    std::optional<Error> deliver_error;
+    {
+        std::vector<std::jthread> pool;
+        pool.reserve(workers);
+        for (std::size_t w = 0; w < workers; ++w) {
+            pool.emplace_back([&] {
+                for (;;) {
+                    std::size_t f = 0;
+                    {
+                        std::unique_lock lock(mutex);
+                        progress.wait(lock, [&] {
+                            return failed || next_take == plan.size() || next_take < next_deliver + window;
+                        });
+                        if (failed || next_take == plan.size()) {
+                            return;
+                        }
+                        f = next_take++;
+                    }
+                    encode_one(f);
+                    std::lock_guard lock(mutex);
+                    done[f] = 1;
+                    failed = failed || !encoded[f];
+                    while (!failed && next_deliver < plan.size() && done[next_deliver] != 0) {
+                        if (auto r = deliver_frame(next_deliver); !r) {
+                            deliver_error = r.error();
+                            failed = true;
+                            break;
+                        }
+                        ++next_deliver;
+                    }
+                    progress.notify_all();
+                }
+            });
+        }
+    } // joins
+    if (deliver_error) {
+        return std::unexpected(*deliver_error);
+    }
+    // Frames are taken in order, so the first undelivered frame that ran and failed is the
+    // first failure in frame order (the error the serial path would report).
+    for (std::size_t f = next_deliver; f < plan.size(); ++f) {
+        if (done[f] != 0 && !encoded[f]) {
+            return std::unexpected(encoded[f].error());
+        }
+    }
+    if (next_deliver != plan.size()) {
+        return std::unexpected(Error{ErrorCode::io_error, "solid frames not all delivered"});
+    }
+    return {};
+}
+
 std::expected<void, Error> encode_pending(Pending &p, const Header &h,
                                           const std::vector<InputFile> &files,
                                           const std::vector<std::uint8_t> &groups,
@@ -1638,145 +1866,11 @@ std::expected<void, Error> encode_pending(Pending &p, const Header &h,
         }
         return {};
     }
-    // 1. Layout, serial: which files go into which frame (cut as before: path order within a
-    //    group, close a frame when the next file does not fit). Offsets and CRCs are final here.
-    struct FrameInput {
-        std::uint8_t group = 0;
-        std::vector<std::size_t> members; // file indices, in frame order
-        std::uint64_t raw = 0;
-    };
-    //    ADR-0008 dedup recipes: a non-empty file equal to an earlier file of the same group (same
-    //    size and CRC32C, then compared byte for byte) becomes an alias of its first copy. It still
-    //    counts towards the frame budget, so boundaries stay where they would be without dedup.
-    std::vector<FrameInput> plan;
-    const auto base = p.frames.size();
-    const bool dedup = p.gen.recipe && p.gen.recipe->dedup;
-    for (std::size_t g = 0; g < p.gen.groups.size(); ++g) {
-        bool open = false;
-        std::uint64_t budget = 0;
-        std::map<std::pair<std::uint64_t, std::uint32_t>, std::vector<std::size_t>> firsts;
-        for (std::size_t i = 0; i < files.size(); ++i) {
-            if (groups[i] != g) {
-                continue;
-            }
-            const auto size = files[i].data.size();
-            if (size > frame_limit) {
-                return std::unexpected(Error{ErrorCode::resource_limit,
-                                             "file exceeds the requested solid frame limit"});
-            }
-            if (!open || size > frame_limit - budget) {
-                plan.push_back({static_cast<std::uint8_t>(g), {}, 0});
-                open = true;
-                budget = 0;
-            }
-            budget += size;
-            auto &frame = plan.back();
-            auto &e = p.entries[i];
-            e.file_crc = seedarc::experimental::crc32c(files[i].data);
-            if (dedup && size > 0) {
-                auto &bucket = firsts[{size, e.file_crc}];
-                const auto same = std::ranges::find_if(
-                    bucket, [&](std::size_t j) { return files[j].data == files[i].data; });
-                if (same != bucket.end()) {
-                    e.frame = p.entries[*same].frame;
-                    e.frame_offset = p.entries[*same].frame_offset;
-                    continue;
-                }
-                bucket.push_back(i);
-            }
-            e.frame = static_cast<std::uint32_t>(base + plan.size() - 1);
-            e.frame_offset = frame.raw;
-            frame.members.push_back(i);
-            frame.raw += size;
-        }
-    }
-    // 2. Compression: every frame is independent, so frames may be encoded by `encode_jobs`
-    //    workers. Each result lands in its own slot and is appended in frame order below, so the
-    //    archive bytes do not depend on the worker count; the first failing frame's error wins.
-    std::vector<std::expected<std::vector<std::byte>, Error>> encoded(
-        plan.size(), std::unexpected(Error{ErrorCode::io_error, "frame not encoded"}));
-    const auto encode_one = [&](std::size_t f) {
-        try {
-            std::vector<std::byte> joined;
-            joined.reserve(static_cast<std::size_t>(std::max<std::uint64_t>(plan[f].raw, 1)));
-            for (const auto i : plan[f].members) {
-                joined.insert(joined.end(), files[i].data.begin(), files[i].data.end());
-            }
-            if (joined.empty()) {
-                joined.push_back(std::byte{0}); // retain a frame for all-empty files
-            }
-            // Recipe generations use their own codec and level; revision 2 keeps Zstd 9.
-            encoded[f] = p.gen.recipe ? research::compress_solid_codec(p.gen.recipe->codec,
-                                                                       p.gen.recipe->level, joined,
-                                                                       p.gen.recipe->extreme,
-                                                                       recipe_dict_size(*p.gen.recipe))
-                                      : research::compress_solid(joined, level);
-        } catch (const std::bad_alloc &) {
-            encoded[f] = std::unexpected(Error{ErrorCode::resource_limit, "out of memory encoding a frame"});
-        }
-    };
-    auto jobs = encode_jobs;
-    if (auto_encode_jobs && !plan.empty()) {
-        std::uint64_t largest = 1, reserve = 0;
-        for (const auto &f : plan) {
-            largest = std::max(largest, f.raw);
-            reserve += f.raw;
-        }
-        const auto codec = p.gen.recipe ? p.gen.recipe->codec : research::solid_zstd;
-        const auto codec_level = p.gen.recipe ? p.gen.recipe->level : level;
-        const auto encoder = research::solid_encoder_memory(codec, codec_level, largest,
-                                                            p.gen.recipe && p.gen.recipe->extreme,
-                                                            p.gen.recipe ? recipe_dict_size(*p.gen.recipe) : 0);
-        const auto physical = physical_memory_bytes();
-        const auto resident = resident_bytes();
-        if (!encoder || (!memory_budget_override && !physical) || !resident) {
-            return std::unexpected(Error{ErrorCode::resource_limit, "--jobs auto cannot read the memory budget"});
-        }
-        const auto budget = memory_budget_override ? *memory_budget_override : *physical / 2;
-        const auto used = *resident + reserve;
-        const auto available = budget > used ? budget - used : 0;
-        const auto per_worker = largest + *encoder;
-        const auto choice = choose_jobs(available, per_worker, std::thread::hardware_concurrency(), plan.size());
-        jobs = choice.jobs;
-        std::cerr << "{\"jobs_auto\":{\"chosen\":" << choice.jobs << ",\"limited_by\":\"" << choice.limited_by
-                  << "\",\"budget_bytes\":" << budget << ",\"resident_bytes\":" << *resident
-                  << ",\"reserve_bytes\":" << reserve << ",\"per_worker_bytes\":" << per_worker
-                  << ",\"frames\":" << plan.size() << "}}\n";
-    }
-    const auto workers = std::min<std::size_t>(jobs, plan.size());
-    if (workers <= 1) {
-        for (std::size_t f = 0; f < plan.size(); ++f) {
-            encode_one(f);
-            if (!encoded[f]) {
-                break; // serial: stop at the first failure, as before
-            }
-        }
-    } else {
-        std::atomic<std::size_t> next{0};
-        std::atomic<bool> failed{false};
-        std::vector<std::jthread> pool;
-        pool.reserve(workers);
-        for (std::size_t w = 0; w < workers; ++w) {
-            pool.emplace_back([&] {
-                for (auto f = next.fetch_add(1); f < plan.size() && !failed.load(); f = next.fetch_add(1)) {
-                    encode_one(f);
-                    if (!encoded[f]) {
-                        failed.store(true);
-                    }
-                }
-            });
-        }
-        pool.clear(); // joins
-    }
-    for (std::size_t f = 0; f < plan.size(); ++f) {
-        if (!encoded[f]) {
-            return std::unexpected(encoded[f].error());
-        }
-        const auto raw = std::max<std::uint64_t>(plan[f].raw, 1);
-        p.frames.push_back({0, encoded[f]->size(), raw, 0, plan[f].group});
-        p.payloads.push_back(std::move(*encoded[f]));
-    }
-    return {};
+    return encode_solid(p, MemoryFiles{files}, groups, frame_limit, false,
+                        [&](std::vector<std::byte> bytes) -> std::expected<void, Error> {
+                            p.payloads.push_back(std::move(bytes));
+                            return {};
+                        });
 }
 
 std::expected<void, Error> write_checkpoint(std::vector<std::byte> &out, const Model &m,
@@ -4026,6 +4120,7 @@ std::optional<std::uint32_t> redundancy_arg(std::string_view s, bool &ok) {
 }
 #include "bounded_solid.hpp"
 #include "bounded_extract.hpp"
+#include "stream_pack.hpp"
 #include "recipe_commands.hpp"
 #include "drift_probe.hpp"
 #include "codec_probe.hpp"

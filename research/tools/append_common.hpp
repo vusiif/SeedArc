@@ -120,11 +120,8 @@ struct Grouping {
     }
     bool operator==(const Grouping &) const = default;
 };
-inline Grouping initial_grouping(const Plan &p, const std::vector<InputFile> &files) {
-    std::map<std::string, std::uint64_t> bytes;
-    for (const auto &f : files) {
-        bytes[group_key(p.rule, f.path, f.data.size())] += f.data.size();
-    }
+// The k-1 keys with the most bytes (ties by key) are named; `bytes` holds each key's total.
+inline Grouping grouping_by_bytes(const Plan &p, const std::map<std::string, std::uint64_t> &bytes) {
     std::vector<std::pair<std::uint64_t, std::string>> order;
     for (const auto &[key, n] : bytes) {
         order.emplace_back(n, key);
@@ -139,6 +136,13 @@ inline Grouping initial_grouping(const Plan &p, const std::vector<InputFile> &fi
     }
     g.other = static_cast<std::uint8_t>(named);
     return g;
+}
+inline Grouping initial_grouping(const Plan &p, const std::vector<InputFile> &files) {
+    std::map<std::string, std::uint64_t> bytes;
+    for (const auto &f : files) {
+        bytes[group_key(p.rule, f.path, f.data.size())] += f.data.size();
+    }
+    return grouping_by_bytes(p, bytes);
 }
 
 // ---- encoding -----------------------------------------------------------------------------------

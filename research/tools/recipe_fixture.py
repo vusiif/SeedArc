@@ -2,6 +2,8 @@
 """Fixtures for check_solid_recipe.cmake (ADR-0006).
 
   big DIR                 three 7 MiB files (21 MiB > the 16 MiB recipe step), deterministic bytes
+  many DIR                six 7 MiB files like big's: three 16 MiB frames, more than two workers
+                          (DEV-048: the streamed writer's in-order delivery window)
   retag IN OUT VALUE      copy IN to OUT with generation 0's revision-3 Seed value (or, for an
                           explicit record, the descriptor's second word) replaced by VALUE,
                           fixing the GEN record CRC, its trailer copy and the trailer CRC, so only
@@ -35,10 +37,10 @@ def crc32c(data):
     return c ^ 0xFFFFFFFF
 
 
-def big(root):
+def big(root, names=('a', 'b', 'c')):
     root = Path(root)
     root.mkdir(exist_ok=False)
-    for i, name in enumerate(['a', 'b', 'c']):
+    for i, name in enumerate(names):
         line = f'file {name}: the quick brown fox {i} jumps over the lazy dog\n'.encode()
         block = bytearray()
         n = 0
@@ -123,6 +125,8 @@ def far(root):
 if __name__ == '__main__':
     if sys.argv[1] == 'big':
         big(sys.argv[2])
+    elif sys.argv[1] == 'many':
+        big(sys.argv[2], ('a', 'b', 'c', 'd', 'e', 'f'))
     elif sys.argv[1] == 'dedup':
         dedup(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == 'realias':

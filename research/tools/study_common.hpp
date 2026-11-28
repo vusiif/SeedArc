@@ -169,7 +169,11 @@ inline std::expected<std::vector<InputFile>, Error> read_tree(const fs::path &ro
     std::vector<InputFile> files;
     std::uint64_t total = 0;
     std::error_code ec;
-    for (fs::recursive_directory_iterator it(root, ec), end; it != end; it.increment(ec)) {
+    fs::recursive_directory_iterator it(root, ec), end;
+    if (ec) { // e.g. a missing input directory: not an empty tree
+        return std::unexpected(Error{ErrorCode::io_error, "cannot enumerate input"});
+    }
+    for (; it != end; it.increment(ec)) {
         if (ec) {
             return std::unexpected(Error{ErrorCode::io_error, "cannot enumerate input"});
         }

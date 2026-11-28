@@ -24,8 +24,9 @@ int cmd_recipe_pack(std::string_view representation, std::string_view recipe_arg
         std::cerr << "not a solid-recipe-r1 recipe (text form or 0x Seed)\n";
         return 2;
     }
-    return cmd_pack(representation == "seed" ? "seed-solid" : "explicit-solid", "", input, out,
-                    red_off, 0, recipe_frame_limit(recipe->fields), recipe);
+    // DEV-048: streamed input and output (stream_pack.hpp); the same archive bytes as cmd_pack.
+    return cmd_recipe_pack_streamed(representation == "seed" ? "seed-solid" : "explicit-solid", *recipe,
+                                    input, out);
 }
 
 // DEV-039: per-worker memory estimate for a recipe, from the codec library's own estimate for a
