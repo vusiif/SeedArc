@@ -1,0 +1,13 @@
+{
+  "task_id": "20261128T141746Z-1dfb9a56",
+  "created_at": "2026-11-28T14:17:57.287868+00:00",
+  "script_sha256": "186e78dda4196ff7b20e610fd77c5a2ac1e5efafa1742b3c2cd08bfddf85e59b",
+  "mode": "exclusive",
+  "cpu_quota": "infinity",
+  "memory_max": "infinity",
+  "swap_max": "infinity",
+  "tasks_max": "infinity",
+  "runtime_seconds": 36000,
+  "log_limit_bytes": 67108864,
+  "disk_limit_bytes": 2147483648
+}

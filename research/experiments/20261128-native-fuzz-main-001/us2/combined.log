@@ -1,0 +1,18 @@
+== gcc release 14:18:01
+release warnings: 0
+100% tests passed, 0 tests failed out of 51
+
+Total Test time (real) = 1412.03 sec
+writer fixture hashes match reference
+== clang asan+ubsan 14:44:53
+asan warnings: 0
+100% tests passed, 0 tests failed out of 50
+
+Total Test time (real) = 903.15 sec
+asan solid_recipe (direct) passed in 2602 s
+sanitizer reports: 0
+== fuzz build 15:45:56
+fuzz warnings: 0
+Done 362605 runs in 301 second(s)
+smoke artifacts: 0
+== done 15:53:28

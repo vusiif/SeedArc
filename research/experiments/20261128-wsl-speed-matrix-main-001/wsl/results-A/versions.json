@@ -1,0 +1,14 @@
+{
+ "seedarc_tool_sha256": "66fc9230b92cf046309ee068a6c67d1ec75866cc761c33cdd0d1d84419553bce",
+ "mem_total_bytes": 16388874240,
+ "budget75_bytes": 12291655680,
+ "sevenzip": "7-Zip 26.00 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-02-12",
+ "xz": "xz (XZ Utils) 5.8.4; liblzma 5.8.4",
+ "pin": [
+  "taskset",
+  "-c",
+  "0"
+ ],
+ "python": "3.14.4",
+ "cpu_count": 16
+}
