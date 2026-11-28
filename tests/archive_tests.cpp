@@ -6,6 +6,7 @@
 #include <iostream>
 #include <limits>
 #include <string_view>
+#include <vector>
 
 namespace {
 using seedarc::ErrorCode;
@@ -78,12 +79,65 @@ ArchiveLimits unbounded_test_limits() {
     return limits;
 }
 
+// The bitwise definition the table implementation must match (DEV-046).
+std::uint32_t crc32c_bitwise(std::span<const std::byte> bytes) {
+    std::uint32_t crc = 0xffffffffU;
+    for (const auto value : bytes) {
+        crc ^= std::to_integer<std::uint32_t>(value);
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            crc = (crc >> 1) ^ ((crc & 1U) != 0 ? 0x82f63b78U : 0U);
+        }
+    }
+    return ~crc;
+}
+
+void test_crc_matches_bitwise() {
+    std::vector<std::byte> data(4096 + 7);
+    std::uint64_t x = 0x9e3779b97f4a7c15ULL; // fixed xorshift64 stream: deterministic
+    for (auto &b : data) {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        b = static_cast<std::byte>(x & 0xffU);
+    }
+    const std::span<const std::byte> all{data};
+    bool same = true;
+    // Every start offset 0-7 (alignment) and every length 0-300, plus long tails.
+    for (std::size_t start = 0; start < 8; ++start) {
+        for (std::size_t length = 0; length <= 300; ++length) {
+            same = same &&
+                   crc32c(all.subspan(start, length)) == crc32c_bitwise(all.subspan(start, length));
+        }
+        same = same && crc32c(all.subspan(start, 4096)) == crc32c_bitwise(all.subspan(start, 4096));
+    }
+    check(same, "CRC32C equals the bitwise definition for all offsets and lengths");
+    // Incremental updates split anywhere give the one-shot value.
+    const auto whole = crc32c(all.first(1000));
+    bool split = true;
+    for (std::size_t cut = 0; cut <= 1000; ++cut) {
+        Crc32c crc;
+        crc.update(all.first(cut));
+        crc.update(all.subspan(cut, 1000 - cut));
+        split = split && crc.value() == whole;
+    }
+    Crc32c bytewise;
+    for (std::size_t i = 0; i < 1000; ++i) {
+        bytewise.update(all.subspan(i, 1));
+    }
+    check(split && bytewise.value() == whole, "CRC32C incremental updates match one shot");
+}
+
 void test_crc_and_wire_vector() {
     constexpr std::array text{std::byte{'1'}, std::byte{'2'}, std::byte{'3'},
                               std::byte{'4'}, std::byte{'5'}, std::byte{'6'},
                               std::byte{'7'}, std::byte{'8'}, std::byte{'9'}};
     check(crc32c(text) == 0xe3069283U, "CRC32C standard check vector");
     check(crc32c({}) == 0, "CRC32C empty input");
+    // RFC 3720 B.4 vectors: 32 zero bytes and 32 0xff bytes.
+    std::array<std::byte, 32> fill{};
+    check(crc32c(fill) == 0x8a9136aaU, "CRC32C 32 zero bytes");
+    fill.fill(std::byte{0xff});
+    check(crc32c(fill) == 0x62a8ab43U, "CRC32C 32 0xff bytes");
 
     const auto header = sample_header();
     const auto encoded = encode_header(header);
@@ -344,6 +398,7 @@ void test_block_layout() {
 
 int main() {
     test_crc_and_wire_vector();
+    test_crc_matches_bitwise();
     test_header_damage_and_features();
     test_header_limits_and_arithmetic();
     test_default_limit_boundaries();
