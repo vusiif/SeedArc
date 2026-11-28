@@ -574,6 +574,35 @@ run(1 ignored recipe-pack seed "solid/zstd-3/g1-r0/frame-16MiB" "${root}/missing
 no_output("${root}/s-none.sadx")
 no_output("${root}/s-none.sadx.partial")
 
+# DEV-052 `--stream-window` (research knob): the "many" tree has 3 frames, packed with 2 workers.
+# Every window writes the bytes of the default run, and the window in effect is reported
+# (`jobs` = one per worker, `all` = every frame, N clamped to [workers, frames]).
+foreach(case "jobs;2" "all;3" "1;2" "3;3" "99;3")
+    list(GET case 0 asked)
+    list(GET case 1 want)
+    set(out "${root}/w-${asked}.sadx")
+    execute_process(COMMAND "${TOOL}" --jobs 2 --stream-window ${asked} recipe-pack seed
+        "solid/zstd-3/g1-r0/frame-16MiB" "${root}/many" "${out}"
+        RESULT_VARIABLE code OUTPUT_VARIABLE ignored ERROR_VARIABLE err)
+    if(NOT code EQUAL 0 OR err MATCHES "ERROR: AddressSanitizer|runtime error:|LeakSanitizer")
+        message(FATAL_ERROR "--stream-window ${asked}: exit ${code}\n${err}")
+    endif()
+    string(REGEX MATCH "\\{\"stream_window\":[^\n]*" line "${err}")
+    if(NOT line)
+        message(FATAL_ERROR "--stream-window ${asked}: no report on stderr\n${err}")
+    endif()
+    string(JSON window GET "${line}" stream_window window)
+    if(NOT window EQUAL want)
+        message(FATAL_ERROR "--stream-window ${asked}: window ${window}, expected ${want}")
+    endif()
+    same_file("${out}" "${root}/s-${many_tag}.sadx" "--stream-window ${asked} vs default")
+endforeach()
+foreach(bad 0 -1 1x 65537)
+    run(2 ignored --jobs 2 --stream-window "${bad}" recipe-pack seed "solid/zstd-3/g1-r0/frame-16MiB"
+        "${root}/many" "${root}/w-bad.sadx")
+    no_output("${root}/w-bad.sadx")
+endforeach()
+
 # A whole-frame recipe encodes the same frames as the revision-2 writer.
 run(0 ignored bounded-pack seed 1073741824 "${first}" "${root}/legacy.sadx")
 run(0 ignored payload-compare "${root}/legacy.sadx" "${root}/g1-r0-whole-seed.sadx")

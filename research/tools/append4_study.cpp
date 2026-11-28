@@ -34,8 +34,10 @@
 #ifdef _WIN32
 #include <shellapi.h>
 #endif
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <fstream>
@@ -57,6 +59,9 @@ constexpr std::string_view usage =
     "  append4_study --jobs N COMMAND ...   (1-16 solid frame encoder workers; same bytes)\n"
     "  append4_study --jobs auto [--memory-budget BYTES] COMMAND ...   (ADR-0009: workers from\n"
     "      half the physical memory, or BYTES; the choice is reported on stderr)\n"
+    "  append4_study [--jobs ...] --stream-window jobs|all|N COMMAND ...   (DEV-052 research knob:\n"
+    "      frames in flight in a parallel streamed recipe-pack, default jobs; same bytes; reports\n"
+    "      the workers' window wait on stderr)\n"
     "  append4_study [--jobs ...] --trailer raw|zstd COMMAND ...   (ADR-0010: trailer form of a new\n"
     "      revision-5 archive, default zstd; append keeps the archive's form)\n"
     "  append4_study trailer-recode ARCHIVE OUT raw|zstd   (one-generation archive, same records)\n"
@@ -1590,6 +1595,15 @@ std::size_t encode_jobs = 1;
 // one worker does not fit, one is used and the report says so; the recipe is never lowered.
 bool auto_encode_jobs = false;
 std::optional<std::uint64_t> memory_budget_override;
+// DEV-052 research knob (`--stream-window`): frames in flight in a parallel streamed encode.
+// Unset: one per worker (the DEV-048 rule), nothing reported. Set: `jobs` is that same rule,
+// 0 means no window (every frame), N is N frames (at least one per worker); the bytes never
+// change, and the time workers spent waiting for the window is reported on stderr.
+struct StreamWindow {
+    std::size_t frames = 0; // 0: as many as there are frames; with `per_worker`, ignored
+    bool per_worker = false;
+};
+std::optional<StreamWindow> stream_window_override;
 struct JobChoice {
     std::size_t jobs = 1;
     std::string_view limited_by;
@@ -1783,13 +1797,19 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
         }
         return {};
     }
-    const auto window = streamed ? workers : plan.size();
+    auto window = streamed ? workers : plan.size();
+    if (streamed && stream_window_override && !stream_window_override->per_worker) {
+        const auto asked = stream_window_override->frames;
+        window = asked == 0 ? plan.size() : std::clamp(asked, workers, plan.size());
+    }
     std::mutex mutex;
     std::condition_variable progress;
     std::size_t next_take = 0, next_deliver = 0;
     std::vector<char> done(plan.size(), 0);
     bool failed = false;
     std::optional<Error> deliver_error;
+    std::chrono::steady_clock::duration window_wait{}; // guarded by `mutex`
+    std::size_t window_waits = 0;
     {
         std::vector<std::jthread> pool;
         pool.reserve(workers);
@@ -1799,9 +1819,15 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
                     std::size_t f = 0;
                     {
                         std::unique_lock lock(mutex);
-                        progress.wait(lock, [&] {
-                            return failed || next_take == plan.size() || next_take < next_deliver + window;
-                        });
+                        // Waiting only because of the window (work is left, none may be taken).
+                        if (!failed && next_take < plan.size() && next_take >= next_deliver + window) {
+                            const auto since = std::chrono::steady_clock::now();
+                            progress.wait(lock, [&] {
+                                return failed || next_take == plan.size() || next_take < next_deliver + window;
+                            });
+                            window_wait += std::chrono::steady_clock::now() - since;
+                            ++window_waits;
+                        }
                         if (failed || next_take == plan.size()) {
                             return;
                         }
@@ -1824,6 +1850,11 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
             });
         }
     } // joins
+    if (streamed && stream_window_override) {
+        std::cerr << "{\"stream_window\":{\"window\":" << window << ",\"workers\":" << workers
+                  << ",\"frames\":" << plan.size() << ",\"waits\":" << window_waits << ",\"wait_ms\":"
+                  << std::chrono::duration_cast<std::chrono::milliseconds>(window_wait).count() << "}}\n";
+    }
     if (deliver_error) {
         return std::unexpected(*deliver_error);
     }
@@ -4198,6 +4229,20 @@ int main(int argc, char *argv[]) {
             memory_budget_override = *budget;
             a.erase(a.begin() + 1, a.begin() + 3);
         }
+    }
+    if (a.size() >= 3 && a[1] == "--stream-window") {
+        const auto frames = number(a[2]);
+        if (a[2] == "jobs") {
+            stream_window_override = StreamWindow{0, true};
+        } else if (a[2] == "all") {
+            stream_window_override = StreamWindow{0, false};
+        } else if (!frames || *frames < 1 || *frames > 65536 || std::to_string(*frames) != a[2]) {
+            std::cerr << usage;
+            return 2;
+        } else {
+            stream_window_override = StreamWindow{static_cast<std::size_t>(*frames), false};
+        }
+        a.erase(a.begin() + 1, a.begin() + 3);
     }
     // ADR-0010: the trailer form of a newly written revision-5 archive (default zstd).
     if (a.size() >= 3 && a[1] == "--trailer") {
