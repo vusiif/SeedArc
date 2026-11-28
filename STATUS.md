@@ -10,6 +10,35 @@
 
 - DEV-048 完成（2026-11-28，主Agent/Claude，执行者报告、未经审计）：流式 `recipe-pack`（用户"与此同时可以做流式读入"；[记录](research/experiments/20261128-stream-pack-main-001/record.md)）。新 `stream_pack.hpp`：只列路径 / 大小，CRC 首遍与去重比较按 1 MiB 块读，帧编码时才读成员并核对 CRC（变了就失败），帧按序写 `OUT.partial`，读回逐帧解码与磁盘逐字节比对后才改名；`encode_pending` 固实部分抽成模板 `encode_solid`（内存 / 磁盘共用分帧、去重、并行规则；流式在途帧 ≤ worker 数，auto 预留项取 0，ADR-0009 补记）。只改 recipe-pack，其余命令仍内存路径。顺带修复 `read_tree` 对不存在目录当空树打包的旧问题。归档字节不变（本机 4 配方 × "全部"树新旧同 SHA，CTest 新增流式 = consolidate 内存路径的 4 种情形与拒绝用例）。本机"全部"峰值：32 MiB×4 2.1–2.2 → 1.39 GB（−35%），128 MiB/dict128 2.2 → 1.44 GB，整体 dict256 4.16 → 3.64 GB；印度 50% 预算模拟下 64 MiB 帧 2 → 3 线程。时间不变（交替 3 次在噪声内）。MSVC 50/50、WSL GCC 51/51、ASan+UBSan 全量 51/51，0 警告 0 报告；fuzz 未重跑，CLion 未运行；未提交。
 - DEV-047 完成（2026-11-28，主Agent/Claude，执行者报告、未经审计）：印度复测 DEV-046 的 slice-by-8 CRC（[记录](research/experiments/20261128-speed-retest-main-001/record.md)）。`813679f`，`speed_matrix.py --seedarc-only`，独占任务 `20261128T123228Z-77aaa775` exit0、CTest 51/51、交叉检查一致，fetch `348895aa…` 核验后 clean。36 格字节与 DEV-045 全同；解码"全部"8.0–9.6 → 4.2–5.2 s（xz 3.5、7z 5.2），四棵树快 1.5–2.4×，仍比 xz 慢 1.15–1.5×；打包 ±10% 内，append-r1 dev 反慢 5–23%（未解释，疑 VPS 噪声）。
+- 2026-11-28 用户：暂时有事，**不要在用户电脑上跑测试**，WSL 和本机 MSVC 都不行；先开需要在服务器上跑的长测试。之后的构建、测试、基准与 spike 改用服务器：计时用印度，原生 / sanitizer 用 us2，低内存长测用 hk1。原计划在 WSL 做的 LZMA SDK MT 和 Zstd 长窗口 spike 需要另定机器。
+- 2026-11-28 用户要求记下将来 GUI 产品版想做的功能，已写成 [gui-feature-plan.md](docs/gui-feature-plan.md)，未排期，开发计划 M6 已加链接。功能包括：基础压缩、解压、追加、校验与整理；像资源管理器一样浏览包内文件；拼包与拆包；Seed 的查看、选择、编辑与比较；导出文件树；解压其他格式（zip、7z、tar、rar 等，需许可审查和安全处理）。
+- 2026-11-28 用户厘清种子体系（聊天）：
+  - **小种子 = 每代的策略种子**（定长，初次压缩的策略就是第 0 代的小种子，追加时带新策略）。
+  - **`.seed` 取代大种子**：从包确定性地算出（全量解码后现场算强哈希，不必改格式）；`.seed` + 最终文件集合 + 同版本编码器能逐字节重放原包。
+  - 用户判断"最需要设计的是策略种子，`.seed` 只需完整"。主 Agent 补充 `.seed` 另需四条：版本号、唯一序列化、读取先限额、隐私。
+  - **`.seed` 暂缓**（用户："所以.seed目前没有研究价值，暂时先不动它吧"）：有包时它是冗余的；它的约束保留在想法稿里，不安排测量或实现。将来按人能读的规范化文本设计，相当于扩展版的 `describe` 报告，能直接 diff（用户同意，记在 policy-layers §0）。具体作用由用户以后再考虑，研究重点是策略种子。
+  - 新想法**拼包**：两个包当作两代拼成一个包，不重压，只搬字节，并生成 `.seed`。
+  - 已写[想法稿 archive-splice-r0](research/ideas/archive-splice-r0.md)，在 [policy-layers-r0 §0](research/ideas/seed-policy-layers-r0.md) 加了更新节，在 codec-tree-r0 §5 标注大种子已被取代，user-vision 新增 §4.1。
+  - 只改文档，未实现、未冻结（C 级待用户定）。users_idea 两份原稿与已读快照一致（`368ad5b9…`、`550dd2ba…`）。
+- DEV-052 进行中（2026-11-28）：验证 DEV-049 多帧变慢是否来自流式交付窗口。
+  - 研究工具新增 `--stream-window jobs|all|N`（研究旋钮，不改字节；显式给出时在 stderr 报告窗口等待），`check_solid_recipe.cmake` 加了对应用例。**本机未编译、未测试**（用户要求不在本机跑），由服务器任务代测。
+  - 源码为临时提交 `732ff458`（`refs/wip/dev052`，基于 `46570bc`，未提交到 main）。
+  - 第一次印度任务 `20261128T170746Z-d5061b6e` 失败：新工具 CTest 51/51 和交叉检查都已通过，但编译 zstd 命令行工具的 configure 漏传了 C++ 编译器（脚本错误）。证据已取回，现场已 clean。修正后重新提交。
+  - 印度 `20261128T172557Z-803bbd0d`，独占，4 h 上限：新工具 GCC 全量 CTest + 写包交叉检查，然后对比 `813679f` 内存版与流式三种窗口（jobs / 2×jobs / all）。4 个多帧格子，固定 --jobs，3 轮轮换顺序，每格要求 SHA 全同。脚本 [window_ab_task.py](research/scripts/window_ab_task.py)。
+  - us2 `20261128T170838Z-39f5e7bf`：同一源码 Clang 20 ASan+UBSan 全量，solid_recipe 直接运行。
+- DEV-049 完成（2026-11-28，主Agent/Claude，执行者报告、未经审计）：印度复测流式 `recipe-pack`（[记录](research/experiments/20261128-stream-retest-main-001/record.md)）。`634c7a3`，独占任务 `20261128T144054Z-3cab422d` exit 0，CTest 51/51，交叉检查一致；fetch `b98e8eef…` 核验后已 clean。
+  - 36 格字节与 DEV-047 全同。
+  - 峰值内存：worker 数不变的分帧格子少 8–37%，整体帧少 8–18%。
+  - `--jobs auto` 多分到 worker：全部 64 MiB 帧 2 → 3（177 → 126 s），cargo dict128 128 MiB 帧 1 → 2（167 → 100 s）。
+  - **待查**：worker 数没变的多帧格子本次偏慢，全部 32 MiB×4 为 86 → 120 s，cargo +22%，append 64 MiB +16%。疑为流式"在途帧 ≤ worker"窗口的队头阻塞，未验证，也不能排除 VPS 噪声。验证需在同一台机器上交替跑新旧工具（不在 WSL）。
+- DEV-050 完成（2026-11-28，主Agent/Claude，执行者报告、未经审计）：WSL 大机器矩阵（[记录](research/experiments/20261128-wsl-speed-matrix-main-001/record.md)）。16 线程 / 15 GB，跑两轮。
+  - 36 格字节在两轮之间、与印度 DEV-047 之间都全同（worker 1–16、读入方式、编译器都不同）。
+  - 全部树：32 MiB×16 为 34.7 s / +14.6%（6.3×，比 xz -T0 小且快）；256 MiB 帧 +0.9–1.7% / 119–124 s；7z 多线程 +4.25% / 62 s，仍占中间档。
+  - 并行度受帧数限制，不受内存限制。要补中间档，需要帧内并行。
+  - 解码比 xz 慢 1.29×。笔记本两轮波动 −15% 到 +10%。
+- DEV-051 进行中（2026-11-28）（[记录](research/experiments/20261128-native-fuzz-main-001/record.md)）。
+  - us2 部分已完成：任务 `20261128T141746Z-1dfb9a56`，已 clean。GCC 14 Release 51/51；写包哈希 = MSVC；Clang 20 ASan+UBSan 50/50，solid_recipe 直接跑通过（2 602 s，超过 CTest TIMEOUT 属性所以单独跑）；0 warning，0 sanitizer 报告；fuzz 冒烟 300 s 0 产物。
+  - hk1 部分进行中：10 h fuzz，任务 `20261128T155559Z-af3d2d5f`，15:56 UTC 开始，独占，11 h 上限；待 fetch、记录结果、clean。
 - 2026-11-28 用户安排并行分工（"按这个分工开始"）：印度 DEV-049 流式版速度矩阵（任务 `20261128T144054Z-3cab422d`，`634c7a3`，SeedArc 格子）；WSL DEV-050 大机器矩阵（16 线程 / 15 GB，两轮，数据从本机拷入 WSL 并按 DEV-040 清单 `a9dbb0a5…` 逐文件核对，7-Zip 用 WSL 已装的 26.00，xz / zstd 用 vcpkg 同源码编译）；us2 DEV-051 原生 GCC / Clang ASan+UBSan 全量（任务 `20261128T141746Z-1dfb9a56`）并编 fuzz 包，之后 hk1 长 fuzz。不上传新数据。
 - DEV-046 完成（2026-11-28，主Agent/Claude，执行者报告、未经审计）：解码比同库 xz 慢的原因（[记录](research/experiments/20261128-decode-profile-main-001/record.md)）。**主因是 `core/archive.cpp` 的 CRC32C 逐位实现**：本机 111–112 MB/s，slice-by-8 2.4–2.5 GB/s（22×）；解码时要对包体（约 74 MB，`scan` 校验记录）和原文（545 MB，每文件 CRC）各算一遍，约 5.5 s。同一个 "全部"32 MiB 包（73 797 342 B，与印度同大）verify 解码 8.0 s，临时换成单表查表后 4.1 s（byte_exact 仍 true），还原后回到 8.0 s；代码未改。LZMA 解码与解析 / 拷贝不是瓶颈。打包端每文件 CRC 估约 4.9 s（快档的 ~5%）；生产库 M2/M3 路径用同一函数。**已按用户决定改为 slice-by-8**（`core/archive.cpp`，编译期表、小端逐字节拼字、无 SIMD；值不变、不改格式）：新增 RFC 3720 向量与"= 逐位定义"的偏移 / 长度 / 增量对照测试；MSVC 50/50、WSL GCC 51/51、Clang ASan+UBSan 全量 51/51，0 警告 0 报告；固定包哈希 GCC = 新 MSVC = 改动前参考。本机复测同一包：解码 8.1–8.4 → 3.4–3.5 s，打包墙钟 42–43 → 32.5–33 s，输出逐字节不变。未在印度复测，CLion 未运行，fuzz 未重跑；未提交。
 - DEV-045 完成（2026-11-28，主Agent/Claude，执行者报告、未经审计）：速度矩阵（用户"下一步是印度的速度实验"同意；[记录](research/experiments/20261128-speed-matrix-main-001/record.md)，[表](research/experiments/20261128-speed-matrix-main-001/preview.md)）。帧 32/64/128/256 MiB/整体 × 字典 预设/128/256 MiB × `--jobs auto`（50%，受内存限时再跑 75%）；印度独占任务 `20261128T085321Z-1cc99cf0` exit0、10 355 s、日志未截断，CTest 51/51、0 警告、写包交叉检查 GCC = MSVC；fetch `45ef0741…` 核验后已 clean；复用服务器上 DEV-040 数据副本，未上传新数据。结果（"全部"树）：小档 整体 dict256 单线程 64 378 752 B / 457 s，比 xz dict256 小 0.13%、快 1.03×，比 7z -md=256m 小 3.9%（7z 单线程 331 s、默认线程 208 s / +4.0%）；快档 32 MiB 帧 4 线程 94 s（4.9×）但 +14.6%（append-r1 dev 仅 +1.5%）；中间段被 7z 默认线程占据，SeedArc 最近点 128 MiB/dict128 + 75% 预算 186 s / +7.1%。6 GB 机器上内存卡线程：50% 预算下 128 MiB 以上只开 1 线程（常驻 + 预留 ≈ 2× 输入，流式读入可腾出）。64 MiB 帧在"全部"上比 32 MiB 还大 2.0%（边界噪声）。**新发现**：SeedArc 纯解码比同库 xz 慢 2–3×（全部 8–9.6 s 对 3.5 s），与帧大小无关，疑在研究工具解码路径，待剖析。每格一次、仅 dev、单机；未定偏好档（待用户）。CLion 未运行；未提交。另记：DEV-044 实际已提交为 `0acaa4b`（HANDOFF §3 写"未提交"已过时）；DEV-044 默认 zstd trailer 改变了 `check_bounded_solid` 固定包哈希，`--trailer raw` 仍等于旧参考，属预期。
