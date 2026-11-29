@@ -1,0 +1,48 @@
+== 7z-mmt1
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:37.87
+	Maximum resident set size (kbytes): 2759176
+== 7z-mt
+	Percent of CPU this job got: 232%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:24.77
+	Maximum resident set size (kbytes): 4924776
+== z19-w27-j32-w16
+	Percent of CPU this job got: 824%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:26.00
+	Maximum resident set size (kbytes): 2845660
+== z19-w27-j64-w1
+	Percent of CPU this job got: 100%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:04.38
+	Maximum resident set size (kbytes): 1462324
+== z19-w27-j64-w16
+	Percent of CPU this job got: 515%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:32.05
+	Maximum resident set size (kbytes): 2266044
+== z19-w27-j64-w4
+	Percent of CPU this job got: 323%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:44.48
+	Maximum resident set size (kbytes): 1893564
+== z19-w27-mt1
+	Percent of CPU this job got: 100%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:09.01
+	Maximum resident set size (kbytes): 1462448
+== z19-w27-st
+	Percent of CPU this job got: 98%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:13.90
+	Maximum resident set size (kbytes): 1446132
+== z19-w29-j64-w8
+	Percent of CPU this job got: 502%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:34.33
+	Maximum resident set size (kbytes): 2462084
+== z19-w29-st
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:02.08
+	Maximum resident set size (kbytes): 1446508
+== z22-w27-j64-w16
+	Percent of CPU this job got: 334%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:32.75
+	Maximum resident set size (kbytes): 4226260
+== z22-w29-j64-w8
+	Percent of CPU this job got: 333%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:40.71
+	Maximum resident set size (kbytes): 4422500
