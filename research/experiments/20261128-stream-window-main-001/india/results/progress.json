@@ -1,0 +1,8 @@
+{
+  "phase": "complete",
+  "elapsed_s": 5593.7,
+  "round": 2,
+  "tree": "append-r1-dev",
+  "recipe": "solid/lzma2-9e/g1-r0/frame-64MiB/dedup",
+  "variant": "w-jobs"
+}

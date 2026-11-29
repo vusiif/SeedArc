@@ -60,8 +60,8 @@ constexpr std::string_view usage =
     "  append4_study --jobs auto [--memory-budget BYTES] COMMAND ...   (ADR-0009: workers from\n"
     "      half the physical memory, or BYTES; the choice is reported on stderr)\n"
     "  append4_study [--jobs ...] --stream-window jobs|all|N COMMAND ...   (DEV-052 research knob:\n"
-    "      frames in flight in a parallel streamed recipe-pack, default jobs; same bytes; reports\n"
-    "      the workers' window wait on stderr)\n"
+    "      frames in flight in a parallel streamed recipe-pack, default two per worker within the\n"
+    "      --jobs auto budget, `jobs` = one per worker; same bytes; reports the window wait)\n"
     "  append4_study [--jobs ...] --trailer raw|zstd COMMAND ...   (ADR-0010: trailer form of a new\n"
     "      revision-5 archive, default zstd; append keeps the archive's form)\n"
     "  append4_study trailer-recode ARCHIVE OUT raw|zstd   (one-generation archive, same records)\n"
@@ -1596,9 +1596,10 @@ std::size_t encode_jobs = 1;
 bool auto_encode_jobs = false;
 std::optional<std::uint64_t> memory_budget_override;
 // DEV-052 research knob (`--stream-window`): frames in flight in a parallel streamed encode.
-// Unset: one per worker (the DEV-048 rule), nothing reported. Set: `jobs` is that same rule,
-// 0 means no window (every frame), N is N frames (at least one per worker); the bytes never
-// change, and the time workers spent waiting for the window is reported on stderr.
+// Unset: the default (two per worker; with --jobs auto, the extra ones only as far as the budget
+// allows), nothing reported. Set: `jobs` is the old DEV-048 rule (one per worker), 0 means no
+// window (every frame), N is N frames (at least one per worker); the bytes never change, and the
+// time workers spent waiting for the window is reported on stderr.
 struct StreamWindow {
     std::size_t frames = 0; // 0: as many as there are frames; with `per_worker`, ignored
     bool per_worker = false;
@@ -1647,10 +1648,11 @@ struct MemoryFiles {
 };
 
 // Encodes the solid frames of `p` (entries already listed) and hands each encoded frame to
-// `deliver` in frame order. With `streamed`, at most one frame per worker is in flight past the
-// first one not yet delivered, so encoded frames waiting for an earlier one stay bounded, and
-// `--jobs auto` reserves nothing for encoded frames (they are not held until layout: ADR-0009's
-// reserve term). The in-memory path keeps every frame anyway and puts no bound on the window.
+// `deliver` in frame order. With `streamed`, at most two frames per worker are in flight past the
+// first one not yet delivered (with `--jobs auto`, the second one only within the budget), so
+// encoded frames waiting for an earlier one stay bounded, and `--jobs auto` reserves nothing for
+// encoded frames held until layout (ADR-0009's reserve term). The in-memory path keeps every
+// frame anyway and puts no bound on the window.
 template <class Files, class Deliver>
 std::expected<void, Error> encode_solid(Pending &p, const Files &files, const std::vector<std::uint8_t> &groups,
                                         std::uint64_t frame_limit, bool streamed, Deliver &&deliver) {
@@ -1749,6 +1751,12 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
         }
     };
     auto jobs = encode_jobs;
+    // Streamed: frames in flight past the first undelivered one. One per worker (DEV-048) left the
+    // other workers idle behind a slow frame: multi-frame packs 13-27% slower than in memory on
+    // India, 0 wait and in-memory speed at two per worker (DEV-052). The extra frames are encoded
+    // frames waiting to be written; with --jobs auto they come only out of the budget left over
+    // after the workers (each bounded by `waiting_bound`), so the worker count never drops for it.
+    std::optional<std::size_t> budget_window;
     if (auto_encode_jobs && !plan.empty()) {
         std::uint64_t largest = 1, reserve = 0;
         for (const auto &f : plan) {
@@ -1771,10 +1779,23 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
         const auto per_worker = largest + *encoder;
         const auto choice = choose_jobs(available, per_worker, std::thread::hardware_concurrency(), plan.size());
         jobs = choice.jobs;
+        if (streamed) {
+            // An encoded frame never exceeds its input by more than codec framing; 1/16 + 1 MiB
+            // is a generous bound for Zstd and LZMA2 (both store incompressible blocks raw).
+            const auto waiting_bound = largest + largest / 16 + (std::uint64_t{1} << 20);
+            const auto held = static_cast<std::uint64_t>(choice.jobs) * per_worker;
+            const auto slack = available > held ? available - held : 0;
+            const auto extra = std::min<std::uint64_t>(choice.jobs, slack / waiting_bound);
+            budget_window = std::min<std::size_t>(plan.size(), choice.jobs + static_cast<std::size_t>(extra));
+        }
         std::cerr << "{\"jobs_auto\":{\"chosen\":" << choice.jobs << ",\"limited_by\":\"" << choice.limited_by
                   << "\",\"budget_bytes\":" << budget << ",\"resident_bytes\":" << *resident
                   << ",\"reserve_bytes\":" << reserve << ",\"per_worker_bytes\":" << per_worker
-                  << ",\"frames\":" << plan.size() << "}}\n";
+                  << ",\"frames\":" << plan.size();
+        if (budget_window) {
+            std::cerr << ",\"stream_window\":" << *budget_window;
+        }
+        std::cerr << "}}\n";
     }
     // 3. Delivery in frame order, as soon as every earlier frame is delivered.
     const auto deliver_frame = [&](std::size_t f) -> std::expected<void, Error> {
@@ -1797,10 +1818,16 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
         }
         return {};
     }
-    auto window = streamed ? workers : plan.size();
-    if (streamed && stream_window_override && !stream_window_override->per_worker) {
-        const auto asked = stream_window_override->frames;
-        window = asked == 0 ? plan.size() : std::clamp(asked, workers, plan.size());
+    auto window = plan.size(); // in memory: every frame is kept anyway
+    if (streamed) {
+        window = budget_window ? std::clamp(*budget_window, workers, plan.size())
+                               : std::min(plan.size(), 2 * workers); // explicit --jobs: no budget
+        if (stream_window_override) {
+            const auto asked = stream_window_override->frames;
+            window = stream_window_override->per_worker ? workers
+                     : asked == 0                       ? plan.size()
+                                                        : std::clamp(asked, workers, plan.size());
+        }
     }
     std::mutex mutex;
     std::condition_variable progress;

@@ -10,6 +10,8 @@
 - 在 sanitizer 下是否干净？
 - 研究容器的读取路径在长时间 fuzz 下是否稳定？
 
+状态：两部分都已完成。
+
 ## 1. us2：原生构建、ASan+UBSan、fuzz 构建
 
 - **任务**：`20261128T141746Z-1dfb9a56`，独占模式。14:18–15:53 UTC，exit 0，日志未截断。
@@ -38,13 +40,23 @@
 
 ## 2. hk1：10 小时 fuzz
 
-- **任务**：`20261128T155559Z-af3d2d5f`，独占模式，11 小时上限。15:56 UTC 开始。
-- **种子**：仓库中的 [fuzz-corpus/append4](../../tools/fuzz-corpus/append4)，加上 DEV-032 的最小化语料（[corpus-min.tar.gz](../20261126-append4-fuzz-main-001/hk1/corpus-min.tar.gz)，`0ef55fc3…`）。
+- **任务**：`20261128T155559Z-af3d2d5f`，独占模式，11 小时上限。15:57–次日 01:57 UTC，exit 0，日志未截断。脚本见 [hk1/task.sh](hk1/task.sh)，清单见 [hk1/manifest.json](hk1/manifest.json)。
+- **二进制**：us2 构建的那一个，hk1 上核对 SHA 一致：`seedarc_fuzz_append4` 为 `1858546c…`，包为 `e4454deb…`，见 [hk1/received.sha256](hk1/received.sha256)。
+- **种子**：共 1 132 个，见 [hk1/seed-count.txt](hk1/seed-count.txt)。来源是仓库里的 [fuzz-corpus/append4](../../tools/fuzz-corpus/append4)，加上 DEV-032 的最小化语料（[corpus-min.tar.gz](../20261126-append4-fuzz-main-001/hk1/corpus-min.tar.gz)，`0ef55fc3…`）。
 - **参数**：与 DEV-032 相同，`-max_total_time=36000 -rss_limit_mb=800 -malloc_limit_mb=600 -max_len=16384 -timeout=30`。
-- **结果**：尚未结束（运行中）。
+- **结果**（[hk1/fuzz.log.gz](hk1/fuzz.log.gz)）：
+  - 36 000 s 内执行 36 861 922 次，平均每秒 1 023 次；
+  - **没有任何崩溃、超时或内存超限产物**，也没有 sanitizer 报告；
+  - 覆盖从开始时的 cov 2355、ft 11423 涨到结束时的 cov 2407、ft 11748，新增 1 036 个语料；
+  - 峰值 RSS 477 MiB，最慢的单个输入不到 1 s。
+- **最小化语料**：`-merge=1` 后剩 1 138 个（[hk1/merge.log](hk1/merge.log)），存为 [hk1/corpus-min.tar.gz](hk1/corpus-min.tar.gz)，SHA256 `fd3a09c8…`。
+- **取回**：bundle `ba1a2fbe…`，核验通过。
 
-## 结论与限制（第 1 部分）
+## 结论与限制
 
 - 在没有 AVX2 的 Intel 机器上，两套编译器分别跑全量测试，全部通过。写包字节与 Windows MSVC 相同。slice-by-8 CRC 只用可移植的 C++，没有依赖 CPU 指令集，这个结果与此一致。
 - ASan+UBSan 覆盖了流式打包的新路径（`OUT.partial`、读回校验、拒绝覆盖），没有报告。
 - 只在一台 Intel 机器上做了一次；没有在大端机器上测试。
+- hk1 上跑了 10 小时、约 3 690 万次，研究容器的读取与解码路径上没有发现内存错误、未定义行为、超时或内存超限。这次的代码含 DEV-044 的 zstd trailer 和 DEV-046 的 slice-by-8 CRC，这两处都是 DEV-032 之后才加进来的。
+- fuzz 目标只覆盖读取一侧；DEV-048 的流式打包是写入一侧，不在 fuzz 范围内，它靠 ASan 下的 CTest 来覆盖。不能据此宣称没有缺陷。
+- 与 DEV-032 的覆盖数字（cov 2298）不能直接比较：编译器相同（Clang 20），但被测代码不同。

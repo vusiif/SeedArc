@@ -597,6 +597,32 @@ foreach(case "jobs;2" "all;3" "1;2" "3;3" "99;3")
     endif()
     same_file("${out}" "${root}/s-${many_tag}.sadx" "--stream-window ${asked} vs default")
 endforeach()
+# Default window with --jobs auto (DEV-052): reported in the jobs_auto line, two per worker only as
+# far as the budget allows. A huge budget gives min(frames, 2 x workers) ("many" has 3 frames; the
+# worker count depends on the cores); a budget below one worker gives one worker and no extra
+# frame. Same bytes either way.
+foreach(case "549755813888;2" "1;1")  # 512 GiB: number() takes at most 12 digits
+    list(GET case 0 budget)
+    list(GET case 1 per_worker)
+    set(out "${root}/wa-${per_worker}.sadx")
+    execute_process(COMMAND "${TOOL}" --jobs auto --memory-budget ${budget} recipe-pack seed
+        "solid/zstd-3/g1-r0/frame-16MiB" "${root}/many" "${out}"
+        RESULT_VARIABLE code OUTPUT_VARIABLE ignored ERROR_VARIABLE err)
+    if(NOT code EQUAL 0 OR err MATCHES "ERROR: AddressSanitizer|runtime error:|LeakSanitizer")
+        message(FATAL_ERROR "--jobs auto budget ${budget}: exit ${code}\n${err}")
+    endif()
+    string(REGEX MATCH "\\{\"jobs_auto\":[^\n]*" line "${err}")
+    string(JSON window GET "${line}" jobs_auto stream_window)
+    string(JSON chosen GET "${line}" jobs_auto chosen)
+    math(EXPR want "${chosen} * ${per_worker}")
+    if(want GREATER 3)
+        set(want 3)
+    endif()
+    if(NOT window EQUAL want)
+        message(FATAL_ERROR "--jobs auto budget ${budget}: stream_window ${window}, expected ${want}")
+    endif()
+    same_file("${out}" "${root}/s-${many_tag}.sadx" "--jobs auto budget ${budget} vs default")
+endforeach()
 foreach(bad 0 -1 1x 65537)
     run(2 ignored --jobs 2 --stream-window "${bad}" recipe-pack seed "solid/zstd-3/g1-r0/frame-16MiB"
         "${root}/many" "${root}/w-bad.sadx")

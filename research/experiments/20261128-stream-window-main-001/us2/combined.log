@@ -1,0 +1,8 @@
+== clang asan+ubsan 17:09:08
+asan warnings: 0
+100% tests passed, 0 tests failed out of 50
+
+Total Test time (real) = 925.22 sec
+asan solid_recipe (direct) passed in 2653 s
+sanitizer reports: 0
+== done 18:11:20
