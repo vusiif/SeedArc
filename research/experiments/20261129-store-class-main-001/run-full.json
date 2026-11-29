@@ -1,0 +1,16 @@
+{
+ "kindprobe": "kindprobe 0.2.1",
+ "kindprobe_sha256": "84ac61668819b284c4e61f8ba6d10dcb17d4f2e9696c3daf9b771dd17e641a44",
+ "python": "3.15.2 (tags/v3.15.2:5e58eaa, Oct 25 2026, 17:27:03) [MSC v.1951 64 bit (AMD64)]",
+ "zstd": [
+  1,
+  5,
+  7
+ ],
+ "files": 19198,
+ "bytes": 109522102349,
+ "sample_kib": 64,
+ "full_max_mib": 32,
+ "jobs": 12,
+ "wall_s": 2047.0
+}
