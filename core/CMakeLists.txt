@@ -41,4 +41,29 @@ if((BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS) OR SEEDARC_BUILD_RESEARCH_TOOLS
     target_include_directories(seedarc_codec_dictionary PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     seedarc_target_defaults(seedarc_codec_dictionary)
+
+    # ADR-0012: LZMA2 encoder from the LZMA SDK 26.06 (third_party/lzma-sdk, with the two SeedArc
+    # patches listed in its UPSTREAM.md), for recipes whose encoder field selects it. Research
+    # targets only; the frame format and its decoder (liblzma) are unchanged.
+    enable_language(C)
+    find_package(Threads REQUIRED)
+    set(sdk_c "${PROJECT_SOURCE_DIR}/third_party/lzma-sdk/C")
+    set(sdk_sources Alloc CpuArch LzFind LzFindMt LzFindOpt LzmaEnc Lzma2Enc MtCoder MtDec 7zStream Threads)
+    list(TRANSFORM sdk_sources PREPEND "${sdk_c}/")
+    list(TRANSFORM sdk_sources APPEND ".c")
+    add_library(seedarc_lzma_sdk_c STATIC ${sdk_sources})
+    target_include_directories(seedarc_lzma_sdk_c SYSTEM PUBLIC "${sdk_c}")
+    if(NOT WIN32)
+        target_compile_definitions(seedarc_lzma_sdk_c PRIVATE _REENTRANT _FILE_OFFSET_BITS=64 _LARGEFILE_SOURCE)
+    endif()
+    if(NOT MSVC)
+        # The SDK reads typed values through casted pointers in places; this makes that
+        # type punning defined for GCC / Clang (MSVC has no type-based alias analysis).
+        target_compile_options(seedarc_lzma_sdk_c PRIVATE -fno-strict-aliasing)
+    endif()
+    target_link_libraries(seedarc_lzma_sdk_c PUBLIC Threads::Threads)
+    add_library(seedarc_codec_lzma_sdk STATIC codec/lzma_sdk.cpp)
+    target_link_libraries(seedarc_codec_lzma_sdk PUBLIC seedarc_codec_dictionary
+        PRIVATE seedarc_lzma_sdk_c liblzma::liblzma)
+    seedarc_target_defaults(seedarc_codec_lzma_sdk)
 endif()

@@ -154,20 +154,23 @@ if(NOT x_one_hash STREQUAL x_fresh_hash)
     message(FATAL_ERROR "consolidating an extreme archive differs from recipe-pack")
 endif()
 # Records no writer produces: Zstd with extreme (Seed bit 15, explicit bit 16), Zstd with a
-# dictionary code (Seed bits 17-19, explicit bits 18-20; ADR-0011), or a reserved bit set (Seed
-# bit 20, explicit bit 21; Seed bit 16 / explicit bit 17 are dedup since ADR-0008). Every reader
+# dictionary code (Seed bits 17-19, explicit bits 18-20; ADR-0011), Zstd with the SDK encoder
+# (Seed bits 20-21, explicit bits 21-22; ADR-0012), or a reserved bit set (Seed bit 22, explicit
+# bit 23; Seed bit 16 / explicit bit 17 are dedup since ADR-0008). Every reader
 # refuses the record, and extract writes nothing.
 run(0 zseed --trailer raw recipe-pack seed "solid/zstd-9/g2-r1/frame-16MiB" "${first}" "${root}/z-seed.sadx")
 run(0 ignored --trailer raw recipe-pack explicit "solid/zstd-9/g2-r1/frame-16MiB" "${first}" "${root}/z-explicit.sadx")
 string(JSON z_seed GET "${zseed}" recipe_seed)
 math(EXPR z_extreme "${z_seed} | 32768")
 math(EXPR z_dict "${z_seed} | 131072")
-math(EXPR x_reserved "${x_seed} | 1048576")
+math(EXPR z_sdk "${z_seed} | 1048576")
+math(EXPR x_reserved "${x_seed} | 4194304")
 math(EXPR z_word "1 | 65536")      # frame code 1 (16 MiB), codec 0, extreme
 math(EXPR z_dict_word "1 | 262144") # frame code 1, codec 0, dict code 1
-math(EXPR x_word "1 | 256 | 2097152") # frame code 1, codec 1, bit 21
-foreach(case "z-seed;${z_extreme}" "z-seed;${z_dict}" "x-seed;${x_reserved}" "z-explicit;${z_word}"
-        "z-explicit;${z_dict_word}" "x-explicit;${x_word}")
+math(EXPR z_sdk_word "1 | 2097152")  # frame code 1, codec 0, encoder 1
+math(EXPR x_word "1 | 256 | 8388608") # frame code 1, codec 1, bit 23
+foreach(case "z-seed;${z_extreme}" "z-seed;${z_dict}" "z-seed;${z_sdk}" "x-seed;${x_reserved}"
+        "z-explicit;${z_word}" "z-explicit;${z_dict_word}" "z-explicit;${z_sdk_word}" "x-explicit;${x_word}")
     list(GET case 0 source)
     list(GET case 1 value)
     execute_process(COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_LIST_DIR}/recipe_fixture.py" retag
@@ -746,7 +749,7 @@ endif()
 # 4. Refusals publish nothing.
 # Zstd 0 / 20, LZMA2 10, leading zero, unknown codec, frame 48 MiB, k 9; extreme spellings
 # (Zstd, upper case, dash, doubled, without a preset, leading zero, LZMA2 10); Seeds: Zstd 0 with
-# extreme, Zstd 9 with extreme, bit 20, frame code 7, codec 2, LZMA2 level 10; dedup spellings
+# extreme, Zstd 9 with extreme, bit 22 (LZMA2 9), frame code 7, codec 2, LZMA2 level 10; dedup spellings
 # (doubled, upper case, trailing slash, wrong place, dash); dictionary spellings and Seeds
 # (Zstd with a dictionary, an unlisted size, lower case, leading zero, empty, extreme after the
 # dictionary, other unit, bare code; Seed dict code 5 and Zstd 9 with code 1).
@@ -759,7 +762,7 @@ foreach(bad "solid/zstd-0/g1-r0/frame-32MiB" "solid/zstd-20/g1-r0/frame-32MiB"
         "solid/lzma2-e/g1-r0/frame-32MiB" "solid/lzma2-09e/g1-r0/frame-32MiB"
         "solid/lzma2-10e/g1-r0/frame-32MiB" "solid/zstd-9/g1-r0/frame-32MiB/dedup/dedup"
         "solid/zstd-9/g1-r0/frame-32MiB/Dedup" "solid/zstd-9/g1-r0/frame-32MiB/dedup/"
-        "solid/zstd-9/g1-r0/dedup/frame-32MiB" "solid/zstd-9/g1-r0/frame-32MiB-dedup" "0x8000" "0xa400" "0x102500" "0x24e0" "0x2620" "0x2920"
+        "solid/zstd-9/g1-r0/dedup/frame-32MiB" "solid/zstd-9/g1-r0/frame-32MiB-dedup" "0x8000" "0xa400" "0x402500" "0x24e0" "0x2620" "0x2920"
         "solid/zstd-9-dict128MiB/g1-r0/frame-32MiB" "solid/lzma2-9-dict64MiB/g1-r0/frame-32MiB"
         "solid/lzma2-9-dict128mib/g1-r0/frame-32MiB" "solid/lzma2-9-dict0128MiB/g1-r0/frame-32MiB"
         "solid/lzma2-9-dict/g1-r0/frame-32MiB" "solid/lzma2-9-dict128MiBe/g1-r0/frame-32MiB"

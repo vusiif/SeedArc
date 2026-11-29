@@ -1740,7 +1740,13 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
             if (joined.empty()) {
                 joined.push_back(std::byte{0}); // retain a frame for all-empty files
             }
-            // Recipe generations use their own codec and level; revision 2 keeps Zstd 9.
+            // Recipe generations use their own codec, level and (ADR-0012) LZMA2 encoder; revision 2
+            // keeps Zstd 9.
+            if (p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk) {
+                encoded[f] = research::compress_lzma2_sdk(p.gen.recipe->level, p.gen.recipe->extreme,
+                                                          recipe_dict_size(*p.gen.recipe), joined);
+                return;
+            }
             encoded[f] = p.gen.recipe ? research::compress_solid_codec(p.gen.recipe->codec,
                                                                        p.gen.recipe->level, joined,
                                                                        p.gen.recipe->extreme,
@@ -1765,9 +1771,13 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
         }
         const auto codec = p.gen.recipe ? p.gen.recipe->codec : research::solid_zstd;
         const auto codec_level = p.gen.recipe ? p.gen.recipe->level : level;
-        const auto encoder = research::solid_encoder_memory(codec, codec_level, largest,
-                                                            p.gen.recipe && p.gen.recipe->extreme,
-                                                            p.gen.recipe ? recipe_dict_size(*p.gen.recipe) : 0);
+        const auto encoder =
+            p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk
+                ? research::lzma2_sdk_encoder_memory(codec_level, p.gen.recipe->extreme,
+                                                     recipe_dict_size(*p.gen.recipe), largest)
+                : research::solid_encoder_memory(codec, codec_level, largest,
+                                                 p.gen.recipe && p.gen.recipe->extreme,
+                                                 p.gen.recipe ? recipe_dict_size(*p.gen.recipe) : 0);
         const auto physical = physical_memory_bytes();
         const auto resident = resident_bytes();
         if (!encoder || (!memory_budget_override && !physical) || !resident) {

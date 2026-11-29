@@ -55,7 +55,9 @@ endif()
 # DEV-017: append study, research container v4 (generation records, redundancy levels, recovery).
 add_executable(seedarc_append4_study append4_study.cpp)
 find_package(Threads REQUIRED) # DEV-035: parallel solid frame encoding (--jobs)
-target_link_libraries(seedarc_append4_study PRIVATE seedarc_codec_dictionary SeedArc::core Threads::Threads)
+# ADR-0012: seedarc_codec_lzma_sdk writes the frames of recipes whose encoder field selects the LZMA SDK.
+target_link_libraries(seedarc_append4_study PRIVATE seedarc_codec_dictionary seedarc_codec_lzma_sdk SeedArc::core
+    Threads::Threads)
 target_include_directories(seedarc_append4_study PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
 if(WIN32)
     target_link_libraries(seedarc_append4_study PRIVATE psapi shell32)
@@ -101,13 +103,19 @@ if(BUILD_TESTING)
         "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/codec-probe-check-$<CONFIG>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_codec_probe.cmake")
     set_tests_properties(research.codec_probe PROPERTIES TIMEOUT 600)
+    add_test(NAME research.lzma_sdk COMMAND "${CMAKE_COMMAND}"
+        "-DTOOL=$<TARGET_FILE:seedarc_append4_study>"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/lzma-sdk-check-$<CONFIG>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_lzma_sdk.cmake")
+    set_tests_properties(research.lzma_sdk PROPERTIES TIMEOUT 600)
 endif()
 
 # DEV-032: fuzz target for the research container reader. Ordinary builds replay the committed
 # corpus as a test; SEEDARC_BUILD_FUZZERS with Clang on Linux builds the libFuzzer executable.
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
     add_executable(seedarc_fuzz_replay_append4 append4_fuzz.cpp "${PROJECT_SOURCE_DIR}/fuzz/replay_main.cpp")
-    target_link_libraries(seedarc_fuzz_replay_append4 PRIVATE seedarc_codec_dictionary SeedArc::core Threads::Threads)
+    target_link_libraries(seedarc_fuzz_replay_append4 PRIVATE seedarc_codec_dictionary seedarc_codec_lzma_sdk
+        SeedArc::core Threads::Threads)
     target_include_directories(seedarc_fuzz_replay_append4 PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
     if(WIN32)
         target_link_libraries(seedarc_fuzz_replay_append4 PRIVATE psapi shell32)
@@ -121,7 +129,8 @@ if(SEEDARC_BUILD_FUZZERS AND NOT MSVC)
     set(seedarc_append4_fuzz_flags -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=undefined
         -fno-omit-frame-pointer)
     add_executable(seedarc_fuzz_append4 append4_fuzz.cpp)
-    target_link_libraries(seedarc_fuzz_append4 PRIVATE seedarc_codec_dictionary SeedArc::core Threads::Threads)
+    target_link_libraries(seedarc_fuzz_append4 PRIVATE seedarc_codec_dictionary seedarc_codec_lzma_sdk
+        SeedArc::core Threads::Threads)
     target_include_directories(seedarc_fuzz_append4 PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
     seedarc_target_defaults(seedarc_fuzz_append4)
     target_compile_options(seedarc_fuzz_append4 PRIVATE ${seedarc_append4_fuzz_flags})

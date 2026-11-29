@@ -1,0 +1,147 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ADR-0012: the recipe encoder field (Seed bits 20-21, explicit bits 21-22, text "-sdk"). SDK frames
+# decode with the unchanged liblzma reader; the dictionary setting reaches the SDK; Seed value,
+# text and explicit forms agree; the bytes do not depend on frame workers; recipe-append keeps the
+# encoder; describe and memory-estimate name it; bad spellings, Zstd with the SDK, preset 0 (no SDK
+# match finder) and reserved codes are refused without output.
+cmake_minimum_required(VERSION 3.28)
+file(MAKE_DIRECTORY "${WORK}")
+string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
+set(root "${WORK}/run-${token}")
+if(EXISTS "${root}")
+    message(FATAL_ERROR "Refuse fixture reuse")
+endif()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(MAKE_DIRECTORY "${root}")
+foreach(step "recipe_fixture.py;big;${root}/big" "recipe_fixture.py;far;${root}/far" "bounded_fixture.py;${root}/small")
+    list(POP_FRONT step script)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/${script}" ${step}
+        RESULT_VARIABLE code)
+    if(NOT code EQUAL 0)
+        message(FATAL_ERROR "fixture ${script} failed")
+    endif()
+endforeach()
+function(run expected output)
+    execute_process(COMMAND "${TOOL}" ${ARGN} RESULT_VARIABLE code OUTPUT_VARIABLE text ERROR_VARIABLE err)
+    if(err MATCHES "ERROR: AddressSanitizer|runtime error:|LeakSanitizer|ThreadSanitizer" OR NOT code EQUAL expected)
+        message(FATAL_ERROR "${ARGN}: exit ${code}, expected ${expected}\n${text}\n${err}")
+    endif()
+    set(${output} "${text}" PARENT_SCOPE)
+endfunction()
+function(pack name tree recipe)
+    run(0 packed ${ARGN} recipe-pack seed "${recipe}" "${tree}" "${root}/${name}.sadx")
+    run(0 ignored verify "${root}/${name}.sadx" "${tree}")
+    set(packed "${packed}" PARENT_SCOPE)
+endfunction()
+function(same left right)
+    file(SHA256 "${root}/${left}.sadx" l)
+    file(SHA256 "${root}/${right}.sadx" r)
+    if(NOT l STREQUAL r)
+        message(FATAL_ERROR "${left} and ${right} differ")
+    endif()
+endfunction()
+function(size_at_most name limit)
+    file(SIZE "${root}/${name}.sadx" size)
+    if(size GREATER limit)
+        message(FATAL_ERROR "${name}: ${size} bytes, more than ${limit}")
+    endif()
+endfunction()
+
+set(far "${root}/far")
+set(big "${root}/big")
+set(first "${root}/small/first")
+set(added "${root}/small/added")
+set(all "${root}/small/all")
+
+# 1. Preset 1 (hash chain, 1 MiB dictionary) cannot see r2's repeat of r0 4 MiB back; with
+#    dict128MiB it can, so the archive size shows whether the dictionary reached the SDK.
+pack(small_dict "${far}" "solid/lzma2-1-sdk/g1-r0/frame-whole" --jobs 1)
+file(SIZE "${root}/small_dict.sadx" size)
+if(size LESS 6000000)
+    message(FATAL_ERROR "preset 1 without dict: ${size} bytes, expected no 4 MiB back match")
+endif()
+set(far_sdk "solid/lzma2-1-dict128MiB-sdk/g1-r0/frame-whole")
+pack(sdk "${far}" "${far_sdk}" --jobs 1)
+size_at_most(sdk 4500000)
+pack(lib "${far}" "solid/lzma2-1-dict128MiB/g1-r0/frame-whole" --jobs 1)
+file(SHA256 "${root}/sdk.sadx" sdk_hash)
+file(SHA256 "${root}/lib.sadx" lib_hash)
+if(sdk_hash STREQUAL lib_hash)
+    message(FATAL_ERROR "the -sdk recipe wrote the same bytes as liblzma")
+endif()
+
+# 2. Seed value, text and explicit form: bit 20 set, the hex Seed writes the same bytes, the
+#    explicit record carries the same payload; describe names the encoder.
+run(0 packed recipe-pack seed "${far_sdk}" "${far}" "${root}/sdk-text.sadx")
+string(JSON sdk_seed GET "${packed}" recipe_seed)
+math(EXPR sdk_code "(${sdk_seed} >> 20) & 3")
+math(EXPR sdk_hex "${sdk_seed}" OUTPUT_FORMAT HEXADECIMAL)
+if(NOT sdk_code EQUAL 1)
+    message(FATAL_ERROR "-sdk Seed ${sdk_hex} has encoder code ${sdk_code}")
+endif()
+run(0 ignored recipe-pack seed "${sdk_hex}" "${far}" "${root}/sdk-hex.sadx")
+same(sdk-text sdk-hex)
+run(0 ignored recipe-pack explicit "${far_sdk}" "${far}" "${root}/sdk-explicit.sadx")
+run(0 ignored payload-compare "${root}/sdk-text.sadx" "${root}/sdk-explicit.sadx")
+foreach(name sdk-text sdk-explicit)
+    run(0 described describe "${root}/${name}.sadx")
+    string(JSON label GET "${described}" generations 0 recipe)
+    if(NOT label STREQUAL far_sdk OR NOT described MATCHES "and encoder declared, not verified")
+        message(FATAL_ERROR "${name} described wrongly: ${described}")
+    endif()
+endforeach()
+run(0 estimate memory-estimate "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole")
+string(JSON est_recipe GET "${estimate}" recipe)
+if(NOT est_recipe STREQUAL "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole")
+    message(FATAL_ERROR "memory-estimate: ${estimate}")
+endif()
+
+# 3. Frames: the worker count does not change the bytes (--jobs auto sizes with the SDK estimate).
+set(framed "solid/lzma2-6-sdk/g1-r0/frame-16MiB")
+pack(j1 "${big}" "${framed}" --jobs 1)
+pack(j2 "${big}" "${framed}" --jobs 2)
+pack(ja "${big}" "${framed}" --jobs auto)
+same(j1 j2)
+same(j1 ja)
+
+# 4. recipe-append without a recipe keeps the encoder; the result reads back and extracts.
+set(small_sdk "solid/lzma2-6e-sdk/g1-r0/frame-16MiB")
+pack(app0 "${first}" "${small_sdk}" --jobs 1)
+run(0 appended recipe-append "${root}/app0.sadx" "${added}" "${root}/app1.sadx")
+string(JSON kept GET "${appended}" new_generation_recipe)
+if(NOT kept STREQUAL small_sdk)
+    message(FATAL_ERROR "recipe-append dropped the encoder: ${kept}")
+endif()
+run(0 ignored verify "${root}/app1.sadx" "${all}")
+run(0 ignored extract "${root}/app1.sadx" "exact" "${root}" "app-exact.out")
+file(SHA256 "${all}/exact" want)
+file(SHA256 "${root}/app-exact.out" got)
+if(NOT want STREQUAL got)
+    message(FATAL_ERROR "extract from an SDK archive failed")
+endif()
+
+# 5. Refusals publish nothing: spellings (upper case, doubled, wrong place, no dash, before the
+#    dictionary, after /g), Zstd with -sdk, preset 0 (HC3), and Seeds with Zstd + encoder 1,
+#    LZMA2 0 + encoder 1, encoder codes 2 and 3.
+math(EXPR zstd_sdk "9 * 1024 | 1048576")
+math(EXPR lzma0_sdk "256 | 1048576")
+math(EXPR code2 "256 | 9 * 1024 | 2097152")
+math(EXPR code3 "256 | 9 * 1024 | 3145728")
+foreach(v zstd_sdk lzma0_sdk code2 code3)
+    math(EXPR ${v} "${${v}}" OUTPUT_FORMAT HEXADECIMAL)
+endforeach()
+foreach(bad "solid/lzma2-9-SDK/g1-r0/frame-whole" "solid/lzma2-9-sdk-sdk/g1-r0/frame-whole"
+        "solid/lzma2-9sdk/g1-r0/frame-whole" "solid/lzma2-9-sdk-dict128MiB/g1-r0/frame-whole"
+        "solid/lzma2-9-sdke/g1-r0/frame-whole" "solid/lzma2-9/g1-r0/frame-whole-sdk"
+        "solid/lzma2-9/g1-r0/frame-whole/sdk" "solid/zstd-9-sdk/g1-r0/frame-whole"
+        "solid/lzma2-0-sdk/g1-r0/frame-whole" "solid/lzma2-sdk/g1-r0/frame-whole"
+        "${zstd_sdk}" "${lzma0_sdk}" "${code2}" "${code3}")
+    run(2 ignored recipe-pack seed "${bad}" "${far}" "${root}/bad.sadx")
+    if(EXISTS "${root}/bad.sadx")
+        message(FATAL_ERROR "recipe '${bad}' published an archive")
+    endif()
+endforeach()
+run(2 ignored memory-estimate "solid/zstd-9-sdk/g1-r0/frame-whole")
+# Preset 0 with extreme uses BT4, which the SDK has: accepted.
+pack(zero_e "${first}" "solid/lzma2-0e-sdk/g1-r0/frame-whole" --jobs 1)
+file(REMOVE_RECURSE "${root}")

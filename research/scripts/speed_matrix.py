@@ -28,6 +28,13 @@ Rules (fixed before any run):
     get the same decode / extraction probes; multi-thread external cells record size and time.
   * Size: whole archive file bytes. The smallest cell is the reference for "size cost"; speed
     is compared by pack wall clock.
+  * DEV-057 (--lzma2-encoder ENC, --recipe R ...): the SeedArc cells write their LZMA2 frames with
+    that encoder and the cell name gets " @ENC"; --recipe limits the cells to the named recipes.
+    Whole cells stay pinned to one CPU only when the encoder is single-threaded (liblzma);
+    --sevenzip / --xz are needed only without --seedarc-only. DEV-057 itself ran with the tool's
+    former --lzma2-encoder knob (sdk-mf2, sdk-mf2-block128MiB-x2); since ADR-0012 the encoder is a
+    recipe field, so ENC is liblzma or sdk and `sdk` adds "-sdk" to each recipe (same bytes as
+    sdk-mf2).
 """
 import argparse
 import json
@@ -70,13 +77,26 @@ def mem_total():
 
 def main():
     a = argparse.ArgumentParser()
-    for opt in ('--tool', '--work', '--out', '--sevenzip', '--xz'):
+    for opt in ('--tool', '--work', '--out'):
         a.add_argument(opt, required=True)
+    a.add_argument('--sevenzip')
+    a.add_argument('--xz')
+    a.add_argument('--lzma2-encoder', choices=['liblzma', 'sdk'])
+    a.add_argument('--recipe', action='append', default=[])
     a.add_argument('--pin-cpu', type=int)
     a.add_argument('--seedarc-only', action='store_true',
                    help='skip the tar / xz / 7-Zip cells (DEV-047 retest after a SeedArc-only change)')
     a.add_argument('trees', nargs='+')
     a = a.parse_args()
+    if not a.seedarc_only and not (a.sevenzip and a.xz):
+        raise SystemExit('--sevenzip and --xz are needed without --seedarc-only')
+    unknown = set(a.recipe) - {r for r, _ in SEEDARC}
+    if unknown:
+        raise SystemExit(f'not a matrix recipe: {sorted(unknown)}')
+    recipes = [(r, framed) for r, framed in SEEDARC if not a.recipe or r in a.recipe]
+    encoder = a.lzma2_encoder
+    single_thread = encoder in (None, 'liblzma')
+    suffix = f' @{encoder}' if encoder else ''
     tool = str(Path(a.tool).resolve(strict=True))
     z7, xz = a.sevenzip, a.xz
     work, out = Path(a.work), Path(a.out)
@@ -89,11 +109,14 @@ def main():
     physical = mem_total()
     budget75 = physical * 3 // 4
     versions = dict(seedarc_tool_sha256=eb.sha(tool), mem_total_bytes=physical, budget75_bytes=budget75,
-                    sevenzip=next(l for l in subprocess.run([z7, 'i'], capture_output=True, text=True).stdout.splitlines()
-                                  if '7-Zip' in l).strip(),
-                    xz=subprocess.run([xz, '--version'], capture_output=True, text=True).stdout.strip().replace('\n', '; '),
+                    lzma2_encoder=encoder, recipes=[r for r, _ in recipes],
                     pin=eb.PIN, python=sys.version.split()[0], cpu_count=os.cpu_count())
-    (out / 'versions.json').write_text(json.dumps(versions, indent=1) + '\n', encoding='utf-8')
+    if not a.seedarc_only:
+        versions.update(
+            sevenzip=next(l for l in subprocess.run([z7, 'i'], capture_output=True, text=True).stdout.splitlines()
+                          if '7-Zip' in l).strip(),
+            xz=subprocess.run([xz, '--version'], capture_output=True, text=True).stdout.strip().replace('\n', '; '))
+    (out / ('versions' + suffix.replace(' @', '-') + '.json')).write_text(json.dumps(versions, indent=1) + '\n', encoding='utf-8')
     rows = open(out / 'raw.jsonl', 'a', encoding='utf-8')
 
     def emit(**row):
@@ -155,21 +178,23 @@ def main():
         def pack(recipe, jobs, arc, budget=None, pin=False):
             pre = ['--jobs', jobs] + (['--memory-budget', str(budget)] if budget else [])
             with open(d / 'pack.json', 'wb') as f:
-                m, err = eb.run([tool, *pre, 'recipe-pack', 'seed', recipe, str(root), str(arc)], stdout=f, pin=pin)
+                written = recipe.replace('/g1-r0/', '-sdk/g1-r0/') if encoder == 'sdk' else recipe
+                m, err = eb.run([tool, *pre, 'recipe-pack', 'seed', written, str(root), str(arc)], stdout=f, pin=pin)
             info = json.loads((d / 'pack.json').read_text(encoding='utf-8'))
             auto = None
             if jobs == 'auto':
                 auto = json.loads(err.decode().strip().splitlines()[-1])['jobs_auto']
-            row = dict(tree=name, cell='seedarc ' + recipe, recipe=recipe, jobs=jobs, budget_bytes=budget,
+            row = dict(tree=name, cell='seedarc ' + recipe + suffix, recipe=recipe, lzma2_encoder=encoder,
+                       jobs=jobs, budget_bytes=budget,
                        archive_bytes=arc.stat().st_size, archive_sha256=eb.sha(arc),
                        pack_wall_s=round(info['pack_wall_ms'] / 1000, 3), jobs_auto=auto, **m)
             emit(**row)
             return row
 
-        for recipe, framed in SEEDARC:
+        for recipe, framed in recipes:
             arc = d / 'seedarc.sadx'
-            first = pack(recipe, 'auto' if framed else '1', arc, pin=not framed)
-            probe('seedarc ' + recipe, arc, 'seedarc')
+            first = pack(recipe, 'auto' if framed else '1', arc, pin=not framed and single_thread)
+            probe('seedarc ' + recipe + suffix, arc, 'seedarc')
             auto = first['jobs_auto']
             if auto and auto['limited_by'] in ('memory', 'memory_over_budget'):
                 # Same formula as the tool, with the resident / reserve the first run reported.
@@ -181,7 +206,7 @@ def main():
                     if again['archive_sha256'] != first['archive_sha256']:
                         raise SystemExit(f'{recipe}: bytes depend on the worker count')
                 else:
-                    emit(tree=name, cell='seedarc ' + recipe, op='75% budget skipped',
+                    emit(tree=name, cell='seedarc ' + recipe + suffix, op='75% budget skipped',
                          reason='admits no more workers', budget_bytes=budget75)
             arc.unlink()
 

@@ -38,8 +38,12 @@ int cmd_memory_estimate(std::string_view recipe_arg) {
         return 2;
     }
     const auto frame = std::min<std::uint64_t>(recipe_frame_limit(recipe->fields), research::max_solid_bytes);
-    const auto encoder = research::solid_encoder_memory(recipe->fields.codec, recipe->fields.level, frame,
-                                                        recipe->fields.extreme, recipe_dict_size(recipe->fields));
+    const auto encoder =
+        recipe->fields.encoder == recipe_encoder_sdk
+            ? research::lzma2_sdk_encoder_memory(recipe->fields.level, recipe->fields.extreme,
+                                                 recipe_dict_size(recipe->fields), frame)
+            : research::solid_encoder_memory(recipe->fields.codec, recipe->fields.level, frame,
+                                             recipe->fields.extreme, recipe_dict_size(recipe->fields));
     if (!encoder) {
         return fail(encoder.error());
     }
@@ -126,6 +130,7 @@ int cmd_describe(const fs::path &archive) {
                     (g.recipe->dedup ? "; aliases verified against earlier entries" : "") + "; level" +
                     (g.recipe->extreme ? " and extreme" : "") +
                     (g.recipe->dict_code != 0 ? " and dictionary" : "") +
+                    (g.recipe->encoder != recipe_encoder_liblzma ? " and encoder" : "") +
                     (g.recipe->dedup ? " and dedup completeness" : "") + " declared, not verified from data";
         } else {
             text = "solid/zstd-9/g" + std::to_string(g.plan.k) + "-r" +

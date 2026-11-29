@@ -1,0 +1,57 @@
+--- a/C/LzFindMt.c
++++ b/C/LzFindMt.c
+@@ -8,6 +8,18 @@
+ #include "CpuArch.h"
+ 
+ #include "LzHash.h"
++
++/* SeedArc local change: atomic stopWriting (DEV-054). The flag is written by MtSync_StopWriting
++   and read by the worker thread; relaxed atomics remove the data race, the semaphores and the
++   wasStopped event still provide all ordering. */
++#if defined(_MSC_VER) && !defined(__clang__)
++#include <intrin.h>
++#define MTSYNC_STOP_LOAD(p) ((BoolInt)_InterlockedOr((volatile long *)(void *)&(p)->stopWriting, 0))
++#define MTSYNC_STOP_STORE(p, v) ((void)_InterlockedExchange((volatile long *)(void *)&(p)->stopWriting, (long)(v)))
++#else
++#define MTSYNC_STOP_LOAD(p) ((BoolInt)__atomic_load_n(&(p)->stopWriting, __ATOMIC_RELAXED))
++#define MTSYNC_STOP_STORE(p, v) __atomic_store_n(&(p)->stopWriting, (BoolInt)(v), __ATOMIC_RELAXED)
++#endif
+ #include "LzFindMt.h"
+ 
+ // #define LOG_ITERS
+@@ -127,7 +139,7 @@
+     BUFFER_MUST_BE_UNLOCKED(p)
+     p->numProcessedBlocks = 1;
+     p->needStart = False;
+-    p->stopWriting = False;
++    MTSYNC_STOP_STORE(p, False);
+     p->exit = False;
+     Event_Reset(&p->wasStopped);
+     Event_Set(&p->canStart);
+@@ -173,7 +185,7 @@
+      so we can get fast thread stop.
+   */
+ 
+-  p->stopWriting = True;
++  MTSYNC_STOP_STORE(p, True);
+   Semaphore_Release1(&p->freeSemaphore); // check semaphore count !!!
+ 
+     PRF(printf("\nMtSync_StopWriting %p : Event_Wait(&p->wasStopped)\n", p));
+@@ -493,7 +505,7 @@
+           return;
+ 
+         // for faster stop : we check (p->stopWriting) after Wait(freeSemaphore)
+-        if (p->stopWriting)
++        if (MTSYNC_STOP_LOAD(p))
+           break;
+ 
+         MatchFinder_ReadIfRequired(mf);
+@@ -777,7 +789,7 @@
+       Semaphore_Wait(&p->freeSemaphore);
+       
+       // for faster stop : we check (p->stopWriting) after Wait(freeSemaphore)
+-      if (p->stopWriting)
++      if (MTSYNC_STOP_LOAD(p))
+         break;
+ 
+       BtFillBlock(mt, blockIndex++);

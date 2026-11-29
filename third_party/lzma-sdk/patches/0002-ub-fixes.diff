@@ -1,0 +1,55 @@
+--- a/C/CpuArch.h
++++ b/C/CpuArch.h
+@@ -484,15 +484,26 @@
+ 
+ #ifdef MY_CPU_LE_UNALIGN
+ 
+-#define GetUi16(p) (*(const UInt16 *)(const void *)(p))
+-#define GetUi32(p) (*(const UInt32 *)(const void *)(p))
++/* SeedArc local change: alignment-safe accessors (DEV-054). The original casts read and write
++   misaligned UInt16 / UInt32 / UInt64 objects, which is undefined behaviour in C; memcpy keeps
++   the same single unaligned access on the CPUs that define MY_CPU_LE_UNALIGN. */
++#include <string.h>
++static Z7_FORCE_INLINE UInt16 Z7_SeedArc_GetUi16(const void *p) { UInt16 v; memcpy(&v, p, 2); return v; }
++static Z7_FORCE_INLINE UInt32 Z7_SeedArc_GetUi32(const void *p) { UInt32 v; memcpy(&v, p, 4); return v; }
++static Z7_FORCE_INLINE UInt64 Z7_SeedArc_GetUi64(const void *p) { UInt64 v; memcpy(&v, p, 8); return v; }
++static Z7_FORCE_INLINE void Z7_SeedArc_SetUi16(void *p, UInt16 v) { memcpy(p, &v, 2); }
++static Z7_FORCE_INLINE void Z7_SeedArc_SetUi32(void *p, UInt32 v) { memcpy(p, &v, 4); }
++static Z7_FORCE_INLINE void Z7_SeedArc_SetUi64(void *p, UInt64 v) { memcpy(p, &v, 8); }
++
++#define GetUi16(p) Z7_SeedArc_GetUi16(p)
++#define GetUi32(p) Z7_SeedArc_GetUi32(p)
+ #ifdef MY_CPU_LE_UNALIGN_64
+-#define GetUi64(p) (*(const UInt64 *)(const void *)(p))
+-#define SetUi64(p, v) { *(UInt64 *)(void *)(p) = (v); }
++#define GetUi64(p) Z7_SeedArc_GetUi64(p)
++#define SetUi64(p, v) { Z7_SeedArc_SetUi64((p), (UInt64)(v)); }
+ #endif
+ 
+-#define SetUi16(p, v) { *(UInt16 *)(void *)(p) = (v); }
+-#define SetUi32(p, v) { *(UInt32 *)(void *)(p) = (v); }
++#define SetUi16(p, v) { Z7_SeedArc_SetUi16((p), (UInt16)(v)); }
++#define SetUi32(p, v) { Z7_SeedArc_SetUi32((p), (UInt32)(v)); }
+ 
+ #else
+ 
+--- a/C/LzFindOpt.c
++++ b/C/LzFindOpt.c
+@@ -335,7 +335,7 @@
+                   // SPEC code
+                   CLzRef *dest = son + ((size_t)(_cyclicBufferPos) << 1);
+                   const CLzRef *src = dest + ((diff
+-                      + (ptrdiff_t)(UInt32)((_cyclicBufferPos < delta) ? cbs : 0)) << 1);
++                      + (ptrdiff_t)(UInt32)((_cyclicBufferPos < delta) ? cbs : 0)) * 2);
+                   // CLzRef *ptr = son + ((size_t)(pos) << 1) - CYC_TO_POS_OFFSET * 2;
+                   #if 0
+                   *(UInt64 *)(void *)dest = *((const UInt64 *)(const void *)src);
+@@ -509,7 +509,7 @@
+                 {
+                   CLzRef *dest = son + ((size_t)_cyclicBufferPos << 1);
+                   const CLzRef *src = dest + ((diff +
+-                      (ptrdiff_t)(UInt32)(_cyclicBufferPos < delta ? cbs : 0)) << 1);
++                      (ptrdiff_t)(UInt32)(_cyclicBufferPos < delta ? cbs : 0)) * 2);
+                 #if 0
+                   *(UInt64 *)(void *)dest = *((const UInt64 *)(const void *)src);
+                 #else
