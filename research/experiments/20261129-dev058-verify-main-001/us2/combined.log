@@ -1,0 +1,18 @@
+== gcc release 15:00:17
+release warnings: 0
+100% tests passed, 0 tests failed out of 52
+
+Total Test time (real) = 1336.79 sec
+release ctest 1337 s
+linux-bounded-hashes.json 13 entries: match MSVC reference
+linux-sdk-hashes.json 11 entries: match MSVC reference
+== fuzz build 15:29:41
+fuzz warnings: 0
+seeds: 1162
+stat::number_of_executed_units: 4577049
+stat::average_exec_per_sec:     1271
+stat::new_units_added:          392
+stat::slowest_unit_time_sec:    0
+stat::peak_rss_mb:              365
+fuzz artifacts: 0
+== done 16:32:09

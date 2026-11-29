@@ -1,0 +1,18 @@
+{
+ "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+ "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+ "cpu_count": 4,
+ "affinity": [
+  0,
+  1,
+  2,
+  3
+ ],
+ "tool_sha256": {
+  "A": "d5009055de0cf7ddfb9b89d3a515a135fcbf1152258ae5e54e87b4995eaacb2d",
+  "B": "1c87cfc22a81ea68c2b9c0744eb41d2a10c2b8de0317ec70025d67c4c9913ecf"
+ },
+ "zstd_sha256": "f2e53041bebe27ed064a61631271a543e69ff8a6b8a6bded032dbac261438ee8",
+ "zstd_source": "v1.5.7-bb6cae2b2e.clean",
+ "source_zip_sha256": "c7984624a392596de1b5f1a9b06756388e12947a4857c01ab6777240637eea17"
+}

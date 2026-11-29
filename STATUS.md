@@ -42,7 +42,7 @@
   - 字节：WSL 与印度 6/6 相同，liblzma 的格子与 DEV-053 14/14 相同；全部 `verify` 通过，90 次提取全部正确。
   - 这次的 SDK 只打了补丁 1，没加 `-fno-strict-aliasing`；字节不受影响。
   - [ADR-0012](docs/decisions/0012-lzma-sdk-encoder.md) **已接受**（用户 2026-11-29 "Accept B"）。
-- DEV-058 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：实现 ADR-0012（用户 "Implement now"）。**未提交。**
+- DEV-058 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：实现 ADR-0012（用户 "Implement now"）。已提交并推送（`fc5bd45`、`0bef7e5`、`4627f6b`）。
   - **配方字段**：Seed 的 bit 20–21 是 `encoder` 码，0 表示 liblzma（已有的 Seed 全是 0），1 表示 SDK 26.06 mf2 单流，2–3 保留；保留位改为 bit 22–31。显式表示用第二个字的 bit 21–22。
     - 文本形式在级别和字典之后加 `-sdk`，例如 `solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup`。
     - Zstd 配方带编码器码、预设 0（HC3）带 SDK、以及编码器码 2 / 3，都会被拒绝。
@@ -65,6 +65,24 @@
     - 在印度上测 `-fno-strict-aliasing` 对速度的影响；
     - 向上游报告两个 SDK 问题；
     - 现有配方的默认编码器要不要改为 SDK（ADR-0012 未决项）。
+- DEV-059 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：在 DEV-058 的代码（`4627f6b`）上补验证（用户"先补验证"，同意这次上传和下载；[记录](research/experiments/20261129-dev058-verify-main-001/record.md)）。
+  - 本机 MSVC（`build/msvc-sdk`，增量构建）用新脚本 `sdk_cross.py` 生成 11 个固定包的参考哈希：SDK 配方 8 个，liblzma 对照 2 个，另有 `recipe-append` 1 个，全部 `verify` 通过。`check_bounded_solid` 的写包哈希和 DEV-051 一致。
+  - us2 任务 `20261129T145945Z-12607e2d`（独占），exit 0，已经 fetch（`4bd063c5…`）并 clean。
+    - GCC 14 Release：0 warning，全量 CTest 52/52，用时 1 337 s。
+    - 写包哈希 13 项、SDK 跨工具链哈希 11 项，都与 MSVC 逐项相同。us2 的 CPU 没有 AVX2。
+    - libFuzzer 构建 0 warning，跑了 3 600 s：457.7 万次，0 个产物，cov 2 414，峰值 365 MiB。
+  - 限制：fuzz 只覆盖读取一侧，SDK 编码器不在 fuzz 路径上；CLion 仍未检查。
+- DEV-060 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：SDK mf2 在 4 vCPU 上用 1–4 个 worker 的真实速度和 CPU 占用，以及去掉 `-fno-strict-aliasing` 后速度和字节是否变化（用户同意上传和下载；[记录](research/experiments/20261129-mf2-workers-main-001/record.md)，脚本 [mf2_workers_task.py](research/scripts/mf2_workers_task.py)）。
+  - 印度任务 `20261129T151754Z-19cca9ef`（独占，监控补丁 `d88dc2fc…`）：exit 0，用时 82 min，已经 fetch（`6c39811f…`）并 clean。
+    - 构建 A：CTest 52/52，写包哈希与 MSVC 相同。
+    - 每个配方 16 个包的字节全部相同，`verify` 通过。
+  - **worker 数**（"全部"树，SDK 9e dedup，32 / 64 MiB 帧）：
+    - 墙钟依次为：1 个 worker 205 / 217 s，2 个 98 / 108 s，**3 个 81 / 88 s（最快）**，4 个 85 / 94 s；
+    - 4 个比 3 个慢 5–7%，峰值多 26–28%；
+    - 每个 worker 约占 1.5 个 CPU。
+    - 1 → 2 个 worker 快了 2.0–2.1 倍，超过线性，原因不明。
+  - **`-fno-strict-aliasing`**：B / A 墙钟比的几何均值是 0.986（0.913–1.018），在两轮之间 ±10% 的噪声范围内。字节相同，保留这个选项。
+  - **下一步**（B 级，没有实现）：SDK 配方的 `--jobs auto` 上限，候选是 max(1, 核数 − 1) 和 round(核数 ÷ 1.4)。两者在 4 vCPU 上都得 3；要在核数更多的机器上再测才能分出来。
 - DEV-055 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：Zstd 长窗口加多线程 spike（[记录](research/experiments/20261129-zstd-long-mt-main-001/record.md)），用户问"非得 LZMA 不可吗"后选的不引入新依赖的路线。用同一份 491 MB 单帧近似，在 WSL 上测。
   - Zstd 最好的一格（22 级、2^29 窗口）也比 liblzma 9e 大 10.9%，**补不了中间档**（7z 多线程 +2.04% / 85 s）。
   - 定位是快档加快解码：zstd 19 多线程 16 worker 为 +15.5% / 30 s，解码 0.27 s（LZMA 系 2.3 s，快 8–9 倍）。
