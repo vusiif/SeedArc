@@ -1,8 +1,8 @@
 # SeedArc 当前状态与协作交接
 
-更新日期：2026-11-28。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
+更新日期：2026-11-29。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
 
-接续阅读：[HANDOFF.md](HANDOFF.md)（2026-11-28 交接快照：最近决定、配方 / 容器位布局、结果、环境、下一步与坑；非独立进度台账，当前状态仍以本文件为准）。
+接续阅读：[HANDOFF.md](HANDOFF.md)（2026-11-29 交接快照，写于 DEV-058 之后：最近决定、配方 / 容器位布局、结果、环境、下一步与坑；非独立进度台账，当前状态仍以本文件为准）。
 
 用户思想统一阅读入口：[用户思想汇总](docs/user-vision.md)（2026-11-25，保留原稿及测试后方向演变，最新明确意见优先）。本次原稿两份SHA与已读快照一致；新增汇总采用联合取舍、用户选择、追加/单文件提取并列及中文支持要求，早期位宽、搜索、外置Seed和加密设想保留其候选/修正边界。仅整理文档，没有新增实验或独立审计DEV-023结果。
 
@@ -22,13 +22,66 @@
   - **印度正式计时**：mf2 快 1.43–1.47 倍，mf1 慢 6%，体积都是 −0.50%。
   - **mf1 与 mf2 为何不同**：两种匹配查找的候选列表规则不同（短哈希候选的距离限制和延伸方式、树匹配的取舍）。第一处差别在 400 MiB 处的 x86 机器码里。"长串重复字节触发"的猜测经测试不成立。多线程的线程之间按块交接，输出只由数据决定。
   - **TSan**：只报出一处数据竞争，`LzFindMt.c:176` 的 `stopWriting` 标志，只影响停止流程、不影响输出。但它属于未定义行为，采用前必须改成原子变量。
-  - 待做：用完整归档比较（含分块模式与 SeedArc 分帧的对比）。引入 SDK 属 B 级，加进配方或严格版种子属 C 级，需 ADR 由用户定。
+  - **收尾**（用户 2026-11-29"开始LZMA SDK的收尾吧"）：
+    - `stopWriting` 已改成原子访问（补丁脚本与 diff 在记录的 `sdk-patch/`，只动 `LzFindMt.c`）。TSan 6 次 0 报告（补丁前每次都报）；真实数据上 mf1 / mf2 / 分块三种字节与补丁前相同。
+    - **UBSan 又查出 3 个位置**：`CpuArch.h` 的读写宏做不对齐的指针强转（报在 `LzFindMt.c:402`、`LzmaEnc.c:3077`），`LzFindOpt.c:338` 对负数左移。
+      - 第二个补丁：读写宏改用 `memcpy`，左移改为乘 2；GCC / Clang 下加 `-fno-strict-aliasing`。
+      - 修复后 UBSan 0 个位置，字节不变，x86 机器码与修复前逐条相同。`-fno-strict-aliasing` 改变了 5 个文件的机器码，对速度的影响未测。
+      - CMake 要求两个补丁都打上，没打齐会拒绝配置（已实测）。
+    - **验证**：
+      - WSL ASan+UBSan（SDK 的 C 源码也加检查）完整 CTest 52/52 通过。
+      - MSVC Release 构建 0 warning；只打补丁 1 时完整 CTest 51/51 通过，打上补丁 2 后重跑 `research.lzma_sdk` 也通过。MSVC 的原子分支和 `memcpy` 分支都编译过了。
+    - 研究工具接上 SDK：`core/codec/lzma_sdk.{hpp,cpp}`，只在 CMake 给出 `SEEDARC_LZMA_SDK_DIR`（必须是打过补丁的 SDK）时构建；`append4_study --lzma2-encoder liblzma|sdk-mf1|sdk-mf2[-block<N>MiB-x<T>]` 只换配方代 LZMA2 帧的编码器，配方、Seed、解码不变。新 CTest `research.lzma_sdk` 和 `research.lzma_sdk_absent` 在 WSL GCC Release 下通过。
+    - 完整归档的比较是 DEV-057（见下一条）。
+- DEV-057 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：印度用速度矩阵的真实配方，同一任务内依次用 liblzma、SDK mf2、SDK 块模式写完整归档（[记录](research/experiments/20261129-lzma-sdk-matrix-main-001/record.md)）。
+  - 任务 `20261129T110130Z-396a0a17`：11:02–13:23 UTC，exit 0，构建 0 warning，CTest 52/52，交叉检查一致。bundle `6f20c367…` 核验后已清理现场。
+  - 体积：SDK mf2 每格都更小，append-r1-dev 小 0.18–0.25%，"全部"小 0.35–0.50%。
+  - 速度：1–2 个 worker 的格子快 1.40–1.61×；3–4 个 worker 的只快 1.09–1.45×，因为 4 vCPU 上 mf2 超订，`--jobs auto` 还不知道 mf2 会多用 CPU。
+  - 峰值：大多数格子低 3.6–10.4%。
+  - 块模式（128 MiB ×2）与 SeedArc 自己的 128 MiB 分帧相比各有胜负，峰值更高，因此不进配方。
+  - 字节：WSL 与印度 6/6 相同，liblzma 的格子与 DEV-053 14/14 相同；全部 `verify` 通过，90 次提取全部正确。
+  - 这次的 SDK 只打了补丁 1，没加 `-fno-strict-aliasing`；字节不受影响。
+  - [ADR-0012](docs/decisions/0012-lzma-sdk-encoder.md) **已接受**（用户 2026-11-29 "Accept B"）。
+- DEV-058 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：实现 ADR-0012（用户 "Implement now"）。**未提交。**
+  - **配方字段**：Seed 的 bit 20–21 是 `encoder` 码，0 表示 liblzma（已有的 Seed 全是 0），1 表示 SDK 26.06 mf2 单流，2–3 保留；保留位改为 bit 22–31。显式表示用第二个字的 bit 21–22。
+    - 文本形式在级别和字典之后加 `-sdk`，例如 `solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup`。
+    - Zstd 配方带编码器码、预设 0（HC3）带 SDK、以及编码器码 2 / 3，都会被拒绝。
+    - 已有 Seed 的含义不变，容器修订不变，解码不变。`describe` 会写明编码器是声明值；`memory-estimate` 和 `--jobs auto` 用 SDK 的估计。
+  - **SDK 源码**：收进 `third_party/lzma-sdk/`，共 11 个 `.c`、14 个头文件和许可文本。只有 CpuArch.h、LzFindMt.c、LzFindOpt.c 三个文件与上游不同，两份补丁和全部 SHA 记在 [UPSTREAM.md](third_party/lzma-sdk/UPSTREAM.md)。`.gitattributes` 设了 `-text`，保留上游原样的 CRLF 字节。
+  - **删掉的**：`SEEDARC_LZMA_SDK_DIR` 和研究旋钮 `--lzma2-encoder`。旋钮会写出"配方说 liblzma、帧却是 SDK"的包，与严格版的原则冲突。
+    - `speed_matrix.py --lzma2-encoder sdk` 改为给配方加 `-sdk`。
+    - `lzma_sdk_matrix_task.py` 作为 DEV-057 的历史记录保留原样，开头注明了这一点。
+  - **测试**：
+    - `research.lzma_sdk` 改为按配方字段测：字典透传；Seed、文本、显式三种形式一致；与 worker 数无关；`recipe-append` 保留编码器；`describe` 和 `memory-estimate` 写出编码器；拒绝 10 种拼写和 4 种 Seed；预设 0e 可用。
+    - `research.solid_recipe` 的保留位用例移到 bit 22 / 23，另加两条 Zstd 带编码器码的拒绝用例。
+  - **验证**：
+    - MSVC 2026 Release 全新构建：0 warning，完整 CTest 51/51。
+    - WSL GCC Release：0 warning，52/52。
+    - WSL clang ASan+UBSan（SDK 的 C 源码也加检查）：0 warning，52/52。
+    - fuzz 没有重跑，只跑了 replay 测试。印度和 us2 没有跑。CLion 没有检查。
+  - **为了不留本机路径**：DEV-054 `sdk-patch/` 里的 3 个脚本改为从自身位置推出仓库目录；两份日志和一个哈希文件里的家目录 / 仓库路径换成 `~` / `<repo>`；两份 diff 的文件头改成 `a/C/…`、`b/C/…`。
+  - **还没做**：
+    - `--jobs auto` 把 mf2 多用的 CPU 算进去；
+    - 在印度上测 `-fno-strict-aliasing` 对速度的影响；
+    - 向上游报告两个 SDK 问题；
+    - 现有配方的默认编码器要不要改为 SDK（ADR-0012 未决项）。
 - DEV-055 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：Zstd 长窗口加多线程 spike（[记录](research/experiments/20261129-zstd-long-mt-main-001/record.md)），用户问"非得 LZMA 不可吗"后选的不引入新依赖的路线。用同一份 491 MB 单帧近似，在 WSL 上测。
   - Zstd 最好的一格（22 级、2^29 窗口）也比 liblzma 9e 大 10.9%，**补不了中间档**（7z 多线程 +2.04% / 85 s）。
   - 定位是快档加快解码：zstd 19 多线程 16 worker 为 +15.5% / 30 s，解码 0.27 s（LZMA 系 2.3 s，快 8–9 倍）。
   - jobSize 64 MiB 时，1 / 4 / 16 个 worker 字节相同；jobSize、窗口、多线程 API 与单线程 API 之别会改变字节。
   - 新发现：同一输入上，LZMA SDK 分块 ×3（+0.81% / 82 s）与 7z 多线程同速，体积小 1.2 个百分点。中间档的候选仍是 SDK。
   - 未在印度正式计时。
+- 2026-11-29 用户决定：KindProbe 主线冻结在 `v0.2.1`（"它已经基本完成它的使命了"），另建分支专为 SeedArc"大胆地改动"。
+  - 已在用户本地仓库从 `v0.2.1`（`9c2d858`）建分支 `seedarc`：未切换、未推送，主线工作树未动。
+  - 用户打算让另一个 Agent 独立完成 KindProbe 的改造（"独立于我们这个项目"）。[kindprobe-requirements-r0](research/ideas/kindprobe-requirements-r0.md) 已改写成自成一体的严格任务书，内容包括：
+    - 背景与 DEV-056 的数据；
+    - 硬性规则：Git、安全、确定性、依赖与许可、诚实报告；
+    - 裁剪范围及其不退化验收；
+    - 要报告的事实：载荷压缩状态、ZIP 条目统计、PE 附加数据、CFB/MSI 的 CAB；
+    - 接口契约：头 / 尾各 64 KiB 的输入模型；RFC 8785 规范化的 `rules.json`，`ruleset_id` 为其 SHA-256；封闭的结构检查集合及逐字节算法文档；最多 2 次 ×4 KiB 的额外读取；`vectors.jsonl` 测试向量及覆盖要求；独立求值器核对；
+    - `seedarc-rN` 附注标签与 CHANGELOG；
+    - 必须先问用户的情况。
+  - 存还是压的决定仍留在 SeedArc。
 - DEV-056 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：[记录](research/experiments/20261129-store-class-main-001/record.md)。
   - 数据：用户的 `Downloads`，19 198 个文件、102 GiB，0 个出错。其中 57% 的字节不值得压（LZMA-6 省不到 2%）。
   - 规则："只看 KindProbe 格式名单"以 83 MiB 的损失跳过 49 GiB，省下约 2 万 CPU 秒；"按类别"太粗（`.rlib` 被误存）。
