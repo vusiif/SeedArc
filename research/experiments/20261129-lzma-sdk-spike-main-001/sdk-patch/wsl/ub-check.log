@@ -1,0 +1,19 @@
+~/lzma-sdk-seedarc2/C/CpuArch.h: patched
+~/lzma-sdk-seedarc2/C/LzFindOpt.c: patched
+acef459ce27fe4e48281e9dcaf25f7f0278043af47470be2b9fb6d0b47df4ae8  ~/lzma-sdk-seedarc2/C/CpuArch.h
+acf32a378336203c91dc2553a0cd25a2fb010c1c32f14b48b19c23f6f7e8e28a  ~/lzma-sdk-seedarc2/C/LzFindOpt.c
+mf1: exit 0 {"mode":"sdk l9 fb273 mc512 dict 8388608 mf1 block 0 x1","input_bytes":16777216,"input_sha256":"7b1e9b0a775f27e38d945966b9b40160c6c93bf925dcba018b76ba
+mf2: exit 0 {"mode":"sdk l9 fb273 mc512 dict 8388608 mf2 block 0 x1","input_bytes":16777216,"input_sha256":"7b1e9b0a775f27e38d945966b9b40160c6c93bf925dcba018b76ba
+block3: exit 0 {"mode":"sdk l9 fb273 mc512 dict 8388608 mf2 block 4194304 x3","input_bytes":16777216,"input_sha256":"7b1e9b0a775f27e38d945966b9b40160c6c93bf925dcba01
+hc4: exit 0 {"mode":"sdk l1 fb273 mc0 dict 8388608 mf1 block 0 x1","input_bytes":16777216,"input_sha256":"7b1e9b0a775f27e38d945966b9b40160c6c93bf925dcba018b76bab1
+distinct sites:
+0 ~/dev054-ub/p1/warnings.txt
+0 ~/dev054-ub/p2/warnings.txt
+0 total
+p1 mf2 round 1: 192.83 s a473664c True
+p2 mf2 round 1: 202.02 s a473664c True
+p1 mf2 round 2: 170.09 s a473664c True
+p2 mf2 round 2: 212.46 s a473664c True
+p2 mf1: ba8b9d79 True 393119
+p2 b256x3: 12509312 True 135211
+done

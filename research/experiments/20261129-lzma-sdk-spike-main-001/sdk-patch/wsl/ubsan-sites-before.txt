@@ -1,0 +1,3 @@
+      2 LzFindMt.c:402:3: runtime error: load of misaligned address 
+      2 LzFindOpt.c:338:84: runtime error: left shift of negative value 
+      4 LzmaEnc.c:3077:5: runtime error: store to misaligned address 

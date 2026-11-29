@@ -1,0 +1,15 @@
+~/lzma-sdk-seedarc/C/LzFindMt.c: patched
+liblzma prefix: ~/SeedArc-append/build/ap-gcc-linux-release/vcpkg_installed/x64-linux
+~/dev054-atomic/rel/warnings.txt:0
+~/dev054-atomic/tsan/warnings.txt:0
+tsan mf2 run 1: exit 0 output f21aaddb
+tsan mf2 run 2: exit 0 output f21aaddb
+tsan mf2 run 3: exit 0 output f21aaddb
+tsan block3 run 1: exit 0 output 2667831f
+tsan block3 run 2: exit 0 output 2667831f
+tsan block3 run 3: exit 0 output 2667831f
+race reports: 0
+real mf2: {"mode":"sdk l9 fb273 mc512 dict 268435456 mf2 block 0 x1","input_bytes":491439783,"input_sha256":"1d6acc90869e02d1da91544202a280be70487590f4cbcf3407b7d896d94742b7","output_bytes":63826141,"output_sha256":"a473664cb0e99399e0094643c5ade9eb538455ed4866a1c7754e352ced89a4da","encode_ms":206099,"decode_ms":2902,"liblzma_round_trip":true}
+real b256x3: {"mode":"sdk l9 fb273 mc512 dict 268435456 mf2 block 268435456 x3","input_bytes":491439783,"input_sha256":"1d6acc90869e02d1da91544202a280be70487590f4cbcf3407b7d896d94742b7","output_bytes":64668585,"output_sha256":"12509312f2c5dd1a4ab7f3518abcd689b051fe48af0d79ad0da4b9d5fc543acc","encode_ms":121075,"decode_ms":4820,"liblzma_round_trip":true}
+real mf1: {"mode":"sdk l9 fb273 mc512 dict 268435456 mf1 block 0 x1","input_bytes":491439783,"input_sha256":"1d6acc90869e02d1da91544202a280be70487590f4cbcf3407b7d896d94742b7","output_bytes":63823008,"output_sha256":"ba8b9d79352e949c90ba29f9389881f32ad50b282e760450be96f79e149bd964","encode_ms":323338,"decode_ms":2848,"liblzma_round_trip":true}
+done

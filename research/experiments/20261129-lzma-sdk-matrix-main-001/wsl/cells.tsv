@@ -1,0 +1,6 @@
+append-r1-dev	sdk-mf2	solid/lzma2-9e/g1-r0/frame-64MiB/dedup	35404327	5e325c4502f316e24d32d2a3fd6fdaff993dafd0922d16070778712dbd97bbc4	40.96 s 1838976 KiB
+append-r1-dev	sdk-mf2	solid/lzma2-9e-dict256MiB/g1-r0/frame-whole/dedup	35304851	2edc54e6a6cd6a9f7d720498e6172bcfc68ec76a19d715c7322b3906413be20e	92.01 s 2385648 KiB
+append-r1-dev	sdk-mf2-block128MiB-x2	solid/lzma2-9e-dict128MiB/g1-r0/frame-whole/dedup	35433137	a6436f388ca478ab50373039d607c13bfae8365df4dd1820627b16b28fd6061e	46.76 s 2426044 KiB
+all	sdk-mf2	solid/lzma2-9e/g1-r0/frame-64MiB/dedup	75011567	658c957c1a1e2474af3aa6605e29f58506d047b6b0138662d00a2ebb2ff5a44d	36.12 s 4445420 KiB
+all	sdk-mf2	solid/lzma2-9e-dict256MiB/g1-r0/frame-whole/dedup	64058342	ada7febf818c463a7c584cea2dc81c4a5083f914b2f03588098e30bd527974fb	153.84 s 3350972 KiB
+all	sdk-mf2-block128MiB-x2	solid/lzma2-9e-dict128MiB/g1-r0/frame-whole/dedup	69024221	bb178dea79d91d4655a563c3e2139c385fc75bcce0d32ec1aec7795b22272870	71.61 s 3398872 KiB

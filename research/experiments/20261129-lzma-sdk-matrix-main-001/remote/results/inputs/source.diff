@@ -1,0 +1,924 @@
+diff --git a/core/CMakeLists.txt b/core/CMakeLists.txt
+index b8f2a38..0f990c5 100644
+--- a/core/CMakeLists.txt
++++ b/core/CMakeLists.txt
+@@ -41,4 +41,37 @@ if((BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS) OR SEEDARC_BUILD_RESEARCH_TOOLS
+     target_include_directories(seedarc_codec_dictionary PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
+         "${CMAKE_CURRENT_SOURCE_DIR}/include")
+     seedarc_target_defaults(seedarc_codec_dictionary)
++
++    # DEV-054 wrap-up: research-only LZMA2 encoder from the LZMA SDK (append4_study
++    # --lzma2-encoder), not adopted. Built only when SEEDARC_LZMA_SDK_DIR names an LZMA SDK 26.06
++    # tree outside the repository that carries the SeedArc stopWriting patch
++    # (research/experiments/20261129-lzma-sdk-spike-main-001/sdk-patch).
++    set(SEEDARC_LZMA_SDK_DIR "" CACHE PATH "LZMA SDK 26.06 tree with the SeedArc patch (research only)")
++    if(SEEDARC_LZMA_SDK_DIR)
++        set(sdk_c "${SEEDARC_LZMA_SDK_DIR}/C")
++        if(NOT EXISTS "${sdk_c}/LzFindMt.c" OR NOT EXISTS "${sdk_c}/Lzma2Enc.h")
++            message(FATAL_ERROR "SEEDARC_LZMA_SDK_DIR: no LZMA SDK C sources in ${sdk_c}")
++        endif()
++        file(READ "${sdk_c}/LzFindMt.c" sdk_mt)
++        string(FIND "${sdk_mt}" "SeedArc local change: atomic stopWriting" sdk_patched)
++        if(sdk_patched EQUAL -1)
++            message(FATAL_ERROR "SEEDARC_LZMA_SDK_DIR: LzFindMt.c lacks the SeedArc stopWriting patch")
++        endif()
++        enable_language(C)
++        find_package(Threads REQUIRED)
++        set(sdk_sources Alloc CpuArch LzFind LzFindMt LzFindOpt LzmaEnc Lzma2Enc MtCoder MtDec 7zStream Threads)
++        list(TRANSFORM sdk_sources PREPEND "${sdk_c}/")
++        list(TRANSFORM sdk_sources APPEND ".c")
++        add_library(seedarc_lzma_sdk_c STATIC ${sdk_sources})
++        target_include_directories(seedarc_lzma_sdk_c SYSTEM PUBLIC "${sdk_c}")
++        if(NOT WIN32)
++            target_compile_definitions(seedarc_lzma_sdk_c PRIVATE _REENTRANT _FILE_OFFSET_BITS=64 _LARGEFILE_SOURCE)
++        endif()
++        target_link_libraries(seedarc_lzma_sdk_c PUBLIC Threads::Threads)
++        add_library(seedarc_codec_lzma_sdk STATIC codec/lzma_sdk.cpp)
++        target_link_libraries(seedarc_codec_lzma_sdk PUBLIC seedarc_codec_dictionary
++            PRIVATE seedarc_lzma_sdk_c liblzma::liblzma)
++        target_compile_definitions(seedarc_codec_lzma_sdk INTERFACE SEEDARC_HAVE_LZMA_SDK=1)
++        seedarc_target_defaults(seedarc_codec_lzma_sdk)
++    endif()
+ endif()
+diff --git a/core/codec/lzma_sdk.cpp b/core/codec/lzma_sdk.cpp
+new file mode 100644
+index 0000000..9ca4b73
+--- /dev/null
++++ b/core/codec/lzma_sdk.cpp
+@@ -0,0 +1,190 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#include "codec/lzma_sdk.hpp"
++
++#include "codec/dictionary.hpp"
++
++#include <lzma.h>
++
++extern "C" {
++#include "Alloc.h"
++#include "Lzma2Enc.h"
++}
++
++#include <algorithm>
++#include <array>
++#include <charconv>
++#include <limits>
++#include <memory>
++
++namespace seedarc::experimental::codec::research {
++namespace {
++constexpr std::uint32_t max_block_threads = 16;
++constexpr std::uint32_t max_block_mib = 1024;
++
++struct EncoderDeleter {
++    void operator()(CLzma2Enc *p) const noexcept { Lzma2Enc_Destroy(p); }
++};
++
++// liblzma's settings for the preset, with the dictionary rule of compress_solid_codec.
++std::expected<lzma_options_lzma, Error> preset_options(std::uint32_t level, bool extreme,
++                                                       std::uint32_t dict_size, std::uint64_t size) {
++    if (!valid_solid_codec(solid_lzma2, level) || !valid_solid_dictionary(solid_lzma2, dict_size) ||
++        size == 0 || size > max_solid_bytes) {
++        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid LZMA SDK level, dictionary or input"});
++    }
++    lzma_options_lzma options{};
++    if (lzma_lzma_preset(&options, level | (extreme ? LZMA_PRESET_EXTREME : 0U)) != 0) {
++        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid LZMA2 preset"});
++    }
++    if (dict_size != 0) {
++        options.dict_size = dict_size;
++    }
++    const auto cap = static_cast<std::uint32_t>(
++        std::clamp<std::uint64_t>(size, LZMA_DICT_SIZE_MIN, max_solid_bytes));
++    options.dict_size = (std::min)(options.dict_size, cap);
++    if (options.mf != LZMA_MF_HC4 && options.mf != LZMA_MF_BT2 && options.mf != LZMA_MF_BT3 &&
++        options.mf != LZMA_MF_BT4) {
++        return std::unexpected(Error{ErrorCode::unsupported_feature,
++                                     "the LZMA SDK has no equivalent of this preset's match finder"});
++    }
++    return options;
++}
++
++bool is_binary_tree(lzma_match_finder mf) noexcept {
++    return mf == LZMA_MF_BT2 || mf == LZMA_MF_BT3 || mf == LZMA_MF_BT4;
++}
++
++// One number in decimal without sign, leading zeros or trailing text.
++std::optional<std::uint32_t> decimal(std::string_view s) {
++    std::uint32_t v = 0;
++    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
++    if (ec != std::errc{} || end != s.data() + s.size() || s.empty() || (s.size() > 1 && s[0] == '0')) {
++        return std::nullopt;
++    }
++    return v;
++}
++} // namespace
++
++bool valid_lzma_sdk_settings(const LzmaSdkSettings &s) noexcept {
++    return (s.mf_threads == 1 || s.mf_threads == 2) && s.block_mib <= max_block_mib &&
++           s.block_threads >= 1 && s.block_threads <= max_block_threads &&
++           (s.block_mib != 0 || s.block_threads == 1);
++}
++
++std::string lzma_sdk_settings_text(const LzmaSdkSettings &s) {
++    auto text = "sdk-mf" + std::to_string(s.mf_threads);
++    if (s.block_mib != 0) {
++        text += "-block" + std::to_string(s.block_mib) + "MiB-x" + std::to_string(s.block_threads);
++    }
++    return text;
++}
++
++std::optional<LzmaSdkSettings> parse_lzma_sdk_settings(std::string_view text) {
++    LzmaSdkSettings s;
++    if (!text.starts_with("sdk-mf") || text.size() < 7) {
++        return std::nullopt;
++    }
++    const auto mf = decimal(text.substr(6, 1));
++    if (!mf) {
++        return std::nullopt;
++    }
++    s.mf_threads = *mf;
++    auto rest = text.substr(7);
++    if (!rest.empty()) {
++        constexpr std::string_view block = "-block", unit = "MiB-x";
++        const auto at = rest.find(unit);
++        if (!rest.starts_with(block) || at == std::string_view::npos) {
++            return std::nullopt;
++        }
++        const auto mib = decimal(rest.substr(block.size(), at - block.size()));
++        const auto threads = decimal(rest.substr(at + unit.size()));
++        if (!mib || !threads || *mib == 0) {
++            return std::nullopt;
++        }
++        s.block_mib = *mib;
++        s.block_threads = *threads;
++    }
++    return valid_lzma_sdk_settings(s) && lzma_sdk_settings_text(s) == text ? std::optional{s} : std::nullopt;
++}
++
++std::expected<std::vector<std::byte>, Error>
++compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size,
++                   std::span<const std::byte> input, const LzmaSdkSettings &settings) {
++    if (!valid_lzma_sdk_settings(settings)) {
++        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid LZMA SDK settings"});
++    }
++    const auto options = preset_options(level, extreme, dict_size, input.size());
++    if (!options) {
++        return std::unexpected(options.error());
++    }
++    const bool bt = is_binary_tree(options->mf);
++    CLzma2EncProps props;
++    Lzma2EncProps_Init(&props);
++    props.lzmaProps.level = static_cast<int>(level);
++    props.lzmaProps.dictSize = options->dict_size;
++    props.lzmaProps.lc = static_cast<int>(options->lc);
++    props.lzmaProps.lp = static_cast<int>(options->lp);
++    props.lzmaProps.pb = static_cast<int>(options->pb);
++    props.lzmaProps.algo = options->mode == LZMA_MODE_FAST ? 0 : 1;
++    props.lzmaProps.fb = static_cast<int>(options->nice_len);
++    props.lzmaProps.btMode = bt ? 1 : 0;
++    props.lzmaProps.numHashBytes = static_cast<int>(options->mf & 0x0F);
++    // liblzma's depth 0 means automatic: 16 + nice / 2 for binary trees, 4 + nice / 4 for hash chains.
++    props.lzmaProps.mc = options->depth != 0 ? options->depth
++                                             : (bt ? 16 + options->nice_len / 2 : 4 + options->nice_len / 4);
++    props.lzmaProps.numThreads = static_cast<int>(settings.mf_threads);
++    props.lzmaProps.reduceSize = input.size();
++    props.blockSize = settings.block_mib == 0 ? LZMA2_ENC_PROPS_BLOCK_SIZE_SOLID
++                                              : std::uint64_t{settings.block_mib} << 20;
++    props.numBlockThreads_Max = static_cast<int>(settings.block_threads);
++    props.numBlockThreads_Reduced = static_cast<int>(settings.block_threads);
++    props.numTotalThreads = static_cast<int>(settings.mf_threads * settings.block_threads);
++
++    const std::unique_ptr<CLzma2Enc, EncoderDeleter> encoder{Lzma2Enc_Create(&g_Alloc, &g_BigAlloc)};
++    if (!encoder) {
++        return std::unexpected(Error{ErrorCode::resource_limit, "LZMA SDK encoder out of memory"});
++    }
++    if (Lzma2Enc_SetProps(encoder.get(), &props) != SZ_OK) {
++        return std::unexpected(Error{ErrorCode::invalid_argument, "LZMA SDK rejected the settings"});
++    }
++    Lzma2Enc_SetDataSize(encoder.get(), input.size());
++    // LZMA2 stores incompressible chunks raw; liblzma's block bound plus 1 MiB covers its framing.
++    std::vector<std::byte> out(lzma_block_buffer_bound(input.size()) + (std::size_t{1} << 20));
++    std::size_t written = out.size();
++    const auto result = Lzma2Enc_Encode2(encoder.get(), nullptr, reinterpret_cast<Byte *>(out.data()), &written,
++                                         nullptr, reinterpret_cast<const Byte *>(input.data()), input.size(),
++                                         nullptr);
++    if (result == SZ_ERROR_MEM) {
++        return std::unexpected(Error{ErrorCode::resource_limit, "LZMA SDK encoder out of memory"});
++    }
++    if (result != SZ_OK || written > out.size()) {
++        return std::unexpected(Error{ErrorCode::io_error, "LZMA SDK compression failed: code " + std::to_string(result)});
++    }
++    out.resize(written);
++    return out;
++}
++
++std::expected<std::uint64_t, Error>
++lzma2_sdk_encoder_memory(std::uint32_t level, bool extreme, std::uint32_t dict_size, std::uint64_t input_size,
++                         const LzmaSdkSettings &settings) {
++    if (!valid_lzma_sdk_settings(settings)) {
++        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid LZMA SDK settings"});
++    }
++    auto options = preset_options(level, extreme, dict_size, input_size);
++    if (!options) {
++        return std::unexpected(options.error());
++    }
++    if (settings.block_mib != 0) {
++        options->dict_size = (std::min)(options->dict_size, settings.block_mib << 20);
++    }
++    const std::array<lzma_filter, 2> filters{{{LZMA_FILTER_LZMA2, &*options}, {LZMA_VLI_UNKNOWN, nullptr}}};
++    const auto state = lzma_raw_encoder_memusage(filters.data());
++    if (state == UINT64_MAX || state > std::numeric_limits<std::uint64_t>::max() / settings.block_threads) {
++        return std::unexpected(Error{ErrorCode::io_error, "LZMA2 memory estimate failed"});
++    }
++    // Block mode: each block thread also holds an output buffer of about one block.
++    const auto block_out = settings.block_mib == 0 ? 0 : (std::uint64_t{settings.block_mib} << 20) * settings.block_threads;
++    return state * settings.block_threads + block_out +
++           lzma_block_buffer_bound(static_cast<std::size_t>(input_size)) + (std::uint64_t{1} << 20);
++}
++} // namespace seedarc::experimental::codec::research
+diff --git a/core/codec/lzma_sdk.hpp b/core/codec/lzma_sdk.hpp
+new file mode 100644
+index 0000000..64ce228
+--- /dev/null
++++ b/core/codec/lzma_sdk.hpp
+@@ -0,0 +1,51 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++#pragma once
++
++// Research-only LZMA2 encoder from the LZMA SDK (7-Zip, public domain), DEV-054 wrap-up. Built
++// only when CMake is given SEEDARC_LZMA_SDK_DIR (an LZMA SDK 26.06 tree with the SeedArc
++// stopWriting patch, outside the repository); no production target links it. It writes a raw
++// LZMA2 stream, the same frame form as compress_solid_codec, so decompress_solid_codec (liblzma)
++// reads it unchanged. The bytes differ from liblzma's, so an archive written with it is not
++// reproducible from its recipe alone: callers must report which encoder they used.
++
++#include "seedarc/error.hpp"
++
++#include <cstddef>
++#include <cstdint>
++#include <expected>
++#include <optional>
++#include <span>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace seedarc::experimental::codec::research {
++// mf_threads: 1 = match finder in the encoding thread, 2 = in its own thread (different bytes,
++// each deterministic, DEV-054). block_mib: 0 = one LZMA2 stream; otherwise LZMA2 restarts every
++// block_mib MiB and block_threads (1-16) blocks are encoded at once; the bytes do not depend on
++// block_threads (DEV-054), only on block_mib.
++struct LzmaSdkSettings {
++    std::uint32_t mf_threads = 2;
++    std::uint32_t block_mib = 0;
++    std::uint32_t block_threads = 1;
++    bool operator==(const LzmaSdkSettings &) const = default;
++};
++[[nodiscard]] bool valid_lzma_sdk_settings(const LzmaSdkSettings &settings) noexcept;
++// "sdk-mf1", "sdk-mf2", "sdk-mf2-block256MiB-x3", ... and back; only canonical spellings parse.
++[[nodiscard]] std::string lzma_sdk_settings_text(const LzmaSdkSettings &settings);
++[[nodiscard]] std::optional<LzmaSdkSettings> parse_lzma_sdk_settings(std::string_view text);
++
++// The search settings are liblzma's for `level` / `extreme` (lzma_lzma_preset: mode, match
++// finder, nice length, depth, lc / lp / pb), mapped one to one; `dict_size` as for
++// compress_solid_codec (0 = the preset's, then capped at the input size). Preset 0 uses liblzma's
++// HC3 match finder, which the SDK lacks, and is rejected.
++[[nodiscard]] std::expected<std::vector<std::byte>, Error>
++compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size,
++                   std::span<const std::byte> input, const LzmaSdkSettings &settings);
++// Budget estimate for --jobs auto: liblzma's encoder-state estimate for the same settings (above
++// the SDK's measured peak, DEV-054: 3.20 GiB against liblzma's 3.57 GiB) once per block thread,
++// with the dictionary capped at the block, plus the output buffer. Not a hard limit.
++[[nodiscard]] std::expected<std::uint64_t, Error>
++lzma2_sdk_encoder_memory(std::uint32_t level, bool extreme, std::uint32_t dict_size,
++                         std::uint64_t input_size, const LzmaSdkSettings &settings);
++} // namespace seedarc::experimental::codec::research
+diff --git a/research/experiments/20261129-lzma-sdk-spike-main-001/sdk-patch/apply_stopwriting_atomic.py b/research/experiments/20261129-lzma-sdk-spike-main-001/sdk-patch/apply_stopwriting_atomic.py
+new file mode 100644
+index 0000000..16bd6f7
+--- /dev/null
++++ b/research/experiments/20261129-lzma-sdk-spike-main-001/sdk-patch/apply_stopwriting_atomic.py
+@@ -0,0 +1,68 @@
++#!/usr/bin/env python3
++"""SeedArc local change to LZMA SDK 26.06 C/LzFindMt.c (DEV-054, TSan finding).
++
++MtSync_StopWriting writes CMtSync.stopWriting while the hash / BT worker thread may read it after
++Wait(freeSemaphore). When the semaphore count was already above zero, that wait does not order
++the two accesses, so they race on a plain int: undefined behaviour in C11, even though the value
++only decides whether one extra block is computed and then discarded. This makes every access to
++the flag atomic. Relaxed order suffices: the semaphores and the wasStopped event already order
++everything else, and the flag only has to be read without a race.
++
++Usage: apply_stopwriting_atomic.py SDK_DIR   (edits SDK_DIR/C/LzFindMt.c in place; idempotent
++check: refuses a file that is already patched or does not match 26.06).
++"""
++import sys
++from pathlib import Path
++
++MARK = 'SeedArc local change: atomic stopWriting'
++MACROS = '''
++/* SeedArc local change: atomic stopWriting (DEV-054). The flag is written by MtSync_StopWriting
++   and read by the worker thread; relaxed atomics remove the data race, the semaphores and the
++   wasStopped event still provide all ordering. */
++#if defined(_MSC_VER) && !defined(__clang__)
++#include <intrin.h>
++#define MTSYNC_STOP_LOAD(p) ((BoolInt)_InterlockedOr((volatile long *)(void *)&(p)->stopWriting, 0))
++#define MTSYNC_STOP_STORE(p, v) ((void)_InterlockedExchange((volatile long *)(void *)&(p)->stopWriting, (long)(v)))
++#else
++#define MTSYNC_STOP_LOAD(p) ((BoolInt)__atomic_load_n(&(p)->stopWriting, __ATOMIC_RELAXED))
++#define MTSYNC_STOP_STORE(p, v) __atomic_store_n(&(p)->stopWriting, (BoolInt)(v), __ATOMIC_RELAXED)
++#endif
++'''
++# (old, new, expected count) in LzFindMt.c of 26.06.
++EDITS = [
++    ('    p->stopWriting = False;\n', '    MTSYNC_STOP_STORE(p, False);\n', 1),
++    ('  p->stopWriting = True;\n', '  MTSYNC_STOP_STORE(p, True);\n', 1),
++    ('        if (p->stopWriting)\n', '        if (MTSYNC_STOP_LOAD(p))\n', 1),
++    ('      if (p->stopWriting)\n', '      if (MTSYNC_STOP_LOAD(p))\n', 1),
++]
++ANCHOR = '#include "LzHash.h"\n'
++
++
++def main() -> int:
++    path = Path(sys.argv[1]) / 'C' / 'LzFindMt.c'
++    text = path.read_bytes().decode('ascii')
++    if MARK in text:
++        print(f'{path}: already patched', file=sys.stderr)
++        return 1
++    newline = '\r\n' if '\r\n' in text else '\n'
++    text = text.replace('\r\n', '\n')
++    if text.count(ANCHOR) != 1:
++        print(f'{path}: include anchor not found once; not LZMA SDK 26.06?', file=sys.stderr)
++        return 1
++    for old, new, count in EDITS:
++        if text.count(old) != count:
++            print(f'{path}: expected {count} x {old.strip()!r}, found {text.count(old)}', file=sys.stderr)
++            return 1
++        text = text.replace(old, new)
++    text = text.replace(ANCHOR, ANCHOR + MACROS, 1)
++    # Comments still mention "(p->stopWriting)"; code accesses are assignments or if-tests.
++    if 'p->stopWriting =' in text or 'if (p->stopWriting)' in text:
++        print(f'{path}: an unpatched stopWriting access remains', file=sys.stderr)
++        return 1
++    path.write_bytes(text.replace('\n', newline).encode('ascii'))
++    print(f'{path}: patched')
++    return 0
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+diff --git a/research/scripts/lzma_sdk_matrix_task.py b/research/scripts/lzma_sdk_matrix_task.py
+new file mode 100644
+index 0000000..da7ae63
+--- /dev/null
++++ b/research/scripts/lzma_sdk_matrix_task.py
+@@ -0,0 +1,211 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++"""DEV-057 India task: LZMA SDK encoder against liblzma on whole SeedArc archives (DEV-054 wrap-up).
++
++DEV-054 compared the two encoders on one 491 MB frame stand-in. Here the real recipes of the speed
++matrix (speed_matrix.py, LZMA2 9e with dedup at 32 / 64 / 128 / 256 MiB frames and whole) write
++complete archives with each encoder, on the DEV-040 trees, in the same task:
++
++  liblzma                    the reference, as DEV-053
++  sdk-mf2                    LZMA SDK, match finder in its own thread, every recipe
++  sdk-mf2-block128MiB-x2     LZMA SDK block mode on the whole dict128 recipe only: LZMA2 restarts
++                             every 128 MiB inside one frame, two blocks at once (does block mode
++                             beat SeedArc's own 128 MiB frames with two workers?)
++
++Order per tree: liblzma, sdk-mf2, block cell (one run per cell, as the speed matrix). Every SDK
++archive is read back by `verify` (liblzma decoder) and three single-file extractions.
++
++1. Fixed-toolchain Release build from source.zip (base commit plus the uncommitted change, see
++   source-manifest.json) with SEEDARC_LZMA_SDK_DIR: the LZMA SDK 26.06 C sources (sdk-c.tgz, the
++   DEV-054 upload) patched by sdk-patch/apply_stopwriting_atomic.py from the source tree. Full
++   CTest (includes research.lzma_sdk) and the writer cross-check against the MSVC hashes (the
++   default writer is unchanged).
++2. zstd 1.5.7 from the fixed vcpkg sources, for unpacking the data only.
++3. Data: the DEV-040 copy on the server (read only, SHA-checked file by file); nothing uploaded.
++
++Inputs in TASK_WORK: source.zip, sdk-c.tgz, cross-reference.json, bounded_expand_dev.py,
++external_baseline.py, speed_matrix.py.
++"""
++import json
++import os
++from pathlib import Path, PurePosixPath
++import platform
++import shutil
++import subprocess
++import sys
++import time
++import zipfile
++
++from bounded_expand_dev import remove_owned, sha, write_json
++
++if sys.argv[1:]:
++    raise SystemExit('usage: lzma_sdk_matrix_task.py')
++work = Path(os.environ['TASK_WORK']).resolve()
++results = Path(os.environ['TASK_RESULTS']).resolve()
++started = time.monotonic()
++prior = Path('/home/sc/long-tasks/20261123T123105Z-d5596074/work')
++data_dir = Path('/home/sc/seedarc-data/dev040')
++VCPKG_STATUS_SHA = 'c894d1796de7f727ca1a2fc680a9f5324a067da90a6a4b68f8c6233687914bec'
++DATA_SHA = '145b30a683de5e478de3a34a63541d2e1a84e3f869bd8779eb2bc9bcbb86e10e'
++MANIFEST_SHA = 'a9dbb0a580a75410baf4c171bd5011cf4465274b190faeacc0810205844e8f80'
++SDK_TGZ_SHA = '6df8a2f9c9410f35e58044aa1100c145e29f4478ebb48c92a57646b08bbb5b8c'  # DEV-054's sdk-c.tgz
++BLOCK_RECIPE = 'solid/lzma2-9e-dict128MiB/g1-r0/frame-whole/dedup'
++ENCODERS = [('liblzma', []), ('sdk-mf2', []), ('sdk-mf2-block128MiB-x2', [BLOCK_RECIPE])]
++
++env = os.environ.copy()
++env.update(PATH=str(prior / 'toolchain/usr/bin') + ':' + env['PATH'],
++           LD_LIBRARY_PATH=str(prior / 'toolchain/usr/lib/x86_64-linux-gnu'), LC_ALL='C.UTF-8')
++os.environ.update(LD_LIBRARY_PATH=env['LD_LIBRARY_PATH'], LC_ALL=env['LC_ALL'], PATH=env['PATH'])
++progress = dict(phase='start')
++
++
++def note(**kw):
++    progress.update(kw, elapsed_s=round(time.monotonic() - started, 1))
++    write_json(results / 'progress.json', progress)
++
++
++def run(argv, label, timeout=3600, cwd=None):
++    print(json.dumps(dict(step=label, argv=list(map(str, argv)))), flush=True)
++    with (results / (label + '.log')).open('w') as stream:
++        proc = subprocess.run(list(map(str, argv)), env=env, stdout=stream, stderr=subprocess.STDOUT,
++                              timeout=timeout, cwd=cwd)
++    if proc.returncode:
++        raise RuntimeError(label + ' failed; preserve evidence')
++
++
++def safe_extract_zip(archive, target):
++    with zipfile.ZipFile(archive) as z:
++        for entry in z.infolist():
++            p = PurePosixPath(entry.filename)
++            if p.is_absolute() or '..' in p.parts or '\\' in entry.filename:
++                raise ValueError('unsafe source entry')
++            z.extract(entry, target)
++
++
++inputs = results / 'inputs'
++inputs.mkdir()
++for p in work.iterdir():
++    if p.is_file() and p.name != 'sdk-c.tgz':
++        shutil.copyfile(p, inputs / p.name)
++if sha(prior / 'build/vcpkg_installed/vcpkg/status') != VCPKG_STATUS_SHA:
++    raise ValueError('fixed dependency status changed')
++if sha(data_dir / 'dev-trees.tar.zst') != DATA_SHA or sha(data_dir / 'dev-trees.tar.manifest.tsv') != MANIFEST_SHA:
++    raise ValueError('uploaded data changed')
++source = work / 'source'
++source.mkdir()
++safe_extract_zip(work / 'source.zip', source)
++
++# 1. LZMA SDK (patched) and SeedArc.
++note(phase='build seedarc')
++if sha(work / 'sdk-c.tgz') != SDK_TGZ_SHA:
++    raise ValueError('sdk-c.tgz is not the DEV-054 SDK upload')
++sdk = work / 'sdk'
++sdk.mkdir()
++listing = subprocess.run(['tar', '-tzf', str(work / 'sdk-c.tgz')], capture_output=True, text=True, check=True).stdout
++for name in listing.splitlines():
++    p = PurePosixPath(name)
++    if p.is_absolute() or '..' in p.parts or p.parts[0] != 'C':
++        raise ValueError('unsafe SDK entry: ' + name)
++run(['tar', '-xzf', work / 'sdk-c.tgz', '-C', sdk, '--no-same-owner', '--no-same-permissions'], 'sdk-unpack')
++run(['chmod', '-R', 'u+w', sdk], 'sdk-writable')
++run([sys.executable, '-I', source / 'research/experiments/20261129-lzma-sdk-spike-main-001/sdk-patch/'
++     'apply_stopwriting_atomic.py', sdk], 'sdk-patch')
++gxx = prior / 'toolchain/usr/bin/g++-14'
++gcc = next((p for p in [prior / 'toolchain/usr/bin/gcc-14', prior / 'toolchain/usr/bin/x86_64-linux-gnu-gcc-14']
++            if p.exists()), None)
++if gcc is None:
++    raise FileNotFoundError('no gcc-14 in the fixed toolchain')
++bin_dir = work / 'bin'
++tool = bin_dir / 'seedarc_append4_study'
++release = work / 'release'
++run(['cmake', '-S', source, '-B', release, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
++     '-DCMAKE_CXX_COMPILER=' + str(gxx), '-DCMAKE_C_COMPILER=' + str(gcc),
++     '-DCMAKE_PREFIX_PATH=' + str(prior / 'build/vcpkg_installed/x64-linux'),
++     '-DSEEDARC_BUILD_RESEARCH_TOOLS=ON', '-DBUILD_TESTING=ON', '-DSEEDARC_LZMA_SDK_DIR=' + str(sdk)],
++    'release-configure')
++run(['cmake', '--build', release, '--parallel', str(os.cpu_count() or 4)], 'release-build')
++build_log = (results / 'release-build.log').read_text(errors='replace')
++if 'warning:' in build_log:
++    raise ValueError('the build has warnings; see release-build.log')
++note(phase='ctest')
++run(['ctest', '--test-dir', release, '--output-on-failure', '--parallel', '1'], 'release-ctest', timeout=3 * 3600)
++if 'research.lzma_sdk ' not in (results / 'release-ctest.log').read_text(errors='replace'):
++    raise ValueError('research.lzma_sdk did not run')
++shutil.copyfile(release / 'CMakeCache.txt', results / 'release-cache.txt')
++bin_dir.mkdir()
++shutil.copy2(release / 'research/tools/seedarc_append4_study', tool)
++run(['cmake', '-DTOOL=' + str(tool), '-DWORK=' + str(work / 'bounded-cross'),
++     '-DREPORT=' + str(results / 'linux-cross-hashes.json'), '-P',
++     source / 'research/tools/check_bounded_solid.cmake'], 'bounded-cross')
++if json.loads((results / 'linux-cross-hashes.json').read_text()) != json.loads((work / 'cross-reference.json').read_text()):
++    raise ValueError('writer output differs from MSVC at the same commit')
++remove_owned(work / 'bounded-cross', work)
++remove_owned(release, work)
++
++# 2. zstd, for unpacking only.
++note(phase='build zstd')
++zsrc = next((prior / 'vcpkg/buildtrees/zstd/src').glob('v1.5.7-*'))
++zbuild = work / 'zstd-build'
++run(['cmake', '-S', zsrc / 'build/cmake', '-B', zbuild, '-G', 'Ninja', '-DCMAKE_C_COMPILER=' + str(gcc),
++     '-DCMAKE_CXX_COMPILER=' + str(gxx), '-DCMAKE_BUILD_TYPE=Release', '-DZSTD_BUILD_PROGRAMS=ON',
++     '-DZSTD_BUILD_SHARED=OFF', '-DZSTD_BUILD_STATIC=ON', '-DZSTD_BUILD_TESTS=OFF', '-DZSTD_PROGRAMS_LINK_SHARED=OFF',
++     '-DZSTD_ZLIB_SUPPORT=OFF', '-DZSTD_LZMA_SUPPORT=OFF', '-DZSTD_LZ4_SUPPORT=OFF'], 'zstd-configure')
++run(['cmake', '--build', zbuild, '--target', 'zstd', '--parallel', str(os.cpu_count() or 4)], 'zstd-build')
++zstd = bin_dir / 'zstd'
++shutil.copy2(next(p for p in zbuild.rglob('zstd') if p.is_file() and os.access(p, os.X_OK)), zstd)
++remove_owned(zbuild, work)
++write_json(results / 'environment.json', dict(platform=platform.platform(), python=sys.version,
++    cpu_count=os.cpu_count(), affinity=sorted(os.sched_getaffinity(0)),
++    cpu_info=Path('/proc/cpuinfo').read_text(), memory_info=Path('/proc/meminfo').read_text(),
++    tool_sha256=sha(tool), zstd_sha256=sha(zstd), zstd_source=zsrc.name,
++    source_zip_sha256=sha(work / 'source.zip'), sdk_tgz_sha256=sha(work / 'sdk-c.tgz'),
++    patched_lzfindmt_sha256=sha(sdk / 'C/LzFindMt.c')))
++
++# 3. Data and measurement.
++manifest = {}
++for line in (data_dir / 'dev-trees.tar.manifest.tsv').read_text(encoding='utf-8').splitlines():
++    name, size, digest = line.split('\t')
++    manifest[name] = (int(size), digest)
++
++
++def unpack(prefix):
++    target = work / 'data'
++    target.mkdir(exist_ok=True)
++    with subprocess.Popen([str(zstd), '-dc', '--long=27', str(data_dir / 'dev-trees.tar.zst')],
++                          stdout=subprocess.PIPE) as dec:
++        proc = subprocess.run(['tar', '-x', '-C', str(target), '--no-same-owner', '--', prefix],
++                              stdin=dec.stdout, env=env)
++        dec.stdout.close()
++    if proc.returncode or dec.returncode:
++        raise RuntimeError('unpack failed for ' + prefix)
++    want = {k: v for k, v in manifest.items() if k.startswith(prefix + '/')}
++    got = [p for p in (target / prefix).rglob('*') if p.is_file()]
++    if len(got) != len(want):
++        raise ValueError(f'{prefix}: {len(got)} files, manifest {len(want)}')
++    for p in got:
++        rel = p.relative_to(target).as_posix()
++        if p.is_symlink() or rel not in want or p.stat().st_size != want[rel][0] or sha(p) != want[rel][1]:
++            raise ValueError('unpacked file differs: ' + rel)
++    return target / prefix
++
++
++def measure(trees, round_name):
++    for encoder, recipes in ENCODERS:
++        label = f'{round_name}-{encoder}'
++        note(phase='measure ' + label)
++        run([sys.executable, '-I', work / 'speed_matrix.py', '--tool', tool, '--work', work / ('sw-' + label),
++             '--out', results / 'speed', '--pin-cpu', '0', '--seedarc-only', '--lzma2-encoder', encoder,
++             *[x for r in recipes for x in ('--recipe', r)], *[f'{n}={p}' for n, p in trees]],
++            'speed-' + label, timeout=6 * 3600)
++        remove_owned(work / ('sw-' + label), work)
++
++
++note(phase='unpack append-r1-dev')
++dev = unpack('append-r1-dev')
++measure([('append-r1-dev', dev)], 'append-r1-dev')
++remove_owned(dev, work / 'data')
++note(phase='unpack dup-local-dev-r1')
++dup = unpack('dup-local-dev-r1')
++measure([('all', dup)], 'dup-local')
++remove_owned(dup, work / 'data')
++write_json(results / 'task-complete.json', dict(elapsed_s=round(time.monotonic() - started, 1)))
++note(phase='complete')
+diff --git a/research/scripts/speed_matrix.py b/research/scripts/speed_matrix.py
+index b73450b..958d151 100644
+--- a/research/scripts/speed_matrix.py
++++ b/research/scripts/speed_matrix.py
+@@ -28,6 +28,11 @@ Rules (fixed before any run):
+     get the same decode / extraction probes; multi-thread external cells record size and time.
+   * Size: whole archive file bytes. The smallest cell is the reference for "size cost"; speed
+     is compared by pack wall clock.
++  * DEV-057 (--lzma2-encoder ENC, --recipe R ...): the SeedArc cells write their LZMA2 frames with
++    that encoder (append4_study's research knob; same recipe and decoder) and the cell name gets
++    " @ENC"; --recipe limits the cells to the named recipes. Whole cells stay pinned to one CPU
++    only when the encoder is single-threaded (liblzma, sdk-mf1); --sevenzip / --xz are needed only
++    without --seedarc-only.
+ """
+ import argparse
+ import json
+@@ -70,13 +75,26 @@ def mem_total():
+ 
+ def main():
+     a = argparse.ArgumentParser()
+-    for opt in ('--tool', '--work', '--out', '--sevenzip', '--xz'):
++    for opt in ('--tool', '--work', '--out'):
+         a.add_argument(opt, required=True)
++    a.add_argument('--sevenzip')
++    a.add_argument('--xz')
++    a.add_argument('--lzma2-encoder')
++    a.add_argument('--recipe', action='append', default=[])
+     a.add_argument('--pin-cpu', type=int)
+     a.add_argument('--seedarc-only', action='store_true',
+                    help='skip the tar / xz / 7-Zip cells (DEV-047 retest after a SeedArc-only change)')
+     a.add_argument('trees', nargs='+')
+     a = a.parse_args()
++    if not a.seedarc_only and not (a.sevenzip and a.xz):
++        raise SystemExit('--sevenzip and --xz are needed without --seedarc-only')
++    unknown = set(a.recipe) - {r for r, _ in SEEDARC}
++    if unknown:
++        raise SystemExit(f'not a matrix recipe: {sorted(unknown)}')
++    recipes = [(r, framed) for r, framed in SEEDARC if not a.recipe or r in a.recipe]
++    encoder = a.lzma2_encoder
++    single_thread = encoder in (None, 'liblzma', 'sdk-mf1')
++    suffix = f' @{encoder}' if encoder else ''
+     tool = str(Path(a.tool).resolve(strict=True))
+     z7, xz = a.sevenzip, a.xz
+     work, out = Path(a.work), Path(a.out)
+@@ -89,11 +107,14 @@ def main():
+     physical = mem_total()
+     budget75 = physical * 3 // 4
+     versions = dict(seedarc_tool_sha256=eb.sha(tool), mem_total_bytes=physical, budget75_bytes=budget75,
+-                    sevenzip=next(l for l in subprocess.run([z7, 'i'], capture_output=True, text=True).stdout.splitlines()
+-                                  if '7-Zip' in l).strip(),
+-                    xz=subprocess.run([xz, '--version'], capture_output=True, text=True).stdout.strip().replace('\n', '; '),
++                    lzma2_encoder=encoder, recipes=[r for r, _ in recipes],
+                     pin=eb.PIN, python=sys.version.split()[0], cpu_count=os.cpu_count())
+-    (out / 'versions.json').write_text(json.dumps(versions, indent=1) + '\n', encoding='utf-8')
++    if not a.seedarc_only:
++        versions.update(
++            sevenzip=next(l for l in subprocess.run([z7, 'i'], capture_output=True, text=True).stdout.splitlines()
++                          if '7-Zip' in l).strip(),
++            xz=subprocess.run([xz, '--version'], capture_output=True, text=True).stdout.strip().replace('\n', '; '))
++    (out / ('versions' + suffix.replace(' @', '-') + '.json')).write_text(json.dumps(versions, indent=1) + '\n', encoding='utf-8')
+     rows = open(out / 'raw.jsonl', 'a', encoding='utf-8')
+ 
+     def emit(**row):
+@@ -154,22 +175,24 @@ def main():
+ 
+         def pack(recipe, jobs, arc, budget=None, pin=False):
+             pre = ['--jobs', jobs] + (['--memory-budget', str(budget)] if budget else [])
++            pre += ['--lzma2-encoder', encoder] if encoder else []
+             with open(d / 'pack.json', 'wb') as f:
+                 m, err = eb.run([tool, *pre, 'recipe-pack', 'seed', recipe, str(root), str(arc)], stdout=f, pin=pin)
+             info = json.loads((d / 'pack.json').read_text(encoding='utf-8'))
+             auto = None
+             if jobs == 'auto':
+                 auto = json.loads(err.decode().strip().splitlines()[-1])['jobs_auto']
+-            row = dict(tree=name, cell='seedarc ' + recipe, recipe=recipe, jobs=jobs, budget_bytes=budget,
++            row = dict(tree=name, cell='seedarc ' + recipe + suffix, recipe=recipe, lzma2_encoder=encoder,
++                       jobs=jobs, budget_bytes=budget,
+                        archive_bytes=arc.stat().st_size, archive_sha256=eb.sha(arc),
+                        pack_wall_s=round(info['pack_wall_ms'] / 1000, 3), jobs_auto=auto, **m)
+             emit(**row)
+             return row
+ 
+-        for recipe, framed in SEEDARC:
++        for recipe, framed in recipes:
+             arc = d / 'seedarc.sadx'
+-            first = pack(recipe, 'auto' if framed else '1', arc, pin=not framed)
+-            probe('seedarc ' + recipe, arc, 'seedarc')
++            first = pack(recipe, 'auto' if framed else '1', arc, pin=not framed and single_thread)
++            probe('seedarc ' + recipe + suffix, arc, 'seedarc')
+             auto = first['jobs_auto']
+             if auto and auto['limited_by'] in ('memory', 'memory_over_budget'):
+                 # Same formula as the tool, with the resident / reserve the first run reported.
+@@ -181,7 +204,7 @@ def main():
+                     if again['archive_sha256'] != first['archive_sha256']:
+                         raise SystemExit(f'{recipe}: bytes depend on the worker count')
+                 else:
+-                    emit(tree=name, cell='seedarc ' + recipe, op='75% budget skipped',
++                    emit(tree=name, cell='seedarc ' + recipe + suffix, op='75% budget skipped',
+                          reason='admits no more workers', budget_bytes=budget75)
+             arc.unlink()
+ 
+diff --git a/research/tools/CMakeLists.txt b/research/tools/CMakeLists.txt
+index 1c9bb82..6a4e456 100644
+--- a/research/tools/CMakeLists.txt
++++ b/research/tools/CMakeLists.txt
+@@ -57,6 +57,9 @@ add_executable(seedarc_append4_study append4_study.cpp)
+ find_package(Threads REQUIRED) # DEV-035: parallel solid frame encoding (--jobs)
+ target_link_libraries(seedarc_append4_study PRIVATE seedarc_codec_dictionary SeedArc::core Threads::Threads)
+ target_include_directories(seedarc_append4_study PRIVATE "${PROJECT_SOURCE_DIR}/third_party")
++if(TARGET seedarc_codec_lzma_sdk) # DEV-054 wrap-up: --lzma2-encoder (SEEDARC_LZMA_SDK_DIR only)
++    target_link_libraries(seedarc_append4_study PRIVATE seedarc_codec_lzma_sdk)
++endif()
+ if(WIN32)
+     target_link_libraries(seedarc_append4_study PRIVATE psapi shell32)
+ endif()
+@@ -101,6 +104,18 @@ if(BUILD_TESTING)
+         "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/codec-probe-check-$<CONFIG>"
+         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_codec_probe.cmake")
+     set_tests_properties(research.codec_probe PROPERTIES TIMEOUT 600)
++    if(TARGET seedarc_codec_lzma_sdk)
++        add_test(NAME research.lzma_sdk COMMAND "${CMAKE_COMMAND}"
++            "-DTOOL=$<TARGET_FILE:seedarc_append4_study>"
++            "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/lzma-sdk-check-$<CONFIG>"
++            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_lzma_sdk.cmake")
++        set_tests_properties(research.lzma_sdk PROPERTIES TIMEOUT 600)
++    else()
++        # Without the SDK the option is refused, never silently ignored.
++        add_test(NAME research.lzma_sdk_absent COMMAND seedarc_append4_study --lzma2-encoder sdk-mf2
++            recipe-pack seed solid/lzma2-6/g1-r0/frame-whole . unused.sadx)
++        set_tests_properties(research.lzma_sdk_absent PROPERTIES PASS_REGULAR_EXPRESSION "has no LZMA SDK")
++    endif()
+ endif()
+ 
+ # DEV-032: fuzz target for the research container reader. Ordinary builds replay the committed
+diff --git a/research/tools/append4_study.cpp b/research/tools/append4_study.cpp
+index 93c1600..6898b50 100644
+--- a/research/tools/append4_study.cpp
++++ b/research/tools/append4_study.cpp
+@@ -30,6 +30,9 @@
+ #include "seedarc/safe_output.hpp"
+ #include "solid_plan.hpp"
+ #include "splitmix64/splitmix64.hpp"
++#ifdef SEEDARC_HAVE_LZMA_SDK
++#include "codec/lzma_sdk.hpp"
++#endif
+ 
+ #ifdef _WIN32
+ #include <shellapi.h>
+@@ -62,6 +65,9 @@ constexpr std::string_view usage =
+     "  append4_study [--jobs ...] --stream-window jobs|all|N COMMAND ...   (DEV-052 research knob:\n"
+     "      frames in flight in a parallel streamed recipe-pack, default two per worker within the\n"
+     "      --jobs auto budget, `jobs` = one per worker; same bytes; reports the window wait)\n"
++    "  append4_study [--jobs ...] --lzma2-encoder liblzma|sdk-mf1|sdk-mf2[-block<N>MiB-x<T>] COMMAND ...\n"
++    "      (DEV-054 research knob, builds with SEEDARC_LZMA_SDK_DIR only: LZMA SDK encoder for the\n"
++    "      LZMA2 frames of recipe generations; same recipe and decoder, other bytes; reported on stderr)\n"
+     "  append4_study [--jobs ...] --trailer raw|zstd COMMAND ...   (ADR-0010: trailer form of a new\n"
+     "      revision-5 archive, default zstd; append keeps the archive's form)\n"
+     "  append4_study trailer-recode ARCHIVE OUT raw|zstd   (one-generation archive, same records)\n"
+@@ -1605,6 +1611,12 @@ struct StreamWindow {
+     bool per_worker = false;
+ };
+ std::optional<StreamWindow> stream_window_override;
++#ifdef SEEDARC_HAVE_LZMA_SDK
++// DEV-054 research knob (`--lzma2-encoder`): LZMA2 frames of recipe generations come from the
++// LZMA SDK encoder with these settings instead of liblzma. The recipe, its Seed and the decoder
++// stay the same; the frame bytes do not, so the archive is not reproducible from the recipe alone.
++std::optional<research::LzmaSdkSettings> lzma2_sdk_override;
++#endif
+ struct JobChoice {
+     std::size_t jobs = 1;
+     std::string_view limited_by;
+@@ -1741,6 +1753,14 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
+                 joined.push_back(std::byte{0}); // retain a frame for all-empty files
+             }
+             // Recipe generations use their own codec and level; revision 2 keeps Zstd 9.
++#ifdef SEEDARC_HAVE_LZMA_SDK
++            if (p.gen.recipe && p.gen.recipe->codec == research::solid_lzma2 && lzma2_sdk_override) {
++                encoded[f] = research::compress_lzma2_sdk(p.gen.recipe->level, p.gen.recipe->extreme,
++                                                          recipe_dict_size(*p.gen.recipe), joined,
++                                                          *lzma2_sdk_override);
++                return;
++            }
++#endif
+             encoded[f] = p.gen.recipe ? research::compress_solid_codec(p.gen.recipe->codec,
+                                                                        p.gen.recipe->level, joined,
+                                                                        p.gen.recipe->extreme,
+@@ -1765,9 +1785,16 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
+         }
+         const auto codec = p.gen.recipe ? p.gen.recipe->codec : research::solid_zstd;
+         const auto codec_level = p.gen.recipe ? p.gen.recipe->level : level;
+-        const auto encoder = research::solid_encoder_memory(codec, codec_level, largest,
+-                                                            p.gen.recipe && p.gen.recipe->extreme,
+-                                                            p.gen.recipe ? recipe_dict_size(*p.gen.recipe) : 0);
++        auto encoder = research::solid_encoder_memory(codec, codec_level, largest,
++                                                      p.gen.recipe && p.gen.recipe->extreme,
++                                                      p.gen.recipe ? recipe_dict_size(*p.gen.recipe) : 0);
++#ifdef SEEDARC_HAVE_LZMA_SDK
++        if (codec == research::solid_lzma2 && lzma2_sdk_override) {
++            encoder = research::lzma2_sdk_encoder_memory(codec_level, p.gen.recipe->extreme,
++                                                         recipe_dict_size(*p.gen.recipe), largest,
++                                                         *lzma2_sdk_override);
++        }
++#endif
+         const auto physical = physical_memory_bytes();
+         const auto resident = resident_bytes();
+         if (!encoder || (!memory_budget_override && !physical) || !resident) {
+@@ -4271,6 +4298,22 @@ int main(int argc, char *argv[]) {
+         }
+         a.erase(a.begin() + 1, a.begin() + 3);
+     }
++    if (a.size() >= 3 && a[1] == "--lzma2-encoder") {
++#ifdef SEEDARC_HAVE_LZMA_SDK
++        if (a[2] != "liblzma") {
++            lzma2_sdk_override = research::parse_lzma_sdk_settings(a[2]);
++            if (!lzma2_sdk_override) {
++                std::cerr << usage;
++                return 2;
++            }
++        }
++        std::cerr << "{\"lzma2_encoder\":" << json_string(a[2]) << "}\n";
++#else
++        std::cerr << "--lzma2-encoder: this build has no LZMA SDK (configure with SEEDARC_LZMA_SDK_DIR)\n";
++        return 2;
++#endif
++        a.erase(a.begin() + 1, a.begin() + 3);
++    }
+     // ADR-0010: the trailer form of a newly written revision-5 archive (default zstd).
+     if (a.size() >= 3 && a[1] == "--trailer") {
+         if (a[2] != "raw" && a[2] != "zstd") {
+diff --git a/research/tools/check_lzma_sdk.cmake b/research/tools/check_lzma_sdk.cmake
+new file mode 100644
+index 0000000..973d8c6
+--- /dev/null
++++ b/research/tools/check_lzma_sdk.cmake
+@@ -0,0 +1,103 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# DEV-054 wrap-up: append4_study --lzma2-encoder (builds with SEEDARC_LZMA_SDK_DIR only). SDK frames
++# decode with the unchanged liblzma reader, the dictionary setting reaches the SDK, the bytes do
++# not depend on block threads or frame workers, other codecs are untouched, bad spellings and the
++# preset without an SDK match finder are refused without output.
++cmake_minimum_required(VERSION 3.28)
++file(MAKE_DIRECTORY "${WORK}")
++string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
++set(root "${WORK}/run-${token}")
++if(EXISTS "${root}")
++    message(FATAL_ERROR "Refuse fixture reuse")
++endif()
++find_package(Python3 REQUIRED COMPONENTS Interpreter)
++file(MAKE_DIRECTORY "${root}")
++foreach(kind big far)
++    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/recipe_fixture.py" ${kind}
++        "${root}/${kind}" RESULT_VARIABLE code)
++    if(NOT code EQUAL 0)
++        message(FATAL_ERROR "fixture ${kind} failed")
++    endif()
++endforeach()
++function(run expected)
++    execute_process(COMMAND "${TOOL}" ${ARGN} RESULT_VARIABLE code OUTPUT_VARIABLE text ERROR_VARIABLE err)
++    if(err MATCHES "ERROR: AddressSanitizer|runtime error:|LeakSanitizer|ThreadSanitizer" OR NOT code EQUAL expected)
++        message(FATAL_ERROR "${ARGN}: exit ${code}, expected ${expected}\n${text}\n${err}")
++    endif()
++endfunction()
++function(pack name tree recipe)
++    run(0 ${ARGN} recipe-pack seed "${recipe}" "${tree}" "${root}/${name}.sadx")
++    run(0 verify "${root}/${name}.sadx" "${tree}")
++endfunction()
++function(same left right)
++    file(SHA256 "${root}/${left}.sadx" l)
++    file(SHA256 "${root}/${right}.sadx" r)
++    if(NOT l STREQUAL r)
++        message(FATAL_ERROR "${left} and ${right} differ")
++    endif()
++endfunction()
++function(differ left right)
++    file(SHA256 "${root}/${left}.sadx" l)
++    file(SHA256 "${root}/${right}.sadx" r)
++    if(l STREQUAL r)
++        message(FATAL_ERROR "${left} and ${right} are identical")
++    endif()
++endfunction()
++
++set(far "${root}/far")
++set(big "${root}/big")
++# Preset 1 (hash chain, 1 MiB dictionary) cannot see r2's repeat of r0 4 MiB back; with
++# dict128MiB it can, so the archive size shows whether the dictionary setting reached the SDK.
++set(far_recipe "solid/lzma2-1-dict128MiB/g1-r0/frame-whole")
++# 1. Round trips with the unchanged liblzma reader; dictionary passed through.
++pack(small_dict "${far}" "solid/lzma2-1/g1-r0/frame-whole" --jobs 1 --lzma2-encoder sdk-mf2)
++file(SIZE "${root}/small_dict.sadx" size)
++if(size LESS 6000000)
++    message(FATAL_ERROR "preset 1 without dict: ${size} bytes, expected no 4 MiB back match")
++endif()
++pack(lib "${far}" "${far_recipe}" --jobs 1)
++pack(lib_named "${far}" "${far_recipe}" --jobs 1 --lzma2-encoder liblzma)
++same(lib lib_named)
++pack(mf1 "${far}" "${far_recipe}" --jobs 1 --lzma2-encoder sdk-mf1)
++pack(mf2 "${far}" "${far_recipe}" --jobs 1 --lzma2-encoder sdk-mf2)
++differ(lib mf2)
++foreach(name lib mf1 mf2)
++    file(SIZE "${root}/${name}.sadx" size)
++    # 6 MiB of input of which 2 MiB repeat: finding the repeat keeps the archive near 4 MiB.
++    if(size GREATER 4500000)
++        message(FATAL_ERROR "${name}: ${size} bytes, the 4 MiB back repeat was not found")
++    endif()
++endforeach()
++# 2. Block mode: the bytes depend on the block size only.
++pack(b1 "${far}" "${far_recipe}" --jobs 1 --lzma2-encoder sdk-mf2-block1MiB-x1)
++pack(b3 "${far}" "${far_recipe}" --jobs 1 --lzma2-encoder sdk-mf2-block1MiB-x3)
++pack(b2m1 "${far}" "${far_recipe}" --jobs 1 --lzma2-encoder sdk-mf1-block1MiB-x2)
++same(b1 b3)
++same(b1 b2m1)
++differ(b1 mf2)
++# 3. Frames: the worker count does not change the bytes; --jobs auto sizes with the SDK estimate.
++set(framed "solid/lzma2-6/g1-r0/frame-16MiB")
++pack(j1 "${big}" "${framed}" --jobs 1 --lzma2-encoder sdk-mf2)
++pack(j2 "${big}" "${framed}" --jobs 2 --lzma2-encoder sdk-mf2)
++pack(ja "${big}" "${framed}" --jobs auto --lzma2-encoder sdk-mf2-block4MiB-x2)
++same(j1 j2)
++# 4. Zstd recipes ignore the option.
++pack(z_plain "${big}" "solid/zstd-3/g1-r0/frame-16MiB" --jobs 1)
++pack(z_sdk "${big}" "solid/zstd-3/g1-r0/frame-16MiB" --jobs 1 --lzma2-encoder sdk-mf2)
++same(z_plain z_sdk)
++# 5. Refusals publish nothing.
++foreach(bad sdk sdk-mf0 sdk-mf3 sdk-mf2- sdk-mf2x sdk-mf2-block0MiB-x1 sdk-mf2-block01MiB-x1
++        sdk-mf2-block1MiB-x0 sdk-mf2-block1MiB-x17 sdk-mf2-block1MiB-x01 sdk-mf1-block2048MiB-x1
++        sdk-mf2-block1MiB SDK-mf2 "")
++    run(2 --lzma2-encoder "${bad}" recipe-pack seed "${far_recipe}" "${far}" "${root}/bad.sadx")
++    if(EXISTS "${root}/bad.sadx")
++        message(FATAL_ERROR "--lzma2-encoder '${bad}' published an archive")
++    endif()
++endforeach()
++# Preset 0 uses liblzma's HC3 match finder, which the SDK lacks.
++execute_process(COMMAND "${TOOL}" --jobs 1 --lzma2-encoder sdk-mf2 recipe-pack seed
++    "solid/lzma2-0/g1-r0/frame-whole" "${far}" "${root}/hc3.sadx" RESULT_VARIABLE code ERROR_VARIABLE err)
++if(code EQUAL 0 OR EXISTS "${root}/hc3.sadx" OR NOT err MATCHES "match finder")
++    message(FATAL_ERROR "preset 0 with the SDK: exit ${code}\n${err}")
++endif()
++file(REMOVE_RECURSE "${root}")

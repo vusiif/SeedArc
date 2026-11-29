@@ -154,3 +154,66 @@ us2 和 hk1 上没有 SeedArc 的数据集，上传数据需要用户另行同�
   2. 用真实配方的完整归档来比较，而不是单帧近似；同时测一测分块模式与 SeedArc 自己的分帧哪个更好。
   3. 引入 SDK 属于 B 级（新依赖）。把它加进配方，或者让严格版种子锁定编码器、mf 模式和分块，属于 C 级（扩大配方允许集），需要另写 ADR，由用户决定。
 - 每种模式在重测中跑了 2–4 次，体积数字是确定的，计时数字只看量级。
+
+## 收尾（用户 2026-11-29："开始LZMA SDK的收尾吧"）
+
+### 1. `stopWriting` 改成原子访问
+
+- 补丁脚本是 [sdk-patch/apply_stopwriting_atomic.py](sdk-patch/apply_stopwriting_atomic.py)，生成的 diff 见 [sdk-patch/stopwriting-atomic.diff](sdk-patch/stopwriting-atomic.diff)。
+  - 改动只在 `LzFindMt.c` 一个文件里：标志的 2 处写、2 处读改用宏。
+  - GCC / Clang 用 `__atomic_load_n` / `__atomic_store_n`（relaxed）。顺序本来就由信号量和 `wasStopped` 事件保证，这里只需要消除竞争。
+  - MSVC 用 `_InterlockedOr` / `_InterlockedExchange`。这一支**没有编译过**。
+  - 脚本只接受未改过的 26.06：锚点或待改语句的个数不对，就拒绝，不会半途改坏。
+  - 打过补丁的 `LzFindMt.c` 的 SHA256 是 `951b82b6…`，原文件是 `3dcf0383…`。
+- 验证（WSL，[sdk-patch/atomic_check.sh](sdk-patch/atomic_check.sh)，日志见 [sdk-patch/wsl/atomic-check.log](sdk-patch/wsl/atomic-check.log)）：
+  - 编译：clang 的 TSan 构建和 gcc 的 `-O2 -Wall -Wextra` 构建，SDK 源码都是 0 warning。
+  - TSan：与补丁前相同的输入（16 MiB 带长串的合成数据），mf2 和分块 ×3 各跑 3 次，**0 条报告**。补丁前每次都报 `LzFindMt.c:176`。
+  - 字节：在真实的 491 MB 输入上与补丁前逐字节相同，mf2 `a473664c…`，mf1 `ba8b9d79…`，256 MiB 分块 ×3 `12509312…`。
+  - 这一轮的计时不能用，因为同时在编译研究工具。
+
+### 1b. UBSan 查出的未定义行为（第二个本地补丁）
+
+- **怎么发现的**：在 WSL 用 ASan+UBSan 构建，SDK 的 C 源码也加上检查，跑完整 CTest。只有 `research.lzma_sdk` 失败：`LzmaEnc.c:3077` 往没有对齐的地址写 `UInt32`。
+- **全部位置**：再用"报错后继续运行"的模式，让探针在合成数据上跑 mf1 / mf2 / 分块 ×3，再加一次 level 1 参数（探针固定用 BT4），汇总所有报告（[ubsan-sites.sh](sdk-patch/ubsan-sites.sh)，结果见 [wsl/ubsan-sites-before.txt](sdk-patch/wsl/ubsan-sites-before.txt)），共 3 个位置：
+  - `LzFindMt.c:402`：不对齐的读。来源是 `CpuArch.h` 在 `MY_CPU_LE_UNALIGN`（x86 / arm64）下的 `GetUi16` / `GetUi32`，它们直接做指针强转。
+  - `LzmaEnc.c:3077`：不对齐的写，来源同上（`SetUi32`）。
+  - `LzFindOpt.c:338`：对负的 `ptrdiff_t` 左移（`(diff + …) << 1`）。同样的写法在 `:512` 还有一处。
+  - 源码里另有 3 处 `UInt64` 强转，都在 `#if 0` 里，不编译。
+- **补丁**：[sdk-patch/apply_ub_fixes.py](sdk-patch/apply_ub_fixes.py)，生成的 diff 见 [sdk-patch/ub-fixes.diff](sdk-patch/ub-fixes.diff)：
+  - `CpuArch.h`：`MY_CPU_LE_UNALIGN` 分支下的 `GetUi16/32/64` 和 `SetUi16/32/64` 改为通过 `memcpy` 读写的强制内联函数；
+  - `LzFindOpt.c`：两处 `<< 1` 改成 `* 2`，对所有取值合法的操作数结果都相同；
+  - SeedArc 的 CMake 在 GCC / Clang 下给 SDK 加 `-fno-strict-aliasing`，这样 SDK 其余地方的类型双关也有明确定义。MSVC 本来就不做基于类型的别名分析。
+  - CMake 现在要求两个补丁都打上：用原版 SDK、或只打了补丁 1 的 SDK 去配置，都会报错退出（已实测）。
+- **验证**（[sdk-patch/ub-check.sh](sdk-patch/ub-check.sh)，日志见 [sdk-patch/wsl/ub-check.log](sdk-patch/wsl/ub-check.log)）：
+  - UBSan：与上面相同的 4 种模式，**0 个位置**。
+  - 字节：真实的 491 MB 输入上，mf2 `a473664c…`、mf1 `ba8b9d79…`、分块 ×3 `12509312…`，与补丁前相同。
+  - 机器码：同样加 `-fno-strict-aliasing` 编译，补丁 1 与补丁 1+2 的 11 个 SDK 目标文件反汇编逐条相同。所以补丁 2 不会改变 x86 上的速度。
+  - 那两轮计时（202 / 212 s 对 193 / 170 s）是机器负载的噪声：同一时段 mf1 用了 393 s，平时是 235 s。
+  - `-fno-strict-aliasing` 本身改变了 5 个文件（LzFind、LzFindMt、LzmaEnc、Lzma2Enc、MtDec）的机器码，但不改变字节。它对速度的影响**还没测**：本机噪声太大，要放到印度的下一次任务里测。
+  - 打过补丁的文件 SHA256：`CpuArch.h` 为 `acef459c…`，`LzFindOpt.c` 为 `acf32a37…`。
+- **两个补丁都打上后的构建与测试**：
+  - WSL clang ASan+UBSan（SDK 的 C 源码也加检查）：构建 0 warning，完整 CTest **52/52** 通过。只打补丁 1 时这里有 1 项失败。
+  - MSVC 2026 Release：构建 0 warning。补丁 1 的 MSVC 分支（`_InterlockedOr` / `_InterlockedExchange`）和补丁 2 的 `memcpy` 函数都编译过了。只打补丁 1 时完整 CTest 51/51 通过；打上补丁 2 后又重跑了 `research.lzma_sdk`，也通过。
+  - WSL gcc Release：`research.lzma_sdk` 与 `research.lzma_sdk_absent` 都通过（补丁 1 时测的）。
+- **DEV-057 的说明**：印度任务是在补丁 2 之前启动的，用的是只打了补丁 1 的 SDK，也没有加 `-fno-strict-aliasing`。字节不受影响，因为上面已经证实补丁 2 和这个选项都不改变输出；速度上的差别只可能来自 `-fno-strict-aliasing`。
+
+### 2. 接进研究工具，比较完整归档
+
+- 适配层是 `core/codec/lzma_sdk.{hpp,cpp}`，SDK 的头文件只在 .cpp 里出现。
+  - 只有在 CMake 指定了 `SEEDARC_LZMA_SDK_DIR` 时才构建，指向的必须是打过补丁的 SDK 目录，没打补丁 CMake 直接报错。默认构建里没有它。
+  - 搜索参数逐项取自 liblzma 的 `lzma_lzma_preset`：模式、匹配查找方式、nice、depth（0 按 liblzma 的自动规则换算）、lc / lp / pb；字典规则与 `compress_solid_codec` 相同。
+  - 预设 0 用的是 liblzma 的 HC3，SDK 没有对应的匹配查找方式，直接拒绝。
+- 研究工具新增 `--lzma2-encoder liblzma|sdk-mf1|sdk-mf2[-block<N>MiB-x<T>]`：
+  - 只替换配方代中 LZMA2 帧的编码器；配方、Seed 和解码都不变，Zstd 配方不受影响。
+  - 所用的编码器写在 stderr 上。用 SDK 写出的包，单凭配方不能重现字节。
+  - 没有 SDK 的构建遇到这个选项会报错退出，不会悄悄忽略。
+- CTest：
+  - `research.lzma_sdk`（只在 SDK 构建里有）覆盖：往返；字典确实传到了 SDK（预设 1 不带字典时找不到 4 MiB 外的重复，带 dict128MiB 时能找到）；字节与块线程数、worker 数无关；Zstd 配方不受影响；14 种非法拼写被拒绝且不留下输出；预设 0 被拒绝。
+  - `research.lzma_sdk_absent`（普通构建）：确认选项被拒绝。
+  - WSL 的 gcc Release 下两项都通过。
+- **后来的变化（DEV-058）**：ADR-0012 被接受并实现以后，SDK 收进了 `third_party/lzma-sdk/`。`SEEDARC_LZMA_SDK_DIR`、`--lzma2-encoder` 和 `research.lzma_sdk_absent` 都已删除，改由配方的 `-sdk` 字段选编码器。本节描述的是当时（tree `7632c265`）的状态。
+- 完整归档的比较放在印度，记为 DEV-057：[../20261129-lzma-sdk-matrix-main-001/record.md](../20261129-lzma-sdk-matrix-main-001/record.md)。
+
+### 3. ADR
+
+[ADR-0012](../../../docs/decisions/0012-lzma-sdk-encoder.md) 是提议稿，由用户决定。

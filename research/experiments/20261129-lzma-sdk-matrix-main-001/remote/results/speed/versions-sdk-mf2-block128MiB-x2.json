@@ -1,0 +1,16 @@
+{
+ "seedarc_tool_sha256": "b32c75ff80a053faf50a6c2539cd5cf1468908287ba7cb791c42fcee0a70954f",
+ "mem_total_bytes": 6213005312,
+ "budget75_bytes": 4659753984,
+ "lzma2_encoder": "sdk-mf2-block128MiB-x2",
+ "recipes": [
+  "solid/lzma2-9e-dict128MiB/g1-r0/frame-whole/dedup"
+ ],
+ "pin": [
+  "taskset",
+  "-c",
+  "0"
+ ],
+ "python": "3.12.3",
+ "cpu_count": 4
+}

@@ -1,0 +1,16 @@
+{
+ "base_commit": "8398e12",
+ "tree": "7632c2652cda08bf04c64185a802b23462089515",
+ "files": {
+  "bounded_expand_dev.py": "216582508cca1cc291b8b894802b80729909d824edfeca49ed6ae84082b46a20",
+  "cross-reference.json": "4abb3b2a35b3a8c71014ccfe4e6099fbc46d2f1fd3efe37dba1f6c4246aac10b",
+  "external_baseline.py": "33b60ba975f54733d56048ddb8d8d44297185c0984ae1c9457c79fb8db9bb471",
+  "lzma_sdk_matrix_task.py": "7279d087cb1cb64dc09a7f3a1a450c9c38b157d95bb393ba3bfdce1d5482ddf6",
+  "sdk-c.tgz": "6df8a2f9c9410f35e58044aa1100c145e29f4478ebb48c92a57646b08bbb5b8c",
+  "source.diff": "d84f072b409762934d05052fef5c56cb46cf9e6e38901695aae98cbe6c088da2",
+  "source.zip": "0b86d937c2e1288855cd04df11702815bb9059c4708927e33c995d3c70089e2f",
+  "speed_matrix.py": "8468d53a38b160f5c7db67522158ffcd83cb735d550cd8f5e4c6fd470c06c9c5",
+  "task.sh": "d588ed34fad00c924a22dd2554ab507a722dbfa0e02b63ca1b2f8eb2595fbcd0"
+ },
+ "source_paths": "build inputs only, as DEV-053, plus the sdk-patch script"
+}
