@@ -1,0 +1,8 @@
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+#define MY_VERSION MY_VERSION_NUMBERS
+#define LZMA_VERSION_MAJOR 5
+16
+               total        used        free      shared  buff/cache   available
+Mem:     16388874240  2662375424  4442914816    54726656  9590145024 13726498816
+779a20fcdf9482f58b98c0f91d6cea2b96b013dd2c2d7094023cfb12a083a3b3  ~/dev054-out/build/lzma_sdk_probe

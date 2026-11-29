@@ -1,0 +1,60 @@
+== recheck1-sdk-9e-mf1
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 4:00.31
+	Maximum resident set size (kbytes): 3354516
+== recheck1-sdk-9e-mf2
+	Percent of CPU this job got: 140%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:22.78
+	Maximum resident set size (kbytes): 3354768
+== recheck1-xz-9e
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:45.55
+	Maximum resident set size (kbytes): 3747208
+== recheck2-sdk-9e-mf1
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:58.95
+	Maximum resident set size (kbytes): 3354396
+== recheck2-sdk-9e-mf2
+	Percent of CPU this job got: 139%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:26.56
+	Maximum resident set size (kbytes): 3354896
+== recheck2-xz-9e
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:43.52
+	Maximum resident set size (kbytes): 3747168
+== sdk-9e-b256-x1
+	Percent of CPU this job got: 134%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:44.24
+	Maximum resident set size (kbytes): 3354564
+== sdk-9e-b256-x2
+	Percent of CPU this job got: 231%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:40.72
+	Maximum resident set size (kbytes): 5432536
+== sdk-9e-b256-x3
+	Percent of CPU this job got: 234%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:26.93
+	Maximum resident set size (kbytes): 5432412
+== sdk-9e-mf1
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 4:32.30
+	Maximum resident set size (kbytes): 3354512
+== sdk-9e-mf2-again
+	Percent of CPU this job got: 137%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:40.58
+	Maximum resident set size (kbytes): 3354548
+== sdk-9e-mf2
+	Percent of CPU this job got: 138%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:35.19
+	Maximum resident set size (kbytes): 3354752
+== sdk-mx9-mf1
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 3:37.78
+	Maximum resident set size (kbytes): 3354524
+== sdk-mx9-mf2
+	Percent of CPU this job got: 131%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:19.04
+	Maximum resident set size (kbytes): 3354512
+== xz-9e
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 6:26.14
+	Maximum resident set size (kbytes): 3747092

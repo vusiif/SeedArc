@@ -1,0 +1,26 @@
+{
+  "task_id": "20261129T071030Z-80fc8e59",
+  "phase": "finished",
+  "mode": "exclusive",
+  "unit": {
+    "Result": "success",
+    "ExecMainStatus": "0",
+    "CPUQuotaPerSecUSec": "infinity",
+    "MemoryMax": "infinity",
+    "MemorySwapMax": "infinity",
+    "TasksMax": "7012",
+    "User": "",
+    "NoNewPrivileges": "no",
+    "LoadState": "not-found",
+    "ActiveState": "inactive",
+    "SubState": "dead"
+  },
+  "result": {
+    "started_at": "2026-11-29T07:10:48.891707+00:00",
+    "ended_at": "2026-11-29T07:55:48.670384+00:00",
+    "exit_code": 0,
+    "logs_bytes_seen": 6800,
+    "logs_bytes_retained": 6800,
+    "logs_truncated": false
+  }
+}

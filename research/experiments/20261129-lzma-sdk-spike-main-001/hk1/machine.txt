@@ -1,0 +1,6 @@
+x86_64
+1
+model name	: AMD EPYC 7R13 48-Core Processor
+avx2
+MemTotal:         984536 kB
+Python 3.12.3

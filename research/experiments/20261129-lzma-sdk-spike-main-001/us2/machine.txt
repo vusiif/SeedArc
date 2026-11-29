@@ -1,0 +1,6 @@
+x86_64
+3
+model name	: Intel Xeon E312xx (Sandy Bridge, IBRS update)
+no avx2
+MemTotal:        1996308 kB
+Python 3.12.3

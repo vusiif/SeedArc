@@ -1,0 +1,1 @@
+{"mode":"sdk l9 fb273 mc512 dict 67108864 mf2 block 0 x1","input_bytes":100663296,"input_sha256":"05548cec4d8df2c813e00e48e1a6b8af4a304fdd817dc80191bf222d3c13f193","output_bytes":28636220,"output_sha256":"e51f5c195f1a3fe93c382622eff44685aeb093077ddf412cae407dbd95b7525d","encode_ms":147354,"decode_ms":2129,"liblzma_round_trip":true}

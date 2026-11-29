@@ -1,0 +1,9 @@
+input 96 MiB: 05548cec4d8df2c813e00e48e1a6b8af4a304fdd817dc80191bf222d3c13f193
+case 96:16:1:1 copy 1: 5b64bffe True 152147 (reference 5b64bffe) same
+case 96:16:2:1 copy 1: 5b64bffe True 113042 (reference 5b64bffe) same
+case 96:64:1:1 copy 1: e51f5c19 True 201665 (reference e51f5c19) same
+case 96:64:2:1 copy 1: e51f5c19 True 147354 (reference e51f5c19) same
+case 96:16:2:3 copy 1: 5b64bffe True 144140 (reference 5b64bffe) same
+case 96:16:2:3 copy 2: 5b64bffe True 144123 (reference 5b64bffe) same
+case 96:16:2:3 copy 3: 5b64bffe True 144737 (reference 5b64bffe) same
+different from reference: 0
