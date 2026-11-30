@@ -1,0 +1,43 @@
+{
+ "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+ "python": "3.14.4",
+ "cpu_count": 16,
+ "affinity": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15
+ ],
+ "tool_sha256": "9805d70a4bb3c39ed7541138547ff8470720acf2c71f0de988d36fa0c92dcb6e",
+ "cpu_model": "AMD Ryzen 7 7840H  w/ Radeon 780M Graphics",
+ "mem_total": "MemTotal:       16004760 kB",
+ "jobs": [
+  1,
+  2,
+  3,
+  4,
+  6,
+  8,
+  10,
+  12,
+  14,
+  16
+ ],
+ "rounds": 2,
+ "recipes": [
+  "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup",
+  "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup"
+ ]
+}

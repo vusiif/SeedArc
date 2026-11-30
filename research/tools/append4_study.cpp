@@ -1787,7 +1787,15 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
         const auto used = *resident + reserve;
         const auto available = budget > used ? budget - used : 0;
         const auto per_worker = largest + *encoder;
-        const auto choice = choose_jobs(available, per_worker, std::thread::hardware_concurrency(), plan.size());
+        const std::uint64_t hardware_cores = std::max(1U, std::thread::hardware_concurrency());
+        // An SDK mf2 worker runs its match finder in a second thread and keeps about 1.5 CPUs busy
+        // (DEV-060 / 061). Counting one CPU per worker oversubscribed the machine: on India (4 vCPU)
+        // 3 workers beat 4 by 5-7%, on 16 threads 10-14 workers beat 16 by up to 8% (16 MiB frames)
+        // with ~30% less peak memory. Cap: round(cores / 1.4), at least 1; liblzma keeps all cores.
+        // The worker count never changes the bytes.
+        const bool sdk_encoder = p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk;
+        const auto cores = sdk_encoder ? std::max<std::uint64_t>(1, (hardware_cores * 5 + 3) / 7) : hardware_cores;
+        const auto choice = choose_jobs(available, per_worker, cores, plan.size());
         jobs = choice.jobs;
         if (streamed) {
             // An encoded frame never exceeds its input by more than codec framing; 1/16 + 1 MiB
@@ -1801,7 +1809,8 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
         std::cerr << "{\"jobs_auto\":{\"chosen\":" << choice.jobs << ",\"limited_by\":\"" << choice.limited_by
                   << "\",\"budget_bytes\":" << budget << ",\"resident_bytes\":" << *resident
                   << ",\"reserve_bytes\":" << reserve << ",\"per_worker_bytes\":" << per_worker
-                  << ",\"frames\":" << plan.size();
+                  << ",\"frames\":" << plan.size() << ",\"hardware_cores\":" << hardware_cores
+                  << ",\"cores\":" << cores;
         if (budget_window) {
             std::cerr << ",\"stream_window\":" << *budget_window;
         }

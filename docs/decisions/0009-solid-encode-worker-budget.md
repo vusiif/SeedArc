@@ -65,3 +65,14 @@
   - 显式 `--jobs N`：2 × worker，不超过帧数。
   - `--jobs auto`：worker 数仍按上面的公式选出，不受窗口影响。多出来的在途帧只从剩余预算里出，即 (可用 − worker × 每 worker 估算) / (最大帧 + 最大帧 / 16 + 1 MiB)，最多 worker 个。实际窗口写进 `jobs_auto` 报告的 `stream_window` 字段。这样最坏情况下（每个等待帧都接近原始大小）也不超出预算。
 - 字节不变；研究选项 `--stream-window jobs|all|N` 可以复现旧规则或其他窗口。
+
+## 实现补记：SDK 配方的核数上限（DEV-061，2026-11-29）
+
+- SDK mf2 的 worker 会另开一个匹配查找线程，实测每个 worker 占约 1.5 个 CPU。按一个 worker 一个 CPU 来算会超订。
+  - 印度 4 vCPU（[DEV-060](../../research/experiments/20261129-mf2-workers-main-001/record.md)）：3 个 worker 比 4 个快 5–7%。
+  - 笔记本 WSL 16 线程（[DEV-061](../../research/experiments/20261129-mf2-workers-wsl-main-001/record.md)），16 MiB 帧：10–14 个 worker 比 16 个快到 8%，峰值内存低约 30%。
+  - 32 MiB 帧那一组噪声很大，16 个反而最好，结论只靠 16 MiB 帧和印度的数据。
+- 新规则：编码器字段为 SDK 时，公式里的"核数"取 max(1, round(核数 / 1.4))，用整数算就是 `(核数 × 5 + 3) / 7`。4 核得 3，16 核得 11。liblzma 和 Zstd 仍按全部核数。
+- 用户 2026-11-29 选定这个公式。另一个候选"核数 − 1"在 16 核上得 15，几乎等于不改。
+- `jobs_auto` 报告新增两个字段：`hardware_cores`（硬件线程数）和 `cores`（计入公式的核数）。`limited_by` 的取值不变。
+- 只影响 `--jobs auto` 选出的 worker 数，字节不变。显式 `--jobs N` 不受影响。

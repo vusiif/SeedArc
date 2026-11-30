@@ -82,7 +82,19 @@
     - 每个 worker 约占 1.5 个 CPU。
     - 1 → 2 个 worker 快了 2.0–2.1 倍，超过线性，原因不明。
   - **`-fno-strict-aliasing`**：B / A 墙钟比的几何均值是 0.986（0.913–1.018），在两轮之间 ±10% 的噪声范围内。字节相同，保留这个选项。
-  - **下一步**（B 级，没有实现）：SDK 配方的 `--jobs auto` 上限，候选是 max(1, 核数 − 1) 和 round(核数 ÷ 1.4)。两者在 4 vCPU 上都得 3；要在核数更多的机器上再测才能分出来。
+  - **下一步**（B 级）：SDK 配方的 `--jobs auto` 上限，候选是 max(1, 核数 − 1) 和 round(核数 ÷ 1.4)，两者在 4 vCPU 上都得 3。已由 DEV-061 定下并实现。
+- DEV-061 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：SDK 配方的 `--jobs auto` 核数上限（用户"1，可以在我本机上做"，选定 round(核数÷1.4)；[记录](research/experiments/20261129-mf2-workers-wsl-main-001/record.md)，脚本 [mf2_workers_sweep.py](research/scripts/mf2_workers_sweep.py)，[ADR-0009](docs/decisions/0009-solid-encode-worker-budget.md) 补记）。
+  - **笔记本 WSL 16 线程的扫描**（"全部"树，SDK 9e dedup，jobs 1–16 各两轮）：
+    - 16 MiB 帧（36 帧）：10–14 个 worker 是平台区（19.2–19.9 s），16 个是 21.0 s，慢约 8%，峰值内存多约 30%；
+    - 32 MiB 帧（18 帧）：噪声达 40%，16 个 worker 反而最好，这一组不支持任何一个公式；
+    - 每个配方的字节全部相同，32 MiB 帧的 SHA 与印度的相同。
+  - **实现**：编码器字段为 SDK 时，`--jobs auto` 的核数取 `max(1, (核数×5+3)/7)`，4 核得 3，16 核得 11；liblzma 和 Zstd 不变。`jobs_auto` 报告新增 `hardware_cores` 和 `cores` 两个字段，字节不变。`research.lzma_sdk` 加了对应的检查。
+  - **验证**：
+    - MSVC Release：0 warning，全量 CTest 51/51；
+    - WSL GCC 15 Release：0 warning，52/52；
+    - WSL clang ASan+UBSan：0 warning，52/52，sanitizer 报告为 0。
+    - fuzz 和远端都没有重跑。这次改动只涉及写入一侧选多少个 worker，不碰读取路径。CLion 仍未检查。
+  - **未提交。**
 - DEV-055 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：Zstd 长窗口加多线程 spike（[记录](research/experiments/20261129-zstd-long-mt-main-001/record.md)），用户问"非得 LZMA 不可吗"后选的不引入新依赖的路线。用同一份 491 MB 单帧近似，在 WSL 上测。
   - Zstd 最好的一格（22 级、2^29 窗口）也比 liblzma 9e 大 10.9%，**补不了中间档**（7z 多线程 +2.04% / 85 s）。
   - 定位是快档加快解码：zstd 19 多线程 16 worker 为 +15.5% / 30 s，解码 0.27 s（LZMA 系 2.3 s，快 8–9 倍）。
