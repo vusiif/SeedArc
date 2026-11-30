@@ -199,7 +199,8 @@ def main():
             if auto and auto['limited_by'] in ('memory', 'memory_over_budget'):
                 # Same formula as the tool, with the resident / reserve the first run reported.
                 avail = max(0, budget75 - auto['resident_bytes'] - auto['reserve_bytes'])
-                cap = max(1, min(16, os.cpu_count() or 1, auto['frames']))
+                # DEV-061: the tool counts round(cores / 1.4) for SDK recipes and reports it as `cores`.
+                cap = max(1, min(16, auto.get('cores', os.cpu_count() or 1), auto['frames']))
                 if min(cap, avail // auto['per_worker_bytes']) > auto['chosen']:
                     arc.unlink()
                     again = pack(recipe, 'auto', arc, budget=budget75)

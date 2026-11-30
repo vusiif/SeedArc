@@ -1,0 +1,20 @@
+{
+ "seedarc_tool_sha256": "5d9db0fdab51b41ef7d39f58d0ab16bd8a1e9722b4f9b558c71b1137f93855ea",
+ "mem_total_bytes": 6213005312,
+ "budget75_bytes": 4659753984,
+ "lzma2_encoder": "sdk",
+ "recipes": [
+  "solid/lzma2-9e/g1-r0/frame-32MiB/dedup",
+  "solid/lzma2-9e/g1-r0/frame-64MiB/dedup",
+  "solid/lzma2-9e-dict128MiB/g1-r0/frame-128MiB/dedup",
+  "solid/lzma2-9e-dict128MiB/g1-r0/frame-256MiB/dedup",
+  "solid/lzma2-9e-dict256MiB/g1-r0/frame-256MiB/dedup"
+ ],
+ "pin": [
+  "taskset",
+  "-c",
+  "0"
+ ],
+ "python": "3.12.3",
+ "cpu_count": 4
+}

@@ -1,0 +1,22 @@
+{
+  "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+  "cpu_count": 4,
+  "affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "cpu_model": "AMD EPYC 7K62 48-Core Processor",
+  "mem_total": "MemTotal:        6067388 kB",
+  "tool_sha256": "5d9db0fdab51b41ef7d39f58d0ab16bd8a1e9722b4f9b558c71b1137f93855ea",
+  "zstd_sha256": "f2e53041bebe27ed064a61631271a543e69ff8a6b8a6bded032dbac261438ee8",
+  "xz_sha256": "f87610715c8f9a607c4d0aeb7f4164936e29550aae2fb9ed7a4af5a5364bbde5",
+  "sevenzip_deb": "7zip_23.01+dfsg-11_amd64.deb",
+  "sevenzip_deb_sha256": "0f79450d81e64326a862a8645ae1613890e486115101e51e41ca07d929388d87",
+  "sevenzip_sha256": "b2a12fa672bc38fc33af43a99fa499533253236feb30e4f755a73fb64f01861d",
+  "zstd_source": "v1.5.7-bb6cae2b2e.clean",
+  "xz_source": "v5.8.4-19a8d00df7.clean",
+  "source_zip_sha256": "2ad70f1da28087aa7b56e3bba7a2d1e4b9dc84705b2cef242129a9e21cf2c11b"
+}
