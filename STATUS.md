@@ -1,12 +1,24 @@
 # SeedArc 当前状态与协作交接
 
-更新日期：2026-11-29。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
+更新日期：2026-11-30。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
 
 接续阅读：[HANDOFF.md](HANDOFF.md)（2026-11-29 交接快照，写于 DEV-061 推送之后：最近决定、配方 / 容器位布局、结果、环境、下一步与坑；非独立进度台账，当前状态仍以本文件为准）。
 
 用户思想统一阅读入口：[用户思想汇总](docs/user-vision.md)（2026-11-25，保留原稿及测试后方向演变，最新明确意见优先）。本次原稿两份SHA与已读快照一致；新增汇总采用联合取舍、用户选择、追加/单文件提取并列及中文支持要求，早期位宽、搜索、外置Seed和加密设想保留其候选/修正边界。仅整理文档，没有新增实验或独立审计DEV-023结果。
 
 ## 当前基线
+
+- REF-001 完成（2026-11-30，Agent / Gemini 4 Hydrogen；按 [docs/source-slimming-guide.md](docs/source-slimming-guide.md)）：对 `research/tools/append4_study.cpp` 按既有 `// ----` 节分六步原样搬入匿名命名空间内片段（不改代码、不重排格式、不改 CMake / 测试）：
+  - 步 A：`volumes` → `append4_volumes.hpp`（338 行，搬入 336 行代码；主文件 4537 → 4202 行），`move_check` 336/0/0，MSVC 0 warning、CTest 52/52（425.15 s）；
+  - 步 B：`plan search` → `append4_plan_search.hpp`（552 行，搬入 550 行代码；主文件 4202 → 3653 行），`move_check` 886/0/0，MSVC 0 warning、CTest 52/52（487.08 s）；
+  - 步 C：`encoding and layout` → `append4_encode.hpp`（811 行，搬入 809 行代码；主文件 3653 → 2845 行），`move_check` 1695/0/0，MSVC 0 warning、CTest 52/52（412.05 s）；
+  - 步 D：`header/model/records/scanning/trailer/parse` → `append4_container.hpp`（1090 行，搬入 1088 行代码；主文件 2845 → 1758 行），`move_check` 2813/0/0，MSVC 0 warning、CTest 52/52（402.16 s）；
+  - 步 E：`decoding/recovery` → `append4_decode.hpp`（323 行，搬入 321 行代码；主文件 1758 → 1438 行），`move_check` 3104/0/0，MSVC 0 warning、CTest 52/52（396.68 s）；
+  - 步 F：`commands/selftest` → `append4_commands.hpp`（840 行，搬入 838 行代码；主文件 1438 → 601 行），`move_check` 3996/0/0，MSVC 0 warning、CTest 52/52（406.40 s）。
+  - 每步均核对 `usage` 文本（3933 B）与 `sdk_cross.py` 11 包参考（1010 B，等于 `msvc-reference.json`）逐字节相同。
+  - Linux 复测（WSL `~/SeedArc-append`，按 §4.4 覆盖最终 7 个文件）：GCC 15.2.0 Release 0 warning、CTest 53/53（351.05 s）；Clang 21.1.8 ASan+UBSan 0 warning、0 sanitizer 报告、CTest 53/53（1099.94 s）。
+  - 未做项：§6 可选 `tests/store_archive_tests.cpp` 未拆；CLion IDE 诊断未运行；`docs/users_idea/` 两份原稿 SHA256 复核未变。六步未逐步提交，合为一个提交（`move_check` 证明总差异只是搬移）。
+  - 协调者复核（主Agent/Claude，2026-11-30）：重跑 `move_check` 3996/0/0；片段 `#include` 位置与原节顺序一致；UTF-8 无 BOM；MSVC Release 0 warning、CTest 52/52（417.44 s）；usage 3933 B；`sdk_cross.py` 11 包与 `msvc-reference.json` 逐字节相同。WSL 结果未复核（执行者报告）。小瑕疵：片段第二行注释超 100 列，留待日后格式提交。
 
 - DEV-048 完成（2026-11-28，主Agent/Claude，执行者报告、未经审计）：流式 `recipe-pack`（用户"与此同时可以做流式读入"；[记录](research/experiments/20261128-stream-pack-main-001/record.md)）。新 `stream_pack.hpp`：只列路径 / 大小，CRC 首遍与去重比较按 1 MiB 块读，帧编码时才读成员并核对 CRC（变了就失败），帧按序写 `OUT.partial`，读回逐帧解码与磁盘逐字节比对后才改名；`encode_pending` 固实部分抽成模板 `encode_solid`（内存 / 磁盘共用分帧、去重、并行规则；流式在途帧 ≤ worker 数，auto 预留项取 0，ADR-0009 补记）。只改 recipe-pack，其余命令仍内存路径。顺带修复 `read_tree` 对不存在目录当空树打包的旧问题。归档字节不变（本机 4 配方 × "全部"树新旧同 SHA，CTest 新增流式 = consolidate 内存路径的 4 种情形与拒绝用例）。本机"全部"峰值：32 MiB×4 2.1–2.2 → 1.39 GB（−35%），128 MiB/dict128 2.2 → 1.44 GB，整体 dict256 4.16 → 3.64 GB；印度 50% 预算模拟下 64 MiB 帧 2 → 3 线程。时间不变（交替 3 次在噪声内）。MSVC 50/50、WSL GCC 51/51、ASan+UBSan 全量 51/51，0 警告 0 报告；fuzz 未重跑，CLion 未运行；未提交。
 - DEV-047 完成（2026-11-28，主Agent/Claude，执行者报告、未经审计）：印度复测 DEV-046 的 slice-by-8 CRC（[记录](research/experiments/20261128-speed-retest-main-001/record.md)）。`813679f`，`speed_matrix.py --seedarc-only`，独占任务 `20261128T123228Z-77aaa775` exit0、CTest 51/51、交叉检查一致，fetch `348895aa…` 核验后 clean。36 格字节与 DEV-045 全同；解码"全部"8.0–9.6 → 4.2–5.2 s（xz 3.5、7z 5.2），四棵树快 1.5–2.4×，仍比 xz 慢 1.15–1.5×；打包 ±10% 内，append-r1 dev 反慢 5–23%（未解释，疑 VPS 噪声）。
@@ -335,6 +347,7 @@
 
 | 任务 ID | 任务 | 负责人 | 写入范围 | 状态 | 验收 / 证据 |
 | --- | --- | --- | --- | --- | --- |
+| REF-001 | `append4_study.cpp` 源文件瘦身（[指导](docs/source-slimming-guide.md)） | Agent (Gemini 4 Hydrogen) | `research/tools/append4_study.cpp`、新片段 `research/tools/append4_{volumes,plan_search,encode,container,decode,commands}.hpp`、`STATUS.md` | 完成，协调者复核通过，已提交 | A–F 六步全过：`append4_study.cpp` 4537→601 行；`move_check.py` 3996 行搬移 / 0 未解释新增 / 0 丢失；MSVC Release 6 步均 0 warning、CTest 52/52、usage（3933 B）与 `sdk_cross.py`（1010 B）逐字节相同；WSL GCC 15.2.0 Release（53/53，0 warning）与 Clang 21.1.8 ASan+UBSan（53/53，0 warning / 0 报告）通过；§6 可选 `store_archive_tests.cpp` 未拆，CLion 未运行 |
 | DEV-028 | 降低多代追加漂移（探针） | 主Agent（Claude） | dictionary.{hpp,cpp}（参考前缀 / 字典的研究帧）、drift_probe.hpp、check_drift_probe.cmake、drift_probe_task.py、[设计草案](research/ideas/append-drift-r0.md) | 探针完成，执行者报告通过；未改格式 | 印度任务`20261126T054303Z-a0c79396` exit0，[记录](research/experiments/20261126-append-drift-main-001/record.md)：训练字典全都更差；Zstd-9下按前3层目录分组、各组引用同组旧文件，源码类追加漂移缩小30–52%（新批少4–7%，单帧依赖7–31MiB），Zstd-3几乎无效；本机小样（64%）高估。建议先做不改格式的整理建议，分组参考作候选格式能力待补测提取依赖代价。MSVC 48/48、WSL GCC 49/49、ASan 20/20、印度48/48+新测试，0警告。另记：DEV-026本机索引剖析读过append-r1 holdout的Linux小树（仅测耗时、未调参） |
 | DEV-029 | 不改格式的整理建议 | 主Agent（Claude） | recipe_commands.hpp（`describe` 新增 consolidation 字段；`consolidate-check` / `consolidate`）、append4_study.cpp（命令分派）、check_solid_recipe.cmake §3b、[设计草案 §6](research/ideas/append-drift-r0.md) | 实现完成，执行者报告通过；未改格式；**整理门槛未定（由用户决定）** | `describe` 只报事实（代数、追加原文占比），不猜漂移；`consolidate-check` 解码全部文件、按配方（默认最后一代）重建为一代、逐字节核对后报告节省，不写文件；`consolidate` 另写出新包（不覆盖）。测试核对：4种情形（保持配方 / explicit / 混合修订 / 换成 LZMA2）重建结果与同一棵树的 `recipe-pack` **逐字节相同**，输入不被修改，各种拒绝均不写出。MSVC 48/48、WSL GCC 49/49、Clang ASan+UBSan 20/20，0警告。真实规模的整理耗时与内存已由 DEV-030 实测 |
 | DEV-030 | 整理代价实测 | 主Agent（Claude） | consolidate_dev.py / consolidate_task.py、[记录](research/experiments/20261126-consolidate-main-001/record.md) | 完成，执行者报告通过；未改格式 | 印度任务`20261126T082951Z-44c21edb` exit0，120条命令全部成功：每代 check 字节=全新打包，最终整理包SHA=全新打包。源码第4代节省 Zstd-3 10.7% / Zstd-9 13.0% / LZMA2-9 15.0%（与追加比例近似成正比），文本≤1%。Zstd-9 追加1.4s、整理12.6s、全新打包10.6s；LZMA2-9 22s / 132s / 136s；研究工具峰值约原文2.3倍（正式实现须流式）。check≈重压一次，便宜的估算（抽样）未做。**门槛待用户定** |
