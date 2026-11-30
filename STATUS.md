@@ -95,6 +95,20 @@
     - WSL clang ASan+UBSan：0 warning，52/52，sanitizer 报告为 0。
     - fuzz 和远端都没有重跑。这次改动只涉及写入一侧选多少个 worker，不碰读取路径。CLion 仍未检查。
   - 已提交并推送（`ea18810`）。
+- DEV-062 完成（2026-11-30，主Agent/Claude，执行者报告、未经审计）：中间档对比，看 SDK 分帧配方加上新的 `--jobs auto`，能否胜过 7z 多线程，为偏好档提案准备数据（用户"开始吧"，同意这次上传和下载；[记录](research/experiments/20261130-middle-tier-main-001/record.md)，脚本 [middle_tier_task.py](research/scripts/middle_tier_task.py)）。
+  - 印度任务 `20261130T091749Z-81e05c33`（独占，监控补丁 `d88dc2fc…`）：exit 0，用时 88 min，已经 fetch（`01778e03…`）并 clean。CTest 52/52，写包哈希与 MSVC 相同。
+  - **中间档**：SDK 256 MiB 帧、dict128、2 个 worker（需要 75% 预算）比 7z `-mx9 -md=256m` 多线程**小 2.61%、快 1.74×**（135.8 s 对 236.0 s），峰值 3 257 MiB 对 2 719 MiB。
+    - 在默认的 50% 预算下只能用 1 个 worker，271.8 s，比 7z 慢 15%，体积仍小 2.61%。
+    - 预算是运行参数，不进种子。
+  - **快档**：SDK 32 MiB 帧、3 个 worker，75.5 s，比 `xz -T0` 快 1.40×、小 1.08%，峰值低 61%。
+  - 每一格 SDK 都比 liblzma 小 0.35–0.46%，也都更快。
+  - 字节：每次 75% 预算重跑都与第一次相同；SDK 32 / 64 MiB 帧的包与 DEV-060 相同。
+  - **偏好档已定**（用户 2026-11-30 对提案 [preference-tiers-r0](research/ideas/preference-tiers-r0.md) 回复"按推荐定"，记为 [ADR-0013](docs/decisions/0013-preference-tiers.md)，**尚未实现**）：
+    - 三档都用 SDK：快档 32 MiB 帧；中档 256 MiB 帧、dict128；小档整体、dict256。
+    - 中档默认用 75% 预算，配方在所有机器上相同。
+    - 快档用 LZMA2，不用 Zstd；快解码档另行再定。
+    - ADR-0012 的"默认编码器"未决项随之了结：已有配方的含义不改，偏好档选 `-sdk`。
+  - `speed_matrix.py` 改了一处：判断"75% 预算重跑"时改用工具报告的 `cores`。**还没提交。**
 - 用户想法记录（2026-11-29，聊天，想法阶段，未实现）：将来的界面提供两种交互，"改选项 → 生成种子"和"按偏好搜索种子"。
   - 已定：会改变种子的选项和不会改变种子的选项分开放。
   - 不改变种子的那一类具体有哪些、怎么呈现，用户"后面再思考一下"。
