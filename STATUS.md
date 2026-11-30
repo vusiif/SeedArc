@@ -103,12 +103,22 @@
   - **快档**：SDK 32 MiB 帧、3 个 worker，75.5 s，比 `xz -T0` 快 1.40×、小 1.08%，峰值低 61%。
   - 每一格 SDK 都比 liblzma 小 0.35–0.46%，也都更快。
   - 字节：每次 75% 预算重跑都与第一次相同；SDK 32 / 64 MiB 帧的包与 DEV-060 相同。
-  - **偏好档已定**（用户 2026-11-30 对提案 [preference-tiers-r0](research/ideas/preference-tiers-r0.md) 回复"按推荐定"，记为 [ADR-0013](docs/decisions/0013-preference-tiers.md)，**尚未实现**）：
+  - **偏好档已定**（用户 2026-11-30 对提案 [preference-tiers-r0](research/ideas/preference-tiers-r0.md) 回复"按推荐定"，记为 [ADR-0013](docs/decisions/0013-preference-tiers.md)，研究工具中的实现见 DEV-063）：
     - 三档都用 SDK：快档 32 MiB 帧；中档 256 MiB 帧、dict128；小档整体、dict256。
     - 中档默认用 75% 预算，配方在所有机器上相同。
     - 快档用 LZMA2，不用 Zstd；快解码档另行再定。
     - ADR-0012 的"默认编码器"未决项随之了结：已有配方的含义不改，偏好档选 `-sdk`。
   - `speed_matrix.py` 改了一处：判断"75% 预算重跑"时改用工具报告的 `cores`。已提交并推送（`47c1f11`）。
+- DEV-063 完成（2026-11-30，主Agent/Claude，执行者报告、未经审计）：在研究工具里实现偏好档（ADR-0013；用户同意了 `recipe-pack tier` 这个接法，说"开始吧"）。
+  - 新文件 `research/tools/preference_tiers.hpp`，是档名到配方和运行默认值的唯一映射表。
+  - 新命令 `recipe-pack tier fast|middle|small DIR OUT`：先展开成配方，再走 `recipe-pack seed` 的路径，字节相同，包里只记配方。不写 `--jobs` 时用 `--jobs auto` 加该档的预算，中档是 75%；显式参数优先。
+  - 新测试 `research.preference_tier`。
+  - 验证：
+    - MSVC Release：0 warning，全量 CTest 52/52；
+    - WSL GCC 15 Release：0 warning，53/53；
+    - WSL clang ASan+UBSan：0 warning，53/53，sanitizer 报告为 0。
+    - fuzz 和远端都没有跑。新命令只是在写入一侧展开配方，读取路径没动。CLion 没有检查。
+  - **未提交。**
 - 用户想法记录（2026-11-29，聊天，想法阶段，未实现）：将来的界面提供两种交互，"改选项 → 生成种子"和"按偏好搜索种子"。
   - 已定：会改变种子的选项和不会改变种子的选项分开放。
   - 不改变种子的那一类具体有哪些、怎么呈现，用户"后面再思考一下"。

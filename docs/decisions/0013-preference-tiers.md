@@ -1,6 +1,6 @@
 # ADR-0013：偏好档（快档 / 中档 / 小档）的默认配方
 
-- 状态：**已接受**（用户 2026-11-30："按推荐定"），**尚未实现**。
+- 状态：**已接受**（用户 2026-11-30："按推荐定"），同日在研究工具中实现，用户说"开始吧"，见文末"实现"一节。
 - 日期：2026-11-30
 - 起草：主 Agent（Claude）
 - 决定人：用户
@@ -49,7 +49,17 @@
 
 ## 实现
 
-**尚未实现。** 现在只有研究工具，命令行里也还没有"偏好档"这个参数。实现时：
+2026-11-30 实现于研究工具（DEV-063）。正式 CLI 和 GUI 还没有，它们以后读同一张表。
 
-- 偏好档名到配方和运行方式的映射，要放在一个地方集中定义，不散落在 CLI 和 GUI 里；
-- 测试要锁住三档的配方文本，以及"运行方式不改变字节"这一点：中档用 50% 和 75% 预算打出的包必须逐字节相同。
+- **映射表**：`research/tools/preference_tiers.hpp`。每一档是三项：档名、配方文本、内存预算占物理内存的百分比，0 表示沿用工具的默认值（一半）。这是唯一定义偏好档的地方。
+- **命令**：`seedarc_append4_study [--jobs N|auto [--memory-budget B]] recipe-pack tier fast|middle|small DIR OUT`。
+  - 档先展开成配方，再走与 `recipe-pack seed 配方` 完全相同的路径，所以字节相同；包里只记配方，不记档名。
+  - 不写 `--jobs` 时，用 `--jobs auto` 加该档的预算，中档是物理内存的 75%。显式写的 `--jobs` 和 `--memory-budget` 优先。
+  - stderr 先输出一行 `{"tier":{"name","recipe","jobs","memory_budget_bytes"}}`，再输出原有的 `jobs_auto` 行；stdout 与 `recipe-pack seed` 相同。
+  - 档名拼错时退出码为 2，不写任何文件。
+- **测试** `research.preference_tier`（`check_preference_tier.cmake`）：
+  - 三档的配方文本写死在测试里，改了就失败；
+  - 每档打出的包与 `--jobs 1 recipe-pack seed 同一配方` 逐字节相同，`describe` 只显示配方，不出现档名，`verify` 通过；
+  - 中档的预算等于 `jobs_auto` 报告的预算，并且大于默认预算；
+  - 显式 `--jobs auto`、`--jobs auto --memory-budget 1 GiB`、`--jobs 2` 都会覆盖档的默认值，打出的包字节不变；
+  - 4 种错误拼写都被拒绝，不留输出。

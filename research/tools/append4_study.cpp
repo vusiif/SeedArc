@@ -27,6 +27,7 @@
 // the newest intact trailer in the prefix plus every valid record, verifies every file by CRC,
 // refuses conflicting copies and applies the production manifest checks (ADR-0005).
 #include "append_common.hpp"
+#include "preference_tiers.hpp"
 #include "seedarc/safe_output.hpp"
 #include "solid_plan.hpp"
 #include "splitmix64/splitmix64.hpp"
@@ -94,6 +95,8 @@ constexpr std::string_view usage =
     "  append4_study extract ARCHIVE PATH OUT_DIR BASENAME   (indexed read; revision-5 solid)\n"
     "  append4_study extract-profile ARCHIVE INPUT_DIR UNIFORM_SAMPLE_COUNT EMPTY_OUT_DIR\n"
     "  append4_study recipe-pack seed|explicit RECIPE INPUT_DIR OUT   (ADR-0006, mapping rev 3)\n"
+    "  append4_study recipe-pack tier fast|middle|small INPUT_DIR OUT   (ADR-0013: the tier's recipe;"
+    " without --jobs, --jobs auto and the tier's memory budget)\n"
     "  append4_study recipe-append OLD NEW_DIR OUT [RECIPE]   (no RECIPE: keep the last one)\n"
     "  append4_study describe ARCHIVE\n"
     "  append4_study memory-estimate RECIPE   (per-worker encode memory from the codec library)\n"
@@ -4254,7 +4257,9 @@ int main(int argc, char *argv[]) {
     }
     std::vector<std::string_view> a(owned->begin(), owned->end());
     // Leading option for every writing command; it changes speed and memory, never the bytes.
+    bool jobs_given = false;
     if (a.size() >= 3 && a[1] == "--jobs") {
+        jobs_given = true;
         const auto jobs = number(a[2]);
         if (a[2] == "auto") {
             auto_encode_jobs = true;
@@ -4333,6 +4338,9 @@ int main(int argc, char *argv[]) {
     }
     if (a.size() == 4 && a[1] == "payload-fault-profile") {
         return cmd_payload_fault_profile(native(a[2]), native(a[3]));
+    }
+    if (a.size() == 6 && a[1] == "recipe-pack" && a[2] == "tier") {
+        return cmd_recipe_pack_tier(a[3], native(a[4]), native(a[5]), jobs_given);
     }
     if (a.size() == 6 && a[1] == "recipe-pack") {
         return cmd_recipe_pack(a[2], a[3], native(a[4]), native(a[5]));

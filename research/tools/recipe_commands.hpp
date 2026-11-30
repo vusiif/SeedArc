@@ -29,6 +29,45 @@ int cmd_recipe_pack(std::string_view representation, std::string_view recipe_arg
                                     input, out);
 }
 
+// ADR-0013: `recipe-pack tier NAME` packs with the tier's recipe in the Seed representation, the
+// same path and bytes as `recipe-pack seed RECIPE`. The tier also brings run defaults, which never
+// change the bytes: without a leading --jobs it uses --jobs auto and the tier's memory budget; an
+// explicit --jobs (and --memory-budget) on the command line wins. The archive records the recipe
+// only, never the tier name.
+int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs::path &out, bool jobs_given) {
+    const auto *tier = find_preference_tier(name);
+    if (!tier) {
+        std::cerr << "unknown preference tier (fast, middle or small)\n";
+        return 2;
+    }
+    if (!jobs_given) {
+        auto_encode_jobs = true;
+        if (tier->memory_budget_percent != 0) {
+            const auto physical = physical_memory_bytes();
+            if (!physical) {
+                std::cerr << "cannot read the physical memory for the tier's budget\n";
+                return 1;
+            }
+            memory_budget_override = *physical / 100 * tier->memory_budget_percent;
+        }
+    }
+    std::cerr << "{\"tier\":{\"name\":" << json_string(tier->name) << ",\"recipe\":" << json_string(tier->recipe)
+              << ",\"jobs\":";
+    if (auto_encode_jobs) {
+        std::cerr << "\"auto\"";
+    } else {
+        std::cerr << encode_jobs;
+    }
+    std::cerr << ",\"memory_budget_bytes\":";
+    if (memory_budget_override) {
+        std::cerr << *memory_budget_override;
+    } else {
+        std::cerr << "null";
+    }
+    std::cerr << "}}\n";
+    return cmd_recipe_pack("seed", tier->recipe, input, out);
+}
+
 // DEV-039: per-worker memory estimate for a recipe, from the codec library's own estimate for a
 // full frame (the frame limit; 1 GiB for whole): joined frame + encoder state + output buffer.
 int cmd_memory_estimate(std::string_view recipe_arg) {

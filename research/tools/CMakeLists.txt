@@ -108,6 +108,11 @@ if(BUILD_TESTING)
         "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/lzma-sdk-check-$<CONFIG>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_lzma_sdk.cmake")
     set_tests_properties(research.lzma_sdk PROPERTIES TIMEOUT 600)
+    add_test(NAME research.preference_tier COMMAND "${CMAKE_COMMAND}"
+        "-DTOOL=$<TARGET_FILE:seedarc_append4_study>"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/preference-tier-check-$<CONFIG>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_preference_tier.cmake")
+    set_tests_properties(research.preference_tier PROPERTIES TIMEOUT 600)
 endif()
 
 # DEV-032: fuzz target for the research container reader. Ordinary builds replay the committed

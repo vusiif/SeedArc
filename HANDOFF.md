@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新：2026-11-29（DEV-061 完成并推送后）；2026-11-30 补记 DEV-062 和偏好档的决定（§2.4、§2.4a、§7），其余各节仍是 11-29 的内容。供下一位 Agent 在新会话中接续开发。
+更新：2026-11-29（DEV-061 完成并推送后）；2026-11-30 补记 DEV-062、偏好档的决定和它在研究工具里的实现 DEV-063（§2.4、§2.4a、§4.2、§7），其余各节仍是 11-29 的内容。供下一位 Agent 在新会话中接续开发。
 
 **当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**，顶部"当前基线"一节是最新状态。本文件只是交接快照，不另建任务台账：领取任务、记录结果和阻塞，仍然写进 STATUS。上一版快照（DEV-058 之后，提交 `4627f6b`）在 Git 历史里。
 
@@ -89,7 +89,7 @@
 - **2026-11-29 新定**：保留 `-fno-strict-aliasing`。DEV-060 测出它的速度影响在噪声范围内，字节相同。
 - **2026-11-30 了结**：已有配方的含义不改，不带 `-sdk` 的仍是 liblzma；偏好档的三档都选 `-sdk` 配方（ADR-0013）。
 
-### 2.4a 偏好档（ADR-0013，2026-11-30 已接受，尚未实现）
+### 2.4a 偏好档（ADR-0013，2026-11-30 已接受，已在研究工具中实现：`recipe-pack tier`，DEV-063）
 
 - 用户对提案 [preference-tiers-r0](research/ideas/preference-tiers-r0.md) 的回复是"按推荐定"。依据是 DEV-062 的中间档对比，见 `research/experiments/20261130-middle-tier-main-001`。
 - 快档：`solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup`。
@@ -161,6 +161,7 @@
 ```text
 seedarc_append4_study [--jobs N|auto [--memory-budget B]] [--stream-window jobs|all|N] [--trailer raw|zstd] COMMAND ...
   recipe-pack seed|explicit RECIPE DIR OUT（流式，DEV-048）  recipe-append OLD NEW_DIR OUT [RECIPE]
+  recipe-pack tier fast|middle|small DIR OUT（ADR-0013，DEV-063：档展开成配方；不写 --jobs 时用 auto 和该档的预算）
   consolidate[-check] ARCHIVE [OUT] [RECIPE]   describe ARCHIVE   verify ARCHIVE DIR
   extract ARCHIVE PATH OUT_DIR NAME   memory-estimate RECIPE   payload-compare A B
   trailer-recode / trailer-fault（测试用）   codec-probe / dup-probe / cut-probe（只测量）
@@ -242,10 +243,9 @@ seedarc_append4_study [--jobs N|auto [--memory-budget B]] [--stream-window jobs|
 ## 7. 下一步（建议顺序；开始前都要先和用户确认）
 
 1. **向上游 `ip7z/7zip` 报告两个 SDK 问题**（TSan 报的 `stopWriting` 数据竞争；UBSan 报的不对齐读写宏和负数左移）。这属于对外发布，要用户同意。可以先在本地起草，材料在 DEV-054 记录的 `sdk-patch/` 里。
-2. **偏好档**：已定（ADR-0013，见 §2.4a），尚未实现。实现时要做：
-   - 把偏好档名映射到配方和运行方式，集中在一处定义；
-   - 加测试：锁住三档的配方文本，并验证中档用 50% 和 75% 预算打出的包字节相同。
-   - 怎么接进 CLI，开始前先和用户确认。
+2. **偏好档**：已定（ADR-0013，见 §2.4a），研究工具里已实现：
+   - 命令 `recipe-pack tier fast|middle|small DIR OUT`；映射表在 `research/tools/preference_tiers.hpp`；测试是 `research.preference_tier`。
+   - 正式 CLI 和 GUI 以后读同一张表。
 3. 等 KindProbe 交付 `seedarc-r1` 后核对，再设计 SeedArc 一侧的"存还是压"分类器（见任务书附录）。
 4. 可选的测量：
    - 32 MiB 帧在 11 个和 16 个 worker 之间到底哪个快：要找稳定的多核机器，交替各跑 5 次以上；
