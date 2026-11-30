@@ -119,6 +119,41 @@
     - WSL clang ASan+UBSan：0 warning，53/53，sanitizer 报告为 0。
     - fuzz 和远端都没有跑。新命令只是在写入一侧展开配方，读取路径没动。CLion 没有检查。
   - 已提交并推送（`9273cbe`）。
+- CLion 阶段检查（2026-11-30，主Agent/Claude；阶段为 DEV-054 至 DEV-063，即 LZMA SDK 和偏好档）：
+  - CLion 的 MCP 在会话开始时没有连上，用户打开 IDE 后在 `/mcp` 里重连。
+  - IDE 配置：MSVC 14.51，`-std:c++latest`，`/W4 /permissive-`，Debug 配置，CMake 模型里已有 SDK 目标。
+  - 用 `errorsOnly=false` 取到完整诊断的文件：`core/codec/lzma_sdk.{cpp,hpp}`、`research/tools/{preference_tiers.hpp, recipe_commands.hpp, solid_plan.hpp}`、`core/CMakeLists.txt`、`research/tools/CMakeLists.txt`。
+    - **没有 ERROR。**
+    - 3 个 WARN，都在本阶段之前就有的代码里，没有改：
+      - `recipe_commands.hpp` 没有 include 保护：它是有意在匿名命名空间里只被包含一次的代码片段，旁边几个同类文件也都一样；
+      - 同一文件里 `digits` 可以移进内层作用域；
+      - `solid_plan.hpp` 建议把 `std::optional<std::string_view>` 改为按常量引用传递：这个类型是 24 字节的平凡可复制类型，按值传递更合适。
+    - 其余都是 INFO：形参可加 const、指定初始化、拼写等。
+    - 采纳了一条：`preference_tiers.hpp` 的表改用指定初始化，让 `0` / `75` 一看就知道是预算百分比。
+    - 两处"冗余 static_cast"保留：`lzma_sdk.cpp:85` 写明了意图；`:131` 是 32 位平台上需要的转换。
+  - **`append4_study.cpp`（约 4 500 行）通过 MCP 连续两次超时**（300 s 和 600 s），按规定不再重试。之后用户从 IDE 的问题面板截图，补上了这个文件的诊断（共 101 项）。其中 WARN 和几条 INFO 逐条核对如下：
+    - 5 处"可能未使用的 #include"都是**误报**：
+      - :30 `preference_tiers.hpp` 是 `recipe_commands.hpp:39` 在用；
+      - :40 `<atomic>` 是 `cut_probe.hpp` 在用；
+      - :43 `<cstring>` 是本文件在用，例如 `std::memcpy`；
+      - :44 `<fstream>` 是 `stream_pack.hpp` 等片段在用；
+      - :4211 `stream_pack.hpp` 定义了 `cmd_recipe_pack_streamed`。
+      - IDE 看不到"片段在后面才被包含"这层关系。
+    - :1712 `files.same(j, i)` 提示参数顺序可能反了，**不是缺陷**：逐字节比较的结果是对称的，内存版和流式版都会完整比对两个文件。
+    - :1862 / :1863 / :2296 / :3213 是风格建议（移入内层作用域、移入 if、改为 constexpr），保留原样。
+    - :928 注释里 "Otherwise" 后面缺逗号，已补上。
+  - **格式**：用项目的 `.clang-format`（clang-format 22.1.8）检查时，发现本阶段新写的代码有超过 100 列的行，主要在 DEV-058 的 `lzma_sdk.cpp`。
+    - 用 `git clang-format 8398e12` 只格式化了本阶段改过的行。
+    - 核对：去掉空白和 `//` 后，与 HEAD 逐字符相同；唯一的例外是长字符串字面量被拆成两个相邻的字面量，重建后用法文本逐字节相同（3 933 B）。
+    - `lzma_sdk.{cpp,hpp}` 和 `preference_tiers.hpp` 现在没有格式问题。`append4_study.cpp`、`recipe_commands.hpp`、`solid_plan.hpp` 里还有 36 / 20 / 10 处，都在本阶段之前就有，没有改动。
+  - 验证（在格式化和指定初始化改完之后）：
+    - MSVC Release：0 warning，全量 CTest 52/52；
+    - WSL GCC 15 和 clang ASan+UBSan 重建：都是 0 warning，定向 4 项（`lzma_sdk`、`preference_tier`、`bounded_solid`、`append4_fuzz_replay`）都通过。
+- 源文件瘦身指导（2026-11-30，主Agent/Claude；用户说"写一个指导md，我让廉价的agent去瘦身"）：[docs/source-slimming-guide.md](docs/source-slimming-guide.md)。
+  - 只搬家不装修：把 `append4_study.cpp`（4 448 行）按已有的 `// ----` 节，原样搬进 6 个片段。
+  - 写明了不许碰的文件、每一步的搬家核对脚本、构建测试、用法文本和写出字节的核对、记录与提交规则，以及什么时候该停下来问。
+  - 核对脚本已在当前工作区上试跑：它正确地把格式化改动识别为"不是纯搬家"。
+  - 只写了文档，还没有交给执行的 Agent。
 - 用户想法记录（2026-11-29，聊天，想法阶段，未实现）：将来的界面提供两种交互，"改选项 → 生成种子"和"按偏好搜索种子"。
   - 已定：会改变种子的选项和不会改变种子的选项分开放。
   - 不改变种子的那一类具体有哪些、怎么呈现，用户"后面再思考一下"。
