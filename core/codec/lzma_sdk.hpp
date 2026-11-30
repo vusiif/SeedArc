@@ -26,11 +26,13 @@ namespace seedarc::experimental::codec::research {
 // compress_solid_codec (0 = the preset's, then capped at the input size). Preset 0 uses liblzma's
 // HC3 match finder, which the SDK lacks, and is rejected (unsupported_feature).
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
-compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size, std::span<const std::byte> input);
+compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size,
+                   std::span<const std::byte> input);
 // Budget estimate for --jobs auto: liblzma's encoder-state estimate for the same settings (above
 // the SDK's measured peak, DEV-054 / DEV-057) plus the output buffer. Not a hard limit.
 [[nodiscard]] std::expected<std::uint64_t, Error>
-lzma2_sdk_encoder_memory(std::uint32_t level, bool extreme, std::uint32_t dict_size, std::uint64_t input_size);
+lzma2_sdk_encoder_memory(std::uint32_t level, bool extreme, std::uint32_t dict_size,
+                         std::uint64_t input_size);
 // True when compress_lzma2_sdk accepts `level` / `extreme` (every LZMA2 preset except 0).
 [[nodiscard]] bool lzma2_sdk_supports(std::uint32_t level, bool extreme) noexcept;
 } // namespace seedarc::experimental::codec::research

@@ -34,7 +34,8 @@ int cmd_recipe_pack(std::string_view representation, std::string_view recipe_arg
 // change the bytes: without a leading --jobs it uses --jobs auto and the tier's memory budget; an
 // explicit --jobs (and --memory-budget) on the command line wins. The archive records the recipe
 // only, never the tier name.
-int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs::path &out, bool jobs_given) {
+int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs::path &out,
+                         bool jobs_given) {
     const auto *tier = find_preference_tier(name);
     if (!tier) {
         std::cerr << "unknown preference tier (fast, middle or small)\n";
@@ -51,8 +52,8 @@ int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs:
             memory_budget_override = *physical / 100 * tier->memory_budget_percent;
         }
     }
-    std::cerr << "{\"tier\":{\"name\":" << json_string(tier->name) << ",\"recipe\":" << json_string(tier->recipe)
-              << ",\"jobs\":";
+    std::cerr << "{\"tier\":{\"name\":" << json_string(tier->name)
+              << ",\"recipe\":" << json_string(tier->recipe) << ",\"jobs\":";
     if (auto_encode_jobs) {
         std::cerr << "\"auto\"";
     } else {
@@ -82,7 +83,8 @@ int cmd_memory_estimate(std::string_view recipe_arg) {
             ? research::lzma2_sdk_encoder_memory(recipe->fields.level, recipe->fields.extreme,
                                                  recipe_dict_size(recipe->fields), frame)
             : research::solid_encoder_memory(recipe->fields.codec, recipe->fields.level, frame,
-                                             recipe->fields.extreme, recipe_dict_size(recipe->fields));
+                                             recipe->fields.extreme,
+                                             recipe_dict_size(recipe->fields));
     if (!encoder) {
         return fail(encoder.error());
     }
@@ -166,11 +168,12 @@ int cmd_describe(const fs::path &archive) {
             seed = json_string(hex32_text(encode_recipe_seed(r)));
             text = recipe_text(r);
             check = std::string{"frame boundaries verified against the recipe"} +
-                    (g.recipe->dedup ? "; aliases verified against earlier entries" : "") + "; level" +
-                    (g.recipe->extreme ? " and extreme" : "") +
+                    (g.recipe->dedup ? "; aliases verified against earlier entries" : "") +
+                    "; level" + (g.recipe->extreme ? " and extreme" : "") +
                     (g.recipe->dict_code != 0 ? " and dictionary" : "") +
                     (g.recipe->encoder != recipe_encoder_liblzma ? " and encoder" : "") +
-                    (g.recipe->dedup ? " and dedup completeness" : "") + " declared, not verified from data";
+                    (g.recipe->dedup ? " and dedup completeness" : "") +
+                    " declared, not verified from data";
         } else {
             text = "solid/zstd-9/g" + std::to_string(g.plan.k) + "-r" +
                    std::to_string(g.plan.rule) + " (frame limit not recorded)";

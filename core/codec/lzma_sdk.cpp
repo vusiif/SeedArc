@@ -34,19 +34,21 @@ bool is_binary_tree(lzma_match_finder mf) noexcept {
 }
 
 // liblzma's settings for the preset, with the dictionary rule of compress_solid_codec.
-std::expected<lzma_options_lzma, Error> preset_options(std::uint32_t level, bool extreme,
-                                                       std::uint32_t dict_size, std::uint64_t size) {
+std::expected<lzma_options_lzma, Error>
+preset_options(std::uint32_t level, bool extreme, std::uint32_t dict_size, std::uint64_t size) {
     if (!valid_solid_codec(solid_lzma2, level) || !valid_solid_dictionary(solid_lzma2, dict_size) ||
         size == 0 || size > max_solid_bytes) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid LZMA SDK level, dictionary or input"});
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "invalid LZMA SDK level, dictionary or input"});
     }
     lzma_options_lzma options{};
     if (lzma_lzma_preset(&options, level | (extreme ? LZMA_PRESET_EXTREME : 0U)) != 0) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid LZMA2 preset"});
     }
     if (!has_sdk_match_finder(options.mf)) {
-        return std::unexpected(Error{ErrorCode::unsupported_feature,
-                                     "the LZMA SDK has no equivalent of this preset's match finder"});
+        return std::unexpected(
+            Error{ErrorCode::unsupported_feature,
+                  "the LZMA SDK has no equivalent of this preset's match finder"});
     }
     if (dict_size != 0) {
         options.dict_size = dict_size;
@@ -65,8 +67,9 @@ bool lzma2_sdk_supports(std::uint32_t level, bool extreme) noexcept {
            has_sdk_match_finder(options.mf);
 }
 
-std::expected<std::vector<std::byte>, Error>
-compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size, std::span<const std::byte> input) {
+std::expected<std::vector<std::byte>, Error> compress_lzma2_sdk(std::uint32_t level, bool extreme,
+                                                                std::uint32_t dict_size,
+                                                                std::span<const std::byte> input) {
     const auto options = preset_options(level, extreme, dict_size, input.size());
     if (!options) {
         return std::unexpected(options.error());
@@ -83,9 +86,11 @@ compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size, s
     props.lzmaProps.fb = static_cast<int>(options->nice_len);
     props.lzmaProps.btMode = bt ? 1 : 0;
     props.lzmaProps.numHashBytes = static_cast<int>(options->mf & 0x0F);
-    // liblzma's depth 0 means automatic: 16 + nice / 2 for binary trees, 4 + nice / 4 for hash chains.
-    props.lzmaProps.mc = options->depth != 0 ? options->depth
-                                             : (bt ? 16 + options->nice_len / 2 : 4 + options->nice_len / 4);
+    // liblzma's depth 0 means automatic: 16 + nice / 2 for binary trees, 4 + nice / 4 for hash
+    // chains.
+    props.lzmaProps.mc = options->depth != 0
+                             ? options->depth
+                             : (bt ? 16 + options->nice_len / 2 : 4 + options->nice_len / 4);
     props.lzmaProps.numThreads = match_finder_threads;
     props.lzmaProps.reduceSize = input.size();
     props.blockSize = LZMA2_ENC_PROPS_BLOCK_SIZE_SOLID;
@@ -93,41 +98,47 @@ compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size, s
     props.numBlockThreads_Reduced = 1;
     props.numTotalThreads = match_finder_threads;
 
-    const std::unique_ptr<CLzma2Enc, EncoderDeleter> encoder{Lzma2Enc_Create(&g_Alloc, &g_BigAlloc)};
+    const std::unique_ptr<CLzma2Enc, EncoderDeleter> encoder{
+        Lzma2Enc_Create(&g_Alloc, &g_BigAlloc)};
     if (!encoder) {
         return std::unexpected(Error{ErrorCode::resource_limit, "LZMA SDK encoder out of memory"});
     }
     if (Lzma2Enc_SetProps(encoder.get(), &props) != SZ_OK) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "LZMA SDK rejected the settings"});
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "LZMA SDK rejected the settings"});
     }
     Lzma2Enc_SetDataSize(encoder.get(), input.size());
     // LZMA2 stores incompressible chunks raw; liblzma's block bound plus 1 MiB covers its framing.
     std::vector<std::byte> out(lzma_block_buffer_bound(input.size()) + (std::size_t{1} << 20));
     std::size_t written = out.size();
-    const auto result = Lzma2Enc_Encode2(encoder.get(), nullptr, reinterpret_cast<Byte *>(out.data()), &written,
-                                         nullptr, reinterpret_cast<const Byte *>(input.data()), input.size(),
-                                         nullptr);
+    const auto result = Lzma2Enc_Encode2(
+        encoder.get(), nullptr, reinterpret_cast<Byte *>(out.data()), &written, nullptr,
+        reinterpret_cast<const Byte *>(input.data()), input.size(), nullptr);
     if (result == SZ_ERROR_MEM) {
         return std::unexpected(Error{ErrorCode::resource_limit, "LZMA SDK encoder out of memory"});
     }
     if (result != SZ_OK || written > out.size()) {
-        return std::unexpected(Error{ErrorCode::io_error, "LZMA SDK compression failed: code " + std::to_string(result)});
+        return std::unexpected(Error{ErrorCode::io_error, "LZMA SDK compression failed: code " +
+                                                              std::to_string(result)});
     }
     out.resize(written);
     return out;
 }
 
-std::expected<std::uint64_t, Error>
-lzma2_sdk_encoder_memory(std::uint32_t level, bool extreme, std::uint32_t dict_size, std::uint64_t input_size) {
+std::expected<std::uint64_t, Error> lzma2_sdk_encoder_memory(std::uint32_t level, bool extreme,
+                                                             std::uint32_t dict_size,
+                                                             std::uint64_t input_size) {
     auto options = preset_options(level, extreme, dict_size, input_size);
     if (!options) {
         return std::unexpected(options.error());
     }
-    const std::array<lzma_filter, 2> filters{{{LZMA_FILTER_LZMA2, &*options}, {LZMA_VLI_UNKNOWN, nullptr}}};
+    const std::array<lzma_filter, 2> filters{
+        {{LZMA_FILTER_LZMA2, &*options}, {LZMA_VLI_UNKNOWN, nullptr}}};
     const auto state = lzma_raw_encoder_memusage(filters.data());
     if (state == UINT64_MAX) {
         return std::unexpected(Error{ErrorCode::io_error, "LZMA2 memory estimate failed"});
     }
-    return state + lzma_block_buffer_bound(static_cast<std::size_t>(input_size)) + (std::uint64_t{1} << 20);
+    return state + lzma_block_buffer_bound(static_cast<std::size_t>(input_size)) +
+           (std::uint64_t{1} << 20);
 }
 } // namespace seedarc::experimental::codec::research

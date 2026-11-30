@@ -60,10 +60,12 @@ constexpr std::string_view usage =
     "  append4_study --jobs N COMMAND ...   (1-16 solid frame encoder workers; same bytes)\n"
     "  append4_study --jobs auto [--memory-budget BYTES] COMMAND ...   (ADR-0009: workers from\n"
     "      half the physical memory, or BYTES; the choice is reported on stderr)\n"
-    "  append4_study [--jobs ...] --stream-window jobs|all|N COMMAND ...   (DEV-052 research knob:\n"
+    "  append4_study [--jobs ...] --stream-window jobs|all|N COMMAND ...   (DEV-052 research "
+    "knob:\n"
     "      frames in flight in a parallel streamed recipe-pack, default two per worker within the\n"
     "      --jobs auto budget, `jobs` = one per worker; same bytes; reports the window wait)\n"
-    "  append4_study [--jobs ...] --trailer raw|zstd COMMAND ...   (ADR-0010: trailer form of a new\n"
+    "  append4_study [--jobs ...] --trailer raw|zstd COMMAND ...   (ADR-0010: trailer form of a "
+    "new\n"
     "      revision-5 archive, default zstd; append keeps the archive's form)\n"
     "  append4_study trailer-recode ARCHIVE OUT raw|zstd   (one-generation archive, same records)\n"
     "  append4_study trailer-fault ARCHIVE OUT CASE   (test helper: damaged zstd trailers)\n"
@@ -95,17 +97,21 @@ constexpr std::string_view usage =
     "  append4_study extract ARCHIVE PATH OUT_DIR BASENAME   (indexed read; revision-5 solid)\n"
     "  append4_study extract-profile ARCHIVE INPUT_DIR UNIFORM_SAMPLE_COUNT EMPTY_OUT_DIR\n"
     "  append4_study recipe-pack seed|explicit RECIPE INPUT_DIR OUT   (ADR-0006, mapping rev 3)\n"
-    "  append4_study recipe-pack tier fast|middle|small INPUT_DIR OUT   (ADR-0013: the tier's recipe;"
+    "  append4_study recipe-pack tier fast|middle|small INPUT_DIR OUT   (ADR-0013: the tier's "
+    "recipe;"
     " without --jobs, --jobs auto and the tier's memory budget)\n"
     "  append4_study recipe-append OLD NEW_DIR OUT [RECIPE]   (no RECIPE: keep the last one)\n"
     "  append4_study describe ARCHIVE\n"
     "  append4_study memory-estimate RECIPE   (per-worker encode memory from the codec library)\n"
     "  append4_study consolidate-check ARCHIVE [RECIPE]   (measure a one-generation rebuild)\n"
     "  append4_study consolidate ARCHIVE OUT [RECIPE]   (write it; default: last recipe)\n"
-    "  append4_study drift-probe OLD_DIR NEW_DIR ZSTD_LEVEL   (append-drift references; no format)\n"
-    "  append4_study codec-probe[-classes] DIR VARIANTS   (e.g. zstd-19-ldm,lzma2-9e-bcj; no format)\n"
+    "  append4_study drift-probe OLD_DIR NEW_DIR ZSTD_LEVEL   (append-drift references; no "
+    "format)\n"
+    "  append4_study codec-probe[-classes] DIR VARIANTS   (e.g. zstd-19-ldm,lzma2-9e-bcj; no "
+    "format)\n"
     "  append4_study codec-probe-framed DIR VARIANTS <16MiB|32MiB|64MiB|128MiB|256MiB>\n"
-    "  append4_study dup-probe DIR VARIANT <whole|16MiB|...|256MiB>   (whole-file duplicates; no format)\n"
+    "  append4_study dup-probe DIR VARIANT <whole|16MiB|...|256MiB>   (whole-file duplicates; no "
+    "format)\n"
     "  append4_study cut-probe DIR VARIANT <16MiB|...|256MiB>   (frame cut rules; no format)\n"
     "      RECIPE: solid/zstd-9/g<k>-r<rule>/frame-<whole|16MiB|32MiB|64MiB|128MiB|256MiB>"
     " or 0x Seed\n";
@@ -919,7 +925,7 @@ std::expected<FooterInfo, Error> parse_footer(std::span<const std::byte> footer,
 
 // ADR-0006 §2.4: a recipe generation's frames must be exactly what the writer's greedy rule
 // gives for its recipe (per group, files in generation order, flush before a file that does not
-// fit; an all-empty frame holds one zero byte). Otherwise the label could disagree with the data.
+// fit; an all-empty frame holds one zero byte). Otherwise, the label could disagree with the data.
 std::expected<void, Error> check_recipe_frames(const Model &m, const Gen &g) {
     const auto limit = recipe_frame_limit(*g.recipe);
     std::vector<std::size_t> own;
@@ -1743,11 +1749,12 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
             if (joined.empty()) {
                 joined.push_back(std::byte{0}); // retain a frame for all-empty files
             }
-            // Recipe generations use their own codec, level and (ADR-0012) LZMA2 encoder; revision 2
-            // keeps Zstd 9.
+            // Recipe generations use their own codec, level and (ADR-0012) LZMA2 encoder; revision
+            // 2 keeps Zstd 9.
             if (p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk) {
-                encoded[f] = research::compress_lzma2_sdk(p.gen.recipe->level, p.gen.recipe->extreme,
-                                                          recipe_dict_size(*p.gen.recipe), joined);
+                encoded[f] =
+                    research::compress_lzma2_sdk(p.gen.recipe->level, p.gen.recipe->extreme,
+                                                 recipe_dict_size(*p.gen.recipe), joined);
                 return;
             }
             encoded[f] = p.gen.recipe ? research::compress_solid_codec(p.gen.recipe->codec,
@@ -1778,9 +1785,9 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
             p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk
                 ? research::lzma2_sdk_encoder_memory(codec_level, p.gen.recipe->extreme,
                                                      recipe_dict_size(*p.gen.recipe), largest)
-                : research::solid_encoder_memory(codec, codec_level, largest,
-                                                 p.gen.recipe && p.gen.recipe->extreme,
-                                                 p.gen.recipe ? recipe_dict_size(*p.gen.recipe) : 0);
+                : research::solid_encoder_memory(
+                      codec, codec_level, largest, p.gen.recipe && p.gen.recipe->extreme,
+                      p.gen.recipe ? recipe_dict_size(*p.gen.recipe) : 0);
         const auto physical = physical_memory_bytes();
         const auto resident = resident_bytes();
         if (!encoder || (!memory_budget_override && !physical) || !resident) {
@@ -1792,12 +1799,13 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
         const auto per_worker = largest + *encoder;
         const std::uint64_t hardware_cores = std::max(1U, std::thread::hardware_concurrency());
         // An SDK mf2 worker runs its match finder in a second thread and keeps about 1.5 CPUs busy
-        // (DEV-060 / 061). Counting one CPU per worker oversubscribed the machine: on India (4 vCPU)
-        // 3 workers beat 4 by 5-7%, on 16 threads 10-14 workers beat 16 by up to 8% (16 MiB frames)
-        // with ~30% less peak memory. Cap: round(cores / 1.4), at least 1; liblzma keeps all cores.
-        // The worker count never changes the bytes.
+        // (DEV-060 / 061). Counting one CPU per worker oversubscribed the machine: on India (4
+        // vCPU) 3 workers beat 4 by 5-7%, on 16 threads 10-14 workers beat 16 by up to 8% (16 MiB
+        // frames) with ~30% less peak memory. Cap: round(cores / 1.4), at least 1; liblzma keeps
+        // all cores. The worker count never changes the bytes.
         const bool sdk_encoder = p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk;
-        const auto cores = sdk_encoder ? std::max<std::uint64_t>(1, (hardware_cores * 5 + 3) / 7) : hardware_cores;
+        const auto cores =
+            sdk_encoder ? std::max<std::uint64_t>(1, (hardware_cores * 5 + 3) / 7) : hardware_cores;
         const auto choice = choose_jobs(available, per_worker, cores, plan.size());
         jobs = choice.jobs;
         if (streamed) {
@@ -1809,11 +1817,11 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
             const auto extra = std::min<std::uint64_t>(choice.jobs, slack / waiting_bound);
             budget_window = std::min<std::size_t>(plan.size(), choice.jobs + static_cast<std::size_t>(extra));
         }
-        std::cerr << "{\"jobs_auto\":{\"chosen\":" << choice.jobs << ",\"limited_by\":\"" << choice.limited_by
-                  << "\",\"budget_bytes\":" << budget << ",\"resident_bytes\":" << *resident
-                  << ",\"reserve_bytes\":" << reserve << ",\"per_worker_bytes\":" << per_worker
-                  << ",\"frames\":" << plan.size() << ",\"hardware_cores\":" << hardware_cores
-                  << ",\"cores\":" << cores;
+        std::cerr << "{\"jobs_auto\":{\"chosen\":" << choice.jobs << ",\"limited_by\":\""
+                  << choice.limited_by << "\",\"budget_bytes\":" << budget
+                  << ",\"resident_bytes\":" << *resident << ",\"reserve_bytes\":" << reserve
+                  << ",\"per_worker_bytes\":" << per_worker << ",\"frames\":" << plan.size()
+                  << ",\"hardware_cores\":" << hardware_cores << ",\"cores\":" << cores;
         if (budget_window) {
             std::cerr << ",\"stream_window\":" << *budget_window;
         }

@@ -22,9 +22,15 @@ struct PreferenceTier {
 // multithreaded; middle 135.8 s, -2.6% with 2 workers, which needs the 75% budget there (1 worker:
 // 271.8 s, slower than small); small (DEV-057) 262.5 s, -4.3%.
 inline constexpr std::array<PreferenceTier, 3> preference_tiers{{
-    {"fast", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup", 0},
-    {"middle", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup", 75},
-    {"small", "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup", 0},
+    {.name = "fast",
+     .recipe = "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+     .memory_budget_percent = 0},
+    {.name = "middle",
+     .recipe = "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+     .memory_budget_percent = 75},
+    {.name = "small",
+     .recipe = "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+     .memory_budget_percent = 0},
 }};
 
 inline const PreferenceTier *find_preference_tier(std::string_view name) {

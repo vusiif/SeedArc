@@ -132,12 +132,12 @@ inline std::optional<SolidRecipe> decode_recipe_seed(std::uint32_t value) {
     if (!plan) {
         return std::nullopt;
     }
-    const SolidRecipe r{*plan, {static_cast<std::uint8_t>((value >> 5) & 7),
-                                static_cast<std::uint8_t>((value >> 8) & 3),
-                                static_cast<std::uint8_t>((value >> 10) & 31),
-                                ((value >> 15) & 1) != 0, ((value >> 16) & 1) != 0,
-                                static_cast<std::uint8_t>((value >> 17) & 7),
-                                static_cast<std::uint8_t>((value >> 20) & 3)}};
+    const SolidRecipe r{*plan,
+                        {static_cast<std::uint8_t>((value >> 5) & 7),
+                         static_cast<std::uint8_t>((value >> 8) & 3),
+                         static_cast<std::uint8_t>((value >> 10) & 31), ((value >> 15) & 1) != 0,
+                         ((value >> 16) & 1) != 0, static_cast<std::uint8_t>((value >> 17) & 7),
+                         static_cast<std::uint8_t>((value >> 20) & 3)}};
     return valid_recipe(r) ? std::optional{r} : std::nullopt;
 }
 // Concrete descriptor (two words): layout ID 2, rule, k, level | frame code, codec, extreme (bit
@@ -147,7 +147,8 @@ inline std::array<std::uint32_t, 2> encode_recipe_explicit(const SolidRecipe &r)
                 (std::uint32_t{r.fields.level} << 24),
             std::uint32_t{r.fields.frame_code} | (std::uint32_t{r.fields.codec} << 8) |
                 (r.fields.extreme ? 1U << 16 : 0U) | (r.fields.dedup ? 1U << 17 : 0U) |
-                (std::uint32_t{r.fields.dict_code} << 18) | (std::uint32_t{r.fields.encoder} << 21)};
+                (std::uint32_t{r.fields.dict_code} << 18) |
+                (std::uint32_t{r.fields.encoder} << 21)};
 }
 inline std::optional<SolidRecipe> decode_recipe_explicit(std::uint32_t first,
                                                          std::uint32_t second) {
@@ -157,9 +158,12 @@ inline std::optional<SolidRecipe> decode_recipe_explicit(std::uint32_t first,
     SolidRecipe r;
     r.plan.rule = static_cast<std::uint8_t>(first >> 8);
     r.plan.k = static_cast<std::uint8_t>(first >> 16);
-    r.fields = {static_cast<std::uint8_t>(second & 255), static_cast<std::uint8_t>(second >> 8),
-                static_cast<std::uint8_t>(first >> 24), ((second >> 16) & 1) != 0,
-                ((second >> 17) & 1) != 0, static_cast<std::uint8_t>((second >> 18) & 7),
+    r.fields = {static_cast<std::uint8_t>(second & 255),
+                static_cast<std::uint8_t>(second >> 8),
+                static_cast<std::uint8_t>(first >> 24),
+                ((second >> 16) & 1) != 0,
+                ((second >> 17) & 1) != 0,
+                static_cast<std::uint8_t>((second >> 18) & 7),
                 static_cast<std::uint8_t>((second >> 21) & 3)};
     return valid_recipe(r) ? std::optional{r} : std::nullopt;
 }
@@ -173,7 +177,9 @@ inline std::string recipe_text(const SolidRecipe &r) {
                            : std::to_string(recipe_frame_limit(r.fields) >> 20) + "MiB";
     return "solid/" + std::string{recipe_codec_names[r.fields.codec]} + "-" +
            std::to_string(r.fields.level) + (r.fields.extreme ? "e" : "") +
-           (r.fields.dict_code != 0 ? "-dict" + std::to_string(recipe_dict_size(r.fields) >> 20) + "MiB" : "") +
+           (r.fields.dict_code != 0
+                ? "-dict" + std::to_string(recipe_dict_size(r.fields) >> 20) + "MiB"
+                : "") +
            (r.fields.encoder == recipe_encoder_sdk ? "-sdk" : "") + "/g" +
            std::to_string(r.plan.k) + "-r" + std::to_string(r.plan.rule) + "/frame-" + frame +
            (r.fields.dedup ? "/dedup" : "");
