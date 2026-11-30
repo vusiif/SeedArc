@@ -94,7 +94,11 @@
     - WSL GCC 15 Release：0 warning，52/52；
     - WSL clang ASan+UBSan：0 warning，52/52，sanitizer 报告为 0。
     - fuzz 和远端都没有重跑。这次改动只涉及写入一侧选多少个 worker，不碰读取路径。CLion 仍未检查。
-  - **未提交。**
+  - 已提交并推送（`ea18810`）。
+- 用户想法记录（2026-11-29，聊天，想法阶段，未实现）：将来的界面提供两种交互，"改选项 → 生成种子"和"按偏好搜索种子"。
+  - 已定：会改变种子的选项和不会改变种子的选项分开放。
+  - 不改变种子的那一类具体有哪些、怎么呈现，用户"后面再思考一下"。
+  - 已写进 [user-vision §6](docs/user-vision.md#6-用户可理解可编辑的控制) 和 [GUI 功能规划 §2.4 / §5](docs/gui-feature-plan.md#24-seed-相关)。只改了文档。
 - DEV-055 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：Zstd 长窗口加多线程 spike（[记录](research/experiments/20261129-zstd-long-mt-main-001/record.md)），用户问"非得 LZMA 不可吗"后选的不引入新依赖的路线。用同一份 491 MB 单帧近似，在 WSL 上测。
   - Zstd 最好的一格（22 级、2^29 窗口）也比 liblzma 9e 大 10.9%，**补不了中间档**（7z 多线程 +2.04% / 85 s）。
   - 定位是快档加快解码：zstd 19 多线程 16 worker 为 +15.5% / 30 s，解码 0.27 s（LZMA 系 2.3 s，快 8–9 倍）。
