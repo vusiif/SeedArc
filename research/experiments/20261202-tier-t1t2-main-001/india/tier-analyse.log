@@ -1,0 +1,17 @@
+T1 pass solid/zstd-17/g1-r0/frame-32MiB/dedup
+  solid/zstd-12/g1-r0/frame-32MiB/dedup               91158697 pack   13.636 verify   3.281 rss   511 MiB
+  solid/zstd-12/g1-r0/frame-128MiB/dedup              87863992 pack   14.626 verify   3.518 rss  1087 MiB
+  solid/zstd-12/g1-r0/frame-whole/dedup               87488378 pack   33.806 verify   3.537 rss  1005 MiB PASS
+  solid/zstd-15/g1-r0/frame-32MiB/dedup               89438012 pack   29.955 verify   3.289 rss   714 MiB PASS
+  solid/zstd-15/g1-r0/frame-128MiB/dedup              85387754 pack   35.631 verify   3.399 rss  1183 MiB PASS
+  solid/zstd-15/g1-r0/frame-whole/dedup               82141844 pack   94.096 verify   3.417 rss  1029 MiB
+  solid/zstd-17/g1-r0/frame-32MiB/dedup               84517666 pack   43.183 verify    3.19 rss   660 MiB PASS
+  solid/zstd-17/g1-r0/frame-128MiB/dedup              80003124 pack   46.935 verify   3.258 rss  1248 MiB
+  solid/zstd-17/g1-r0/frame-whole/dedup               76507470 pack  168.442 verify   3.503 rss  1045 MiB
+  solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup          73514934 pack   77.609 verify   5.952 rss  1158 MiB
+  solid/zstd-19/g1-r0/frame-128MiB/dedup              76551020 pack   86.541 verify   3.385 rss  1506 MiB
+  solid/zstd-9/g1-r0/frame-32MiB/dedup                95792272 pack    7.937 verify    3.14 rss   405 MiB
+  solid/zstd-3/g1-r0/frame-32MiB/dedup               106454377 pack    5.131 verify    3.05 rss   417 MiB
+T2 rule: lookup of measured sizes
+  dedup: 16MiB 77399175, 32MiB 73514934, 64MiB 75011565, 128MiB 70422265, 256MiB 69817022  rises: [{'frm': '32MiB', 'to': '64MiB', 'delta': 1496631}]
+  no dedup: 16MiB 79633898, 32MiB 74870592, 64MiB 75403449, 128MiB 70612874, 256MiB 70051795  rises: [{'frm': '32MiB', 'to': '64MiB', 'delta': 532857}]

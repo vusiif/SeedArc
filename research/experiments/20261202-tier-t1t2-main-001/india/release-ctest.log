@@ -1,0 +1,112 @@
+Internal ctest changing into directory: <TASK_WORK>/release
+Test project <TASK_WORK>/release
+      Start  1: research.g5_study
+ 1/53 Test  #1: research.g5_study ................   Passed    3.43 sec
+      Start  2: research.append_study
+ 2/53 Test  #2: research.append_study ............   Passed    0.43 sec
+      Start  3: research.append4_study
+ 3/53 Test  #3: research.append4_study ...........   Passed    5.15 sec
+      Start  4: research.solid_seed
+ 4/53 Test  #4: research.solid_seed ..............   Passed    0.91 sec
+      Start  5: research.solid_search
+ 5/53 Test  #5: research.solid_search ............   Passed    0.28 sec
+      Start  6: research.bounded_solid
+ 6/53 Test  #6: research.bounded_solid ...........   Passed    0.51 sec
+      Start  7: research.bounded_extract
+ 7/53 Test  #7: research.bounded_extract .........   Passed    0.67 sec
+      Start  8: research.solid_recipe
+ 8/53 Test  #8: research.solid_recipe ............   Passed  611.11 sec
+      Start  9: research.drift_probe
+ 9/53 Test  #9: research.drift_probe .............   Passed    0.37 sec
+      Start 10: research.codec_probe
+10/53 Test #10: research.codec_probe .............   Passed  134.10 sec
+      Start 11: research.lzma_sdk
+11/53 Test #11: research.lzma_sdk ................   Passed   39.74 sec
+      Start 12: research.preference_tier
+12/53 Test #12: research.preference_tier .........   Passed    0.48 sec
+      Start 13: research.append4_fuzz_replay
+13/53 Test #13: research.append4_fuzz_replay .....   Passed    0.01 sec
+      Start 14: core.boundaries
+14/53 Test #14: core.boundaries ..................   Passed    0.00 sec
+      Start 15: seed.candidate_plans
+15/53 Test #15: seed.candidate_plans .............   Passed    0.00 sec
+      Start 16: seed.file_rank_overrides
+16/53 Test #16: seed.file_rank_overrides .........   Passed    0.03 sec
+      Start 17: seed.path_rank_overrides
+17/53 Test #17: seed.path_rank_overrides .........   Passed    0.02 sec
+      Start 18: codec.dictionary_research
+18/53 Test #18: codec.dictionary_research ........   Passed    0.05 sec
+      Start 19: archive.m3_compatibility
+19/53 Test #19: archive.m3_compatibility .........   Passed    0.00 sec
+      Start 20: unicode.conformance
+20/53 Test #20: unicode.conformance ..............   Passed    0.26 sec
+      Start 21: unicode.tables_current
+21/53 Test #21: unicode.tables_current ...........   Passed    0.15 sec
+      Start 22: archive.boundaries
+22/53 Test #22: archive.boundaries ...............   Passed    0.01 sec
+      Start 23: path.boundaries
+23/53 Test #23: path.boundaries ..................   Passed    0.00 sec
+      Start 24: index.boundaries
+24/53 Test #24: index.boundaries .................   Passed    0.00 sec
+      Start 25: seed.archive_integration
+25/53 Test #25: seed.archive_integration .........   Passed    0.05 sec
+      Start 26: seed.adaptive_file
+26/53 Test #26: seed.adaptive_file ...............   Passed    0.21 sec
+      Start 27: filesystem.safe_output
+27/53 Test #27: filesystem.safe_output ...........   Passed    0.08 sec
+      Start 28: archive.store_round_trip
+28/53 Test #28: archive.store_round_trip .........   Passed    1.65 sec
+      Start 29: archive.store_acceptance
+29/53 Test #29: archive.store_acceptance .........   Passed    0.04 sec
+      Start 30: codec.round_trip
+30/53 Test #30: codec.round_trip .................   Passed    0.11 sec
+      Start 31: archive.store_bounded_memory
+31/53 Test #31: archive.store_bounded_memory .....   Passed    0.94 sec
+      Start 32: codec.zstd_bounded_memory
+32/53 Test #32: codec.zstd_bounded_memory ........   Passed    1.80 sec
+      Start 33: codec.lzma2_bounded_memory
+33/53 Test #33: codec.lzma2_bounded_memory .......   Passed   48.22 sec
+      Start 34: cli.help
+34/53 Test #34: cli.help .........................   Passed    0.02 sec
+      Start 35: cli.short_help
+35/53 Test #35: cli.short_help ...................   Passed    0.02 sec
+      Start 36: cli.help_command
+36/53 Test #36: cli.help_command .................   Passed    0.02 sec
+      Start 37: cli.version
+37/53 Test #37: cli.version ......................   Passed    0.02 sec
+      Start 38: cli.missing
+38/53 Test #38: cli.missing ......................   Passed    0.02 sec
+      Start 39: cli.unknown
+39/53 Test #39: cli.unknown ......................   Passed    0.03 sec
+      Start 40: cli.extra
+40/53 Test #40: cli.extra ........................   Passed    0.03 sec
+      Start 41: cli.search
+41/53 Test #41: cli.search .......................   Passed    0.02 sec
+      Start 42: cli.benchmark
+42/53 Test #42: cli.benchmark ....................   Passed    0.03 sec
+      Start 43: cli.compress_usage
+43/53 Test #43: cli.compress_usage ...............   Passed    0.04 sec
+      Start 44: cli.extract_usage
+44/53 Test #44: cli.extract_usage ................   Passed    0.03 sec
+      Start 45: cli.verify_usage
+45/53 Test #45: cli.verify_usage .................   Passed    0.03 sec
+      Start 46: cli.verify_missing
+46/53 Test #46: cli.verify_missing ...............   Passed    0.13 sec
+      Start 47: cli.codec_usage
+47/53 Test #47: cli.codec_usage ..................   Passed    0.04 sec
+      Start 48: cli.round_trip
+48/53 Test #48: cli.round_trip ...................   Passed    0.84 sec
+      Start 49: cli.codec_round_trip
+49/53 Test #49: cli.codec_round_trip .............   Passed    1.53 sec
+      Start 50: cli.posix_refusals
+50/53 Test #50: cli.posix_refusals ...............   Passed    0.66 sec
+      Start 51: fuzz.replay.header
+51/53 Test #51: fuzz.replay.header ...............   Passed    0.00 sec
+      Start 52: fuzz.replay.path
+52/53 Test #52: fuzz.replay.path .................   Passed    0.00 sec
+      Start 53: fuzz.replay.archive
+53/53 Test #53: fuzz.replay.archive ..............   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 53
+
+Total Test time (real) = 854.39 sec
