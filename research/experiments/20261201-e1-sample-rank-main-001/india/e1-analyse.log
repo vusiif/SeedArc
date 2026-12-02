@@ -1,0 +1,15 @@
+all    file-64   regret= 17.10% pairs=61/69 rho=0.780 top3=1 ties=3 first=solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup
+all    file-128  regret=  7.25% pairs=65/69 rho=0.901 top3=2 ties=3 first=solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup
+all    file-256  regret=  0.97% pairs=68/69 rho=0.951 top3=3 ties=1 first=solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup
+all    run-64    regret=  7.25% pairs=64/69 rho=0.874 top3=2 ties=2 first=solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup
+all    run-128   regret=  1.80% pairs=68/69 rho=0.934 top3=3 ties=2 first=solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup
+all    run-256   regret=  1.80% pairs=68/69 rho=0.934 top3=3 ties=1 first=solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup
+cargo  file-64   regret=  0.00% pairs=57/67 rho=0.786 top3=1 ties=3 first=solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup
+cargo  file-128  regret=  0.00% pairs=61/67 rho=0.896 top3=2 ties=2 first=solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup
+cargo  run-64    regret= 11.77% pairs=58/67 rho=0.780 top3=1 ties=4 first=solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup
+cargo  run-128   regret=  0.82% pairs=64/67 rho=0.918 top3=2 ties=2 first=solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup
+rustup file-64   regret= 13.18% pairs=64/71 rho=0.896 top3=1 ties=4 first=solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup
+rustup file-128  regret=  0.00% pairs=70/71 rho=0.967 top3=3 ties=1 first=solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup
+rustup run-64    regret=  0.00% pairs=66/71 rho=0.923 top3=1 ties=3 first=solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup
+rustup run-128   regret=  8.60% pairs=67/71 rho=0.934 top3=2 ties=2 first=solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup
+per config: {'file-64': False, 'file-128': False, 'file-256': False, 'run-64': False, 'run-128': False, 'run-256': False} | E1 pass: False
