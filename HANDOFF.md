@@ -13,7 +13,7 @@
   - DEV-067：写了 r1 想法稿（五档 + 约束规则），5 项决定用户已按推荐定。
   - DEV-068：T1 选出较快档配方，T2 发现"帧越大包越小"不成立。
 - REF-001（`append4_study.cpp` 拆成六个片段）已经提交，远端复核 REF-001-V 全部完成。
-- **HEAD 是 `29bea3d`**，与本地的 origin/main 跟踪引用一致（没有联网复核）。**之后的所有工作都没有提交**，见 §3。
+- 本阶段的工作已在 2026-12-02 提交（`29bea3d` 之后的 6 个提交），**没有推送**，见 §3。代码自 `29bea3d` 起没有变，只有文档、研究脚本和实验记录。
 - 远端服务器上没有运行中的任务，本机没有挂着的后台进程。
 
 ## 1. 接手先读
@@ -91,15 +91,16 @@
 
 ## 3. 仓库与工作区状态
 
-- 分支 `main`，HEAD `29bea3d`（REF-001）。上一版快照之后的提交：`97788f5`（种子的两种界面交互）、`47c1f11` / `341f92e`（DEV-062 中间档）、`c38b24d`（ADR-0013）、`9273cbe` / `b215a89`（DEV-063 `recipe-pack tier`）、`60840ca`（clang-format）、`8ef548f`（瘦身指导）、`29bea3d`（REF-001 拆分）。
-- **没有提交的改动**（等用户说提交）：
-  - 修改：`STATUS.md`、`docs/gui-feature-plan.md`（链接 preference-search-r0）、`docs/user-vision.md`（同上）、`HANDOFF.md`（本文件）；
-  - 新文件：
-    - `research/ideas/preference-search-r0.md`、`preference-search-r1.md`；
-    - `research/scripts/e1_sample_rank.py`、`e1_task.py`、`codec_scan.py`、`codec_scan_task.py`、`tier_t1t2.py`、`tier_t1t2_task.py`；
-    - `research/experiments/20261201-e1-sample-rank-main-001/`、`20261201-codec-scan-main-001/`、`20261201-codec-scan-main-002/`、`20261202-tier-t1t2-main-001/`。
-  - 提交前删掉 `research/scripts/__pycache__/`，或者不加进去。
-  - `STATUS.md` 在工作区里是 CRLF（`core.autocrlf=true`），这是正常的。
+- 分支 `main`。上一版快照到本阶段之前的提交：`97788f5`（种子的两种界面交互）、`47c1f11` / `341f92e`（DEV-062 中间档）、`c38b24d`（ADR-0013）、`9273cbe` / `b215a89`（DEV-063 `recipe-pack tier`）、`60840ca`（clang-format）、`8ef548f`（瘦身指导）、`29bea3d`（REF-001 拆分）。
+- **本阶段的工作已经提交（2026-12-02，用户要求），没有推送**：
+  - `00a5e6d`：preference-search-r0 和 E1（DEV-064 / 065），GUI 规划与 user-vision 的链接；
+  - `330ebba`：外部编解码器扫描和补测（DEV-066 / 066b）；
+  - `07ccc0c`：preference-search-r1 和 T1 / T2（DEV-067 / 068）；
+  - `b0ae4f3`：STATUS 和本交接文件；
+  - `187ec2d`：三个新任务脚本改用 `Path.home()` 找服务器目录，不再写死账户的家目录（较早的任务脚本仍是写死的，没动）；
+  - 之后又有一个提交，只把本节和相关几行改成"已提交"。
+- 工作区里只剩永远不提交的 `.in-tasks/`、`.sandbox-test/`、`docs/debug.log` 和 `research/scripts/__pycache__/`。
+- `STATUS.md` 在工作区里是 CRLF（`core.autocrlf=true`），这是正常的。
 - **不入库的本地物品**（`research/local/`，git 忽略）：
   - `dev065-input/`：E1 的任务输入；
   - `dev066-input/`、`dev066-artifacts/`，`dev066b-input/`、`dev066b-artifacts/`：外部扫描的输入、结果包和回执；
@@ -256,7 +257,7 @@ ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
 
 ## 7. 下一步（建议顺序；开始前先和用户确认）
 
-1. **提交本阶段的改动**：等用户说提交（见 §3 的清单）。提交前确认实验目录和脚本里没有 IP、`/home/` 路径和本机用户名。
+1. **推送**：本阶段的提交还没有推送，等用户说推送。
 2. **档名改名（r1 决定 1）还没实现，而且有一个坑需要用户定**：新名 `small` 指较小档，旧名 `small` 指最小档；新名 `fast` 指较快档，旧名 `fast` 指常规档。"旧名不再接受"做不到对这两个名字生效：旧脚本里写的 `small` / `fast` 会被静默解析成另一个配方。可选的处理：换掉会重名的新名、或者让工具对这两个名字先报错一段时间。实现之前先问用户，然后改 `preference_tiers.hpp`、测试 `research.preference_tier` 和 ADR-0013（写修订或新 ADR）。
 3. **T3（最快档要不要 LZ4）**：外部一半是不开 long 的 zstd `--fast=1/4`、`-1` 与 lz4 -1 同次对照；SeedArc 一半是把最快档的整包时间拆开（读取、dedup、编码、写出）。只有不开 long 的 Zstd 仍慢 1.5 倍以上、并且编码占整包时间一半以上，才进入 LZ4 的 B 级评估。**顺带复测较快档** zstd-17 32 MiB（以及邻格 128 MiB）。
 4. **T2 的原因**：需要每帧的压缩字节。可以在 `describe` 里加一项输出（研究工具，A 级），或者按帧单独打包。查清之前，提取上限规则用查表。
@@ -285,7 +286,7 @@ ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
 
 ## 9. 本次交接时的核对
 
-- 写于 2026-12-02，DEV-068 完成之后。HEAD `29bea3d`，与本地的 origin/main 跟踪引用一致（没有联网复核）。
+- 写于 2026-12-02，DEV-068 完成之后；同日按用户要求提交，没有推送。origin/main 的本地跟踪引用仍在 `29bea3d`（没有联网复核）。
 - 远端：DEV-065、DEV-066（两次）、DEV-066b、DEV-068 的印度任务，REF-001-V 的 us2 两个任务和香港两次 fuzz，都已经取回并 clean。没有运行中的任务。
 - `docs/users_idea/` 两份原稿的 SHA256 没有变化（`368ad5b9…`、`550dd2ba…`）。
 - 写交接时只改了本文件和 STATUS 顶部指向本文件的一行，没有新的构建、测试或远端操作。CLion 没有检查。
