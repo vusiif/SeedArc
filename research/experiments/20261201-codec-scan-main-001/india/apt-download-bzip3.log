@@ -1,0 +1,6 @@
+Ign:1 https://ap-south-1.ec2.archive.ubuntu.com/ubuntu noble/universe amd64 bzip3 amd64 1.4.0-1
+Ign:1 https://ap-south-1.ec2.archive.ubuntu.com/ubuntu noble/universe amd64 bzip3 amd64 1.4.0-1
+Ign:1 https://ap-south-1.ec2.archive.ubuntu.com/ubuntu noble/universe amd64 bzip3 amd64 1.4.0-1
+Err:1 https://ap-south-1.ec2.archive.ubuntu.com/ubuntu noble/universe amd64 bzip3 amd64 1.4.0-1
+  Connection failed [IP: <mirror>]
+E: Failed to fetch https://ap-south-1.ec2.archive.ubuntu.com/ubuntu/pool/universe/b/bzip3/bzip3_1.4.0-1_amd64.deb  Connection failed [IP: <mirror>]

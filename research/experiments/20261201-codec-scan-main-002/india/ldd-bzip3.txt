@@ -1,0 +1,4 @@
+	linux-vdso.so.1 (0x00007fff7efd6000)
+	libbzip3.so.0 => <home>/long-tasks/20261202T010923Z-8ab50bb9/work/pkgs/bzip3/root/usr/lib/x86_64-linux-gnu/libbzip3.so.0 (0x000079a2360cf000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000079a235e00000)
+	/lib64/ld-linux-x86-64.so.2 (0x000079a2360ea000)

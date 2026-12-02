@@ -1,0 +1,53 @@
+{
+  "zstd": {
+    "path": "<home>/long-tasks/20261202T010923Z-8ab50bb9/work/bin/zstd",
+    "sha256": "f2e53041bebe27ed064a61631271a543e69ff8a6b8a6bded032dbac261438ee8",
+    "version": "*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***",
+    "source": "v1.5.7-bb6cae2b2e.clean",
+    "ld_library_path": "<fixed-toolchain-task>/work/toolchain/usr/lib/x86_64-linux-gnu"
+  },
+  "xz": {
+    "path": "<home>/long-tasks/20261202T010923Z-8ab50bb9/work/bin/xz",
+    "sha256": "f87610715c8f9a607c4d0aeb7f4164936e29550aae2fb9ed7a4af5a5364bbde5",
+    "version": "xz (XZ Utils) 5.8.4; liblzma 5.8.4",
+    "source": "v5.8.4-19a8d00df7.clean",
+    "ld_library_path": "<fixed-toolchain-task>/work/toolchain/usr/lib/x86_64-linux-gnu"
+  },
+  "7za": {
+    "path": "<home>/long-tasks/20261202T010923Z-8ab50bb9/work/pkgs/7za/root/usr/lib/7zip/7za",
+    "package": "7zip",
+    "version": "7-Zip (a) 23.01 (x64) : Copyright (c) 1999-2023 Igor Pavlov : 2023-06-20",
+    "deb": "7zip_23.01+dfsg-11_amd64.deb",
+    "deb_sha256": "0f79450d81e64326a862a8645ae1613890e486115101e51e41ca07d929388d87",
+    "extra_packages": [],
+    "ld_library_path": "<home>/long-tasks/20261202T010923Z-8ab50bb9/work/pkgs/7za/root/usr/lib/7zip",
+    "sha256": "0a0b40c359914c19c15af4edb6db44b470f8baae31151a1cd36e27a8f5d6d3cc"
+  },
+  "lz4": {
+    "path": "<home>/long-tasks/20261202T010923Z-8ab50bb9/work/pkgs/lz4/root/usr/bin/lz4",
+    "package": "lz4",
+    "version": "*** LZ4 command line interface 64-bits v1.9.4, by Yann Collet ***",
+    "deb": "lz4_1.9.4-1build1.1_amd64.deb",
+    "deb_sha256": "6322e77aaee1975c5517892a39f63e80b3e2fe65219bf693192a564b1b9fc7aa",
+    "extra_packages": [],
+    "ld_library_path": null,
+    "sha256": "87c0d5d060fd36c685b98a38611b7bd6c4614d40b36d29be84edcd6c173f8160"
+  },
+  "bzip3": {
+    "path": "<home>/long-tasks/20261202T010923Z-8ab50bb9/work/pkgs/bzip3/root/usr/bin/bzip3",
+    "package": "bzip3",
+    "version": "bzip3 1.4.0",
+    "deb": "bzip3_1.4.0-1_amd64.deb",
+    "deb_sha256": "e099f13bae3c835aaf28eaa8b561dd2f475e8569375b2c502b4605e55b94e7a6",
+    "extra_packages": [
+      {
+        "package": "libbzip3-0",
+        "version": "1.4.0-1",
+        "deb": "libbzip3-0_1.4.0-1_amd64.deb",
+        "deb_sha256": "35301df993893a6b99d055841f2a771be569f4d4fa0c7564b50e41d4fa6de4fb"
+      }
+    ],
+    "ld_library_path": "<home>/long-tasks/20261202T010923Z-8ab50bb9/work/pkgs/bzip3/root/usr/lib/x86_64-linux-gnu",
+    "sha256": "045e25aaf602f13b3d7773dce3d023ad0c3aa34e42a03275e60091717c916622"
+  }
+}

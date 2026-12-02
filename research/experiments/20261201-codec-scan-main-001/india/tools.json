@@ -1,0 +1,58 @@
+{
+  "zstd": {
+    "path": "<home>/long-tasks/20261201T142053Z-12dd2988/work/bin/zstd",
+    "sha256": "f2e53041bebe27ed064a61631271a543e69ff8a6b8a6bded032dbac261438ee8",
+    "version": "*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***",
+    "source": "v1.5.7-bb6cae2b2e.clean",
+    "ld_library_path": "<fixed-toolchain-task>/work/toolchain/usr/lib/x86_64-linux-gnu"
+  },
+  "xz": {
+    "path": "<home>/long-tasks/20261201T142053Z-12dd2988/work/bin/xz",
+    "sha256": "f87610715c8f9a607c4d0aeb7f4164936e29550aae2fb9ed7a4af5a5364bbde5",
+    "version": "xz (XZ Utils) 5.8.4; liblzma 5.8.4",
+    "source": "v5.8.4-19a8d00df7.clean",
+    "ld_library_path": "<fixed-toolchain-task>/work/toolchain/usr/lib/x86_64-linux-gnu"
+  },
+  "7zz": {
+    "path": null,
+    "package": "7zip",
+    "version": "23.01+dfsg-11",
+    "deb": "7zip_23.01+dfsg-11_amd64.deb",
+    "deb_sha256": "0f79450d81e64326a862a8645ae1613890e486115101e51e41ca07d929388d87",
+    "error": "binary not found in 7zip"
+  },
+  "lz4": {
+    "path": "<home>/long-tasks/20261201T142053Z-12dd2988/work/pkgs/lz4/root/usr/bin/lz4",
+    "package": "lz4",
+    "version": "*** LZ4 command line interface 64-bits v1.9.4, by Yann Collet ***",
+    "deb": "lz4_1.9.4-1build1.1_amd64.deb",
+    "deb_sha256": "6322e77aaee1975c5517892a39f63e80b3e2fe65219bf693192a564b1b9fc7aa",
+    "extra_packages": [],
+    "ld_library_path": null,
+    "sha256": "87c0d5d060fd36c685b98a38611b7bd6c4614d40b36d29be84edcd6c173f8160"
+  },
+  "brotli": {
+    "path": "<home>/long-tasks/20261201T142053Z-12dd2988/work/pkgs/brotli/root/usr/bin/brotli",
+    "package": "brotli",
+    "version": "brotli 1.1.0",
+    "deb": "brotli_1.1.0-2ubuntu0.1_amd64.deb",
+    "deb_sha256": "16654269f1fc3fa2a538fd9fbf64b2a3e98824f12fd4d1e4ed700a65459f4b3b",
+    "extra_packages": [],
+    "ld_library_path": null,
+    "sha256": "027fe8a47516b96dc2e19bc99f4fe3168e10a9155bc11455dabc9e2c5a9d117d"
+  },
+  "bzip3": {
+    "path": null,
+    "error": "apt-download-bzip3 failed; preserve evidence"
+  },
+  "zpaq": {
+    "path": "<home>/long-tasks/20261201T142053Z-12dd2988/work/pkgs/zpaq/root/usr/bin/zpaq",
+    "package": "zpaq",
+    "version": "zpaq v7.15 journaling archiver, compiled Jan  5 2021",
+    "deb": "zpaq_7.15+repack-1_amd64.deb",
+    "deb_sha256": "009c216f2ec20968d59ca76ef7ad63bf5274b0c5c3e647c890875d9684a0e6f3",
+    "extra_packages": [],
+    "ld_library_path": null,
+    "sha256": "7d0d968162b925951ba8f7c09f1a3e5d5c803e4de3bca894391bb9995d7e5348"
+  }
+}

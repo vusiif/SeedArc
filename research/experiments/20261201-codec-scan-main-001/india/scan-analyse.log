@@ -1,0 +1,26 @@
+cell                                    bytes  ratio    comp s    dec s comp RSS MiB  front
+zpaq -m5                             63465673  7.743  2333.268 2509.619          993  CD  <- worth a look
+xz 9e dict=256MiB                    64146612  7.661   430.174      4.0         2691  CD
+brotli -q11 --large_window=28        65737902  7.476  1464.436    2.665         2558  -D  <- worth a look
+xz -9e                               69398216  7.081    367.89    4.217          675  C-
+zpaq -m4                             71344599  6.888    589.96  631.313          530  --
+zstd --ultra -22 --long=27           71577496  6.866   434.623    1.576         1264  -D
+zstd -19 --long=27                   74111332  6.631   311.684    1.362          488  CD
+xz -6                                76588120  6.417   224.896     4.07           95  C-
+brotli -q11 -w24                     76791787    6.4  1397.492    2.779          228  --
+zstd -17 --long=27                   78773062  6.239   161.534     1.39          318  C-
+zstd -19                             83741112  5.869   264.956     1.25          230  -D
+zstd -15 --long=27                   84296298   5.83    81.854    1.332          335  C-
+zpaq -m3                             85986735  5.715    214.07  149.677          503  --
+zstd -12 --long=27                   86710646  5.668    25.353    1.251          303  C-
+brotli -q9 -w24                      88166365  5.574   519.144    2.722          102  --
+zstd -9 --long=27                    88531984  5.551    12.298    1.406          188  C-
+brotli -q5 -w24                      94503070    5.2    18.191    2.062           75  --
+zstd -3 --long=27                    97246573  5.054     3.917    1.169          149  CD
+lz4 -12                             139412985  3.525     61.25    1.034           20  -D  <- worth a look
+lz4 -9                              140495191  3.498    16.703    1.486           20  --
+lz4 -1                              178279398  2.757     1.286    1.051           20  C-  <- worth a look
+bzip3 -b16: skipped: tool missing
+bzip3 -b256: skipped: tool missing
+7z PPMd o8 mem1g: skipped: tool missing
+7z PPMd o32 mem1g: skipped: tool missing
