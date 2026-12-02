@@ -1,141 +1,117 @@
 # SeedArc 交接快照
 
-更新：2026-11-29（DEV-061 完成并推送后）；2026-11-30 补记 DEV-062、偏好档的决定和它在研究工具里的实现 DEV-063（§2.4、§2.4a、§4.2、§7），其余各节仍是 11-29 的内容。供下一位 Agent 在新会话中接续开发。
+更新：2026-12-02，DEV-068（T1 + T2）完成之后。下一位 Agent 在新会话中接着做，从这里开始读。
 
-**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**，顶部"当前基线"一节是最新状态。本文件只是交接快照，不另建任务台账：领取任务、记录结果和阻塞，仍然写进 STATUS。上一版快照（DEV-058 之后，提交 `4627f6b`）在 Git 历史里。
+**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**，任务表里 DEV-062 到 DEV-068、REF-001、REF-001-V 这几行是最新的。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞，都写进 STATUS。上一版快照写于 DEV-061 之后（提交 `733d3d2`），在 Git 历史里，其中较早的决定、结果和坑，本文只保留仍然有用的部分。
 
 ## 0. 一句话现状
 
-- 研究工具 `seedarc_append4_study` 的固实配方在五棵 dev 树上的完整归档，都比 7-Zip 26 和 tar|xz -9e 小（DEV-040 / 043）。
-- 主线仍是**速度**。用户的标准是"体积、速度、资源三项里，两项强就够了"。
-  - DEV-045 到 DEV-053：测速度矩阵，做解码提速（slice-by-8 CRC）、流式读入，调整在途窗口。
-  - DEV-054 到 DEV-058：引入 LZMA SDK 的编码器（ADR-0012，已接受并已实现）。完整归档上每格小 0.18–0.50%，1–2 个 worker 时快 1.40–1.61×。
-  - **本次会话**：
-    - DEV-059：在 DEV-058 的代码上补验证，全部通过；
-    - DEV-060 / 061：测 SDK mf2 的 worker 数；
-    - 把 SDK 配方的 `--jobs auto` 核数改为 round(核数 ÷ 1.4)，用户选定；
-    - `-fno-strict-aliasing` 确认没有速度代价，保留。
-- **所有改动都已提交并推送**，HEAD 是 `ea18810`。工作区里只剩永远不提交的文件。
-- KindProbe 由另一个 Agent 在用户的仓库里独立改造，见第 2.6 节，还没有交付。
+- 研究工具 `seedarc_append4_study` 的固实配方，完整归档比 7-Zip 26 和 `tar | xz -9e` 都小（DEV-040 / 043）；LZMA SDK 编码器已经接入（ADR-0012），三档偏好已在研究工具里实现（ADR-0013，DEV-063）。
+- **这一段的主线是"偏好分级"**：用户要求五档（最小 / 较小 / 常规 / 较快 / 最快），每档按已知算法的能力**定向确定**，不盲目搜索。
+  - DEV-064 / 065：先设计了"按偏好搜索种子"（r0）；E1 证明抽样排序代表不了整包，所以搜索退化为"按约束在偏好档里挑"。
+  - DEV-066 / 066b：在项目外扫了一遍外部编解码器。结论：只有 LZ4 在最快一端占到了 Zstd 没占的位置；bzip3、PPMd、Brotli、zpaq 都没有空位可占。
+  - DEV-067：写了 r1 想法稿（五档 + 约束规则），5 项决定用户已按推荐定。
+  - DEV-068：T1 选出较快档配方，T2 发现"帧越大包越小"不成立。
+- REF-001（`append4_study.cpp` 拆成六个片段）已经提交，远端复核 REF-001-V 全部完成。
+- **HEAD 是 `29bea3d`**，与本地的 origin/main 跟踪引用一致（没有联网复核）。**之后的所有工作都没有提交**，见 §3。
+- 远端服务器上没有运行中的任务，本机没有挂着的后台进程。
 
 ## 1. 接手先读
 
-1. [AGENTS.md](AGENTS.md)、[STATUS.md](STATUS.md) 顶部的若干条，以及 `git status --short`。
-2. 用户的方向：
-   - [用户思想汇总](docs/user-vision.md)；
-   - 本文件第 2 节。
-3. 最近的 ADR：
-   - [0009 并行内存预算](docs/decisions/0009-solid-encode-worker-budget.md)，含 DEV-048 / 052 / **061** 三次补记；
-   - [0010 压缩 trailer](docs/decisions/0010-compressed-trailer.md)；
-   - [0011 LZMA2 字典](docs/decisions/0011-recipe-lzma2-dictionary.md)；
-   - [0012 LZMA SDK 编码器](docs/decisions/0012-lzma-sdk-encoder.md)，已接受并已实现。
-4. 最近的实验记录（都在 `research/experiments/`），较早的见上一版快照：
-   - DEV-054 LZMA SDK spike 与收尾 `20261129-lzma-sdk-spike-main-001`；
-   - DEV-055 Zstd 长窗口 / 多线程 `20261129-zstd-long-mt-main-001`；
-   - DEV-056 不值得压的文件 `20261129-store-class-main-001`；
-   - DEV-057 SDK 完整归档矩阵 `20261129-lzma-sdk-matrix-main-001`；
-   - DEV-058：没有单独的实验目录，见 STATUS 和 ADR-0012 的"实现"一节；
-   - **DEV-059** us2 补验证 `20261129-dev058-verify-main-001`；
-   - **DEV-060** 印度 worker 数与别名选项 `20261129-mf2-workers-main-001`；
-   - **DEV-061** 笔记本 WSL 16 线程 worker 扫描 `20261129-mf2-workers-wsl-main-001`。
-5. 做研究之前，先读 [research/README.md](research/README.md)。
-6. `docs/users_idea/` 里两份原稿的 git blob 哈希，2026-11-29 交接时复核仍是 `0cd267f5…` 和 `0c909c91…`，没有变化。原稿不许改；做关键设计之前和交接时都要再核对。
+1. [AGENTS.md](AGENTS.md)，STATUS 任务表里上面提到的几行，以及 `git status --short`。
+2. 用户的方向：[用户思想汇总](docs/user-vision.md)，再加本文件 §2。
+3. 偏好分级的设计，按顺序读：
+   - [ADR-0013 偏好档](docs/decisions/0013-preference-tiers.md)：已接受的三档，也是研究工具现在实现的样子；
+   - [preference-search-r0](research/ideas/preference-search-r0.md)：搜索方案，E1 之后已经退化；
+   - **[preference-search-r1](research/ideas/preference-search-r1.md)**：五档 + 约束规则，**当前的设计**，§6 有实验表和 T1 / T2 结果，§7 有用户的决定。
+4. 这一段的实验记录（都在 `research/experiments/`）：
+   - `20261201-e1-sample-rank-main-001`：DEV-065，E1；
+   - `20261201-codec-scan-main-001`：DEV-066，外部编解码器扫描；
+   - `20261201-codec-scan-main-002`：DEV-066b，补测；
+   - `20261202-tier-t1t2-main-001`：DEV-068，T1 + T2。
+5. 做任何研究之前，先读 [research/README.md](research/README.md)。
+6. `docs/users_idea/` 两份原稿：2026-12-02 交接时复核，SHA256 仍是 `368ad5b9…`（结构化种子草案）和 `550dd2ba…`（v2 构想），git blob 是 `0cd267f5…` 和 `0c909c91…`，没有变化。原稿不许改；做关键设计之前和交接时都要再核对。
 
-## 2. 用户已明确的决定（2026-11-28 至 11-29）
+## 2. 用户已明确的决定
 
-### 2.1 工作方式（沿用，仍然有效）
+### 2.1 工作方式（长期有效）
 
-- 只在用户要求时才提交或推送。`.in-tasks/`、`.sandbox-test/`、`docs/debug.log` 永远不提交。
-- 提交的内容里**不能有服务器 IP 和本机用户路径**，日志和脚本也不行。
-  - 本次的做法：WSL 运行脚本把仓库路径作为参数传入，不写死在脚本里；取回的 bundle 和回执留在 git 忽略的 `research/local/` 下，因为里面有服务器地址。
-  - 远端日志里的 `/home/sc/long-tasks/…` 是服务器上的路径，前几次都照原样提交了。
-- 本阶段不做 CLion 检查。CLion 的 MCP 也连不上。
-- 全局超时规则（全局 CLAUDE.md 和 `~/.claude/skills/soft-timeout`）：
-  - 到软超时只提醒；硬超时取 max(3 × 软超时, 软超时 + 30 min)；
-  - 被截停时报成"被硬超时截停"；
-  - 安全阀不放宽。
-- 本机和 WSL 的测试：2026-11-29 已解除限制，本次 DEV-061 就在本机上跑的（用户："可以在我本机上做"）。**用户说自己有事、忙的时候，就停下本机的测试**，只用服务器（见 memory `no-wsl-runs.md`）。
-- 印度：
-  - 用独占模式；
-  - 每次 prepare 之后先跑监控补丁（`research/experiments/20261126-codec-capabilities-main-001/task-monitor-patch.py TASK_ID`），再 `git checkout --` 恢复同目录的 `monitor-patch.json`；补丁记录要另存到本次实验目录。
-  - 留出集只评估一次；不得修改 `g5_study.cpp`。
-- 每一次上传数据、每一次下载文件，都要用户单独同意；下载时要说明文件名、来源和大小。本次 DEV-059 / 060 两次都得到了同意。
+- **只在用户要求时才提交或推送。** `.in-tasks/`、`.sandbox-test/`、`docs/debug.log`、`research/scripts/__pycache__/` 永远不提交。
+- **提交的内容里不能有服务器 IP 和本机用户路径**，日志和脚本也不行。
+  - 取回的结果包和回执放在 git 忽略的 `research/local/` 下，因为回执里有服务器地址。
+  - 复制进实验目录的远端日志，要把路径换成占位符：`<TASK_WORK>`、`<TASK_RESULTS>`、`<fixed-toolchain-task>/work`、`<server-data>`、`<home>`。复制完用 grep 查一遍 IP、`/home/` 和用户名。
+- **每一次上传、每一次下载，都要用户单独同意**；请求下载时要写明文件名、来源和大小。用户可以一次批准"上传 + 下载"（例如 DEV-068 的 "Approve upload+download"），那只对这一个任务有效。
+- 只上传源码 zip 和脚本，**不上传用户数据**；服务器上已有 dev 数据的副本，运行时逐文件核对 SHA。
+- **长时间运行放到服务器上**（印度优先，见 `remote-servers` skill），不在本机后台跑。用户说自己忙时，本机和 WSL 的运行一律停下。
+- 印度：用独占模式；prepare 之后先打监控补丁，再 `git checkout --` 恢复补丁记录 `monitor-patch.json`，并把一份副本放进本次实验目录（见 §6.3）。
+- 留出集只评估一次；不得修改 `g5_study.cpp`。
+- CLion 检查推迟到阶段验收时做，调用时一定传 `errorsOnly=false`。CLion 的 MCP 现在连不上。
+- 在 WSL 里通过 git 同步，**不要在 `/mnt/...` 下构建**。
+- 引入新依赖是 B 级决定。
+- 全局超时规则（`soft-timeout` skill）：到软超时只提醒；硬超时取 max(3 × 软超时, 软超时 + 30 min)；被截停时报成"被硬超时截停"。安全阀不放宽。
+- 不得执行 `git reset --hard`、`git clean -fdx`、强制推送。
 
-### 2.2 种子系统（2026-11-29，想法稿，没有实现；改变 Seed 表示属于 C 级）
+### 2.2 偏好分级（2026-12-01 至 12-02，本阶段的重点）
 
-- **小种子就是策略种子**。初次压缩时，策略就是第 0 代的小种子；每次追加带一个新的小种子。
-- **`.seed`** 取代了原来的"大种子"。它能从包算出来，也要能完整描述这个包。用户的结论是它目前没有研究价值，先搁置；以后如果做，就做成人类可读的规范文本。
-- **严格版原则**："线程也写进种子里面"；"作为基线的严格版就应该严格一些，后面可以衍生出各种不严格的版本"。
-  - 严格版锁定所有会改变字节的因素：编码器及版本、mf 模式、分块、jobSize 等；
-  - 不改变字节的运行参数（块线程数、`--jobs`、窗口、预算）不进种子。本次 `--jobs auto` 的改动就属于这一类。
-- 种子定长，但各算法有自己的专用段（codec-tree §3.4）。一代里可以按类用多种算法，但每帧只用一种（policy-layers §3.1）。
-- **拼包**：把两个包当成两代拼成一个包，见 [archive-splice-r0](research/ideas/archive-splice-r0.md)，未实现。
-- 文档：[policy-layers-r0](research/ideas/seed-policy-layers-r0.md) §0 / §3.1，[codec-tree-r0](research/ideas/seed-codec-tree-r0.md) §3.4 / §5。
+- 用户的话（2026-12-01）："最小，较小，常规，较快，最快，我们可以按照已知算法的能力上，定向搜索。""也许是算法少了，得尝试引进新算法。"并同意在项目外先量。
+- **r1 的 5 项决定（2026-12-02，"Go with recommendations"）**：
+  1. 前三档沿用 ADR-0013 的配方，只改名：小档 → 最小，中档 → 较小，快档 → 常规。研究工具改认 `smallest|small|normal|fast|fastest`，旧名 `fast|middle|small` 不再接受。**还没实现**，并且有一个坑，见 §7 第 2 条。
+  2. "要求解压快"是一条**约束**，不是单独的一档：在同一档里换成 Zstd 族；做不到就明说。
+  3. 约束在首次使用时建议，写进设置，**打包时不临时探测机器**。这样同一档、同一设置在任何机器上得到同一个种子。
+  4. 最快档暂用 zstd-3；LZ4 要等 T3 之后再做 B 级评估。
+  5. 实验顺序：T1 + T2（已完成）→ T3 → T4（等规则写成代码以后）。
+- **较快档（2026-12-02，"Keep, retest later"）**：暂定 `solid/zstd-17/g1-r0/frame-32MiB/dedup`；45 s 的界限不改；定稿前在印度复测一次。复测不单独排期，等下次印度任务（例如 T3）顺带做。
+- **T2 之后**：r1 的"提取上限 → 帧"规则改为查实测表，不用"取不超过上限的最大帧"。
 
-### 2.3 GUI（很久以后，只有计划）
+当前的五档表（r1 §2，印度 4 vCPU，"全部"树 544.7 MB）：
 
-[docs/gui-feature-plan.md](docs/gui-feature-plan.md)：
-- 基础的压缩和解压；拆包、拼包；种子相关的功能；
-- 导出文件树；像资源管理器一样浏览包内文件；
-- 其他格式靠移植 7-Zip 的代码来压缩和解压；RAR 放到最后，只做解压。
+| 档 | 配方 | 依据 |
+| --- | --- | --- |
+| 最小 | `solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup`，单帧 1 个 worker | 64.06 MB，284 s |
+| 较小 | `solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup`，`--jobs auto` 75% 预算 | 65.21 MB，273 s（E1） |
+| 常规 | `solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup`，`--jobs auto` 50% 预算 | 73.51 MB，78–89 s |
+| 较快 | `solid/zstd-17/g1-r0/frame-32MiB/dedup`（暂定） | 84.5 MB，43.2 s，verify 3.2 s |
+| 最快 | `solid/zstd-3/g1-r0/frame-32MiB/dedup`（暂定，可能换 LZ4） | 106.5 MB，5.1 s |
 
-### 2.4 LZMA SDK（ADR-0012，已接受并已实现）
+### 2.3 种子系统（想法稿，没有实现；改变 Seed 表示属于 C 级）
 
-- 采用的范围：
-  - 配方的编码器字段取 liblzma 5.8.4 或 SDK 26.06 mf2 单流；
-  - mf1 和块模式不进配方；
-  - 帧格式和解码器（liblzma）不变。
-- **2026-11-29 新定**：SDK 配方的 `--jobs auto` 按 round(核数 ÷ 1.4) 计核（用户在"round(核数÷1.4)"和"核数 − 1"之间选了前者）。
-- **2026-11-29 新定**：保留 `-fno-strict-aliasing`。DEV-060 测出它的速度影响在噪声范围内，字节相同。
-- **2026-11-30 了结**：已有配方的含义不改，不带 `-sdk` 的仍是 liblzma；偏好档的三档都选 `-sdk` 配方（ADR-0013）。
+- 小种子就是策略种子。初次压缩时，策略是第 0 代的小种子；每次追加带一个新的小种子。
+- `.seed`（原来的"大种子"）目前没有研究价值，先搁置；以后如果做，就做成人类可读的规范文本。
+- **严格版原则**："线程也写进种子里面"。会改变字节的因素都锁进种子；不改变字节的运行参数（`--jobs`、窗口、内存预算）不进种子。
+- 用户界面有两种交互（2026-11-29）：改选项得到种子；按偏好搜索种子。会改变种子的选项（"压缩方式"）和不会改变种子的选项（运行参数）分开放。
+- r1 不加新的种子字段：较快档和最快档用的 `zstd-<级别>` 在映射修订 3 里本来就合法。只有 LZ4 会改格式，那要另立 ADR。
+- 文档：[policy-layers-r0](research/ideas/seed-policy-layers-r0.md)、[codec-tree-r0](research/ideas/seed-codec-tree-r0.md)、[archive-splice-r0](research/ideas/archive-splice-r0.md)（拼包，未实现）。
 
-### 2.4a 偏好档（ADR-0013，2026-11-30 已接受，已在研究工具中实现：`recipe-pack tier`，DEV-063）
+### 2.4 其他仍然有效的决定
 
-- 用户对提案 [preference-tiers-r0](research/ideas/preference-tiers-r0.md) 的回复是"按推荐定"。依据是 DEV-062 的中间档对比，见 `research/experiments/20261130-middle-tier-main-001`。
-- 快档：`solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup`。
-- 中档：`solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup`，运行方式默认 75% 预算。印度上 2 个 worker 时比 7z 多线程小 2.61%、快 1.74×；只有 1 个 worker 时会比小档还慢。
-- 小档：`solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup`。
-- 快档不用 Zstd；"快解码档"另行再定。
-
-### 2.5 Zstd（DEV-055）
-
-- Zstd 补不了中间档：最好的一格也比 liblzma 9e 大 10.9%。它的位置是"快档 + 快解码"：zstd 19、16 个 worker 时 +15.5% / 30 s，解码 0.27 s（LZMA 系 2.3 s）。
-- 要不要设"快解码档"，用户还没定。
-
-### 2.6 KindProbe（用户自己的 Rust 项目，GPL-3.0-or-later）
-
-- 位置：用户本机上的 KindProbe 仓库，与 SeedArc 是同级的独立仓库，不在本仓库内；需要时问用户路径。main 冻结在 `v0.2.1`。专为 SeedArc 改造的分支是 `seedarc`，由**另一个 Agent 独立完成**（用户："独立于我们这个项目"）。
-- 任务书是 `seedarc/BRIEF.md`，分支上有三个提交 `dd9e62a`、`2af9a75`、`87b1eb3`，上次交接时都**没有推送**。这次会话没有去看那个仓库。
-  - SeedArc 里的副本是 [kindprobe-requirements-r0](research/ideas/kindprobe-requirements-r0.md)，已随 `4627f6b` 提交。两边内容逐字相同；KindProbe 那边是 LF。
-  - 写进任务书的答复：ZIP 中央目录一次专用读取 `zip_directory_bytes`（1 MiB）；非掩码检测器只用整数规则的命名检查；`text` 单一格式，APK / JAR / DOCX 报告为 `zip`；PE、ZIP、ISO 的 `payload` 规则；SHA-256 手写，删掉 `tar.gz` 等嵌套判别和 `flate2`；`cfb_cab_streams` 读取规则；`binary_not_ascii`；`payload_from` 字段。
-  - fuzz 要不要联网装 nightly 和 `cargo-fuzz`，**由用户决定**，用户已经亲自把这个问题转给了那个 Agent。
-- 我们一方要做的：等它交付 `seedarc-r1` 标签后，核对 `rules.json`、`vectors.jsonl` 和它的报告是否满足任务书。
-- 往那个分支写东西之前，先看它的工作树是否干净；只提交 `seedarc/BRIEF.md` 一个文件，用 `git commit -- path`。
-
-### 2.7 其他
-
-- "很多东西都没有压缩的必要"（DEV-056）："省多少才压"应该进入偏好档。存储还是压缩，决定权留在 SeedArc。
-- 7-Zip 的思路可以抄，但比较的依据仍然是完整归档的字节数。
+- LZMA SDK（ADR-0012）：配方的编码器字段可以取 liblzma 5.8.4 或 SDK 26.06 mf2 单流；SDK 配方的 `--jobs auto` 按 round(核数 ÷ 1.4) 计核；保留 `-fno-strict-aliasing`；不带 `-sdk` 的配方仍是 liblzma，含义不改。
+- "很多东西都没有压缩的必要"（DEV-056）："省多少才压"应进入偏好档；存还是压由 SeedArc 决定。
+- KindProbe：用户自己的 Rust 项目，与 SeedArc 是同级的独立仓库，由**另一个 Agent 独立**在它的 `seedarc` 分支上改造，任务书副本是 [kindprobe-requirements-r0](research/ideas/kindprobe-requirements-r0.md)。2026-12-02 用户问过能不能删掉旧的通用 CLI，只留 `seedarc-export` 和核心库；答复是可以，但只在 `seedarc` 分支上删，并且要先确认 `src/cli/` 里没有库或测试要用的代码，"不退化"比对要另找办法跑。用户不需要把这条写进任务书。我们一方仍是等它交付 `seedarc-r1` 后核对。
+- GUI 很久以后才做，只有计划：[docs/gui-feature-plan.md](docs/gui-feature-plan.md)。
 
 ## 3. 仓库与工作区状态
 
-- 分支 `main`，HEAD 是 `ea18810`（DEV-061），**已推送**，和 origin/main 一致。这次会话的提交：
-  - `5a8d3c8`：DEV-059 / 060 的记录、`sdk_cross.py`、`mf2_workers_task.py`，以及 STATUS；
-  - `ea18810`：DEV-061，包括 `--jobs auto` 的 SDK 上限、测试、`mf2_workers_sweep.py`、记录、ADR-0009 补记和 STATUS。
-- 工作区里只有永远不提交的 `.in-tasks/`、`.sandbox-test/`、`docs/debug.log`。
+- 分支 `main`，HEAD `29bea3d`（REF-001）。上一版快照之后的提交：`97788f5`（种子的两种界面交互）、`47c1f11` / `341f92e`（DEV-062 中间档）、`c38b24d`（ADR-0013）、`9273cbe` / `b215a89`（DEV-063 `recipe-pack tier`）、`60840ca`（clang-format）、`8ef548f`（瘦身指导）、`29bea3d`（REF-001 拆分）。
+- **没有提交的改动**（等用户说提交）：
+  - 修改：`STATUS.md`、`docs/gui-feature-plan.md`（链接 preference-search-r0）、`docs/user-vision.md`（同上）、`HANDOFF.md`（本文件）；
+  - 新文件：
+    - `research/ideas/preference-search-r0.md`、`preference-search-r1.md`；
+    - `research/scripts/e1_sample_rank.py`、`e1_task.py`、`codec_scan.py`、`codec_scan_task.py`、`tier_t1t2.py`、`tier_t1t2_task.py`；
+    - `research/experiments/20261201-e1-sample-rank-main-001/`、`20261201-codec-scan-main-001/`、`20261201-codec-scan-main-002/`、`20261202-tier-t1t2-main-001/`。
+  - 提交前删掉 `research/scripts/__pycache__/`，或者不加进去。
+  - `STATUS.md` 在工作区里是 CRLF（`core.autocrlf=true`），这是正常的。
 - **不入库的本地物品**（`research/local/`，git 忽略）：
-  - `lzma-sdk/`：DEV-054 的原始下载和打包，见上一版快照；
-  - `dev057-input/`、`dev057-artifacts/`；
-  - **`dev059-input/`、`dev059-task.sh`**：us2 任务的输入（`source.zip`，`c7984624…`，即 `4627f6b` 构建要用的部分）；
-  - **`us2-task/artifacts/20261129T145945Z-12607e2d.*`** 和 `us2-task/extract-20261129T145945Z-12607e2d/`：DEV-059 的 bundle（`4bd063c5…`）、回执和解包；
-  - **`dev060-input/`、`dev060-task.sh`、`dev060-artifacts/`**：印度任务的输入、bundle（`6c39811f…`）、回执和解包。
-- **构建目录**：
-  - 本机：`build/msvc-sdk`，研究工具已打开，已在 `ea18810` 的源码上构建并跑过全量 CTest；
-  - WSL：`~/SeedArc-append/build/ad-gcc` 和 `build/ad-asan`，见第 6 节。
+  - `dev065-input/`：E1 的任务输入；
+  - `dev066-input/`、`dev066-artifacts/`，`dev066b-input/`、`dev066b-artifacts/`：外部扫描的输入、结果包和回执；
+  - `dev068-input/`、`dev068-artifacts/`：T1 + T2 的输入、结果包（`69458529…`）、回执和解包 `x/`；
+  - `us2-task/ref001/`、`us2-task/ref001-artifacts/`：REF-001-V 的 us2 部分；
+  - `hk1-task/ref001-fuzz*`：REF-001-V 的香港 fuzz，包括可重入的重跑脚本 `ref001-fuzz-r2/input/task.sh`；
+  - `dup-local-dev-r1/`：dev 数据树（本机副本）。
+- `.in-tasks/` 里是各次远端任务的本地记录（不提交）。
 
 ## 4. 已实现的能力（研究工具，不是正式格式）
 
-### 4.1 配方：映射修订 3，ADR-0006 之后已扩充五次，已有值的含义都没变
+### 4.1 配方：映射修订 3（已有值的含义都没变）
 
 | 位（Seed 形式） | 字段 | 说明 |
 | --- | --- | --- |
@@ -146,137 +122,170 @@
 | 15 | extreme（ADR-0007） | 只用于 LZMA2 |
 | 16 | dedup（ADR-0008） | 同一代、同一组内，内容完全相同的文件做成别名 |
 | 17–19 | dict 码（ADR-0011） | 只用于 LZMA2：0 表示预设，1–4 依次是 128、256、512、1024 MiB |
-| 20–21 | encoder 码（ADR-0012） | 只用于 LZMA2：0 表示 liblzma 5.8.4，1 表示 SDK 26.06 mf2 单流，2–3 保留；预设 0 不带 extreme 时不能用 1 |
+| 20–21 | encoder 码（ADR-0012） | 只用于 LZMA2：0 liblzma 5.8.4，1 SDK 26.06 mf2 单流，2–3 保留 |
 | 22–31 | 保留 | 必须为 0 |
 
-- **显式形式**：第二个字的 bit 16 是 extreme，17 是 dedup，18–20 是 dict，21–22 是 encoder，23 及以上保留。
-- **文本形式**：`solid/<codec>-<lvl>[e][-dict<N>MiB][-sdk]/g<k>-r<rule>/frame-<whole|NMiB>[/dedup]`，必须是规范拼写。
-- 目前体积最小的配方：`solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup`。"全部"树上 64 058 342 B，比 liblzma 版小 0.50%，快 1.49×（印度，DEV-057）。
+- 文本形式：`solid/<codec>-<lvl>[e][-dict<N>MiB][-sdk]/g<k>-r<rule>/frame-<whole|NMiB>[/dedup]`，必须是规范拼写。
+- **Zstd 在 SeedArc 里的行为和外部 `zstd --long` 不一样**：窗口跟着帧走（`window_log_for`）；长距离匹配只在级别 ≥ 16 且窗口 ≥ 2^27 时由库自动打开（DEV-026）。所以外部扫描的 Zstd 数字不能直接搬过来，要在 SeedArc 里实测（这正是 T1 的由来）。
 
-### 4.2 容器（修订 5）与研究工具
-
-- 容器修订 5 不变：头部标志 seed / solid / zstd trailer，见 ADR-0010。
-- 命令：
+### 4.2 研究工具
 
 ```text
 seedarc_append4_study [--jobs N|auto [--memory-budget B]] [--stream-window jobs|all|N] [--trailer raw|zstd] COMMAND ...
-  recipe-pack seed|explicit RECIPE DIR OUT（流式，DEV-048）  recipe-append OLD NEW_DIR OUT [RECIPE]
-  recipe-pack tier fast|middle|small DIR OUT（ADR-0013，DEV-063：档展开成配方；不写 --jobs 时用 auto 和该档的预算）
+  recipe-pack seed|explicit RECIPE DIR OUT     recipe-append OLD NEW_DIR OUT [RECIPE]
+  recipe-pack tier fast|middle|small DIR OUT   （ADR-0013；还是旧的三档名）
   consolidate[-check] ARCHIVE [OUT] [RECIPE]   describe ARCHIVE   verify ARCHIVE DIR
-  extract ARCHIVE PATH OUT_DIR NAME   memory-estimate RECIPE   payload-compare A B
-  trailer-recode / trailer-fault（测试用）   codec-probe / dup-probe / cut-probe（只测量）
+  extract ARCHIVE PATH OUT_DIR NAME            memory-estimate RECIPE   payload-compare A B
+  codec-probe / dup-probe / cut-probe（只测量）
 ```
 
-- `--jobs auto`（ADR-0009）：
-  - 按"物理内存 50% − 常驻 − 预留"去除以"最大帧 + 编码器估计"，得出 worker 数，上限是 min(16, 核数, 帧数)；
-  - **DEV-061 起**，SDK 配方的"核数"取 `max(1, (核数 × 5 + 3) / 7)`，即 round(核数 ÷ 1.4)：4 核得 3，16 核得 11。liblzma 和 Zstd 仍按全部核数。
-  - 流式时在途窗口默认是 2 × worker，多出来的帧只从剩余的预算里出（DEV-052）；
-  - 结果以 `{"jobs_auto":…}` 输出到 stderr，字段有 `chosen`、`limited_by`、`budget_bytes`、`resident_bytes`、`reserve_bytes`、`per_worker_bytes`、`frames`，DEV-061 新增的 `hardware_cores`、`cores`，以及 `stream_window`。
-- `recipe-pack` 是流式的：只列路径和大小，帧编码时才读入成员，写到 `OUT.partial`，逐帧读回比对后才改名。其余命令仍然一次读进内存。
-- 解码用 slice-by-8 CRC32C（DEV-046），"全部"树解码 4.2–5.2 s。
+- 源码：`research/tools/append4_study.cpp`（601 行）加六个片段 `append4_{volumes,plan_search,encode,container,decode,commands}.hpp`（REF-001）。档的映射表在 `research/tools/preference_tiers.hpp`，测试是 `research.preference_tier`。
+- `--jobs auto`（ADR-0009）：按"物理内存 50% − 常驻 − 预留"除以"最大帧 + 编码器估计"算 worker 数，上限 min(16, 核数, 帧数)；SDK 配方的核数取 round(核数 ÷ 1.4)。结果以 `{"jobs_auto":…}` 一行写到 stderr。
+- `recipe-pack` 是流式的：只列路径和大小，帧编码时才读入，写到 `OUT.partial`，逐帧读回比对后才改名。
+- `describe` 输出 JSON：包的字节数、文件数、trailer、每代的配方、帧数、最大帧原始字节、别名数。**没有每帧的压缩字节**（T2 因此没查清原因）。
+- `verify` 解开每个文件逐字节比对；它的墙钟时间主要是 I/O 和比对，不能当成纯解码速度。
 
-## 5. 关键结果（dev 数据，没有碰留出集）
+## 5. 本阶段的结果（dev 数据，没有碰留出集）
 
-- **速度矩阵**（印度 4 vCPU，DEV-045 / 047 / 053，liblzma）：
-  - 小档：整体 dict256 单线程约 391–457 s，比 xz dict256 小 0.13%；
-  - 快档：32 MiB 帧 4 个 worker 约 80–94 s，大 14.6%；
-  - 中间档被 7z 多线程占着。
-- **WSL 16 线程**（DEV-050）：32 MiB × 16 是 34.7 s / +14.6%；7z 多线程 +4.25% / 62 s。并行度受帧数限制。
-- **LZMA SDK**：
-  - DEV-054：单帧上小 0.50%；
-  - DEV-057：完整归档上每格小 0.18–0.50%，1–2 个 worker 时快 1.40–1.61×，峰值内存多数低 3.6–10.4%；
-  - 块模式没有比 SeedArc 自己的分帧更好；
-  - 字节在机器之间相同：DEV-054 / 057 的 4 台机器；DEV-059 的 MSVC 对 us2 GCC 14（没有 AVX2）；DEV-060 / 061 的印度 GCC 14 对 WSL GCC 15。
-- **DEV-059（us2，`4627f6b`）**：
-  - GCC 14 Release 全量 CTest 52/52；
-  - 写包哈希 13 项、SDK 跨工具链哈希 11 项，都与 MSVC 相同；
-  - 链接了 SDK 的 libFuzzer 跑 3 600 s：457.7 万次，0 个产物，cov 2 414。
-- **DEV-060（印度 4 vCPU，SDK 9e dedup，"全部"树）**：
-  - 32 / 64 MiB 帧的墙钟：1 个 worker 205 / 217 s，2 个 98 / 108 s，**3 个 81 / 88 s**，4 个 85 / 94 s；
-  - 每个 worker 约占 1.5 个 CPU；
-  - 1 → 2 个 worker 快了 2.0–2.1 倍，超过线性，原因不明；
-  - 去掉 `-fno-strict-aliasing` 后墙钟比的几何均值是 0.986，在噪声内。
-- **DEV-061（笔记本 WSL 16 线程）**：
-  - 16 MiB 帧：10–14 个 worker 是平台区（19.2–19.9 s），16 个是 21.0 s，峰值内存多约 30%；
-  - 32 MiB 帧：噪声达 40%，16 个 worker 反而最好，**没有复测**。
-- **SDK 的质量问题，都已经由本地补丁修掉**：TSan 报出的 `stopWriting` 数据竞争；UBSan 报出的 3 个位置（不对齐的读写宏、负数左移）。修复后字节不变。
-- **mf1 和 mf2 为什么字节不同**：两种匹配查找的候选列表规则不同，与调度无关。
-- **DEV-056**：Downloads 里有 57% 的字节不值得压。只靠 KindProbe 的格式名单，就能以 83 MiB 的损失跳过 49 GiB。混合型的大文件（ISO、安装程序、APK）需要更细的事实，这就是 KindProbe 任务书的来由。
-- **限制**：每格一般只测一到两次；只用了 dev 数据；宿主机的波动在几个百分点，笔记本上更大。
+数据都是 dev 的 "all" 树（dup-local-dev-r1，544.7 MB，16 258 个文件，去重后流 491 439 783 B，SHA `1d6acc90…`）。机器是印度 4 vCPU（AMD EPYC 7K62）。
+
+### 5.1 REF-001-V（远端复核，完成）
+
+- us2 原生 GCC 14 Release：0 warning，CTest 53/53；写包哈希（有界 13 条 + SDK 11 条）与 MSVC 参考一致。
+- us2 Clang 20 ASan+UBSan：0 warning，0 sanitizer 报告；`research.solid_recipe` 单独用 `cmake -P` 补跑通过（2 421 s）。
+- 香港 fuzz：第一次跑了约 4.2 h 被外部事件重启（16 670 490 次，0 崩溃）；可重入脚本重跑 6 h，12 937 366 次（598 次/s），0 产物，cov 2 240，最小化语料 1 112 个文件。
+
+### 5.2 E1（DEV-065）：抽样排序能否代表整包——不能
+
+- 六种抽样组合都没通过事先的判定。最好的 file-256 在 all 树上的遗憾是 0.97%，64 MiB 抽样最高 17%。
+- 排反的配方对全都牵涉帧、字典或 dedup 这类长距离结构。
+- 按约定，r0 的搜索退化为"按约束在偏好档里挑"；E3 暂不做，E2（打包时间能否预测）仍然有用。
+
+### 5.3 外部编解码器扫描（DEV-066 / 066b，项目外测量）
+
+单流、单线程，用外部命令行工具压同一条去重流。解压时间约有 1 s、RSS 约有 21 MB 的测量地板。
+
+| 单元 | 大小 | 压缩 | 说明 |
+| --- | ---: | ---: | --- |
+| zstd -12 / -15 / -17 `--long=27` | 86.7 / 84.3 / 78.8 MB | 25 / 82 / 162 s | 填上了常规与较快之间的洞 |
+| zstd `-1` / `--fast=4`（开 long） | 105.5 / 140.1 MB | 3.3 / 3.1 s | |
+| lz4 -1 | 178.3 MB | 1.34 s | 唯一占到 Zstd 没占的位置（最快一端） |
+| bzip3 -b256 | 87.3 MB | 62 s（解压 64 s） | 被 zstd -12 long 压住 |
+| PPMd o32（7za） | 89.8 MB | 153 s（解压 167 s） | PPMd o8 / o32 都被 zstd -9 压住 |
+| zpaq -m5 | 比 xz 256 MiB 小 1.1% | 解压 2 510 s | 不实用 |
+| brotli q11 lw28 | 比 xz 大 2.5% | 1 464 s | 不实用 |
+
+- 两次扫描中重测的 7 个锚点字节完全相同；时间漂移 0–21%。
+- **没测的**：不开 long 的 zstd `--fast`（这是 T3 的外部一半）。
+
+### 5.4 T1 + T2（DEV-068）
+
+- 任务 `20261202T132946Z-67dd3347`，13:30–14:26 UTC，exit 0；Release 0 warning，CTest 53/53，写包哈希与 MSVC 参考一致。
+- **T1 通过**。落在 15–45 s 的有 zstd-12 整帧、zstd-15 32 / 128 MiB、zstd-17 32 MiB；按规则推荐字节最少的 **zstd-17 32 MiB：84.5 MB，43.2 s，verify 3.19 s**。
+  - 离 45 s 上限只差 1.8 s（4%），而印度两次测量之间的漂移有 0–21%。
+  - 邻格 zstd-17 128 MiB：80.0 MB，46.9 s，被时间界限卡掉，打包内存约 1.25 GiB（推荐格是 0.66 GiB）。
+  - 锚点：常规档 LZMA2 32 MiB 73.5 MB / 77.6 s / verify 5.95 s；zstd-19 128 MiB 76.6 MB / 86.5 s / verify 3.39 s；zstd-9 95.8 MB / 7.9 s；zstd-3 106.5 MB / 5.1 s。
+  - 顺带：zstd-19 128 MiB 可以作为常规档在"要求解压快"约束下的换族候选：体积多 4.1%，verify 快 43%。
+- **T2：帧越大不一定越小**。`lzma2-9e-sdk`（64 MiB 字典）的字节：
+
+  | 帧 | dedup | 无 dedup |
+  | --- | ---: | ---: |
+  | 16 MiB | 77 399 175 | 79 633 898 |
+  | 32 MiB | 73 514 934 | 74 870 592 |
+  | 64 MiB | **75 011 565** | **75 403 449** |
+  | 128 MiB | 70 422 265 | 70 612 874 |
+  | 256 MiB | 69 817 022 | 70 051 795 |
+
+  - 两组都只在 32 → 64 MiB 这一步变大（dedup +2.0%，无 dedup +0.7%），其余都变小；与 E1 的字节一致，可以复现。
+  - 已排除：帧内切块（SeedArc 的 SDK 用 solid 块、单块线程）；帧比字典大（64 MiB 帧最大一帧 66.1 MB，没超过字典；128 / 256 MiB 帧超过了字典，体积反而继续变小）。
+  - 猜想（未验证）：64 MiB 的帧边界把差别大的文件放进同一个 LZMA 流，把模型带偏了。要验证，需要每帧的压缩字节。
+
+### 5.5 更早的关键结果（摘要）
+
+- LZMA SDK mf2：完整归档每格小 0.18–0.50%，1–2 个 worker 时快 1.40–1.61×；字节在多台机器、多个工具链之间相同（DEV-054 / 057 / 059 / 060 / 061）。
+- DEV-062：中档（较小）在印度 2 个 worker 时比 7z 多线程小 2.61%、快 1.74×；只有 1 个 worker 时比小档还慢。
+- DEV-056：Downloads 里 57% 的字节不值得压；只靠 KindProbe 的格式名单，就能以 83 MiB 的损失跳过 49 GiB。
 
 ## 6. 构建、测试与环境
 
-- **本机 MSVC**（VS 2026 生成器）：
+### 6.1 本机 MSVC
+
+```powershell
+$env:VCPKG_ROOT = "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/vcpkg"
+cmake --preset msvc-vs2026-release -B build/msvc-sdk -DSEEDARC_BUILD_RESEARCH_TOOLS=ON
+cmake --build build/msvc-sdk --config Release --parallel
+ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
+```
+
+- 共 52 项（Linux 上 53 项，多一个 fuzz replay），约 7 min。shell 默认没有 `VCPKG_ROOT`，preset 会找不到 toolchain。
+- 执行命令用的是 PowerShell 7（pwsh 7.7），不是 Windows PowerShell 5.1。
+
+### 6.2 WSL
+
+- 原生克隆 `~/SeedArc-append`（构建目录 `build/ad-gcc`、`build/ad-asan`）；REF-001 的独立 worktree `~/SeedArc-ref001` 在 `29bea3d`，用于编 fuzz 程序。用之前先看 `git status`，再 `git fetch` 并 detach 到需要的提交。
+- vcpkg：`-DVCPKG_INSTALLED_DIR=~/SeedArc-append/build/ap-gcc-linux-release/vcpkg_installed -DVCPKG_MANIFEST_INSTALL=OFF`。ASan 构建要同时设 `CMAKE_C_FLAGS`，SDK 的 C 源码才带检查。
+- 从 Git Bash 调 `wsl.exe` 会改写路径；**从 PowerShell 调 WSL**。脚本先写到 scratchpad，用 `sed 's/\r$//'` 复制到 WSL 的 ~ 下再运行。
+- 研究脚本上服务器之前，先在 WSL 用小树把 `run` 和 `analyse` 完整跑一遍（DEV-068 用的是 1.5 MB 的 docs 副本）。
+
+### 6.3 印度（`in-long-task` skill，`in_task.py`）
+
+- 命令：`preflight / prepare [--exclusive] / start / status / fetch --output DIR ID / clean --receipt RECEIPT ID`。
+- **`fetch --output` 要给一个目录**。给的是文件名，它会建一个以 `.tar.gz` 结尾的目录，把包和回执放进去（DEV-068 踩过）。
+- 输入目录上限 16 MiB。源码 zip：
+
   ```powershell
-  $env:VCPKG_ROOT = "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/vcpkg"
-  cmake --preset msvc-vs2026-release -B build/msvc-sdk -DSEEDARC_BUILD_RESEARCH_TOOLS=ON
-  cmake --build build/msvc-sdk --config Release --parallel
-  ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
+  git archive --format=zip -o source.zip HEAD -- .clang-format .clang-tidy .gitattributes CMakeLists.txt CMakePresets.json LICENSE cli core fuzz research/scripts research/tools tests third_party vcpkg-configuration.json vcpkg.json
   ```
-  - 共 51 项，solid_recipe 约 7.5–8 min。
-  - 本 shell 默认没有 `VCPKG_ROOT`，preset 会因此找不到 toolchain。
-  - `build/msvc-vs2026-release` 没有打开研究工具。
-- **WSL**：
-  - 原生克隆 `~/SeedArc-append`：detached 在 `5a8d3c8`，再用 `sed 's/\r$//'` 盖上了 DEV-061 的两个文件（`append4_study.cpp`、`check_lzma_sdk.cmake`）。内容等于 `ea18810`。
-    - 下次接着用：先 `git checkout -- .` 丢掉这两个盖上的文件，或者 `git stash`；再 `git fetch origin && git checkout --detach origin/main`。
-    - `stash@{0}`（`dev058-overlay-before-5a8d3c8`）是 DEV-058 时 cp 盖上的旧文件，内容已经进了 `0bef7e5`，可以丢掉。要丢就问用户。
-  - 数据：`~/dev050/data/`，即 DEV-040 的 `append-r1-dev` 和 `dup-local-dev-r1`；工具：`~/dev050/bin/`。DEV-061 的结果在 `~/dev061/results/`，已复制进仓库。
-  - 同步时**只复制需要的文件**。
-  - vcpkg：`-DVCPKG_INSTALLED_DIR=~/SeedArc-append/build/ap-gcc-linux-release/vcpkg_installed -DVCPKG_MANIFEST_INSTALL=OFF`。
-  - ASan 构建要同时设 `CMAKE_C_FLAGS`，SDK 的 C 源码才会带上检查。`build/ad-asan` 已经这样配置。
-  - WSL 的 GCC Release 全量 CTest 约 7 min；ASan+UBSan 约 21 min（`--parallel 4`）。
-  - WSL 内存 15.3 GiB；16 个 SDK worker 跑 32 MiB 帧时峰值约 4.9 GiB。
-- **印度**（`in-long-task` skill，`in_task.py` 的 preflight / prepare / start / status / fetch / clean）：
-  - 输入目录上限 16 MiB。`source.zip` 用 `git archive --format=zip HEAD -- .clang-format .clang-tidy .gitattributes CMakeLists.txt CMakePresets.json LICENSE cli core fuzz research/scripts research/tools tests third_party vcpkg-configuration.json vcpkg.json`，约 1.8 MiB。zip 里是 CRLF，因为 git archive 会做换行转换；在 Linux 上构建没有问题。
-  - 固定工具链借用 `/home/sc/long-tasks/20261123T123105Z-d5596074/work`，**这个目录不能清理**。preflight 会把它和另外 3 个老任务列成 `unknown-or-not-started`，这是正常的。
-  - 数据副本 `/home/sc/seedarc-data/dev040` 仍在服务器上，删不删由用户决定。
-  - DEV-060 的任务 `20261129T151754Z-19cca9ef` 已经 fetch 并 clean，服务器上没有运行中的任务。
-  - `mf2_workers_task.py` 可以当新印度任务的模板：固定工具链、安全解 zip、数据核对、`wait4` 计时。
-- **us2**（客户端 `research/local/us2-task/us2_task.py`，命令与 `in_task.py` 相同；走 Tailscale）：
-  - 3 vCPU Sandy Bridge，2 GiB 内存，`/home/sc/seedarc-env` 里有 g++ / gcc 14、clang / clang++ 20 和 vcpkg。
-  - DEV-059 的 `research/local/dev059-task.sh` 可以当模板：GCC 全量 CTest、跨工具链哈希、libFuzzer 构建和运行，一个任务做完。
-  - DEV-059 的任务 `20261129T145945Z-12607e2d` 已经 fetch 并 clean。
-- **hk1**：见 `remote-servers` skill；客户端在 `research/local/hk1-task/`。这次没用。
-- **跨工具链字节核对**：`research/experiments/20261129-dev058-verify-main-001/sdk_cross.py TOOL TOOLS_DIR WORK OUT` 打 11 个固定包；参考值是同目录的 `msvc-reference.json`（`4627f6b`）。只要写包的字节没有被故意改变，就可以拿这份参考值去对。
-- **工具版本**：本机 Python 3.15（自带 `compression.zstd`），印度和 us2 是 Python 3.12，WSL 是 3.14。SDK 26.06；liblzma 5.8.4；zstd 1.5.7。
 
-## 7. 下一步（建议顺序；开始前都要先和用户确认）
+  `29bea3d` 的 zip 是 `57f711ea…`（1 846 036 B），E1、DEV-068 和 REF-001-V 用的都是它。只要 `29bea3d` 之后没有改代码，就继续用它。
+- **任务模板**：`research/scripts/tier_t1t2_task.py`（由 `e1_task.py` 派生）。第 1–3 步：用固定工具链构建 Release、跑完整 CTest、用 `check_bounded_solid.cmake` 把写包哈希和 MSVC 参考 `cross-reference.json` 对一遍，再编出 zstd 1.5.7；第 4 步跑实验脚本。新实验只需换第 4 步。
+- 固定工具链借用服务器上一个老任务的 `work` 目录（GCC 14 和 vcpkg），**这个目录不能清理**；preflight 把它和其他老任务列成 `unknown-or-not-started` 是正常的。
+- 监控补丁：prepare 之后运行 `research/experiments/20261126-codec-capabilities-main-001/task-monitor-patch.py TASK_ID`，再 `git checkout --` 恢复同目录的 `monitor-patch.json`，并把补丁记录复制进本次实验目录。
+- 外部工具的 apt 下载要强制 IPv4 并重试（`-o Acquire::ForceIPv4=true -o Acquire::Retries=3`）；找程序时找真正的 ELF，Ubuntu 的 `/usr/bin/7za` 只是包装脚本。
+- 刚 start 之后查状态，SSH 偶尔会被断开；重试一次就好，**不要重新 start**。
 
-1. **向上游 `ip7z/7zip` 报告两个 SDK 问题**（TSan 报的 `stopWriting` 数据竞争；UBSan 报的不对齐读写宏和负数左移）。这属于对外发布，要用户同意。可以先在本地起草，材料在 DEV-054 记录的 `sdk-patch/` 里。
-2. **偏好档**：已定（ADR-0013，见 §2.4a），研究工具里已实现：
-   - 命令 `recipe-pack tier fast|middle|small DIR OUT`；映射表在 `research/tools/preference_tiers.hpp`；测试是 `research.preference_tier`。
-   - 正式 CLI 和 GUI 以后读同一张表。
-3. 等 KindProbe 交付 `seedarc-r1` 后核对，再设计 SeedArc 一侧的"存还是压"分类器（见任务书附录）。
-4. 可选的测量：
-   - 32 MiB 帧在 11 个和 16 个 worker 之间到底哪个快：要找稳定的多核机器，交替各跑 5 次以上；
-   - jobs 1 → 2 为什么超线性：猜测是单 worker 时读文件和编码不能重叠，没有验证。
-5. 其他待定的：
-   - 现有配方的默认编码器要不要改成 SDK；
-   - 种子字段候选表和位预算（codec-tree / policy-layers）；
-   - Zstd 快解码档；
-   - 留出集的一次性评估；
-   - CLion 的阶段检查，等 IDE 可用时再做。
+### 6.4 us2 与香港
+
+- us2：客户端 `research/local/us2-task/us2_task.py`，命令同 `in_task.py`，走 Tailscale。3 vCPU Sandy Bridge（没有 AVX2），2 GiB 内存，有 GCC 14 和 Clang 20。
+  - us2 上 ASan 的 `research.solid_recipe` 要约 2 400–2 600 s，会撞上它自己的 CTest TIMEOUT 属性（2 400 s），`ctest --timeout` 覆盖不了。要用 `cmake -P` 单独跑 `check_solid_recipe.cmake`。
+- 香港：只有 1 vCPU、961 MB 内存，只在用户点名时用；客户端在 `research/local/hk1-task/`。长任务要写成可重入的（用 `started.epoch` 记预算、每次尝试单独一个日志），因为 unit 可能被外部重启。
+
+### 6.5 工具版本
+
+本机 Python 3.15，印度和 us2 是 3.12，WSL 是 3.14；LZMA SDK 26.06；liblzma 5.8.4；zstd 1.5.7。
+
+## 7. 下一步（建议顺序；开始前先和用户确认）
+
+1. **提交本阶段的改动**：等用户说提交（见 §3 的清单）。提交前确认实验目录和脚本里没有 IP、`/home/` 路径和本机用户名。
+2. **档名改名（r1 决定 1）还没实现，而且有一个坑需要用户定**：新名 `small` 指较小档，旧名 `small` 指最小档；新名 `fast` 指较快档，旧名 `fast` 指常规档。"旧名不再接受"做不到对这两个名字生效：旧脚本里写的 `small` / `fast` 会被静默解析成另一个配方。可选的处理：换掉会重名的新名、或者让工具对这两个名字先报错一段时间。实现之前先问用户，然后改 `preference_tiers.hpp`、测试 `research.preference_tier` 和 ADR-0013（写修订或新 ADR）。
+3. **T3（最快档要不要 LZ4）**：外部一半是不开 long 的 zstd `--fast=1/4`、`-1` 与 lz4 -1 同次对照；SeedArc 一半是把最快档的整包时间拆开（读取、dedup、编码、写出）。只有不开 long 的 Zstd 仍慢 1.5 倍以上、并且编码占整包时间一半以上，才进入 LZ4 的 B 级评估。**顺带复测较快档** zstd-17 32 MiB（以及邻格 128 MiB）。
+4. **T2 的原因**：需要每帧的压缩字节。可以在 `describe` 里加一项输出（研究工具，A 级），或者按帧单独打包。查清之前，提取上限规则用查表。
+5. **E2**（打包时间能否预测）和 **T4**（规则会不会选出明显更差的配方）：T4 要等约束规则写成代码以后。
+6. 留出集上的一次性评估：五档定稿以后再做，数据来源由用户定。
+7. 以前留下的、仍然待定的：
+   - 向上游 `ip7z/7zip` 报告两个 SDK 问题（对外发布，要用户同意；材料在 DEV-054 记录的 `sdk-patch/`）；
+   - KindProbe 交付 `seedarc-r1` 后核对，再设计 SeedArc 一侧的"存还是压"分类器；
+   - CLion 阶段检查（MCP 现在连不上）。
 
 ## 8. 坑与经验（新增的在前）
 
-- **PowerShell 里不能用 `git commit -F -` 加 here-string**：here-string 会被当成路径参数（报 "pathspec did not match"）。先用 Write 把提交信息写进 scratchpad 的文件，再 `git commit -F 文件`。
-- **`wslpath` 收到的 Windows 路径会丢掉反斜杠**。直接写 `/mnt/c/...` 的路径。
-- **us2 偶尔 SSH 连接超时**（Tailscale）。查状态失败时重试一次就好，**不要重新 start**。
-- **把 `--verbose` 的编译日志当证据用时要过滤**：`lzma_sdk.cpp` 的编译命令里也有 `-I…/lzma-sdk`。要认 SDK 的 C 文件，就找命令行以 `.c` 结尾、带 ` -c ` 的行。
-- **笔记本的计时噪声可达 40%**（DEV-061 中 jobs 1：104 s 对 148 s），正式计时只认印度上交替跑的结果。
-- **Bash 工具会把命令里的 `\\n` 变成真的换行**，带引号的 heredoc 也不能幸免。含 `\n` 的 Python 或 C++ 补丁，先用 Write 写成临时文件再执行。
-- **`wsl.exe bash -c` 会经过 zsh**，命令里的 `$变量` 会被提前展开。做法：把脚本写到 scratchpad，用 `sed 's/\r$//'` 复制到 WSL 的 ~ 下，再运行它。
-- **`pkill -f 模式`** 会连同执行它的那条命令一起杀掉。
-- **`set -o pipefail` 加上 `head`** 会得到 SIGPIPE，退出码 141。`grep -m1` 也一样；要么后面加 `|| true`，要么不用管道。
-- SDK 的源码文件是只读的（来自 7z 解包），打补丁前要 `chmod -R u+w`；它们还是 CRLF，补丁脚本先把换行规范成 LF，比对完再写回原来的换行。
-- `py_compile` 会在 `research/scripts/` 下生成 `__pycache__`，提交前要删掉，或者运行时加 `-B`。
-- UBSan 在 `-fno-sanitize-recover` 下遇到第一处就停。要做位置普查，用 `halt_on_error=0`，构建时不加 `-fno-sanitize-recover`。
-- 上一版快照第 8 节里的旧坑仍然有效：MSYS 路径改写、7z 的 `@` 参数、`retag` 需要 raw trailer、Sanitizer 比 Release 慢 2–4 倍、zstd 估计内存时除零、印度 apt 会选中 ESM 版本。
+- **PowerShell 里 `Move-Item 目录\* 不存在的目标`** 会把第一个文件改名成那个目标、其余的报错。DEV-068 因此把回执改成了 `tmp-`，已经改回。移动多个文件时目标要先建成目录。
+- **`fetch --output`** 要给目录，见 §6.3。
+- **远端 unit 可能被外部事件重启**（香港第一次 fuzz）。长任务脚本要可重入：`mkdir -p`、预算从 `started.epoch` 算、每次尝试单独的日志。在 `set -o pipefail` 下，用 `ls` 找日志找不到时会让脚本直接退出，要改成循环判断；`ldd` 对静态程序会失败，要加 `|| true`。
+- **从 Git Bash 调 `wsl.exe`** 会改写路径参数；从 PowerShell 调。
+- **PowerShell 字符串替换** 遇到 CRLF 和 here-string 容易对不上；改文件用 Edit 工具。
+- **外部工具测量的地板**：解压约 1 s、maxrss 约 21 MB（Python fork 之后 exec 前的内存）。比较小数字时要扣掉。
+- **印度计时漂移 0–21%**：同一单元两次任务之间。贴着界限的结论要复测。
+- **PowerShell 里不能用 `git commit -F -` 加 here-string**：先用 Write 把提交信息写进 scratchpad 的文件，再 `git commit -F 文件`。
+- **Bash 工具会把命令里的 `\\n` 变成真的换行**；含 `\n` 的补丁先写成临时文件。
+- `wsl.exe bash -c` 会经过 zsh，`$变量` 会被提前展开；脚本写到文件再运行。
+- `py_compile` 或直接运行会在 `research/scripts/` 下生成 `__pycache__`；运行时加 `-B`，不要提交。
+- us2 偶尔 SSH 超时；查状态失败时重试，不要重新 start。
+- 上一版快照第 8 节的其他坑仍然有效：`wslpath` 丢反斜杠、`--verbose` 编译日志要过滤、笔记本计时噪声可达 40%、`pkill -f` 会杀掉自己、`pipefail` 加 `head` 得到 141、SDK 源码只读且是 CRLF、UBSan 普查要 `halt_on_error=0`。
 
 ## 9. 本次交接时的核对
 
-- 本文件写于 DEV-061 推送之后（HEAD `ea18810`，与 origin/main 一致）。
-- DEV-061 的验证：MSVC 51/51；WSL GCC 15 52/52；WSL ASan+UBSan 52/52，sanitizer 报告为 0。fuzz 和远端没有在 DEV-061 的代码上重跑，因为这次改动只涉及写入一侧选多少个 worker。CLion 没有检查。
-- 印度和 us2：本次会话启动的两个任务都已经 fetch 并 clean，没有运行中的任务。hk1 没用。本机没有挂着的后台进程。
-- `docs/users_idea/` 两份原稿的哈希没有变化。
-- 写交接时只改了本文件和 STATUS 顶部的指向，没有新的构建、测试或远端操作。
+- 写于 2026-12-02，DEV-068 完成之后。HEAD `29bea3d`，与本地的 origin/main 跟踪引用一致（没有联网复核）。
+- 远端：DEV-065、DEV-066（两次）、DEV-066b、DEV-068 的印度任务，REF-001-V 的 us2 两个任务和香港两次 fuzz，都已经取回并 clean。没有运行中的任务。
+- `docs/users_idea/` 两份原稿的 SHA256 没有变化（`368ad5b9…`、`550dd2ba…`）。
+- 写交接时只改了本文件和 STATUS 顶部指向本文件的一行，没有新的构建、测试或远端操作。CLion 没有检查。
