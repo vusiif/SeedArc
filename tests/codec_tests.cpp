@@ -1,38 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// M3 codec tests: the codec boundary on its own (hostile and truncated streams, parameters, size
-// mismatches) and Zstandard / LZMA2 archives end to end (round trips, Store fallback, determinism,
-// corrupted data). Usage: <sandbox directory>.
+// Codec boundary tests: hostile and truncated streams, parameters, size mismatches, library
+// versions. In memory only, every platform. (The M3 archive half was removed with the M3
+// container on 2026-12-02; docs/core-port-plan.md 9.1.)
 #include "codec/codec.hpp"
-#include "seedarc/archive_index.hpp"
-#include "seedarc/store_archive.hpp"
-#include "test_fixture.hpp"
-
-// The archive half needs input enumeration and safe output: Windows, and Linux since ADR-0004.
-#if defined(_WIN32) || defined(__linux__)
-#define SEEDARC_ARCHIVE_TESTS 1
-#endif
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
+#include <exception>
+#include <expected>
+#include <initializer_list>
 #include <iostream>
-#include <map>
-#include <optional>
+#include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
-
-namespace fs = std::filesystem;
 using seedarc::ErrorCode;
 using namespace seedarc::experimental;
 
@@ -79,64 +62,6 @@ std::vector<std::byte> text_data(std::size_t size) {
     }
     return bytes;
 }
-
-#ifdef SEEDARC_ARCHIVE_TESTS
-// Archive tests below need input enumeration and safe output (Windows; Linux per ADR-0004).
-std::vector<std::byte> read_all(const fs::path &path) {
-    std::ifstream stream(path, std::ios::binary);
-    std::vector<char> chars{std::istreambuf_iterator<char>{stream}, {}};
-    std::vector<std::byte> bytes(chars.size());
-    std::ranges::transform(chars, bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
-    return bytes;
-}
-
-void write_file(const fs::path &path, std::span<const std::byte> bytes) {
-    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
-    stream.write(reinterpret_cast<const char *>(bytes.data()),
-                 static_cast<std::streamsize>(bytes.size()));
-    if (!stream) {
-        throw std::runtime_error("cannot write test fixture");
-    }
-}
-
-// Relative path -> content (directories map to nullopt).
-using Snapshot = std::map<std::string, std::optional<std::vector<std::byte>>>;
-Snapshot snapshot(const fs::path &root) {
-    Snapshot result;
-    for (const auto &item : fs::recursive_directory_iterator(root)) {
-        const auto key = fs::relative(item.path(), root).generic_string();
-        result[key] = item.is_directory() ? std::nullopt : std::optional{read_all(item.path())};
-    }
-    return result;
-}
-
-bool no_leftovers(const fs::path &directory) {
-    for (const auto &child : fs::directory_iterator(directory)) {
-        if (child.path().filename().string().starts_with(".seedarc-")) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// Codec ids of every block of an archive, read through the library's own validating parser.
-std::optional<std::vector<BlockDescriptor>> blocks_of(const fs::path &archive) {
-    const auto bytes = read_all(archive);
-    if (bytes.size() < archive_header_bytes) {
-        return std::nullopt;
-    }
-    const auto header = decode_header(std::span{bytes}.first(archive_header_bytes));
-    if (!header) {
-        return std::nullopt;
-    }
-    const auto index = parse_index(*header, std::span{bytes}.subspan(static_cast<std::size_t>(
-                                                archive_header_bytes + header->data_bytes)));
-    if (!index) {
-        return std::nullopt;
-    }
-    return index->blocks;
-}
-#endif
 
 // --- the codec boundary ------------------------------------------------------------------------
 
@@ -271,211 +196,16 @@ void codec_boundary_tests() {
                "unknown codec id rejected by the decoder");
 }
 
-// --- archives ----------------------------------------------------------------------------------
-
-#ifdef SEEDARC_ARCHIVE_TESTS
-struct Variant {
-    std::string name;
-    Codec codec;
-    std::optional<std::uint32_t> level;
-};
-
-void archive_tests(const fs::path &work) {
-    // Compressible text across several chunks, an exact chunk multiple, random data, a file
-    // mixing both, an empty file, an empty directory and a non-ASCII name.
-    const auto input = work / "input";
-    fs::create_directories(input / "sub" / "empty");
-    write_file(input / "text.txt", text_data(10'000));
-    write_file(input / "exact.txt", text_data(4096));
-    write_file(input / "random.bin", make_data(5000, 1));
-    auto mixed = text_data(3000);
-    const auto noise = make_data(3000, 2);
-    mixed.insert(mixed.end(), noise.begin(), noise.end());
-    write_file(input / "sub" / "mixed.bin", mixed);
-    write_file(input / "sub" / "zero", {});
-    write_file(input / "sub" / fs::path{std::u8string{u8"été.txt"}}, make_data(2000, 3, 4));
-    const auto expected = snapshot(input);
-
-    const std::vector<Variant> variants{{"store", Codec::store, std::nullopt},
-                                        {"zstd", Codec::zstd, std::nullopt},
-                                        {"zstd-1", Codec::zstd, 1},
-                                        {"zstd-19", Codec::zstd, 19},
-                                        {"lzma2", Codec::lzma2, std::nullopt},
-                                        {"lzma2-0", Codec::lzma2, 0},
-                                        {"lzma2-9", Codec::lzma2, 9}};
-    std::uint64_t store_size = 0;
-    for (const auto &variant : variants) {
-        CompressOptions options;
-        options.chunk_size_bytes = 1024;
-        options.codec = variant.codec;
-        options.level = variant.level;
-        const auto archive = work / (variant.name + ".sarc");
-        const auto compressed = compress_archive(input, archive, options);
-        if (!compressed) {
-            check(false, variant.name + ": compress (" + compressed.error().message + ")");
-            continue;
-        }
-        check(fs::file_size(archive) == compressed->archive_bytes,
-              variant.name + ": archive size reported");
-        const auto verified = verify_archive(archive);
-        check(verified.has_value() && verified->total_output == compressed->total_output,
-              variant.name + ": verify");
-        const auto output = work / (variant.name + "-out");
-        check(extract_archive(archive, output).has_value() && snapshot(output) == expected,
-              variant.name + ": byte-exact round trip");
-
-        // The index records what was actually done per block: compressible chunks use the
-        // codec, random chunks fall back to Store.
-        const auto blocks = blocks_of(archive);
-        const auto id = static_cast<std::uint32_t>(variant.codec);
-        std::size_t compressed_blocks = 0;
-        std::size_t stored_blocks = 0;
-        bool consistent = blocks.has_value();
-        for (const auto &block : blocks.value_or(std::vector<BlockDescriptor>{})) {
-            if (block.codec_id == codec::store_id) {
-                ++stored_blocks;
-                consistent = consistent && block.codec_config_id == 0;
-            } else {
-                ++compressed_blocks;
-                consistent = consistent && block.codec_id == id &&
-                             block.codec_config_id ==
-                                 variant.level.value_or(variant.codec == Codec::zstd ? 3U : 6U);
-            }
-        }
-        check(consistent, variant.name + ": block codecs and levels recorded");
-        if (variant.codec == Codec::store) {
-            store_size = compressed->archive_bytes;
-            check(compressed_blocks == 0, "store: no compressed blocks");
-        } else {
-            check(compressed_blocks > 0 && stored_blocks >= 5,
-                  variant.name + ": text compressed and random chunks stored");
-            check(compressed->archive_bytes < store_size,
-                  variant.name + ": archive smaller than Store");
-            // Identical input and options give an identical archive.
-            const auto again = work / (variant.name + "-again.sarc");
-            check(compress_archive(input, again, options).has_value() &&
-                      read_all(again) == read_all(archive),
-                  variant.name + ": archive bytes are reproducible");
-        }
-    }
-
-    // Invalid options fail before anything is written.
-    const auto rejected = [&](const std::string &label, Codec codec,
-                              std::optional<std::uint32_t> level) {
-        CompressOptions options;
-        options.codec = codec;
-        options.level = level;
-        const auto archive = work / "rejected.sarc";
-        check_code(compress_archive(input, archive, options), ErrorCode::invalid_argument, label);
-        check(!fs::exists(archive) && no_leftovers(work), label + ": nothing written");
-    };
-    rejected("Store with a level rejected", Codec::store, 1);
-    rejected("zstd level 0 rejected", Codec::zstd, 0);
-    rejected("zstd level 20 rejected", Codec::zstd, 20);
-    rejected("LZMA2 preset 10 rejected", Codec::lzma2, 10);
-    rejected("unknown codec rejected", static_cast<Codec>(7), std::nullopt);
-
-    // One-byte chunks can never shrink: everything is stored, and the result still round trips.
-    {
-        CompressOptions options;
-        options.chunk_size_bytes = 1;
-        options.codec = Codec::zstd;
-        const auto small_input = work / "small";
-        fs::create_directory(small_input);
-        write_file(small_input / "a", text_data(64));
-        const auto archive = work / "one-byte.sarc";
-        const auto blocks = compress_archive(small_input, archive, options).has_value()
-                                ? blocks_of(archive)
-                                : std::nullopt;
-        check(blocks && blocks->size() == 64 &&
-                  std::ranges::all_of(*blocks,
-                                      [](const auto &b) { return b.codec_id == codec::store_id; }),
-              "one-byte chunks are all stored");
-        check(extract_archive(archive, work / "one-byte-out").has_value() &&
-                  read_all(work / "one-byte-out" / "a") == text_data(64),
-              "one-byte chunk archive round trips");
-    }
-
-    // Damaged compressed data: verify and extract fail, nothing is published or left behind.
-    for (const auto &name : {std::string{"zstd"}, std::string{"lzma2"}}) {
-        const auto original = read_all(work / (name + ".sarc"));
-        const auto blocks = blocks_of(work / (name + ".sarc"));
-        const auto first =
-            blocks ? std::ranges::find_if(
-                         *blocks, [](const auto &b) { return b.codec_id != codec::store_id; })
-                   : std::vector<BlockDescriptor>::const_iterator{};
-        if (!blocks || first == blocks->end()) {
-            check(false, name + ": damaged-data fixture has a compressed block");
-            continue;
-        }
-        for (const auto &[label, position] :
-             std::array<std::pair<std::string_view, std::uint64_t>, 2>{
-                 {{"first byte", first->data_offset},
-                  {"middle byte", first->data_offset + first->stored_size / 2}}}) {
-            auto damaged = original;
-            damaged[static_cast<std::size_t>(archive_header_bytes + position)] ^= std::byte{0x40};
-            const auto archive = work / (name + "-damaged.sarc");
-            fs::remove(archive);
-            write_file(archive, damaged);
-            const std::string what = name + " " + std::string{label};
-            check_code(verify_archive(archive), ErrorCode::integrity_error,
-                       what + ": verify rejects damaged data");
-            const auto target = work / (name + "-damaged-out");
-            check_code(extract_archive(archive, target), ErrorCode::integrity_error,
-                       what + ": extract rejects damaged data");
-            check(!fs::exists(target) && no_leftovers(work), what + ": nothing published");
-        }
-    }
-}
-#endif
 } // namespace
 
-// Usage: <sandbox directory> (Windows: boundary and archive tests) or --boundary-only (any
-// platform: the in-memory codec boundary tests alone, no file system access).
-int main(int argc, char *argv[]) {
-    if (argc != 2) {
-        return 2;
-    }
-    if (std::string_view{argv[1]} == "--boundary-only") {
-        try {
-            codec_boundary_tests();
-        } catch (const std::exception &error) {
-            std::cerr << "FAIL: " << error.what() << '\n';
-            ++failures;
-        }
-        std::cout << (failures == 0 ? "all codec boundary checks passed"
-                                    : "codec boundary checks failed")
-                  << '\n';
-        return failures == 0 ? 0 : 1;
-    }
-#ifndef SEEDARC_ARCHIVE_TESTS
-    std::cerr << "archive codec tests need input enumeration and safe output (Windows / Linux); "
-                 "use --boundary-only\n";
-    return 2;
-#else
-    const auto base = fs::absolute(argv[1]).lexically_normal();
-    fs::create_directories(base);
-    const auto work = base / ("m3-codec-" + test_fixture::unique_suffix());
-    if (!fs::create_directory(work)) {
-        return 2;
-    }
+int main() {
     try {
         codec_boundary_tests();
-        archive_tests(work);
     } catch (const std::exception &error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         ++failures;
     }
-    // Only regular files and directories are created here; refuse to clean anything else.
-    const bool safe = work.parent_path() == base && test_fixture::reparse_free(work);
-    // Bounded removal instead of remove_all() (libstdc++ can spin on a vanishing entry, DEV-011).
-    const auto cleanup =
-        safe && failures == 0 ? test_fixture::remove_tree(work) : std::error_code{};
-    if (!safe || failures != 0 || cleanup) {
-        std::cerr << "fixture retained at " << work << (cleanup ? ": " + cleanup.message() : "")
-                  << '\n';
-    }
-    std::cout << (failures == 0 ? "all codec checks passed" : "codec checks failed") << '\n';
+    std::cout << (failures == 0 ? "all codec boundary checks passed" : "codec boundary checks failed")
+              << '\n';
     return failures == 0 ? 0 : 1;
-#endif
 }

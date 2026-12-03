@@ -2,7 +2,7 @@
 # Each target is built twice: as a corpus replay test (ordinary builds, BUILD_TESTING) and, with
 # SEEDARC_BUILD_FUZZERS, as a libFuzzer executable (MSVC /fsanitize=fuzzer, or Clang
 # -fsanitize=fuzzer on Linux; see docs/testing.md and docs/linux-l1-validation.md).
-set(SEEDARC_FUZZ_TARGETS header path archive)
+set(SEEDARC_FUZZ_TARGETS path)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)

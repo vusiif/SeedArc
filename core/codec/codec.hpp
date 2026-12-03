@@ -14,7 +14,7 @@
 #include <string>
 
 namespace seedarc::experimental::codec {
-// Block codec identifiers as stored in the index (BlockDescriptor::codec_id).
+// Block codec identifiers (first used by the removed M3 index; the research containers keep them).
 inline constexpr std::uint32_t store_id = 0;
 inline constexpr std::uint32_t zstd_id = 1;
 inline constexpr std::uint32_t lzma2_id = 2;

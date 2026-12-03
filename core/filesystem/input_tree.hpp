@@ -19,6 +19,10 @@
 #include <vector>
 
 namespace seedarc::experimental::internal {
+// Bytes counted against ArchiveLimits::max_index_bytes per entry, on top of its path (the old M3
+// index record size; kept so the limit means what it did).
+inline constexpr std::uint64_t path_record_overhead = 32;
+
 struct InputEntry {
     std::string path; // canonical archive path (UTF-8, '/' separated)
     // Native names below the input root (UTF-16 on Windows, bytes on Linux); empty: file root.

@@ -1,5 +1,7 @@
 # ADR-0003：M3 Zstandard / LZMA2 块编码与依赖
 
+> **已被取代（2026-12-02，P0.5）**：本 ADR 描述的 M1–M3 实验容器（`.sarc` 分块格式、索引、Store/Zstd/LZMA2 按块编码）及其代码、测试、fixture 与 Fuzz 目标已按用户决定删除，`.sarc` 扩展名留给新的固实配方格式。仍保留的部分：CRC32C、路径规则与安全写入原语、`core/codec/` 的块编码边界与依赖选择。后续见 [搬进 core 的计划](../core-port-plan.md)；正文仅作历史记录。
+
 状态：**M3 实验原型已验收（2026-11-12）**；experimental、未冻结。初稿日期：2026-11-11。
 
 输入：[开发计划 M3](../development-plan.md)、[架构](../architecture.md)、[ADR-0001](0001-experimental-container-and-output.md)、[ADR-0002](0002-m2-store-archive-constraints.md)、[开发说明 §4](../development.md)。

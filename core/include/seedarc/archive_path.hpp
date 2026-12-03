@@ -30,4 +30,10 @@ validate_archive_path(std::string_view path, const PathLimits &limits = {});
 
 [[nodiscard]] std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> entries,
                                                                  const PathLimits &limits = {});
+
+// Canonical entry order: paths compared component by component, each component by UTF-8 bytes
+// (equivalently: byte order with '/' sorting before every other byte). This is a depth-first
+// pre-order, so a directory is immediately followed by its whole subtree. Note: the research
+// tool's solid recipes sort by plain UTF-8 byte order instead (docs/core-port-plan.md 9.2).
+[[nodiscard]] bool archive_path_less(std::string_view left, std::string_view right) noexcept;
 } // namespace seedarc::experimental

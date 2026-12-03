@@ -8,8 +8,16 @@
 
 ## 当前基线
 
+- **P0.5 删除（2026-12-02，主Agent/Claude，用户逐项确认清单后 "Go ahead"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) §9.2 删掉 M1–M3 分块容器（`store_archive`、`archive_index`、`archive_plan`）、`core/seed/` 早期种子映射、对应测试 / M3 fixture、fuzz 的 header / archive 目标与语料、研究工具 seed_plan / seed_scope_* / seed_archive / append_study / dict_study。保留 CRC32C（新增 `tests/crc32c_tests.cpp`）、路径规则（新增 `archive_path_less`，P2 排序要用）、输入枚举、安全写入、`core/codec/` 块边界（`codec.boundary` 改为全平台、纯内存）。CLI 的 compress / verify / extract 暂返回 exit 3 "not implemented"，P3 在新格式上恢复。ADR-0001–0003 标为已被取代；archive-format、development-plan、testing、architecture 加了说明。
+  - 已验证：MSVC Release 全量构建 0 warning / 0 error；WSL GCC 15 全量构建 0 warning（69/69 目标，补丁临时打在 `~/SeedArc-append` 的 0cfeca9 上，下次同步前要 `git checkout -- .` 并删掉未跟踪的 crc32c_tests.cpp）。
+  - us2 验证（用户 2026-12-02 选 us2；任务 `20261203T050027Z-b79278af`，独占，2026-12-03 05:01–05:48 UTC，exit 0）：源码为 0cfeca9 加未提交的 P0.5 工作树（仅构建所需文件，1.7 MB，四个上传文件 SHA256 与本机一致）。
+    - GCC 14.2 Release：构建 0 warning；**CTest 31/31 通过**（1329 s，含 `research.g5_study`、`research.solid_recipe`、新的 `crc32c.boundaries`、`codec.boundary`、`cli.not_yet`）。
+    - **append4 参考哈希不变**：`check_bounded_solid` 13 项、`sdk_cross` 11 项与 MSVC 参考逐字节相同。
+    - Clang 20 ASan + UBSan Debug：构建 0 warning；CTest 30/30 通过（除 `research.solid_recipe`，它在 ASan 下超过 TIMEOUT，研究工具代码本次只改了注释），sanitizer 报告 0。
+    - 结果取回并核验 SHA256（`3b59e956…`），远端 work/tmp 已清理；本机归档在 `research/local/us2-task/p05-artifacts/`（git 忽略）。
+  - **仍未做**：本机 MSVC 的 CTest（被权限分类器拦下，未绕过；us2 已覆盖同一组测试，但 Windows 专属的 `filesystem.safe_output` 只在 Linux 实现上跑过）；CLion 阶段诊断（MCP 未连上）。未提交。
 - 2026-12-02 用户定下五档英文名 `smallest|smaller|medium|faster|fastest`（最小 / 较小 / 常规 / 较快 / 最快），与旧名 `small|middle|fast` 不再重合；记在 [preference-search-r1](research/ideas/preference-search-r1.md) §7 末尾。还没实现（研究工具仍认旧的三档名），计划在搬进 core 时按新名做，ADR-0013 要写修订。同日用户同意顺序：先 T2 验证（DEV-070），再把研究工具搬进 core，E2、T4、留出集在 core 上做，测完再冻结格式。
-- 2026-12-02（主Agent/Claude，DEV-070 在印度运行期间）：[ADR-0013 修订 1](docs/decisions/0013-preference-tiers.md)写下五档与新档名（已接受，未实现）；[搬进 core 的计划](docs/core-port-plan.md)草案等用户审阅，未开始实现。计划里有一个重要发现：研究工具遇到大于帧上限的文件直接报错，常规 / 较快 / 最快三档（32 MiB 帧）碰到任何超过 32 MiB 的文件都会失败，整树上限 1 GiB、文件数上限 20 万也只是实验值；dev 树最大文件 14 MB，以前的实测都没碰到。大文件怎么存是格式决定，要在冻结前定，并要求 E2、T4、留出集的数据包含大文件。
+- 2026-12-02（主Agent/Claude，DEV-070 在印度运行期间）：[ADR-0013 修订 1](docs/decisions/0013-preference-tiers.md)写下五档与新档名（已接受，未实现）；[搬进 core 的计划](docs/core-port-plan.md)的 §9 五件事用户已全部定下：M3 `.sarc` 与建在它上面的早期种子研究直接删除（Alpha、无用户，尽早删），`.sarc` 改作新格式扩展名；所有档都边写边验、不可关闭；研究工具改调 core、只留一份实现；大于帧上限的文件 v1 切成几段、每段一帧，流式做法留到 v2.0；大文件测试数据用户指向 E 盘，到时选定、默认只在本机用。未开始实现，下一步 P0.5 删除前先给用户看清单。计划里有一个重要发现：研究工具遇到大于帧上限的文件直接报错，常规 / 较快 / 最快三档（32 MiB 帧）碰到任何超过 32 MiB 的文件都会失败，整树上限 1 GiB、文件数上限 20 万也只是实验值；dev 树最大文件 14 MB，以前的实测都没碰到。大文件怎么存是格式决定，要在冻结前定，并要求 E2、T4、留出集的数据包含大文件。
 - DEV-064 想法稿（2026-12-01，主Agent/Claude）：[按偏好搜索种子 preference-search-r0](research/ideas/preference-search-r0.md)，对应用户 2026-11-29 的第二种交互。要点：
   - 搜索只是编码侧的选择器，产出普通种子；运行方式是搜索的输入，不进种子；
   - 四步：按约束过滤（内存估计、提取上限、算法族）→ 抽样排序 → 可选整包确认 → 兜底为约束内最接近的偏好档；
@@ -340,8 +348,8 @@
 | --- | --- | --- | --- |
 | M0 | C++23 / CMake / CLI / CTest 骨架 | 完成 | 三套工具链 Debug / Release 各 13/13，另有 MSVC ASan 13/13；见验证记录 |
 | M1 | 实验格式与安全 I/O | 完成（用户 2026-11-11 验收） | 六套配置 + ASan 18/18，故障注入与 Fuzz 短跑通过，CLion 诊断无剩余 ERROR；已知限制：真实 SUBST 未测、Fuzz 仅短跑；见 M1 记录 |
-| M2 | Store 归档往返 | 完成（2026-11-11 独立复验通过） | 代码 4c547b2；独立 Release / ASan 各 25/25，IDE Debug 定向回归通过；保留已确认 DACL 与信任边界，见 [验收记录](docs/m2-acceptance.md) |
-| M3 | Zstd / LZMA2 | 完成（2026-11-12 独立验收） | 本轮 Release / ASan 各 30/30、IDE 13/14 完整诊断无 ERROR，限制见 M3 记录；原实现者 七套配置 + ASan 30/30，archive Fuzz 180 s 无崩溃；CLion 诊断无 ERROR、2 条 WARN 已修；见 [M3 记录](docs/m3-validation.md)、[ADR-0003](docs/decisions/0003-m3-zstd-lzma2-codecs.md) |
+| M2 | Store 归档往返 | 完成（2026-11-11 独立复验通过）；**2026-12-02 已删除（P0.5）** | 代码 4c547b2；独立 Release / ASan 各 25/25，IDE Debug 定向回归通过；保留已确认 DACL 与信任边界，见 [验收记录](docs/m2-acceptance.md) |
+| M3 | Zstd / LZMA2 | 完成（2026-11-12 独立验收）；**2026-12-02 容器代码已删除（P0.5），codec 边界保留** | 本轮 Release / ASan 各 30/30、IDE 13/14 完整诊断无 ERROR，限制见 M3 记录；原实现者 七套配置 + ASan 30/30，archive Fuzz 180 s 无崩溃；CLion 诊断无 ERROR、2 条 WARN 已修；见 [M3 记录](docs/m3-validation.md)、[ADR-0003](docs/decisions/0003-m3-zstd-lzma2-codecs.md) |
 | M4 | 种子设计探索、确定性与 MVP | B2-r3真实压缩实验已验证，待用户评估与继续选型 | 先比较候选并由用户评估语义，再选择实验方案接入；固定向量、归档复现、动态检查与基线 |
 | UI-1 | 按人工交互测试需要启动的轻量 Qt GUI | 延后，按需启动 | 基础操作、往返与错误显示、界面响应，核心无 Qt 依赖 |
 | M5 | 公平基准与预算搜索 | 待开始 | 可复现实验、取消与最优结果保留 |

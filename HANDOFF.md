@@ -280,7 +280,7 @@ ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
 用户 2026-12-02 同意的顺序：**T2 验证 → 把研究工具搬进 core（同时洗掉工程开销）→ 在 core 上做 E2、T4 → 留出集 → 冻结格式**。搬进 core 的包先标成预发布、不承诺兼容。
 
 1. **T2 验证（DEV-070，完成）**：[记录](research/experiments/20261202-t2-split-main-001/record.md)。精确分解查明是 64 MiB 帧边界拆开了 rustup 1.85.0 的 `libstd-….rlib` 与 `std-….dll` / `.pdb`（分开多 2.43 MB）；"合并变差"和"两套工具链"都不成立。常规档 32 MiB 不变；按内容放帧边界值得在冻结前研究，和大文件的存法一起考虑。
-2. **搬进 core**：计划草案 [docs/core-port-plan.md](docs/core-port-plan.md)，等用户审阅（§9 有 5 件待定事项）。最小闭环（流式打包、容器、解码、verify、安全解压）进 `libseedarc`，CLI 先做 `compress --tier`、`extract`、`verify`、`describe`；core 打出的包要与研究工具逐字节相同。档名直接用新名（[ADR-0013 修订 1](docs/decisions/0013-preference-tiers.md)）。**注意**：研究工具遇到大于帧上限的文件直接报错，32 MiB 帧的三档碰到超过 32 MiB 的文件都会失败；整树 1 GiB、20 万文件也只是实验上限。大文件怎么存要在冻结格式前定（计划 §2.1）。
+2. **搬进 core**：计划 [docs/core-port-plan.md](docs/core-port-plan.md)，§9 的 5 件事用户 2026-12-02 已全部定下（删 M3 与早期种子研究、`.sarc` 改作新扩展名、所有档边写边验、研究工具改调 core、大文件 v1 切段每段一帧）。P0.5 删除已按 §9.2 清单做完（用户同意，未提交；两套构建 0 warning；us2 上 CTest 31/31、ASan+UBSan 30/30、append4 参考哈希不变，见 STATUS 顶部）。最小闭环（流式打包、容器、解码、verify、安全解压）进 `libseedarc`，CLI 先做 `compress --tier`、`extract`、`verify`、`describe`；core 打出的包要与研究工具逐字节相同。档名直接用新名（[ADR-0013 修订 1](docs/decisions/0013-preference-tiers.md)）。**注意**：研究工具遇到大于帧上限的文件直接报错，32 MiB 帧的三档碰到超过 32 MiB 的文件都会失败；整树 1 GiB、20 万文件也只是实验上限。大文件怎么存要在冻结格式前定（计划 §2.1）。
 3. **洗掉最快档的工程开销**（T3：verify 31%、列目录 19%、串行 CRC/dedup 17%、写索引 11%）：前三项不改包的字节；trailer 的 zstd-19 改级别会改字节，要和格式一起定。
 4. **E2**（打包时间能否预测）和 **T4**（规则会不会选出明显更差的配方）：都在搬进 core 以后、在 core 上做。E2 放在后面，是因为最快档的时间大半是搬的时候要洗掉的开销，在研究工具上测会过时。
 5. 留出集上的一次性评估：五档定稿以后再做，数据来源由用户定。

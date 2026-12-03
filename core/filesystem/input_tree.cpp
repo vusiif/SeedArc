@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "input_tree.hpp"
 
-#include "seedarc/archive_index.hpp"
+#include "seedarc/archive.hpp"
 #include "seedarc/archive_path.hpp"
 #include "win_common.hpp"
 
@@ -167,7 +167,7 @@ struct Walker {
         if (entries.size() >= limits.max_entries) {
             return limit("input has more entries than the limit");
         }
-        const std::uint64_t record = entry_record_fixed_bytes + entry.path.size();
+        const std::uint64_t record = path_record_overhead + entry.path.size();
         if (metadata_bytes > limits.max_index_bytes ||
             record > limits.max_index_bytes - metadata_bytes) {
             return limit("input paths exceed the index size limit");

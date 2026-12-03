@@ -1,6 +1,6 @@
 # 把固实配方从研究工具搬进 core 的计划
 
-- 状态：**草案，等用户审阅**。没有开始实现。
+- 状态：**§9 的 5 件事用户已全部定下（2026-12-02）。P0.5 删除已做（用户看过 §9.2 清单后同意），未提交**：MSVC / GCC 全量构建 0 warning；us2 上 GCC 14 CTest 31/31、ASan+UBSan 30/30、append4 参考哈希不变、`g5_study` 通过（见 STATUS）。之后是 P1。
 - 日期：2026-12-02
 - 起草：主 Agent（Claude）
 - 来由：用户 2026-12-02 同意的顺序：T2 验证（DEV-070）→ 把研究工具搬进 core（同时洗掉工程开销）→ 在 core 上做 E2、T4 → 留出集 → 冻结格式。
@@ -60,7 +60,7 @@
 dev 树最大的文件只有 14 MB、合计 545 MB，所以以前的实验一次也没碰到这些上限。五档的实测结论也只覆盖这类数据。
 
 - 后两条是资源上限，产品里要改成"可配置、默认够大、超出时明确报资源错误"（archive-format.md 的要求），不改格式。
-- **第一条是格式问题**：大文件要么拆成多帧（索引里一个文件对应多个块），要么单独成帧、允许超过帧上限，要么按别的规则处理。研究容器里条目已经有"块列表"字段（旧的分块设计留下的），能不能直接用要读代码确认。这会改变"同一配方 → 同一字节"的切帧规则，必须在冻结格式前定，并补测含大文件的数据（见 §9 第 5 条）。
+- **第一条是格式问题**（已定：v1 切成几段、每段一帧，见 §9 第 5 条；以下是当初的分析）：大文件要么拆成多帧（索引里一个文件对应多个块），要么单独成帧、允许超过帧上限，要么按别的规则处理。研究容器里条目已经有"块列表"字段（旧的分块设计留下的），能不能直接用要读代码确认。这会改变"同一配方 → 同一字节"的切帧规则，必须在冻结格式前定，并补测含大文件的数据（见 §9 第 5 条）。
 - A 段照搬时先保持研究工具的行为（超出就明确报错），保证字节一致；大文件的处理放进 B 段的格式修订。
 
 ## 3. 做法：分两段，先逐字节照搬，再改
@@ -125,7 +125,7 @@ seedarc extract ARCHIVE -o NEW_DIR
 
 - 不写 `--tier` 也不写 `--recipe` 时，用常规档 `medium`。
 - 旧档名报错（退出码 2），并提示新名，不写任何文件。
-- 现有的 `--codec store|zstd|lzma2`（M3 格式）怎么处理，见 §8 待定事项 1。
+- 现有的 `--codec store|zstd|lzma2`（M3 格式）删掉，默认输出名用 `.sarc`（§9 第 1、2 条，已定）。
 
 ## 4. 格式：先标成实验，不冻结
 
@@ -153,7 +153,7 @@ seedarc extract ARCHIVE -o NEW_DIR
 | 串行 CRC32C + dedup | 17% | 先按大小分桶，只对大小撞上的文件算内容比较；CRC32C 在编码 worker 里并行算 | 不改 |
 | 写索引和 trailer | 11% | trailer 级别，见 §4 B 段 | **改** |
 
-- 边写边验不能削弱"写出的包可以被解开"的保证：每帧解码用的是读取端同一套代码，最后再做一次轻量的整体结构检查。
+- 边写边验对所有档都开，不能关（§9 第 3 条，用户已定）。它不能削弱"写出的包可以被解开"的保证：每帧解码用的是读取端同一套代码，最后再做一次轻量的整体结构检查。
 - 每一步都要先过字节核对，再上印度测时间；时间结论只认印度 Release 实测（AGENTS"性能"底线）。
 - 预计三项不改字节的合起来能省三到四成。这只是估算，以实测为准。
 
@@ -174,6 +174,7 @@ seedarc extract ARCHIVE -o NEW_DIR
 | 步 | 内容 | 验收 | 依赖 |
 | --- | --- | --- | --- |
 | P0 | 用户定 §9 的待定事项 | 记进 STATUS / ADR | — |
+| P0.5 | 删除 M3 与建在它上面的早期种子研究（§9.1） | 0 warning；剩余 CTest 全过；append4 参考哈希不变；`g5_study` 照常构建 | P0 |
 | P1 | codec 升格：固实 Zstd、LZMA SDK、liblzma 帧接口从 `codec::research` 移进正式 codec 边界 | 现有测试全过；研究工具字节不变 | — |
 | P2 | 照搬 rev 5 配方路径进 `core/solid/`，加 `solid_archive.hpp` | §7 字节一致全部通过 | P1 |
 | P3 | CLI：`compress`（`--tier` / `--recipe`）、`describe`、`verify`（新写，不要源目录）、`extract`（新写，整树，经 `safe_output`） | 往返、负面、档测试；ASan + UBSan | P2 |
@@ -188,14 +189,82 @@ seedarc extract ARCHIVE -o NEW_DIR
 
 ## 9. 待用户定的事
 
-1. **M3 的 `.sarc` 格式怎么办**：它一直标着实验格式，没有对外承诺。建议：
-   - 新的 `compress` 默认出固实配方包；
-   - `.sarc` 先保留读取，写入改成要显式指定；
-   - 冻结 v1 时再决定删不删。删除旧格式的读取属于兼容性决定，到时按 C 级请示。
-2. **文件扩展名**：`.sadx`（研究工具在用）、`.spk`（archive-format.md 提过，未定），或别的。只影响 CLI 的默认名和文档，不影响字节。
-3. **最快档要不要允许跳过边写边验**：建议不跳过，因为边写边验已经和编码并行，代价应该很小；做完 P5 量过再看。跳过会削弱"写出的包一定能解开"的保证。
-4. **研究工具改调 core（P4）**：建议做，避免两份实现；代价是研究工具从此跟着 core 变，做实验时要记下 core 的提交号。
-5. **大于帧上限的文件怎么存**（§2.1）：建议先写一份提案比较几种做法（拆成多帧、单独成帧、按大小换帧），用含大文件的数据实测体积和提取代价，再定。这是格式决定，定了要写 ADR。也说明 E2、T4、留出集用的数据**必须包含大文件**，否则测不到这条路径。
+1. **M3 的 `.sarc` 格式：已定（用户 2026-12-02），直接删除。**用户原话：".sarc只是早期测试产物，现在没有用了，因为那个阶段我们的思路和现在完全不同，所以可以直接删掉，然后把.sarc留出来现在用"。这是用户明确授权的兼容性变更（AGENTS C 级），不保留读取。删除的连带范围和时机见 §9.1。
+2. **文件扩展名：已定，`.sarc`**（同上）。新格式的魔数与 M3 不同，偶尔遇到旧的 `.sarc` 文件，读取端会按"不支持的格式"明确拒绝，不会误读。研究工具的 `.sadx` 不变，只用于研究。
+3. **边写边验：已定（用户 2026-12-02），所有档都验，不提供跳过的选项。**用户原话："不省，所有档都验，作为一个压缩软件，安全性还是很重要的，不能为了任何东西，牺牲安全性"。P5 实测边写边验的代价只用来优化它本身，不作为取消它的理由。
+4. **研究工具改调 core（P4）：已定（用户 2026-12-02："可以，改调 core，只留一份"）。**core 版与研究工具逐字节一致后，研究工具的 `recipe-pack`、`describe`、`verify`、`extract` 改为调用 core，原来那份实现删掉；各种 probe 留在研究工具里。之后的实验记录要写明所用的 core 提交。
+5. **大于帧上限的文件：已定（用户 2026-12-02），v1 用做法 A。**用户原话："这一个版本先做A，C的话其实也是一种解法，但感觉可能得留到下一个大版本，也就是v2.0了，因为改动太大了，需要重新设计一套工具。测试数据的话，E盘有很多"。
+   - **A（v1）**：遇到大于帧上限的文件，先收掉当前帧，把它按帧上限切成几段，每段单独一帧，下一个文件再开新帧。内存上限不变，规则确定，只存不压的文件同样适用，每段照常边写边验。代价是同一文件各段之间不能互相引用。
+   - **B 不采用**：大文件独占一帧、允许超过上限，内存跟着文件大小走，违反资源上限的底线。
+   - **C 留到 v2.0**：大文件流式压缩、不整帧放进内存。要重新设计编码、边写边验和解码，改动太大。
+   - A 会改变切帧规则和包的字节，写成 ADR，放进 P6 的格式修订，和 DEV-070 的"按内容放帧边界"一起考虑。研究容器条目里已有的"块列表"字段能否直接表示"一个文件分在几帧"，P2 时读代码确认。
+   - **测试数据**：用户说 E 盘有很多。到 P6 时先列出 E 盘的候选（要含视频、镜像、安装包这类大文件），由用户选定；数据是用户的个人文件，**默认只在本机使用**，要不要上传到服务器、用多大的磁盘预算（印度任务默认 2 GiB 装不下），到时另行请示。E2、T4、留出集的数据也必须包含大文件。
+
+### 9.1 删除 M3 的连带范围（已定，用户 2026-12-02）
+
+用户原话："可以，一起删掉，斩草要除根，尽早把陈旧的东西删掉有利于后续开发，当断则断，毕竟我们还处在Alpha阶段，完全没有人用过我的工具打过包"。所以下面第 2 项也删；时机改为尽早，见第 4 项。
+
+M3 的代码和别的东西缠在一起，不能整块删：
+
+1. **删**：M3 容器本身：
+   - `core/store_archive.*`、`core/archive_index.*`、`archive_plan.hpp`；
+   - `archive.hpp` 里的头编码 / 解码；
+   - CLI 的 `--codec` 路径；
+   - `tests/fixtures/m3/` 和 M3 的测试（`store_*`、`index_tests`、`archive_tests`、`m3_compatibility_tests`）；
+   - fuzz 的 `header`、`archive` 两个目标及语料。
+2. **也删（已定）**：建在 M3 容器上的早期种子研究：
+   - `core/seed/`（`strategy.hpp` 直接引用了 `store_archive.hpp`）；
+   - 研究工具 `seed_archive`、`seed_plan`、`seed_scope_*`，以及 `append_study`；
+   - 对应测试。
+
+   这些都是 11 月中旬 B2 阶段的实验，思路已被固实配方取代；Git 历史里都在。`research/experiments/*/source/` 下的源码快照是实验证据，**不删**（research 归档规则）。
+3. **留**：别的模块也在用的零件：
+   - CRC32C、`ArchiveLimits` 这类上限结构（`safe_output`、`input_tree` 和研究工具 append4 都在用）；
+   - `core/filesystem/`、`core/codec/` 全部；
+   - `archive_path`、Unicode 规则。
+
+   `g5_study.cpp` 按约定不能改，它只用到 CRC32C 和 codec，所以 CRC32C 留在原来的头文件名下，g5 不受影响。
+4. **时机：尽早，作为搬迁的第一步（P0.5）**。删完到 P3 之间，CLI 暂时没有 `compress`；还在 Alpha、没有用户，用户已接受。删的时候：
+   - 先列出要删的文件和 CTest 项清单，再删；
+   - 删后 MSVC 全量构建 0 warning、剩余 CTest 全过，研究工具 append4 的参考哈希不变，`g5_study` 照常构建；
+   - 同步把 ADR-0001 至 0003 标成"已被取代"，architecture.md、archive-format.md、testing.md 里提到 M3 的地方随之更新。
+
+### 9.2 P0.5 的删除清单（2026-12-02 核对代码与 CMake 后列出，等用户过目）
+
+**整个删除**
+
+| 区域 | 文件 | CTest 项 / 目标 |
+| --- | --- | --- |
+| core：M3 容器 | `store_archive.cpp`、`include/seedarc/store_archive.hpp`、`archive_index.cpp`、`include/seedarc/archive_index.hpp`、`archive_plan.hpp` | — |
+| core：早期种子研究 | `core/seed/` 全部 10 个文件 | 库 `seedarc_seed_study` |
+| tests：M3 | `store_archive_tests.cpp`、`store_acceptance_tests.cpp`、`store_memory_test.cpp`、`m3_compatibility_tests.cpp`、`index_tests.cpp`、`fixtures/m3/`（4 个文件） | `archive.store_round_trip`、`archive.store_acceptance`、`archive.store_bounded_memory`、`codec.zstd_bounded_memory`、`codec.lzma2_bounded_memory`、`archive.m3_compatibility`、`index.boundaries` |
+| tests：早期种子研究 | `seed_strategy_tests.cpp`、`seed_file_override_tests.cpp`、`seed_path_override_tests.cpp`、`seed_archive_tests.cpp`、`seed_adaptive_tests.cpp` | `seed.candidate_plans`、`seed.file_rank_overrides`、`seed.path_rank_overrides`、`seed.archive_integration`、`seed.adaptive_file` |
+| CLI 测试：M3 的打包路径 | `check_cli.cmake` 中对应的分支 | `cli.round_trip`、`cli.codec_round_trip`、`cli.compress_usage`、`cli.extract_usage`、`cli.verify_usage`、`cli.verify_missing`、`cli.codec_usage`、`cli.posix_refusals`（P3 按新格式重写） |
+| fuzz：M3 | `header_fuzz.cpp`、`archive_fuzz.cpp`、`make_corpus.py`、`corpus/header/`、`corpus/archive/` | `fuzz.replay.header`、`fuzz.replay.archive` 及对应的 libFuzzer 目标 |
+| 研究工具：早期 | `seed_plan.cpp`、`seed_scope_plan.cpp`、`seed_scope_contract.cpp`、`seed_archive.cpp`（B2 种子研究）、`append_study.cpp` 与 `check_append.cmake`（追加研究 v3）、`dict_study.cpp`（DEV-013，读 M3 包） | 目标同名；`research.append_study` |
+
+**删一部分、留一部分**
+
+| 文件 | 删 | 留 |
+| --- | --- | --- |
+| `core/archive.cpp`、`include/seedarc/archive.hpp` | M3 的 96 字节头、`ArchiveHeader`、`BlockDescriptor`、`encode_header` / `decode_header` / `validate_header` / `validate_block_layout` | `crc32c` / `Crc32c`（安全输出、研究工具、`g5_study` 都在用）；`ArchiveLimits` 中 `input_tree` 用到的上限 |
+| `archive_index.hpp` 中的 `archive_path_less` | — | 挪到 `archive_path.hpp`：`input_tree` 用它给输入排序 |
+| `tests/archive_tests.cpp` | 头部的边界测试 | CRC32C 的测试向量（改名为 `crc32c_tests.cpp` 或并进 `core_tests`） |
+| `tests/codec_tests.cpp` | 用 `compress_archive` 打 M3 包的端到端部分 | codec 边界本身的测试（`codec.cpp` 还在，研究工具 append4 的解码和 `g5_study` 都用它） |
+| `cli/main.cpp` | `compress` / `verify` / `extract` 的 M3 实现、`--codec` | 帮助与版本；三个命令暂时报"新格式还没做好"并以非零退出码退出，P3 补上。`cli.help`、`cli.version`、`cli.unknown` 等仍保留 |
+| fuzz | — | `path_fuzz.cpp` 与 `corpus/path/`（路径规则还在） |
+
+**不动**
+
+- `core/filesystem/`（安全输出、目录枚举、Unicode 规则）、`core/codec/`、`core/checked_arithmetic.*`、`version.*`、`error.hpp`、`safe_output.hpp`。
+- 研究工具 append4 及其所有测试、`g5_study.cpp`（不改，只靠 CRC32C 和 codec）、`path_check.cpp`、`unicode_win_diff.cpp`、各种 probe。
+- `research/experiments/*/source/` 下的源码快照。
+
+**删完之后要更新的文档**：ADR-0001 至 0003 标"已被取代"（ADR-0004 文件系统、0005 路径规则仍有效）；`architecture.md`、`archive-format.md`、`testing.md`、`development-plan.md`、STATUS 的 M2 / M3 行。
+
+**验收**：MSVC 全量构建 0 warning；剩下的 CTest 全过（预计少 23 项：M3 7 项、早期种子 5 项、CLI 8 项、fuzz 2 项、`research.append_study` 1 项）；`research.bounded_solid` 等 append4 测试与参考哈希不变；`g5_study` 照常构建、`research.g5_study` 通过；WSL GCC 构建通过。之后的 us2 / ASan 复核在 P2 完成后一起做。
+
+**顺带发现，影响 P2**：`input_tree` 按"逐段比较、`/` 排在最前"给路径排序（`archive_path_less`），研究工具按整条路径的 UTF-8 字节序排序。两者对 `a/b` 与 `a-c` 这类路径给出相反的顺序，而顺序决定切帧，进而决定字节。P2 换用 `input_tree` 时必须保持研究工具的顺序，或者把顺序的改变放进 P6 的格式修订。
 
 ## 10. 风险
 

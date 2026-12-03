@@ -253,4 +253,14 @@ std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> en
     }
     return {};
 }
+
+namespace {
+unsigned order_key(char value) noexcept {
+    return value == '/' ? 0U : static_cast<unsigned>(static_cast<unsigned char>(value)) + 1U;
+}
+} // namespace
+
+bool archive_path_less(std::string_view left, std::string_view right) noexcept {
+    return std::ranges::lexicographical_compare(left, right, {}, order_key, order_key);
+}
 } // namespace seedarc::experimental

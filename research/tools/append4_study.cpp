@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // DEV-017 research tool: research container v4 (research/ideas/seed-append-r1.md, 7.5).
-// EXPERIMENTAL; not the SeedArc archive format; nothing frozen. v3 (append_study.cpp) stays as
-// the tail-only baseline.
+// EXPERIMENTAL; not the SeedArc archive format; nothing frozen. v3 (append_study.cpp, the
+// tail-only baseline) was removed on 2026-12-02 with the M3 container; it is in Git history.
 //
 //   header (32) | gen 0: GEN record, its new dictionaries, data and redundancy records |
 //   [superseded trailer + footer] | gen 1: ... | trailer | footer (24)
