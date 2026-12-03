@@ -8,7 +8,7 @@
 
 ## 当前基线
 
-- **P2 配方路径搬进 core（2026-12-03，主Agent/Claude，用户 "Start P2"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) P2，把研究工具 `recipe-pack`（rev 5 + 映射修订 3，Seed 表示，zstd trailer）照搬进 libseedarc：
+- **P2 配方路径搬进 core（2026-12-03，主Agent/Claude，用户 "Start P2"，已提交 6051a87 并推送）**：按[搬进 core 的计划](docs/core-port-plan.md) P2，把研究工具 `recipe-pack`（rev 5 + 映射修订 3，Seed 表示，zstd trailer）照搬进 libseedarc：
   - 新 `core/solid/`：`recipe.*`（配方文本 / 种子 / 分组，来自 `solid_plan.hpp`、`append_common.hpp`）、`tiers.cpp`（五档新名，ADR-0013 修订 1；旧名 `small|middle|fast` 报错并给新名，不静默映射）、`container.*`（头、GEN 记录、trailer、索引检查，来自 `append4_container.hpp` 的 rev 5 部分）、`layout.*`（切帧与 dedup）、`encode.*`（并行编码、按序写出、`--jobs auto` 预算）、`decode.*`（按帧解码、逐文件 CRC）、`solid_archive.cpp`；对外接口 `core/include/seedarc/solid_archive.hpp`：`pack_tree`、`describe_archive`、`verify_archive`、`tiers` / `find_tier`。
   - **与研究工具的差别（都不改字节）**：
     - 输入用 core 的 `input_tree`（符号链接 / 重解析点拒绝而不是跳过；路径按 ADR-0005 校验），文件顺序仍按研究工具的纯 UTF-8 字节序（不是 `archive_path_less`）；输入必须是目录，空树、超过 20 万文件或 1 GiB 明确报错；大于帧上限的文件照旧报错（A 段，P6 再改）。
