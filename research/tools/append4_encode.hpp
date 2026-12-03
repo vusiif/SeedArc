@@ -67,6 +67,17 @@ struct MemoryFiles {
     }
 };
 
+// DEV-069: where a solid encode spends its time, for the streamed recipe-pack's "phases" output.
+// Measurement only: filling it in changes nothing that is encoded or written. read_ms and
+// compress_ms are per frame (each frame is encoded by one worker, so no locking is needed); with
+// several workers their sums exceed the wall clock of the encode phase.
+struct SolidTiming {
+    double layout_ms = 0;      // step 1: serial pass, CRC32C of every file and dedup comparisons
+    double encode_wall_ms = 0; // steps 2-3: encoding and in-order delivery
+    std::size_t workers = 0;
+    std::vector<double> read_ms, compress_ms;
+};
+
 // Encodes the solid frames of `p` (entries already listed) and hands each encoded frame to
 // `deliver` in frame order. With `streamed`, at most two frames per worker are in flight past the
 // first one not yet delivered (with `--jobs auto`, the second one only within the budget), so
@@ -74,9 +85,12 @@ struct MemoryFiles {
 // encoded frames held until layout (ADR-0009's reserve term). The in-memory path keeps every
 // frame anyway and puts no bound on the window.
 template <class Files, class Deliver>
-std::expected<void, Error> encode_solid(Pending &p, const Files &files, const std::vector<std::uint8_t> &groups,
-                                        std::uint64_t frame_limit, bool streamed, Deliver &&deliver) {
+std::expected<void, Error> encode_solid(Pending &p, const Files &files,
+                                        const std::vector<std::uint8_t> &groups,
+                                        std::uint64_t frame_limit, bool streamed, Deliver &&deliver,
+                                        SolidTiming *timing = nullptr) {
     const auto count = p.entries.size();
+    const auto layout_start = wall_ms();
     // 1. Layout, serial: which files go into which frame (cut as before: path order within a
     //    group, close a frame when the next file does not fit). Offsets and CRCs are final here.
     struct FrameInput {
@@ -147,8 +161,25 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
     //    archive bytes do not depend on the worker count; the first failing frame's error wins.
     std::vector<std::expected<std::vector<std::byte>, Error>> encoded(
         plan.size(), std::unexpected(Error{ErrorCode::io_error, "frame not encoded"}));
+    const auto encode_start = wall_ms();
+    if (timing != nullptr) {
+        timing->layout_ms = encode_start - layout_start;
+        timing->read_ms.assign(plan.size(), 0);
+        timing->compress_ms.assign(plan.size(), 0);
+    }
+    // Stamps the encode phase's wall clock on every return from here on.
+    struct EncodeClock {
+        SolidTiming *timing;
+        double start;
+        ~EncodeClock() {
+            if (timing != nullptr) {
+                timing->encode_wall_ms = wall_ms() - start;
+            }
+        }
+    } encode_clock{timing, encode_start};
     const auto encode_one = [&](std::size_t f) {
         try {
+            const auto read_start = wall_ms();
             std::vector<std::byte> joined;
             joined.reserve(static_cast<std::size_t>(std::max<std::uint64_t>(plan[f].raw, 1)));
             for (const auto i : plan[f].members) {
@@ -160,6 +191,18 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
             if (joined.empty()) {
                 joined.push_back(std::byte{0}); // retain a frame for all-empty files
             }
+            const auto compress_start = wall_ms();
+            struct CompressClock { // every return below is after the compression
+                SolidTiming *timing;
+                std::size_t f;
+                double read_start, compress_start;
+                ~CompressClock() {
+                    if (timing != nullptr) {
+                        timing->read_ms[f] = compress_start - read_start;
+                        timing->compress_ms[f] = wall_ms() - compress_start;
+                    }
+                }
+            } compress_clock{timing, f, read_start, compress_start};
             // Recipe generations use their own codec, level and (ADR-0012) LZMA2 encoder; revision
             // 2 keeps Zstd 9.
             if (p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk) {
@@ -247,6 +290,9 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
         return deliver(std::move(bytes));
     };
     const auto workers = std::min<std::size_t>(jobs, plan.size());
+    if (timing != nullptr) {
+        timing->workers = std::max<std::size_t>(workers, 1);
+    }
     if (workers <= 1) {
         for (std::size_t f = 0; f < plan.size(); ++f) {
             encode_one(f);

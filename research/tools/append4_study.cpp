@@ -41,11 +41,13 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <iostream>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <thread>

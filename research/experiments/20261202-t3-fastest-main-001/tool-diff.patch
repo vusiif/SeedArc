@@ -1,0 +1,257 @@
+diff --git a/research/scripts/codec_scan.py b/research/scripts/codec_scan.py
+index 1ab2b57..90a21c2 100644
+--- a/research/scripts/codec_scan.py
++++ b/research/scripts/codec_scan.py
+@@ -2,7 +2,7 @@
+ """DEV-066: external codec scan, outside SeedArc, on one deduplicated byte stream.
+ 
+   python -I -B codec_scan.py stream TREE OUT.bin
+-  python -I -B codec_scan.py run TOOLS.json STREAM WORK RAW.jsonl [main|followup]
++  python -I -B codec_scan.py run TOOLS.json STREAM WORK RAW.jsonl [main|followup|t3]
+   python -I -B codec_scan.py analyse RAW.jsonl SUMMARY.json
+ 
+ Question: do codecs SeedArc does not have (LZ4, Brotli, BWT, PPMd, context mixing) sit on empty
+@@ -99,7 +99,19 @@ FOLLOWUP = [
+     ('7z PPMd o8 mem1g', '7za', ['-m0=PPMd:mem=1g:o=8'], [], '7z'),
+     ('7z PPMd o32 mem1g', '7za', ['-m0=PPMd:mem=1g:o=32'], [], '7z'),
+ ]
+-CELL_SETS = {'main': CELLS, 'followup': FOLLOWUP}
++# T3 set (DEV-069, fixed before its run): zstd's fastest levels without --long, against lz4 -1.
++# DEV-066b measured them only with --long=27, which may have widened the gap. Two long anchors
++# from the earlier runs show what long costs and must reproduce their earlier bytes.
++T3 = [
++    ('zstd --fast=4', 'zstd', ['--fast=4', '-T1'], ['-d'], 'stdout'),
++    ('zstd --fast=1', 'zstd', ['--fast=1', '-T1'], ['-d'], 'stdout'),
++    ('zstd -1', 'zstd', ['-1', '-T1'], ['-d'], 'stdout'),
++    ('zstd -3', 'zstd', ['-3', '-T1'], ['-d'], 'stdout'),
++    CELLS[11],    # lz4 -1
++    FOLLOWUP[2],  # zstd -1 --long=27
++    CELLS[0],     # zstd -3 --long=27
++]
++CELL_SETS = {'main': CELLS, 'followup': FOLLOWUP, 't3': T3}
+ ANCHORS = ('zstd', 'xz')
+ 
+ 
+diff --git a/research/tools/append4_encode.hpp b/research/tools/append4_encode.hpp
+index e07cb98..9dd7e5c 100644
+--- a/research/tools/append4_encode.hpp
++++ b/research/tools/append4_encode.hpp
+@@ -67,6 +67,17 @@ struct MemoryFiles {
+     }
+ };
+ 
++// DEV-069: where a solid encode spends its time, for the streamed recipe-pack's "phases" output.
++// Measurement only: filling it in changes nothing that is encoded or written. read_ms and
++// compress_ms are per frame (each frame is encoded by one worker, so no locking is needed); with
++// several workers their sums exceed the wall clock of the encode phase.
++struct SolidTiming {
++    double layout_ms = 0;      // step 1: serial pass, CRC32C of every file and dedup comparisons
++    double encode_wall_ms = 0; // steps 2-3: encoding and in-order delivery
++    std::size_t workers = 0;
++    std::vector<double> read_ms, compress_ms;
++};
++
+ // Encodes the solid frames of `p` (entries already listed) and hands each encoded frame to
+ // `deliver` in frame order. With `streamed`, at most two frames per worker are in flight past the
+ // first one not yet delivered (with `--jobs auto`, the second one only within the budget), so
+@@ -74,9 +85,12 @@ struct MemoryFiles {
+ // encoded frames held until layout (ADR-0009's reserve term). The in-memory path keeps every
+ // frame anyway and puts no bound on the window.
+ template <class Files, class Deliver>
+-std::expected<void, Error> encode_solid(Pending &p, const Files &files, const std::vector<std::uint8_t> &groups,
+-                                        std::uint64_t frame_limit, bool streamed, Deliver &&deliver) {
++std::expected<void, Error> encode_solid(Pending &p, const Files &files,
++                                        const std::vector<std::uint8_t> &groups,
++                                        std::uint64_t frame_limit, bool streamed, Deliver &&deliver,
++                                        SolidTiming *timing = nullptr) {
+     const auto count = p.entries.size();
++    const auto layout_start = wall_ms();
+     // 1. Layout, serial: which files go into which frame (cut as before: path order within a
+     //    group, close a frame when the next file does not fit). Offsets and CRCs are final here.
+     struct FrameInput {
+@@ -147,8 +161,25 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
+     //    archive bytes do not depend on the worker count; the first failing frame's error wins.
+     std::vector<std::expected<std::vector<std::byte>, Error>> encoded(
+         plan.size(), std::unexpected(Error{ErrorCode::io_error, "frame not encoded"}));
++    const auto encode_start = wall_ms();
++    if (timing != nullptr) {
++        timing->layout_ms = encode_start - layout_start;
++        timing->read_ms.assign(plan.size(), 0);
++        timing->compress_ms.assign(plan.size(), 0);
++    }
++    // Stamps the encode phase's wall clock on every return from here on.
++    struct EncodeClock {
++        SolidTiming *timing;
++        double start;
++        ~EncodeClock() {
++            if (timing != nullptr) {
++                timing->encode_wall_ms = wall_ms() - start;
++            }
++        }
++    } encode_clock{timing, encode_start};
+     const auto encode_one = [&](std::size_t f) {
+         try {
++            const auto read_start = wall_ms();
+             std::vector<std::byte> joined;
+             joined.reserve(static_cast<std::size_t>(std::max<std::uint64_t>(plan[f].raw, 1)));
+             for (const auto i : plan[f].members) {
+@@ -160,6 +191,18 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
+             if (joined.empty()) {
+                 joined.push_back(std::byte{0}); // retain a frame for all-empty files
+             }
++            const auto compress_start = wall_ms();
++            struct CompressClock { // every return below is after the compression
++                SolidTiming *timing;
++                std::size_t f;
++                double read_start, compress_start;
++                ~CompressClock() {
++                    if (timing != nullptr) {
++                        timing->read_ms[f] = compress_start - read_start;
++                        timing->compress_ms[f] = wall_ms() - compress_start;
++                    }
++                }
++            } compress_clock{timing, f, read_start, compress_start};
+             // Recipe generations use their own codec, level and (ADR-0012) LZMA2 encoder; revision
+             // 2 keeps Zstd 9.
+             if (p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk) {
+@@ -247,6 +290,9 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files, const st
+         return deliver(std::move(bytes));
+     };
+     const auto workers = std::min<std::size_t>(jobs, plan.size());
++    if (timing != nullptr) {
++        timing->workers = std::max<std::size_t>(workers, 1);
++    }
+     if (workers <= 1) {
+         for (std::size_t f = 0; f < plan.size(); ++f) {
+             encode_one(f);
+diff --git a/research/tools/append4_plan_search.hpp b/research/tools/append4_plan_search.hpp
+index 2f976aa..f6d1147 100644
+--- a/research/tools/append4_plan_search.hpp
++++ b/research/tools/append4_plan_search.hpp
+@@ -540,13 +540,30 @@ int cmd_solid_search(bool seeded, const Plan &start, const fs::path &input, cons
+ }
+ 
+ std::string frame_stats_json(const Model &m) {
++    // DEV-069: also the stored (compressed) bytes of each frame, and the index of its first file
++    // in the entry list (the lowest entry of the frame's generation that points at it; an alias
++    // always points at a frame some earlier entry already uses), so that frames of two packs of
++    // the same tree with different frame limits can be lined up by file range. null if no entry
++    // points at the frame.
++    std::vector<std::optional<std::size_t>> first(m.frames.size());
++    for (std::size_t i = 0; i < m.entries.size(); ++i) {
++        const auto &e = m.entries[i];
++        if (e.blocks.empty() && e.frame < m.frames.size() && m.frames[e.frame].gen == e.gen &&
++            !first[e.frame]) {
++            first[e.frame] = i;
++        }
++    }
+     std::uint64_t largest = 0;
+-    std::string sizes;
+-    for (const auto &f : m.frames) {
+-        largest = std::max(largest, f.raw);
+-        sizes += (sizes.empty() ? "" : ",") + std::to_string(f.raw);
++    std::string sizes, stored, firsts;
++    for (std::size_t f = 0; f < m.frames.size(); ++f) {
++        const auto sep = f == 0 ? "" : ",";
++        largest = std::max(largest, m.frames[f].raw);
++        sizes += sep + std::to_string(m.frames[f].raw);
++        stored += sep + std::to_string(m.frames[f].stored);
++        firsts += sep + (first[f] ? std::to_string(*first[f]) : std::string{"null"});
+     }
+     return "\"frame_count\":" + std::to_string(m.frames.size()) +
+            ",\"max_frame_raw_bytes\":" + std::to_string(largest) + ",\"frame_raw_bytes\":[" +
+-           sizes + "]";
++           sizes + "],\"frame_stored_bytes\":[" + stored + "],\"frame_first_file\":[" + firsts +
++           "]";
+ }
+diff --git a/research/tools/append4_study.cpp b/research/tools/append4_study.cpp
+index ed96efd..d4e21b5 100644
+--- a/research/tools/append4_study.cpp
++++ b/research/tools/append4_study.cpp
+@@ -41,11 +41,13 @@
+ #include <chrono>
+ #include <condition_variable>
+ #include <cstring>
++#include <format>
+ #include <fstream>
+ #include <functional>
+ #include <limits>
+ #include <iostream>
+ #include <mutex>
++#include <numeric>
+ #include <optional>
+ #include <ranges>
+ #include <thread>
+diff --git a/research/tools/stream_pack.hpp b/research/tools/stream_pack.hpp
+index b45b093..a384686 100644
+--- a/research/tools/stream_pack.hpp
++++ b/research/tools/stream_pack.hpp
+@@ -279,9 +279,13 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
+         return fail(Error{ErrorCode::output_conflict,
+                           "cannot create " + utf8(partial.path) + " (exists?)"});
+     }
++    double write_ms = 0; // deliveries are serialised by encode_solid, so a plain sum is safe
+     const auto write = [&](std::span<const std::byte> bytes) -> std::expected<void, Error> {
+-        if (!out.write(reinterpret_cast<const char *>(bytes.data()),
+-                       static_cast<std::streamsize>(bytes.size()))) {
++        const auto since = wall_ms();
++        const bool ok = static_cast<bool>(out.write(reinterpret_cast<const char *>(bytes.data()),
++                                                    static_cast<std::streamsize>(bytes.size())));
++        write_ms += wall_ms() - since;
++        if (!ok) {
+             return std::unexpected(Error{ErrorCode::io_error, "write failed"});
+         }
+         return {};
+@@ -289,11 +293,14 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
+     if (auto r = write(head); !r) {
+         return fail(r.error());
+     }
+-    if (auto r = encode_solid(p, StreamFiles{*files}, groups, frame_limit, true,
+-                              [&](std::vector<std::byte> frame) { return write(frame); });
++    SolidTiming timing;
++    if (auto r = encode_solid(
++            p, StreamFiles{*files}, groups, frame_limit, true,
++            [&](std::vector<std::byte> frame) { return write(frame); }, &timing);
+         !r) {
+         return fail(r.error());
+     }
++    const auto finish_start = wall_ms();
+     // The rest of layout() and finish_container(): frames follow the record back to back.
+     std::uint64_t at = head.size();
+     for (auto f : p.frames) {
+@@ -319,7 +326,8 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
+     if (!out) {
+         return fail(Error{ErrorCode::io_error, "write failed"});
+     }
+-    const auto pack_wall = wall_ms() - rw, pack_cpu = cpu_ms() - rc;
++    const auto verify_start = wall_ms();
++    const auto pack_wall = verify_start - rw, pack_cpu = cpu_ms() - rc;
+     // Verification: the written file, parsed and decoded, against the files on disk.
+     auto bytes = read_back(partial.path);
+     if (!bytes) {
+@@ -342,6 +350,17 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
+         return fail(Error{ErrorCode::io_error, "cannot rename " + utf8(partial.path)});
+     }
+     partial.keep = true;
++    const auto verify_ms = wall_ms() - verify_start;
++    const auto sum = [](const std::vector<double> &v) {
++        return std::accumulate(v.begin(), v.end(), 0.0);
++    };
++    // DEV-069: where the time went (milliseconds, measurement only; see SolidTiming).
++    const auto phases = std::format(
++        "\"phases\":{{\"list_ms\":{:.1f},\"layout_ms\":{:.1f},\"encode_wall_ms\":{:.1f},"
++        "\"read_ms_sum\":{:.1f},\"compress_ms_sum\":{:.1f},\"write_ms_sum\":{:.1f},"
++        "\"finish_ms\":{:.1f},\"verify_ms\":{:.1f},\"workers\":{}}}",
++        rw - w, timing.layout_ms, timing.encode_wall_ms, sum(timing.read_ms),
++        sum(timing.compress_ms), write_ms, verify_start - finish_start, verify_ms, timing.workers);
+     std::cout
+         << "{\"schema\":\"seedarc.append-study.v4.r1\",\"mode\":\"pack\",\"metadata\":"
+         << json_string(mode) << ",\"plan_seed\":" << encode_seed(plan) << ",\"rule\":\""
+@@ -355,6 +374,6 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
+         << bytes->size() << ",\"checkpoint\":null,\"file\":null},\"input_mode\":\"streamed\""
+         << ",\"pack_wall_ms\":" << pack_wall << ",\"pack_cpu_ms\":" << pack_cpu
+         << ",\"call_wall_ms\":" << wall_ms() - w << ",\"call_cpu_ms\":" << cpu_ms() - c
+-        << ",\"byte_exact\":true," << peak_memory_json() << "}\n";
++        << ",\"byte_exact\":true," << phases << "," << peak_memory_json() << "}\n";
+     return std::cout ? 0 : 1;
+ }

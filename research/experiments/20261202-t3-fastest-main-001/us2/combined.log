@@ -1,0 +1,28 @@
+== gcc release 17:32:16
+release warnings: 0
+100% tests passed, 0 tests failed out of 53
+
+Total Test time (real) = 1372.85 sec
+release ctest exit 0, 1373 s
+linux-bounded-hashes.json 13 entries: match MSVC reference
+linux-sdk-hashes.json 11 entries: match MSVC reference
+== asan+ubsan 18:02:39
+asan warnings: 0
+      Start 52: fuzz.replay.archive
+52/52 Test #52: fuzz.replay.archive ..............   Passed    0.04 sec
+
+100% tests passed, 0 tests failed out of 52
+
+Total Test time (real) = 1253.12 sec
+asan ctest (without solid_recipe) exit 0, 1253 s
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+-- solid-recipe-r1: round trips, truthful labels, generations and refusals passed
+asan solid_recipe exit 0, 2463 s
+sanitizer reports: 0
+== tsan 19:06:57
+tsan warnings: 0
+173348416 bytes
+solid/zstd-3/g1-r0/frame-16MiB/dedup 11 frames {'list_ms': 64.4, 'layout_ms': 4786.0, 'encode_wall_ms': 6898.3, 'read_ms_sum': 5627.2, 'compress_ms_sum': 12788.7, 'write_ms_sum': 178.3, 'finish_ms': 55.6, 'verify_ms': 12252.1, 'workers': 3}
+solid/lzma2-3-sdk/g1-r0/frame-16MiB/dedup 11 frames {'list_ms': 58.9, 'layout_ms': 4713.1, 'encode_wall_ms': 106783.2, 'read_ms_sum': 4455.5, 'compress_ms_sum': 280052.8, 'write_ms_sum': 272.0, 'finish_ms': 77.1, 'verify_ms': 13572.1, 'workers': 3}
+tsan exit 0; reports: 0
+== done 19:11:34

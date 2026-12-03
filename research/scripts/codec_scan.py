@@ -2,7 +2,7 @@
 """DEV-066: external codec scan, outside SeedArc, on one deduplicated byte stream.
 
   python -I -B codec_scan.py stream TREE OUT.bin
-  python -I -B codec_scan.py run TOOLS.json STREAM WORK RAW.jsonl [main|followup]
+  python -I -B codec_scan.py run TOOLS.json STREAM WORK RAW.jsonl [main|followup|t3]
   python -I -B codec_scan.py analyse RAW.jsonl SUMMARY.json
 
 Question: do codecs SeedArc does not have (LZ4, Brotli, BWT, PPMd, context mixing) sit on empty
@@ -99,7 +99,19 @@ FOLLOWUP = [
     ('7z PPMd o8 mem1g', '7za', ['-m0=PPMd:mem=1g:o=8'], [], '7z'),
     ('7z PPMd o32 mem1g', '7za', ['-m0=PPMd:mem=1g:o=32'], [], '7z'),
 ]
-CELL_SETS = {'main': CELLS, 'followup': FOLLOWUP}
+# T3 set (DEV-069, fixed before its run): zstd's fastest levels without --long, against lz4 -1.
+# DEV-066b measured them only with --long=27, which may have widened the gap. Two long anchors
+# from the earlier runs show what long costs and must reproduce their earlier bytes.
+T3 = [
+    ('zstd --fast=4', 'zstd', ['--fast=4', '-T1'], ['-d'], 'stdout'),
+    ('zstd --fast=1', 'zstd', ['--fast=1', '-T1'], ['-d'], 'stdout'),
+    ('zstd -1', 'zstd', ['-1', '-T1'], ['-d'], 'stdout'),
+    ('zstd -3', 'zstd', ['-3', '-T1'], ['-d'], 'stdout'),
+    CELLS[11],    # lz4 -1
+    FOLLOWUP[2],  # zstd -1 --long=27
+    CELLS[0],     # zstd -3 --long=27
+]
+CELL_SETS = {'main': CELLS, 'followup': FOLLOWUP, 't3': T3}
 ANCHORS = ('zstd', 'xz')
 
 

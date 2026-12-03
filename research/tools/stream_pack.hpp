@@ -279,9 +279,13 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
         return fail(Error{ErrorCode::output_conflict,
                           "cannot create " + utf8(partial.path) + " (exists?)"});
     }
+    double write_ms = 0; // deliveries are serialised by encode_solid, so a plain sum is safe
     const auto write = [&](std::span<const std::byte> bytes) -> std::expected<void, Error> {
-        if (!out.write(reinterpret_cast<const char *>(bytes.data()),
-                       static_cast<std::streamsize>(bytes.size()))) {
+        const auto since = wall_ms();
+        const bool ok = static_cast<bool>(out.write(reinterpret_cast<const char *>(bytes.data()),
+                                                    static_cast<std::streamsize>(bytes.size())));
+        write_ms += wall_ms() - since;
+        if (!ok) {
             return std::unexpected(Error{ErrorCode::io_error, "write failed"});
         }
         return {};
@@ -289,11 +293,14 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
     if (auto r = write(head); !r) {
         return fail(r.error());
     }
-    if (auto r = encode_solid(p, StreamFiles{*files}, groups, frame_limit, true,
-                              [&](std::vector<std::byte> frame) { return write(frame); });
+    SolidTiming timing;
+    if (auto r = encode_solid(
+            p, StreamFiles{*files}, groups, frame_limit, true,
+            [&](std::vector<std::byte> frame) { return write(frame); }, &timing);
         !r) {
         return fail(r.error());
     }
+    const auto finish_start = wall_ms();
     // The rest of layout() and finish_container(): frames follow the record back to back.
     std::uint64_t at = head.size();
     for (auto f : p.frames) {
@@ -319,7 +326,8 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
     if (!out) {
         return fail(Error{ErrorCode::io_error, "write failed"});
     }
-    const auto pack_wall = wall_ms() - rw, pack_cpu = cpu_ms() - rc;
+    const auto verify_start = wall_ms();
+    const auto pack_wall = verify_start - rw, pack_cpu = cpu_ms() - rc;
     // Verification: the written file, parsed and decoded, against the files on disk.
     auto bytes = read_back(partial.path);
     if (!bytes) {
@@ -342,6 +350,17 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
         return fail(Error{ErrorCode::io_error, "cannot rename " + utf8(partial.path)});
     }
     partial.keep = true;
+    const auto verify_ms = wall_ms() - verify_start;
+    const auto sum = [](const std::vector<double> &v) {
+        return std::accumulate(v.begin(), v.end(), 0.0);
+    };
+    // DEV-069: where the time went (milliseconds, measurement only; see SolidTiming).
+    const auto phases = std::format(
+        "\"phases\":{{\"list_ms\":{:.1f},\"layout_ms\":{:.1f},\"encode_wall_ms\":{:.1f},"
+        "\"read_ms_sum\":{:.1f},\"compress_ms_sum\":{:.1f},\"write_ms_sum\":{:.1f},"
+        "\"finish_ms\":{:.1f},\"verify_ms\":{:.1f},\"workers\":{}}}",
+        rw - w, timing.layout_ms, timing.encode_wall_ms, sum(timing.read_ms),
+        sum(timing.compress_ms), write_ms, verify_start - finish_start, verify_ms, timing.workers);
     std::cout
         << "{\"schema\":\"seedarc.append-study.v4.r1\",\"mode\":\"pack\",\"metadata\":"
         << json_string(mode) << ",\"plan_seed\":" << encode_seed(plan) << ",\"rule\":\""
@@ -355,6 +374,6 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
         << bytes->size() << ",\"checkpoint\":null,\"file\":null},\"input_mode\":\"streamed\""
         << ",\"pack_wall_ms\":" << pack_wall << ",\"pack_cpu_ms\":" << pack_cpu
         << ",\"call_wall_ms\":" << wall_ms() - w << ",\"call_cpu_ms\":" << cpu_ms() - c
-        << ",\"byte_exact\":true," << peak_memory_json() << "}\n";
+        << ",\"byte_exact\":true," << phases << "," << peak_memory_json() << "}\n";
     return std::cout ? 0 : 1;
 }

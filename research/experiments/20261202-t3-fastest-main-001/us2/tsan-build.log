@@ -1,0 +1,50 @@
+[1/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/version.cpp for CXX dependencies
+[2/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/checked_arithmetic.cpp for CXX dependencies
+[3/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/archive.cpp for CXX dependencies
+[4/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/archive_index.cpp for CXX dependencies
+[5/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/filesystem/archive_path.cpp for CXX dependencies
+[6/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/store_archive.cpp for CXX dependencies
+[7/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/filesystem/unicode_profile.cpp for CXX dependencies
+[8/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/filesystem/safe_output.cpp for CXX dependencies
+[9/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/filesystem/input_tree.cpp for CXX dependencies
+[10/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/codec/codec.cpp for CXX dependencies
+[11/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/filesystem/safe_output_posix.cpp for CXX dependencies
+[12/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/filesystem/input_tree_posix.cpp for CXX dependencies
+[13/50] Generating CXX dyndep file core/CMakeFiles/libseedarc.dir/CXX.dd
+[14/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/codec/dictionary.cpp for CXX dependencies
+[15/50] Building CXX object core/CMakeFiles/libseedarc.dir/version.cpp.o
+[16/50] Building CXX object core/CMakeFiles/libseedarc.dir/checked_arithmetic.cpp.o
+[17/50] Building CXX object core/CMakeFiles/libseedarc.dir/archive.cpp.o
+[18/50] Building CXX object core/CMakeFiles/libseedarc.dir/archive_index.cpp.o
+[19/50] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/archive_path.cpp.o
+[20/50] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/unicode_profile.cpp.o
+[21/50] Building CXX object core/CMakeFiles/libseedarc.dir/store_archive.cpp.o
+[22/50] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/safe_output.cpp.o
+[23/50] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/input_tree.cpp.o
+[24/50] Building CXX object core/CMakeFiles/libseedarc.dir/codec/codec.cpp.o
+[25/50] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/safe_output_posix.cpp.o
+[26/50] Generating CXX dyndep file core/CMakeFiles/seedarc_codec_dictionary.dir/CXX.dd
+[27/50] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/input_tree_posix.cpp.o
+[28/50] Linking CXX static library core/liblibseedarc.a
+[29/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/Alloc.c.o
+[30/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/CpuArch.c.o
+[31/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/LzFind.c.o
+[32/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/LzFindMt.c.o
+[33/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/LzFindOpt.c.o
+[34/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/LzmaEnc.c.o
+[35/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/Lzma2Enc.c.o
+[36/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/MtCoder.c.o
+[37/50] Building CXX object core/CMakeFiles/seedarc_codec_dictionary.dir/codec/dictionary.cpp.o
+[38/50] Linking CXX static library core/libseedarc_codec_dictionary.a
+[39/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/7zStream.c.o
+[40/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/MtDec.c.o
+[41/50] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/Threads.c.o
+[42/50] Linking C static library core/libseedarc_lzma_sdk_c.a
+[43/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/core/codec/lzma_sdk.cpp for CXX dependencies
+[44/50] Generating CXX dyndep file core/CMakeFiles/seedarc_codec_lzma_sdk.dir/CXX.dd
+[45/50] Scanning ~/long-tasks/20261202T173152Z-31397c0e/work/source/research/tools/append4_study.cpp for CXX dependencies
+[46/50] Generating CXX dyndep file research/tools/CMakeFiles/seedarc_append4_study.dir/CXX.dd
+[47/50] Building CXX object core/CMakeFiles/seedarc_codec_lzma_sdk.dir/codec/lzma_sdk.cpp.o
+[48/50] Linking CXX static library core/libseedarc_codec_lzma_sdk.a
+[49/50] Building CXX object research/tools/CMakeFiles/seedarc_append4_study.dir/append4_study.cpp.o
+[50/50] Linking CXX executable research/tools/seedarc_append4_study

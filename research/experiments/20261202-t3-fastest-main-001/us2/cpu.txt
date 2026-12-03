@@ -1,0 +1,4 @@
+model name	: Intel Xeon E312xx (Sandy Bridge, IBRS update)
+3
+MemTotal:        1996308 kB
+SwapTotal:       2097148 kB

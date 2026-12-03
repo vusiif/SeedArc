@@ -1,0 +1,18 @@
+T3: the fastest tier stays zstd-3; LZ4 is not added
+  (a) zstd --fast=4 2.006 s vs lz4 -1 1.383 s: x1.45 -> does not hold
+  solid/zstd-3/g1-r0/frame-32MiB/dedup: 106454377 B, call 4960.5 ms, workers 4, compress share 0.145
+    list_ms 961.2, layout_ms 821.3, encode_wall_ms 1045.5, read_ms_sum 811.9, compress_ms_sum 2868.9, write_ms_sum 126.7, finish_ms 570.0, verify_ms 1552.7
+  solid/zstd-1/g1-r0/frame-32MiB/dedup: 120393382 B, call 4507.8 ms, workers 4, compress share 0.085
+    list_ms 928.6, layout_ms 762.5, encode_wall_ms 678.0, read_ms_sum 795.5, compress_ms_sum 1525.7, write_ms_sum 151.7, finish_ms 576.7, verify_ms 1555.9
+  estimate with lz4: {'ratio_lz4_to_zstd3': 0.503, 'call_wall_ms': 4960.5, 'estimated_call_wall_ms': 4604.2}
+retest: keep
+  solid/zstd-17/g1-r0/frame-32MiB/dedup               84517666 pack   42.375 [42.097, 42.427, 42.6] verify 3.089
+  solid/zstd-17/g1-r0/frame-128MiB/dedup              80003124 pack   46.281 [45.409, 46.795, 46.638] verify 3.177
+  solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup          73514934 pack   78.592 [77.947, 79.592, 78.237] verify 6.376
+  solid/zstd-9/g1-r0/frame-32MiB/dedup                95792272 pack    8.359 [7.816, 8.21, 9.05] verify 3.264
+T2: {'solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup': 73514934, 'solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup': 75011565}
+  64 MiB frame 7: delta +1932528 (rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-objcopy.exe .. rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-5fef3bc966bcbd22.rmeta)
+  64 MiB frame 5: delta +1496822 (rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-87e40fd01576b719.rlib .. rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rlib)
+  64 MiB frame 4: delta +988604 (cargo/zruntime-0.2.4/src/unblock/mod.rs .. rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-ec69d1e48748cc25.rlib)
+  64 MiB frame 2: delta -58189 (cargo/flate2-1.1.9/src/gz/write.rs .. cargo/objc2-app-kit-0.3.2/src/generated/NSSwitch.rs)
+  64 MiB frame 0: delta -63286 (cargo/aead-0.5.2/.cargo-ok .. cargo/axum-0.7.9/src/middleware/from_extractor.rs)

@@ -540,13 +540,30 @@ int cmd_solid_search(bool seeded, const Plan &start, const fs::path &input, cons
 }
 
 std::string frame_stats_json(const Model &m) {
+    // DEV-069: also the stored (compressed) bytes of each frame, and the index of its first file
+    // in the entry list (the lowest entry of the frame's generation that points at it; an alias
+    // always points at a frame some earlier entry already uses), so that frames of two packs of
+    // the same tree with different frame limits can be lined up by file range. null if no entry
+    // points at the frame.
+    std::vector<std::optional<std::size_t>> first(m.frames.size());
+    for (std::size_t i = 0; i < m.entries.size(); ++i) {
+        const auto &e = m.entries[i];
+        if (e.blocks.empty() && e.frame < m.frames.size() && m.frames[e.frame].gen == e.gen &&
+            !first[e.frame]) {
+            first[e.frame] = i;
+        }
+    }
     std::uint64_t largest = 0;
-    std::string sizes;
-    for (const auto &f : m.frames) {
-        largest = std::max(largest, f.raw);
-        sizes += (sizes.empty() ? "" : ",") + std::to_string(f.raw);
+    std::string sizes, stored, firsts;
+    for (std::size_t f = 0; f < m.frames.size(); ++f) {
+        const auto sep = f == 0 ? "" : ",";
+        largest = std::max(largest, m.frames[f].raw);
+        sizes += sep + std::to_string(m.frames[f].raw);
+        stored += sep + std::to_string(m.frames[f].stored);
+        firsts += sep + (first[f] ? std::to_string(*first[f]) : std::string{"null"});
     }
     return "\"frame_count\":" + std::to_string(m.frames.size()) +
            ",\"max_frame_raw_bytes\":" + std::to_string(largest) + ",\"frame_raw_bytes\":[" +
-           sizes + "]";
+           sizes + "],\"frame_stored_bytes\":[" + stored + "],\"frame_first_file\":[" + firsts +
+           "]";
 }

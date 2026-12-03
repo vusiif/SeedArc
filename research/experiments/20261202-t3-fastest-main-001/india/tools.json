@@ -1,0 +1,19 @@
+{
+  "zstd": {
+    "path": "<TASK_WORK>/bin/zstd",
+    "sha256": "f2e53041bebe27ed064a61631271a543e69ff8a6b8a6bded032dbac261438ee8",
+    "source": "v1.5.7-bb6cae2b2e.clean",
+    "ld_library_path": "<fixed-toolchain-task>/work/toolchain/usr/lib/x86_64-linux-gnu",
+    "version": "*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***"
+  },
+  "lz4": {
+    "path": "<TASK_WORK>/pkgs/lz4/root/usr/bin/lz4",
+    "package": "lz4",
+    "version": "1.9.4-1build1.1",
+    "deb": "lz4_1.9.4-1build1.1_amd64.deb",
+    "deb_sha256": "6322e77aaee1975c5517892a39f63e80b3e2fe65219bf693192a564b1b9fc7aa",
+    "ld_library_path": null,
+    "tool_version": "*** LZ4 command line interface 64-bits v1.9.4, by Yann Collet ***",
+    "sha256": "87c0d5d060fd36c685b98a38611b7bd6c4614d40b36d29be84edcd6c173f8160"
+  }
+}

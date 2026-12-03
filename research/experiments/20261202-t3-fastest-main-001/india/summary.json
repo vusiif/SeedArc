@@ -1,0 +1,348 @@
+{
+ "t3": {
+  "verdict": "the fastest tier stays zstd-3; LZ4 is not added",
+  "a": {
+   "holds": false,
+   "factor": 1.45,
+   "fastest_zstd": "zstd --fast=4",
+   "fastest_zstd_s": 2.006,
+   "lz4_s": 1.383,
+   "lz4_bytes": 178279398,
+   "fastest_zstd_bytes": 165642218,
+   "zstd3_s": 2.748,
+   "cells": {
+    "zstd -3 --long=27": {
+     "bytes": 97246573,
+     "compress_s": 4.077,
+     "decompress_s": 1.059
+    },
+    "zstd -1 --long=27": {
+     "bytes": 105456249,
+     "compress_s": 3.053,
+     "decompress_s": 1.11
+    },
+    "zstd -3": {
+     "bytes": 108704813,
+     "compress_s": 2.748,
+     "decompress_s": 1.154
+    },
+    "zstd -1": {
+     "bytes": 123832044,
+     "compress_s": 2.275,
+     "decompress_s": 1.163
+    },
+    "zstd --fast=1": {
+     "bytes": 142034037,
+     "compress_s": 2.191,
+     "decompress_s": 1.148
+    },
+    "zstd --fast=4": {
+     "bytes": 165642218,
+     "compress_s": 2.006,
+     "decompress_s": 1.079
+    },
+    "lz4 -1": {
+     "bytes": 178279398,
+     "compress_s": 1.383,
+     "decompress_s": 1.17
+    }
+   },
+   "b_holds": false
+  },
+  "b": {
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup": {
+    "bytes": 106454377,
+    "process_s": 5.028,
+    "process_runs": [
+     4.933,
+     5.262,
+     4.89
+    ],
+    "call_wall_ms": 4960.5,
+    "workers": 4,
+    "phases": {
+     "list_ms": 961.2,
+     "layout_ms": 821.3,
+     "encode_wall_ms": 1045.5,
+     "read_ms_sum": 811.9,
+     "compress_ms_sum": 2868.9,
+     "write_ms_sum": 126.7,
+     "finish_ms": 570.0,
+     "verify_ms": 1552.7
+    },
+    "compress_share": 0.145,
+    "maxrss_mib": 422
+   },
+   "solid/zstd-1/g1-r0/frame-32MiB/dedup": {
+    "bytes": 120393382,
+    "process_s": 4.583,
+    "process_runs": [
+     4.621,
+     4.599,
+     4.53
+    ],
+    "call_wall_ms": 4507.8,
+    "workers": 4,
+    "phases": {
+     "list_ms": 928.6,
+     "layout_ms": 762.5,
+     "encode_wall_ms": 678.0,
+     "read_ms_sum": 795.5,
+     "compress_ms_sum": 1525.7,
+     "write_ms_sum": 151.7,
+     "finish_ms": 576.7,
+     "verify_ms": 1555.9
+    },
+    "compress_share": 0.085,
+    "maxrss_mib": 438
+   }
+  },
+  "lz4_estimate": {
+   "ratio_lz4_to_zstd3": 0.503,
+   "call_wall_ms": 4960.5,
+   "estimated_call_wall_ms": 4604.2
+  }
+ },
+ "retest": {
+  "verdict": "keep",
+  "limit_s": 45.0,
+  "cells": {
+   "solid/zstd-17/g1-r0/frame-32MiB/dedup": {
+    "bytes": 84517666,
+    "pack_s": 42.375,
+    "pack_runs": [
+     42.097,
+     42.427,
+     42.6
+    ],
+    "verify_s": 3.089,
+    "maxrss_mib": 660
+   },
+   "solid/zstd-17/g1-r0/frame-128MiB/dedup": {
+    "bytes": 80003124,
+    "pack_s": 46.281,
+    "pack_runs": [
+     45.409,
+     46.795,
+     46.638
+    ],
+    "verify_s": 3.177,
+    "maxrss_mib": 1248
+   },
+   "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup": {
+    "bytes": 73514934,
+    "pack_s": 78.592,
+    "pack_runs": [
+     77.947,
+     79.592,
+     78.237
+    ],
+    "verify_s": 6.376,
+    "maxrss_mib": 1161
+   },
+   "solid/zstd-9/g1-r0/frame-32MiB/dedup": {
+    "bytes": 95792272,
+    "pack_s": 8.359,
+    "pack_runs": [
+     7.816,
+     8.21,
+     9.05
+    ],
+    "verify_s": 3.264,
+    "maxrss_mib": 400
+   }
+  }
+ },
+ "t2": {
+  "bytes": {
+   "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup": 73514934,
+   "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup": 75011565
+  },
+  "frames_32": 18,
+  "frames_64": 9,
+  "by_delta": [
+   {
+    "frame": 7,
+    "first_file": 16159,
+    "end_file": 16197,
+    "range_bytes": 56697535,
+    "stored": 13050549,
+    "expected_from_32": 11118021,
+    "delta": 1932528,
+    "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/rust-objcopy.exe",
+    "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-5fef3bc966bcbd22.rmeta",
+    "top_dirs": [
+     "rustup/stable-x86_64-pc-windows-msvc"
+    ],
+    "top_dir_count": 1
+   },
+   {
+    "frame": 5,
+    "first_file": 16016,
+    "end_file": 16117,
+    "range_bytes": 60186991,
+    "stored": 13618935,
+    "expected_from_32": 12122113,
+    "delta": 1496822,
+    "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-87e40fd01576b719.rlib",
+    "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rlib",
+    "top_dirs": [
+     "rustup/1.85.0-x86_64-pc-windows-msvc",
+     "rustup/stable-x86_64-pc-windows-msvc"
+    ],
+    "top_dir_count": 2
+   },
+   {
+    "frame": 4,
+    "first_file": 14884,
+    "end_file": 16016,
+    "range_bytes": 66163498,
+    "stored": 12414783,
+    "expected_from_32": 11426179,
+    "delta": 988604,
+    "first_path": "cargo/zruntime-0.2.4/src/unblock/mod.rs",
+    "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-ec69d1e48748cc25.rlib",
+    "top_dirs": [
+     "cargo/zruntime-0.2.4",
+     "npm/@anthropic-ai",
+     "npm/@genspark",
+     "npm/@opencode",
+     "npm/docx",
+     "npm/pptxgenjs",
+     "rustup/1.85.0-x86_64-pc-windows-msvc"
+    ],
+    "top_dir_count": 7
+   },
+   {
+    "frame": 2,
+    "first_file": 6076,
+    "end_file": 8997,
+    "range_bytes": 67099639,
+    "stored": 6303092,
+    "expected_from_32": 6361281,
+    "delta": -58189,
+    "first_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+    "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSSwitch.rs",
+    "top_dirs": [
+     "cargo/flate2-1.1.9",
+     "cargo/fontcull-2.0.1",
+     "cargo/fontcull-read-fonts-0.38.0",
+     "cargo/fontcull-skrifa-0.39.2",
+     "cargo/form_urlencoded-1.2.2",
+     "cargo/form_urlencoded-1.2.3",
+     "cargo/fs-err-3.3.2",
+     "cargo/fs_extra-1.3.0",
+     "cargo/futures-macro-0.3.31",
+     "cargo/futures-macro-0.3.34",
+     "cargo/futures-util-0.3.31",
+     "cargo/futures-util-0.3.33"
+    ],
+    "top_dir_count": 72
+   },
+   {
+    "frame": 0,
+    "first_file": 0,
+    "end_file": 2250,
+    "range_bytes": 67103398,
+    "stored": 4433421,
+    "expected_from_32": 4496707,
+    "delta": -63286,
+    "first_path": "cargo/aead-0.5.2/.cargo-ok",
+    "last_path": "cargo/axum-0.7.9/src/middleware/from_extractor.rs",
+    "top_dirs": [
+     "cargo/aead-0.5.2",
+     "cargo/alloca-0.4.0",
+     "cargo/arrayref-0.3.9",
+     "cargo/auto-launch-0.5.0",
+     "cargo/autocfg-1.5.0",
+     "cargo/autocfg-1.5.1",
+     "cargo/aws-lc-sys-0.47.0",
+     "cargo/axum-0.7.9"
+    ],
+    "top_dir_count": 8
+   },
+   {
+    "frame": 1,
+    "first_file": 2250,
+    "end_file": 6076,
+    "range_bytes": 67088292,
+    "stored": 5036886,
+    "expected_from_32": 5102525,
+    "delta": -65639,
+    "first_path": "cargo/axum-0.7.9/src/middleware/from_fn.rs",
+    "last_path": "cargo/flate2-1.1.9/src/gz/read.rs",
+    "top_dirs": [
+     "cargo/axum-0.7.9",
+     "cargo/block-buffer-0.10.4",
+     "cargo/block-buffer-0.12.1",
+     "cargo/boring-sys2-4.15.15",
+     "cargo/brotli-7.0.0",
+     "cargo/brotli-8.0.2",
+     "cargo/brotli-8.0.4",
+     "cargo/brotli-decompressor-4.0.3",
+     "cargo/brotli-decompressor-5.0.0",
+     "cargo/brotli-decompressor-5.0.3",
+     "cargo/bstr-1.14.0",
+     "cargo/bumpalo-3.20.2"
+    ],
+    "top_dir_count": 90
+   },
+   {
+    "frame": 3,
+    "first_file": 8997,
+    "end_file": 14884,
+    "range_bytes": 67105663,
+    "stored": 4657079,
+    "expected_from_32": 4733761,
+    "delta": -76682,
+    "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSTabView.rs",
+    "last_path": "cargo/zruntime-0.2.4/src/unblock/io.rs",
+    "top_dirs": [
+     "cargo/objc2-app-kit-0.3.2",
+     "cargo/objc2-core-audio-types-0.3.2",
+     "cargo/objc2-core-graphics-0.3.2",
+     "cargo/objc2-core-text-0.3.2",
+     "cargo/object-0.40.0",
+     "cargo/once_cell_polyfill-1.70.2",
+     "cargo/oorandom-11.1.5",
+     "cargo/ordered-stream-0.2.0",
+     "cargo/page_size-0.6.0",
+     "cargo/pbkdf2-0.12.2",
+     "cargo/pbkdf2-0.13.0",
+     "cargo/percent-encoding-2.3.2"
+    ],
+    "top_dir_count": 154
+   },
+   {
+    "frame": 8,
+    "first_file": 16197,
+    "end_file": 16258,
+    "range_bytes": 20370763,
+    "stored": 3358233,
+    "expected_from_32": 3735889,
+    "delta": -377656,
+    "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-decd298ecf5515ea.rlib",
+    "last_path": "rustup/stable-x86_64-pc-windows-msvc/share/zsh/site-functions/_cargo",
+    "top_dirs": [
+     "rustup/stable-x86_64-pc-windows-msvc"
+    ],
+    "top_dir_count": 1
+   },
+   {
+    "frame": 6,
+    "first_file": 16117,
+    "end_file": 16159,
+    "range_bytes": 72924920,
+    "stored": 11905810,
+    "expected_from_32": 14185508,
+    "delta": -2279698,
+    "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rmeta",
+    "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/wasm-ld.pdb",
+    "top_dirs": [
+     "rustup/stable-x86_64-pc-windows-msvc"
+    ],
+    "top_dir_count": 1
+   }
+  ]
+ }
+}
