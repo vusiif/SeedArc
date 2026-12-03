@@ -8,7 +8,7 @@
 
 ## 当前基线
 
-- **P3 CLI、整树解压、读取端 fuzz（2026-12-03，主Agent/Claude，用户 "Start P3"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) P3：
+- **P3 CLI、整树解压、读取端 fuzz（2026-12-03，主Agent/Claude，用户 "Start P3"，已提交 d45468d 并推送）**：按[搬进 core 的计划](docs/core-port-plan.md) P3：
   - `extract_archive`（新 `core/solid/extract.cpp`，接口在 `solid_archive.hpp`）：整包写到新目录，全经 `safe_output`。帧按配方分组而不是按路径排，所以先从索引规划整棵树、先建好所有目录，再按帧写文件（当前目录链的句柄保持打开，换链时按记录的身份重开）；发布前再整体检查一遍暂存树（子项名单完全一致、身份、单链接、大小、CRC32C），再一次改名、不替换。任何失败或取消都按身份、先子后父删掉本次建的东西，不发布。规划时再查一次"同一路径既是文件又是目录 / 重复"（`parse_index` 已拒，这里不依赖它）。
   - `decode`：`open_archive_bytes` 从内存读同一套索引检查（给 fuzz 用），`read_at` 对范围再做一次越界检查。
   - CLI（`cli/main.cpp` 重写）：`compress DIR -o OUT [--tier 名 | --recipe 配方] [--jobs N|auto] [--memory-budget 字节]`、`describe`（JSON）、`verify`（不要源目录）、`extract -o 新目录`；不写档 / 配方用 `medium`；`--tier` 与 `--recipe` 同给报用法错；旧档名退出码 2 并给新名；Ctrl+C / SIGINT·SIGTERM·SIGHUP 取消（退出码 4）沿用 M3 的做法；`--codec` / `--level` 已删。
