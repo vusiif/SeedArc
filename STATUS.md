@@ -8,6 +8,19 @@
 
 ## 当前基线
 
+- **P1 codec 升格（2026-12-03，主Agent/Claude，用户 "Start P1"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) P1，把固实帧从 `codec::research` 挪进 libseedarc 的正式 codec 边界：
+  - 新 `core/codec/solid.hpp/.cpp`（命名空间 `codec`）：`compress_solid_codec` / `decompress_solid_codec`、Zstd 固实帧、前缀解码、`solid_encoder_memory`、`valid_solid_*`，新增 `solid_lzma2_dictionary`（原来的匿名辅助函数，解码字典规则）。函数体从 `dictionary.cpp` 按行原样搬过来，只改了命名空间和固实帧错误信息的前缀（"corrupt solid frame: "）。
+  - `lzma_sdk.*` 改到 `codec` 命名空间，LZMA SDK 的 C 代码（`seedarc_lzma_sdk_c`）随 libseedarc 常驻构建；`seedarc_codec_lzma_sdk` 目标删掉。这让 SDK 成为产品库的依赖（仓库里已有、ADR-0012 已审，计划 P1 范围内，B 级，已记录）。
+  - `dictionary.*` 只留研究用的部分（字典训练 / 编解码、referenced、variant），仍是单独的研究目标；研究工具与测试里 59 处 `research::` 改为 `codec::`，`g5_study.cpp` 不动。
+  - 测试：Zstd 固实帧的测试从 `codec_dictionary_tests` 挪到 `codec_tests`（`codec.boundary`），并补上各 codec 往返 / 确定性 / 截断 / 尾随字节 / 未知 codec、LZMA2 前缀、内存估计、SDK（liblzma 可解、确定、与 liblzma 字节不同、预设 0 拒绝）。
+  - 已验证：MSVC Release 全量构建 0 warning；WSL GCC 15 全量构建 0 warning（WSL 克隆已撤掉 P0.5 补丁、同步到 341f0cd 后再打 P1 补丁）；两边 `seedarc_codec_tests`、`seedarc_codec_dictionary_tests` 直接运行通过。
+  - us2 验证（用户 2026-12-03 同意上传 / 下载；任务 `20261203T063903Z-6d2791a9`，独占，06:39–07:33 UTC，exit 0；源码为 341f0cd 加 P1 工作树，1.7 MB，上传哈希一致）：
+    - GCC 14.2 Release：0 warning；**CTest 31/31**（1403 s，含 `research.g5_study`、`research.solid_recipe`）；
+    - **研究工具字节不变**：`check_bounded_solid` 13 项、`sdk_cross` 11 项与 MSVC 参考相同；
+    - Clang 20 ASan + UBSan：0 warning，CTest 30/30（除 `research.solid_recipe`），sanitizer 报告 0；
+    - Clang 20 libFuzzer：`seedarc_fuzz_path`、`seedarc_fuzz_append4` 构建 0 warning（libseedarc 现在带 SDK 的 C 代码），各跑 60 s：path 408 369 次、append4 65 413 次，无崩溃产物。
+    - 结果 SHA256 `d7df60bf…` 已核验，远端 work/tmp 已清理；本机归档 `research/local/us2-task/p1-artifacts/`（git 忽略）。
+  - P1 验收（"现有测试全过；研究工具字节不变"）达到。**未做**：本机 MSVC 全量 CTest（只直接跑了两个 codec 测试）、CLion 诊断（MCP 未连上）。未提交。
 - **P0.5 删除（2026-12-02，主Agent/Claude，用户逐项确认清单后 "Go ahead"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) §9.2 删掉 M1–M3 分块容器（`store_archive`、`archive_index`、`archive_plan`）、`core/seed/` 早期种子映射、对应测试 / M3 fixture、fuzz 的 header / archive 目标与语料、研究工具 seed_plan / seed_scope_* / seed_archive / append_study / dict_study。保留 CRC32C（新增 `tests/crc32c_tests.cpp`）、路径规则（新增 `archive_path_less`，P2 排序要用）、输入枚举、安全写入、`core/codec/` 块边界（`codec.boundary` 改为全平台、纯内存）。CLI 的 compress / verify / extract 暂返回 exit 3 "not implemented"，P3 在新格式上恢复。ADR-0001–0003 标为已被取代；archive-format、development-plan、testing、architecture 加了说明。
   - 已验证：MSVC Release 全量构建 0 warning / 0 error；WSL GCC 15 全量构建 0 warning（69/69 目标，补丁临时打在 `~/SeedArc-append` 的 0cfeca9 上，下次同步前要 `git checkout -- .` 并删掉未跟踪的 crc32c_tests.cpp）。
   - us2 验证（用户 2026-12-02 选 us2；任务 `20261203T050027Z-b79278af`，独占，2026-12-03 05:01–05:48 UTC，exit 0）：源码为 0cfeca9 加未提交的 P0.5 工作树（仅构建所需文件，1.7 MB，四个上传文件 SHA256 与本机一致）。

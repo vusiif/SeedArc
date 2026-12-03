@@ -47,7 +47,7 @@ class ArchiveReader {
     }
 
   private:
-    static constexpr std::uint64_t max_read = research::max_solid_bytes;
+    static constexpr std::uint64_t max_read = codec::max_solid_bytes;
     std::ifstream stream_;
     std::uint64_t size_ = 0, read_ = 0;
     std::uint32_t reads_ = 0;
@@ -170,7 +170,7 @@ std::expected<ExtractStats, Error> extract_one(ArchiveReader &in, const Model &m
         t0 = wall_ms();
         decoded.resize(static_cast<std::size_t>(e->frame_offset + e->size)); // <= f.raw (parse)
         const auto produced =
-            research::decompress_solid_prefix_codec(frame_codec(m, f), *stored, decoded);
+            codec::decompress_solid_prefix_codec(frame_codec(m, f), *stored, decoded);
         if (!produced) {
             return std::unexpected(produced.error());
         }

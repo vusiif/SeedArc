@@ -3,7 +3,7 @@
 // ---- commands -----------------------------------------------------------------------------------
 int cmd_pack(const std::string &mode, std::string_view plan_hex, const fs::path &input,
              const fs::path &out_path, std::optional<std::uint32_t> wanted, std::uint32_t cpb,
-             std::uint64_t frame_limit = research::max_solid_bytes,
+             std::uint64_t frame_limit = codec::max_solid_bytes,
              const std::optional<SolidRecipe> &recipe = std::nullopt) {
     const bool strong = mode == "seed-solid" || mode == "explicit-solid";
     const auto bits = hex32(plan_hex);
@@ -65,7 +65,7 @@ int cmd_pack(const std::string &mode, std::string_view plan_hex, const fs::path 
 
 int cmd_append(const fs::path &old_path, const fs::path &new_dir, const fs::path &out_path,
                const std::string &how, const std::optional<Plan> &plan,
-               std::uint64_t frame_limit = research::max_solid_bytes, bool require_strong = false,
+               std::uint64_t frame_limit = codec::max_solid_bytes, bool require_strong = false,
                const std::optional<RecipeFields> &recipe = std::nullopt) {
     const auto w = wall_ms(), c = cpu_ms();
     auto old = read_file(old_path);

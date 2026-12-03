@@ -93,7 +93,7 @@ int cmd_dup_probe(const fs::path &dir, std::string_view variant_name, std::strin
     for (std::size_t i = 0; i < recipe_frame_limits.size(); ++i) {
         const auto name = i == 0 ? std::string{"whole"} : std::to_string(recipe_frame_limits[i] >> 20) + "MiB";
         if (limit_text == name) {
-            limit = i == 0 ? research::max_solid_bytes : recipe_frame_limits[i];
+            limit = i == 0 ? codec::max_solid_bytes : recipe_frame_limits[i];
         }
     }
     if (!limit) {

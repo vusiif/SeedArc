@@ -70,7 +70,7 @@ int cmd_drift_probe(const fs::path &old_dir, const fs::path &new_dir, std::uint3
     std::ranges::sort(all_view, {}, &InputFile::path);
     const auto old_raw = concat_files(old_view), new_raw = concat_files(new_view);
     const auto all_raw = concat_files(all_view);
-    if (all_raw.size() > research::max_solid_bytes) {
+    if (all_raw.size() > codec::max_solid_bytes) {
         return fail(Error{ErrorCode::resource_limit, "probe input exceeds one solid frame"});
     }
     std::string variants;
@@ -205,8 +205,8 @@ int cmd_drift_probe(const fs::path &old_dir, const fs::path &new_dir, std::uint3
     }
     // Ideal: the new files' marginal cost inside one full rebuild of old + new.
     const auto t0 = wall_ms();
-    auto whole = research::compress_solid(all_raw, zstd_level);
-    auto old_only = research::compress_solid(old_raw, zstd_level);
+    auto whole = codec::compress_solid(all_raw, zstd_level);
+    auto old_only = codec::compress_solid(old_raw, zstd_level);
     if (!whole || !old_only) {
         return fail(!whole ? whole.error() : old_only.error());
     }

@@ -1,6 +1,6 @@
 # 把固实配方从研究工具搬进 core 的计划
 
-- 状态：**§9 的 5 件事用户已全部定下（2026-12-02）。P0.5 删除已做（用户看过 §9.2 清单后同意），未提交**：MSVC / GCC 全量构建 0 warning；us2 上 GCC 14 CTest 31/31、ASan+UBSan 30/30、append4 参考哈希不变、`g5_study` 通过（见 STATUS）。之后是 P1。
+- 状态：**§9 的 5 件事用户已全部定下（2026-12-02）。P0.5 删除已做（用户看过 §9.2 清单后同意），未提交**：MSVC / GCC 全量构建 0 warning；us2 上 GCC 14 CTest 31/31、ASan+UBSan 30/30、append4 参考哈希不变、`g5_study` 通过（见 STATUS）。P0.5 已提交（341f0cd）。**P1 已做（2026-12-03，未提交）**：固实帧移到 `core/codec/solid.*`、LZMA SDK 进 libseedarc；us2 上 CTest 31/31、ASan+UBSan 30/30、研究工具参考哈希不变、fuzz 构建与冒烟通过（见 STATUS）。下一步 P2。
 - 日期：2026-12-02
 - 起草：主 Agent（Claude）
 - 来由：用户 2026-12-02 同意的顺序：T2 验证（DEV-070）→ 把研究工具搬进 core（同时洗掉工程开销）→ 在 core 上做 E2、T4 → 留出集 → 冻结格式。

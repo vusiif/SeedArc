@@ -82,7 +82,7 @@ std::expected<std::vector<std::byte>, Error> decode_blocks(const Entry &e, const
 }
 
 // The codec of a solid frame: its generation's recipe, or Zstd for mapping revision 2.
-std::uint32_t gen_codec(const Gen &g) { return g.recipe ? g.recipe->codec : research::solid_zstd; }
+std::uint32_t gen_codec(const Gen &g) { return g.recipe ? g.recipe->codec : codec::solid_zstd; }
 std::uint32_t frame_codec(const Model &m, const Frame &f) { return gen_codec(m.gens[f.gen]); }
 
 std::expected<std::vector<std::byte>, Error> decode_frame(const Model &m, const Frame &f,
@@ -90,7 +90,7 @@ std::expected<std::vector<std::byte>, Error> decode_frame(const Model &m, const 
     std::vector<std::byte> raw(static_cast<std::size_t>(f.raw));
     const auto frame =
         bytes.subspan(static_cast<std::size_t>(f.offset), static_cast<std::size_t>(f.stored));
-    if (auto r = research::decompress_solid_codec(frame_codec(m, f), frame, raw); !r) {
+    if (auto r = codec::decompress_solid_codec(frame_codec(m, f), frame, raw); !r) {
         return std::unexpected(r.error());
     }
     return raw;

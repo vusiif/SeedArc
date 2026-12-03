@@ -506,7 +506,7 @@ std::expected<Scan, Error> scan(std::span<const std::byte> bytes, const Header &
                 continue;
             }
             std::vector<std::byte> listing(static_cast<std::size_t>(*raw_len));
-            if (!research::decompress_solid(r->body.subspan(b.at), listing)) {
+            if (!codec::decompress_solid(r->body.subspan(b.at), listing)) {
                 continue;
             }
             Reader l{listing, 0};
@@ -575,12 +575,12 @@ std::expected<Scan, Error> scan(std::span<const std::byte> bytes, const Header &
                 auto &out = s.frame_raw.back();
                 out.resize(static_cast<std::size_t>(*raw));
                 const auto in = bytes.subspan(r->end, static_cast<std::size_t>(avail));
-                const auto codec = g.recipe ? g.recipe->codec : research::solid_zstd;
+                const auto codec = g.recipe ? g.recipe->codec : codec::solid_zstd;
                 if (avail == *stored) {
-                    if (research::decompress_solid_codec(codec, in, out)) {
+                    if (codec::decompress_solid_codec(codec, in, out)) {
                         s.frame_produced.back() = out.size();
                     }
-                } else if (auto n = research::decompress_solid_prefix_codec(codec, in, out)) {
+                } else if (auto n = codec::decompress_solid_prefix_codec(codec, in, out)) {
                     s.frame_produced.back() = *n;
                 }
             }
@@ -650,7 +650,7 @@ std::expected<std::vector<std::byte>, Error> zstd_trailer_encode(std::span<const
     if (raw.empty() || raw.size() > max_trailer_raw) {
         return std::unexpected(Error{ErrorCode::resource_limit, "trailer too large to compress"});
     }
-    auto frame = research::compress_solid(raw, trailer_zstd_level);
+    auto frame = codec::compress_solid(raw, trailer_zstd_level);
     if (!frame) {
         return std::unexpected(frame.error());
     }
@@ -662,7 +662,7 @@ std::expected<std::vector<std::byte>, Error> zstd_trailer_encode(std::span<const
 }
 // The reverse: the raw length must be within max_trailer_raw before the buffer is allocated,
 // and the rest must be exactly one zstd frame of exactly that content size (no dictionary,
-// bounded window, nothing after it; research::decompress_solid checks all of these).
+// bounded window, nothing after it; codec::decompress_solid checks all of these).
 std::expected<std::vector<std::byte>, Error> zstd_trailer_decode(std::span<const std::byte> stored) {
     Reader r{stored, 0};
     const auto raw = r.get(8);
@@ -673,7 +673,7 @@ std::expected<std::vector<std::byte>, Error> zstd_trailer_decode(std::span<const
         return std::unexpected(Error{ErrorCode::resource_limit, "trailer too large"});
     }
     std::vector<std::byte> out(static_cast<std::size_t>(*raw));
-    if (auto d = research::decompress_solid(stored.subspan(8), out); !d) {
+    if (auto d = codec::decompress_solid(stored.subspan(8), out); !d) {
         return std::unexpected(Error{ErrorCode::integrity_error,
                                      "research container v4: bad compressed trailer: " + d.error().message});
     }

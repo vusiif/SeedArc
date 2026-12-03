@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "codec/lzma_sdk.hpp"
 
-#include "codec/dictionary.hpp"
+#include "codec/solid.hpp"
 
 #include <lzma.h>
 
@@ -15,7 +15,7 @@ extern "C" {
 #include <memory>
 #include <string>
 
-namespace seedarc::experimental::codec::research {
+namespace seedarc::experimental::codec {
 namespace {
 // Fixed by the encoder value "SDK 26.06 mf2" (lzma_sdk.hpp): match finder in its own thread, one
 // LZMA2 stream, one block thread.
@@ -141,4 +141,4 @@ std::expected<std::uint64_t, Error> lzma2_sdk_encoder_memory(std::uint32_t level
     return state + lzma_block_buffer_bound(static_cast<std::size_t>(input_size)) +
            (std::uint64_t{1} << 20);
 }
-} // namespace seedarc::experimental::codec::research
+} // namespace seedarc::experimental::codec

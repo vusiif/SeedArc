@@ -133,7 +133,7 @@ constexpr std::size_t max_record_body = std::size_t{1} << 24;
 // Largest raw solid frame a reader accepts. Only the fuzz build lowers it (append4_fuzz.cpp), so
 // a mutated size field cannot make every run allocate a gigabyte.
 #ifndef SEEDARC_APPEND4_MAX_FRAME_RAW
-#define SEEDARC_APPEND4_MAX_FRAME_RAW research::max_solid_bytes
+#define SEEDARC_APPEND4_MAX_FRAME_RAW codec::max_solid_bytes
 #endif
 constexpr std::uint64_t max_frame_raw = SEEDARC_APPEND4_MAX_FRAME_RAW;
 constexpr std::uint32_t max_generations = 1024;
@@ -386,7 +386,7 @@ int main(int argc, char *argv[]) {
     }
     if (a.size() == 6 && a[1] == "bounded-pack") {
         const auto cap = number(a[3]);
-        if (!cap || *cap == 0 || *cap > research::max_solid_bytes ||
+        if (!cap || *cap == 0 || *cap > codec::max_solid_bytes ||
             (a[2] != "seed" && a[2] != "explicit")) {
             std::cerr << usage;
             return 2;
@@ -396,7 +396,7 @@ int main(int argc, char *argv[]) {
     }
     if (a.size() == 6 && a[1] == "bounded-append") {
         const auto cap = number(a[2]);
-        if (!cap || *cap == 0 || *cap > research::max_solid_bytes) {
+        if (!cap || *cap == 0 || *cap > codec::max_solid_bytes) {
             std::cerr << usage;
             return 2;
         }

@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// Solid frames (ADR-0006, ADR-0007, ADR-0011): one compressed stream over a whole frame of
+// concatenated file data, Zstandard or raw LZMA2. Part of the internal codec boundary (ADR-0003):
+// no zstd / liblzma header or error code escapes it. Not installed and not a public API.
+// Promoted from codec::research in the port plan's P1 (docs/core-port-plan.md); the bytes are
+// unchanged. The LZMA SDK encoder for the same frame form is in lzma_sdk.hpp.
+
+#include "seedarc/error.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <vector>
+
+namespace seedarc::experimental::codec {
+// Zstandard frames: window min(27, ceil(log2(size))), content size recorded, no dictionary, no
+// checksum. Decoding refuses larger windows, several frames, trailing bytes and a content size
+// that differs from output.size().
+inline constexpr unsigned max_solid_window_log = 27;
+inline constexpr std::size_t max_solid_bytes = std::size_t{1} << 30;
+
+// Solid codec values of the recipe: solid_zstd (levels 1-19) and solid_lzma2 (one raw LZMA2
+// stream, liblzma preset 0-9, end marker required). Decoding needs no recorded parameters: the
+// LZMA2 dictionary is sized to the output, which bounds every match distance, and memory is
+// checked before allocation.
+inline constexpr std::uint32_t solid_zstd = 0;
+inline constexpr std::uint32_t solid_lzma2 = 1;
+[[nodiscard]] bool valid_solid_codec(std::uint32_t codec, std::uint32_t level) noexcept;
+// `dict_size` (LZMA2 only, ADR-0011): 0 keeps the preset's dictionary; otherwise
+// LZMA_DICT_SIZE_MIN..max_solid_bytes. Encoder-only, and capped at the input size.
+[[nodiscard]] bool valid_solid_dictionary(std::uint32_t codec, std::uint32_t dict_size) noexcept;
+// The LZMA2 dictionary that covers every match distance of `size` decoded bytes: what the
+// decoder uses, and the cap on every encoder's dictionary.
+[[nodiscard]] std::uint32_t solid_lzma2_dictionary(std::size_t size) noexcept;
+
+// The Zstandard frame by itself (solid_zstd at `level`).
+[[nodiscard]] std::expected<std::vector<std::byte>, Error>
+compress_solid(std::span<const std::byte> input, std::uint32_t level);
+[[nodiscard]] std::expected<void, Error> decompress_solid(std::span<const std::byte> frame,
+                                                          std::span<std::byte> output);
+
+// One frame by codec. `extreme` (LZMA2 only, ADR-0007) adds LZMA_PRESET_EXTREME: an encoder-only
+// search option, the frame decodes with decompress_solid_codec unchanged.
+[[nodiscard]] std::expected<std::vector<std::byte>, Error>
+compress_solid_codec(std::uint32_t codec, std::uint32_t level, std::span<const std::byte> input,
+                     bool extreme = false, std::uint32_t dict_size = 0);
+[[nodiscard]] std::expected<void, Error>
+decompress_solid_codec(std::uint32_t codec, std::span<const std::byte> frame,
+                       std::span<std::byte> output);
+
+// DEV-039: bytes one compress_solid_codec call over `input_size` bytes allocates besides the
+// input itself: the library's own encoder-state estimate for exactly the parameters that call
+// uses, plus the output buffer, which is zero-filled and so resident. For worker-count budgets;
+// not a hard limit.
+[[nodiscard]] std::expected<std::uint64_t, Error>
+solid_encoder_memory(std::uint32_t codec, std::uint32_t level, std::uint64_t input_size,
+                     bool extreme = false, std::uint32_t dict_size = 0);
+
+// Partial recovery (DEV-017): streams a possibly truncated frame (`prefix` is its first bytes)
+// into `output` and returns how many leading bytes were produced. Same limits as the full
+// decoders; never writes past output.size(); stops when `output` is full, the stream ends or no
+// progress is possible. The produced bytes carry no checksum of their own: callers verify every
+// file they cut out of them.
+[[nodiscard]] std::expected<std::size_t, Error>
+decompress_solid_prefix(std::span<const std::byte> prefix, std::span<std::byte> output);
+[[nodiscard]] std::expected<std::size_t, Error>
+decompress_solid_prefix_codec(std::uint32_t codec, std::span<const std::byte> prefix,
+                              std::span<std::byte> output);
+} // namespace seedarc::experimental::codec

@@ -221,7 +221,7 @@ int cmd_recipe_pack_streamed(const std::string &mode, const SolidRecipe &recipe,
     const auto w = wall_ms(), c = cpu_ms();
     const auto &plan = recipe.plan;
     const auto frame_limit = recipe_frame_limit(recipe.fields);
-    if (!valid_solid_plan(plan) || frame_limit == 0 || frame_limit > research::max_solid_bytes) {
+    if (!valid_solid_plan(plan) || frame_limit == 0 || frame_limit > codec::max_solid_bytes) {
         return fail(bad("solid strategy requires a canonical solid plan"));
     }
     if (fs::exists(out_path)) {

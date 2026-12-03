@@ -77,12 +77,12 @@ int cmd_memory_estimate(std::string_view recipe_arg) {
         std::cerr << "not a solid-recipe-r1 recipe (text form or 0x Seed)\n";
         return 2;
     }
-    const auto frame = std::min<std::uint64_t>(recipe_frame_limit(recipe->fields), research::max_solid_bytes);
+    const auto frame = std::min<std::uint64_t>(recipe_frame_limit(recipe->fields), codec::max_solid_bytes);
     const auto encoder =
         recipe->fields.encoder == recipe_encoder_sdk
-            ? research::lzma2_sdk_encoder_memory(recipe->fields.level, recipe->fields.extreme,
+            ? codec::lzma2_sdk_encoder_memory(recipe->fields.level, recipe->fields.extreme,
                                                  recipe_dict_size(recipe->fields), frame)
-            : research::solid_encoder_memory(recipe->fields.codec, recipe->fields.level, frame,
+            : codec::solid_encoder_memory(recipe->fields.codec, recipe->fields.level, frame,
                                              recipe->fields.extreme,
                                              recipe_dict_size(recipe->fields));
     if (!encoder) {
@@ -387,7 +387,7 @@ int cmd_trailer_fault(const fs::path &archive, const fs::path &out, std::string_
     Model n = *m;
     n.header = h;
     const auto raw = trailer_bytes(n); // header CRC of the header actually written
-    auto frame = research::compress_solid(raw, trailer_zstd_level);
+    auto frame = codec::compress_solid(raw, trailer_zstd_level);
     if (!frame) {
         return fail(frame.error());
     }

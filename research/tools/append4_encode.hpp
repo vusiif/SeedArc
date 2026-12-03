@@ -207,15 +207,15 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files,
             // 2 keeps Zstd 9.
             if (p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk) {
                 encoded[f] =
-                    research::compress_lzma2_sdk(p.gen.recipe->level, p.gen.recipe->extreme,
+                    codec::compress_lzma2_sdk(p.gen.recipe->level, p.gen.recipe->extreme,
                                                  recipe_dict_size(*p.gen.recipe), joined);
                 return;
             }
-            encoded[f] = p.gen.recipe ? research::compress_solid_codec(p.gen.recipe->codec,
+            encoded[f] = p.gen.recipe ? codec::compress_solid_codec(p.gen.recipe->codec,
                                                                        p.gen.recipe->level, joined,
                                                                        p.gen.recipe->extreme,
                                                                        recipe_dict_size(*p.gen.recipe))
-                                      : research::compress_solid(joined, level);
+                                      : codec::compress_solid(joined, level);
         } catch (const std::bad_alloc &) {
             encoded[f] = std::unexpected(Error{ErrorCode::resource_limit, "out of memory encoding a frame"});
         }
@@ -233,13 +233,13 @@ std::expected<void, Error> encode_solid(Pending &p, const Files &files,
             largest = std::max(largest, f.raw);
             reserve += streamed ? 0 : f.raw;
         }
-        const auto codec = p.gen.recipe ? p.gen.recipe->codec : research::solid_zstd;
+        const auto codec = p.gen.recipe ? p.gen.recipe->codec : codec::solid_zstd;
         const auto codec_level = p.gen.recipe ? p.gen.recipe->level : level;
         const auto encoder =
             p.gen.recipe && p.gen.recipe->encoder == recipe_encoder_sdk
-                ? research::lzma2_sdk_encoder_memory(codec_level, p.gen.recipe->extreme,
+                ? codec::lzma2_sdk_encoder_memory(codec_level, p.gen.recipe->extreme,
                                                      recipe_dict_size(*p.gen.recipe), largest)
-                : research::solid_encoder_memory(
+                : codec::solid_encoder_memory(
                       codec, codec_level, largest, p.gen.recipe && p.gen.recipe->extreme,
                       p.gen.recipe ? recipe_dict_size(*p.gen.recipe) : 0);
         const auto physical = physical_memory_bytes();
@@ -389,8 +389,8 @@ std::expected<void, Error> encode_pending(Pending &p, const Header &h,
                                           const std::vector<InputFile> &files,
                                           const std::vector<std::uint8_t> &groups,
                                           const std::vector<std::span<const std::byte>> &dicts,
-                                          std::uint64_t frame_limit = research::max_solid_bytes) {
-    if (frame_limit == 0 || frame_limit > research::max_solid_bytes) {
+                                          std::uint64_t frame_limit = codec::max_solid_bytes) {
+    if (frame_limit == 0 || frame_limit > codec::max_solid_bytes) {
         return std::unexpected(bad("invalid solid frame limit"));
     }
     p.entries.resize(files.size());
@@ -428,7 +428,7 @@ std::expected<void, Error> write_checkpoint(std::vector<std::byte> &out, const M
     if (listing.size() > max_record_body) {
         return std::unexpected(Error{ErrorCode::resource_limit, "checkpoint listing too large"});
     }
-    auto packed = research::compress_solid(listing, level);
+    auto packed = codec::compress_solid(listing, level);
     if (!packed) {
         return std::unexpected(packed.error());
     }
@@ -653,7 +653,7 @@ struct Packed {
 std::expected<Packed, Error> pack_bytes(const std::string &mode, const Plan &plan,
                                         const std::vector<InputFile> &files,
                                         std::optional<std::uint32_t> wanted, std::uint32_t cpb,
-                                        std::uint64_t frame_limit = research::max_solid_bytes,
+                                        std::uint64_t frame_limit = codec::max_solid_bytes,
                                         const std::optional<RecipeFields> &recipe = std::nullopt) {
     std::vector<std::uint8_t> groups;
     const auto base = header_for(mode, red_off, cpb);
@@ -737,7 +737,7 @@ std::uint8_t nearest_group(const Model &m, const Gen &ref, std::string_view path
 std::expected<std::vector<std::byte>, Error>
 append_bytes(std::span<const std::byte> old, const std::vector<InputFile> &added,
              const std::string &how, const std::optional<Plan> &plan,
-             std::uint64_t frame_limit = research::max_solid_bytes,
+             std::uint64_t frame_limit = codec::max_solid_bytes,
              const std::optional<RecipeFields> &recipe = std::nullopt) {
     auto parsed = parse(old);
     if (!parsed) {
@@ -757,7 +757,7 @@ append_bytes(std::span<const std::byte> old, const std::vector<InputFile> &added
             (recipe && !plan)) {
             return std::unexpected(bad("recipe append needs a solid segment and its frame limit"));
         }
-    } else if (frame_limit == 0 || frame_limit > research::max_solid_bytes ||
+    } else if (frame_limit == 0 || frame_limit > codec::max_solid_bytes ||
                std::ranges::any_of(m.frames,
                                    [frame_limit](const Frame &f) { return f.raw > frame_limit; })) {
         return std::unexpected(bad("old archive exceeds the requested solid frame limit"));

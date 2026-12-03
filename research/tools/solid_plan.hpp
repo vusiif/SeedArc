@@ -100,13 +100,13 @@ struct SolidRecipe {
 };
 inline bool valid_recipe(const SolidRecipe &r) {
     return valid_solid_plan(r.plan) && r.fields.frame_code < recipe_frame_limits.size() &&
-           research::valid_solid_codec(r.fields.codec, r.fields.level) &&
-           (!r.fields.extreme || r.fields.codec == research::solid_lzma2) &&
+           codec::valid_solid_codec(r.fields.codec, r.fields.level) &&
+           (!r.fields.extreme || r.fields.codec == codec::solid_lzma2) &&
            r.fields.dict_code < recipe_dict_sizes.size() &&
-           (r.fields.dict_code == 0 || r.fields.codec == research::solid_lzma2) &&
+           (r.fields.dict_code == 0 || r.fields.codec == codec::solid_lzma2) &&
            (r.fields.encoder == recipe_encoder_liblzma ||
-            (r.fields.encoder == recipe_encoder_sdk && r.fields.codec == research::solid_lzma2 &&
-             research::lzma2_sdk_supports(r.fields.level, r.fields.extreme)));
+            (r.fields.encoder == recipe_encoder_sdk && r.fields.codec == codec::solid_lzma2 &&
+             codec::lzma2_sdk_supports(r.fields.level, r.fields.extreme)));
 }
 // 0 = the preset's own dictionary.
 inline std::uint32_t recipe_dict_size(const RecipeFields &f) {

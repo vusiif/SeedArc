@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// Research-only Zstandard dictionary adapter (DEV-013, B-level internal interface). It lives
-// inside the codec boundary so no zstd header escapes it, and it is built as a separate research
-// target: the production library, the archive format and its decoder do not use it. Nothing here
+// Research-only codec adapters: Zstandard dictionaries (DEV-013), referenced frames (append
+// drift probe) and encoder variants (codec-capability probe). They live inside the codec boundary
+// so no zstd / liblzma header escapes it, and are built as a separate research target: the
+// production library, the archive formats and their decoders do not use them. Nothing here
 // defines or freezes a dictionary format; a dictionary is an opaque byte string to callers.
+// The solid frames the recipes use moved to solid.hpp (namespace codec) in the port plan's P1.
 
+#include "codec/solid.hpp"
 #include "seedarc/error.hpp"
 
 #include <cstddef>
@@ -52,22 +55,6 @@ class DictionaryEncoder {
     std::unique_ptr<Impl> impl_;
 };
 
-// DEV-017 solid baseline: one zstd frame over a whole input (no dictionary), window
-// min(27, ceil(log2(size))) and content size recorded; decoding refuses larger windows,
-// several frames, trailing bytes and a content size that differs from output.size().
-inline constexpr unsigned max_solid_window_log = 27;
-inline constexpr std::size_t max_solid_bytes = std::size_t{1} << 30;
-[[nodiscard]] std::expected<std::vector<std::byte>, Error>
-compress_solid(std::span<const std::byte> input, std::uint32_t level);
-[[nodiscard]] std::expected<void, Error> decompress_solid(std::span<const std::byte> frame,
-                                                          std::span<std::byte> output);
-// DEV-017 partial recovery: streams a possibly truncated solid frame (`prefix` is its first
-// bytes) into `output` and returns how many leading bytes were produced. Same window limit and
-// no dictionary; never writes past output.size(). The produced bytes carry no checksum of their
-// own: callers verify every file they cut out of them.
-[[nodiscard]] std::expected<std::size_t, Error>
-decompress_solid_prefix(std::span<const std::byte> prefix, std::span<std::byte> output);
-
 // append-drift probe (research/ideas/append-drift-r0.md): one zstd frame over `input` that may
 // refer to `reference`, either a trained dictionary (raw_prefix false) or raw content that comes
 // before the input (raw_prefix true; decoding then needs exactly those bytes). Window
@@ -82,39 +69,6 @@ compress_solid_referenced(std::span<const std::byte> input, std::uint32_t level,
 [[nodiscard]] std::expected<void, Error>
 decompress_solid_referenced(std::span<const std::byte> frame, std::span<const std::byte> reference,
                             bool raw_prefix, std::span<std::byte> output);
-
-// Solid frames by recipe codec (ADR-0006): solid_zstd = the functions above (levels 1-19);
-// solid_lzma2 = one raw LZMA2 stream (liblzma preset 0-9, dictionary capped at the input size,
-// end marker required). Decoding needs no recorded parameters: the LZMA2 dictionary is sized
-// to the output, which bounds every match distance, and memory is checked before allocation.
-inline constexpr std::uint32_t solid_zstd = 0;
-inline constexpr std::uint32_t solid_lzma2 = 1;
-[[nodiscard]] bool valid_solid_codec(std::uint32_t codec, std::uint32_t level) noexcept;
-// `extreme` (LZMA2 only, ADR-0007) adds LZMA_PRESET_EXTREME: an encoder-only search option, the
-// frame is the same raw LZMA2 stream and decodes with decompress_solid_codec unchanged.
-// `dict_size` (LZMA2 only, ADR-0011): 0 keeps the preset's dictionary; otherwise the encoder
-// uses that dictionary (LZMA_DICT_SIZE_MIN..max_solid_bytes), still capped at the input size.
-// Also encoder-only: the decoder's dictionary is the output size, which covers every distance.
-[[nodiscard]] bool valid_solid_dictionary(std::uint32_t codec, std::uint32_t dict_size) noexcept;
-[[nodiscard]] std::expected<std::vector<std::byte>, Error>
-compress_solid_codec(std::uint32_t codec, std::uint32_t level, std::span<const std::byte> input,
-                     bool extreme = false, std::uint32_t dict_size = 0);
-[[nodiscard]] std::expected<void, Error>
-decompress_solid_codec(std::uint32_t codec, std::span<const std::byte> frame,
-                       std::span<std::byte> output);
-// DEV-039: bytes one compress_solid_codec call over `input_size` bytes allocates besides the
-// input itself: the library's own encoder-state estimate for exactly the parameters that call
-// uses (zstd ZSTD_estimateCCtxSize_usingCCtxParams with the same window and long-distance
-// setting; liblzma lzma_raw_encoder_memusage with the same capped dictionary) plus the output
-// buffer, which is zero-filled and so resident. For worker-count budgets; not a hard limit.
-[[nodiscard]] std::expected<std::uint64_t, Error>
-solid_encoder_memory(std::uint32_t codec, std::uint32_t level, std::uint64_t input_size,
-                     bool extreme = false, std::uint32_t dict_size = 0);
-// As decompress_solid_prefix: stops when `output` is full, the stream ends or no progress is
-// possible; returns the leading bytes produced, which callers must verify themselves.
-[[nodiscard]] std::expected<std::size_t, Error>
-decompress_solid_prefix_codec(std::uint32_t codec, std::span<const std::byte> prefix,
-                              std::span<std::byte> output);
 
 // codec-capability probe (research/ideas/codec-capabilities-r0.md): solid frames with encoder
 // options the recipes do not use yet. Measurement only; no archive format records them.

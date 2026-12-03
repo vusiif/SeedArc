@@ -42,7 +42,7 @@ std::optional<research::SolidVariant> parse_variant(std::string_view name) {
         if (!zstd_level) {
             return std::nullopt;
         }
-        v.codec = research::solid_zstd;
+        v.codec = codec::solid_zstd;
         v.level = *zstd_level;
         for (std::size_t i = 2; i < parts.size(); ++i) {
             if (parts[i] == "ldm" && !v.long_distance && v.workers == 0) {
@@ -67,7 +67,7 @@ std::optional<research::SolidVariant> parse_variant(std::string_view name) {
         if (!preset || level_text.size() != 1) {
             return std::nullopt;
         }
-        v.codec = research::solid_lzma2;
+        v.codec = codec::solid_lzma2;
         v.level = *preset;
         if (parts.size() == 3 && parts[2] == "bcj") {
             v.bcj_x86 = true;
@@ -117,7 +117,7 @@ enum class ProbeMode { whole, classes, framed };
 // frame is closed when the next file would not fit `frame_limit`. Compressed bytes are the sum
 // over frames, frame_crc32c covers the concatenated frames.
 int cmd_codec_probe(const fs::path &dir, std::string_view variant_list, ProbeMode mode,
-                    std::uint64_t frame_limit = research::max_solid_bytes) {
+                    std::uint64_t frame_limit = codec::max_solid_bytes) {
     std::vector<std::pair<std::string, research::SolidVariant>> variants;
     for (std::size_t start = 0; start <= variant_list.size();) {
         const auto comma = variant_list.find(',', start);
@@ -138,7 +138,7 @@ int cmd_codec_probe(const fs::path &dir, std::string_view variant_list, ProbeMod
     if (!files) {
         return fail(files.error());
     }
-    if (frame_limit == 0 || frame_limit > research::max_solid_bytes) {
+    if (frame_limit == 0 || frame_limit > codec::max_solid_bytes) {
         return fail(bad("invalid probe frame limit"));
     }
     std::map<std::string, std::vector<const InputFile *>> groups;
