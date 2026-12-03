@@ -1,8 +1,8 @@
 # SeedArc 交接快照
 
-更新：2026-12-02，DEV-068（T1 + T2）完成之后。下一位 Agent 在新会话中接着做，从这里开始读。
+更新：2026-12-02，DEV-069（T3、较快档复测、T2 定位）完成并提交之后。下一位 Agent 在新会话中接着做，从这里开始读。
 
-**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**，任务表里 DEV-062 到 DEV-068、REF-001、REF-001-V 这几行是最新的。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞，都写进 STATUS。上一版快照写于 DEV-061 之后（提交 `733d3d2`），在 Git 历史里，其中较早的决定、结果和坑，本文只保留仍然有用的部分。
+**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**，任务表里 DEV-062 到 DEV-069、REF-001、REF-001-V 这几行是最新的。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞，都写进 STATUS。上一版快照写于 DEV-061 之后（提交 `733d3d2`），在 Git 历史里，其中较早的决定、结果和坑，本文只保留仍然有用的部分。
 
 ## 0. 一句话现状
 
@@ -12,8 +12,10 @@
   - DEV-066 / 066b：在项目外扫了一遍外部编解码器。结论：只有 LZ4 在最快一端占到了 Zstd 没占的位置；bzip3、PPMd、Brotli、zpaq 都没有空位可占。
   - DEV-067：写了 r1 想法稿（五档 + 约束规则），5 项决定用户已按推荐定。
   - DEV-068：T1 选出较快档配方，T2 发现"帧越大包越小"不成立。
+  - DEV-069：T3 定下最快档不引进 LZ4、保持 zstd-3；较快档 zstd-17 32 MiB 复测通过，保留；T2 变大的位置找到了（rustup 的 Windows 二进制），原因未验证。
 - REF-001（`append4_study.cpp` 拆成六个片段）已经提交，远端复核 REF-001-V 全部完成。
-- 本阶段的工作已在 2026-12-02 提交，并已推送到 origin/main（`8ea3656`，之后还有一个只改本文件的提交），见 §3。代码自 `29bea3d` 起没有变，只有文档、研究脚本和实验记录。
+- 用户 2026-12-02 定下"先把该测的测完，找到比较好的一个方案比后面慢慢改更重要"：先完成测量，再把研究工具移植进 core / cli。不要主动提产品化。
+- DEV-064 到 DEV-068 已推送到 origin/main。DEV-069 已提交（`0b3dbe6`，之后还有一个只改文档的提交），**还没有推送**，见 §3。DEV-069 改了研究工具（只加输出，包的字节不变），所以 `29bea3d` 之后代码有变化。
 - 远端服务器上没有运行中的任务，本机没有挂着的后台进程。
 
 ## 1. 接手先读
@@ -28,7 +30,8 @@
    - `20261201-e1-sample-rank-main-001`：DEV-065，E1；
    - `20261201-codec-scan-main-001`：DEV-066，外部编解码器扫描；
    - `20261201-codec-scan-main-002`：DEV-066b，补测；
-   - `20261202-tier-t1t2-main-001`：DEV-068，T1 + T2。
+   - `20261202-tier-t1t2-main-001`：DEV-068，T1 + T2；
+   - `20261202-t3-fastest-main-001`：DEV-069，T3、较快档复测、T2 逐帧定位，以及 us2 的 GCC / ASan / TSan 检查。
 5. 做任何研究之前，先读 [research/README.md](research/README.md)。
 6. `docs/users_idea/` 两份原稿：2026-12-02 交接时复核，SHA256 仍是 `368ad5b9…`（结构化种子草案）和 `550dd2ba…`（v2 构想），git blob 是 `0cd267f5…` 和 `0c909c91…`，没有变化。原稿不许改；做关键设计之前和交接时都要再核对。
 
@@ -58,9 +61,9 @@
   1. 前三档沿用 ADR-0013 的配方，只改名：小档 → 最小，中档 → 较小，快档 → 常规。研究工具改认 `smallest|small|normal|fast|fastest`，旧名 `fast|middle|small` 不再接受。**还没实现**，并且有一个坑，见 §7 第 2 条。
   2. "要求解压快"是一条**约束**，不是单独的一档：在同一档里换成 Zstd 族；做不到就明说。
   3. 约束在首次使用时建议，写进设置，**打包时不临时探测机器**。这样同一档、同一设置在任何机器上得到同一个种子。
-  4. 最快档暂用 zstd-3；LZ4 要等 T3 之后再做 B 级评估。
-  5. 实验顺序：T1 + T2（已完成）→ T3 → T4（等规则写成代码以后）。
-- **较快档（2026-12-02，"Keep, retest later"）**：暂定 `solid/zstd-17/g1-r0/frame-32MiB/dedup`；45 s 的界限不改；定稿前在印度复测一次。复测不单独排期，等下次印度任务（例如 T3）顺带做。
+  4. 最快档暂用 zstd-3；LZ4 要等 T3 之后再做 B 级评估。**T3 已做（DEV-069），LZ4 没有过事先的两条判定，不进评估，最快档保持 zstd-3。**
+  5. 实验顺序：T1 + T2（已完成）→ T3（已完成）→ T4（等规则写成代码以后）。
+- **较快档（2026-12-02，"Keep, retest later"）**：`solid/zstd-17/g1-r0/frame-32MiB/dedup`；45 s 的界限不改。DEV-069 在印度复测 3 轮，平均 42.4 s，按事先的规则保留。
 - **T2 之后**：r1 的"提取上限 → 帧"规则改为查实测表，不用"取不超过上限的最大帧"。
 
 当前的五档表（r1 §2，印度 4 vCPU，"全部"树 544.7 MB）：
@@ -70,8 +73,8 @@
 | 最小 | `solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup`，单帧 1 个 worker | 64.06 MB，284 s |
 | 较小 | `solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup`，`--jobs auto` 75% 预算 | 65.21 MB，273 s（E1） |
 | 常规 | `solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup`，`--jobs auto` 50% 预算 | 73.51 MB，78–89 s |
-| 较快 | `solid/zstd-17/g1-r0/frame-32MiB/dedup`（暂定） | 84.5 MB，43.2 s，verify 3.2 s |
-| 最快 | `solid/zstd-3/g1-r0/frame-32MiB/dedup`（暂定，可能换 LZ4） | 106.5 MB，5.1 s |
+| 较快 | `solid/zstd-17/g1-r0/frame-32MiB/dedup`（复测后保留） | 84.5 MB，43.2 s（复测 42.4 s），verify 3.2 s |
+| 最快 | `solid/zstd-3/g1-r0/frame-32MiB/dedup`（T3 后保留，不换 LZ4） | 106.5 MB，5.1 s（DEV-069 4.96 s） |
 
 ### 2.3 种子系统（想法稿，没有实现；改变 Seed 表示属于 C 级）
 
@@ -99,13 +102,18 @@
   - `b0ae4f3`：STATUS 和本交接文件；
   - `187ec2d`：三个新任务脚本改用 `Path.home()` 找服务器目录，不再写死账户的家目录（较早的任务脚本仍是写死的，没动）；
   - `8ea3656`：把本节和 STATUS 的几行改成"已提交"；
-  - 推送之后又有一个提交，只把本文件里的"没有推送"改掉，同样已推送。
+  - 推送之后又有一个提交，只把本文件里的"没有推送"改掉，同样已推送（`d50f076`）。
+- **DEV-069 已提交，没有推送**（2026-12-02，用户要求提交）：
+  - `0b3dbe6`：研究工具新增的输出、`codec_scan.py` 的 `t3` 集合、`t3_fastest.py` / `t3_task.py`、实验记录和印度、us2 的证据、r1、STATUS；
+  - 之后一个只改文档的提交：把 STATUS、实验记录和本文件改成"已提交"。
 - 工作区里只剩永远不提交的 `.in-tasks/`、`.sandbox-test/`、`docs/debug.log` 和 `research/scripts/__pycache__/`。
 - `STATUS.md` 在工作区里是 CRLF（`core.autocrlf=true`），这是正常的。
 - **不入库的本地物品**（`research/local/`，git 忽略）：
   - `dev065-input/`：E1 的任务输入；
   - `dev066-input/`、`dev066-artifacts/`，`dev066b-input/`、`dev066b-artifacts/`：外部扫描的输入、结果包和回执；
   - `dev068-input/`、`dev068-artifacts/`：T1 + T2 的输入、结果包（`69458529…`）、回执和解包 `x/`；
+  - `dev069-input/`、`dev069-receipts/`、`dev069-artifacts/`：T3 的输入（源码 zip `8c5bba7c…`）、回执、结果包（`fd0c9a79…`）和解包 `x/`；
+  - `us2-task/dev069/`、`us2-task/dev069-artifacts/`：DEV-069 的 us2 检查脚本、结果包（`800dbe22…`）、回执和解包 `x/`；
   - `us2-task/ref001/`、`us2-task/ref001-artifacts/`：REF-001-V 的 us2 部分；
   - `hk1-task/ref001-fuzz*`：REF-001-V 的香港 fuzz，包括可重入的重跑脚本 `ref001-fuzz-r2/input/task.sh`；
   - `dup-local-dev-r1/`：dev 数据树（本机副本）。
@@ -144,7 +152,8 @@ seedarc_append4_study [--jobs N|auto [--memory-budget B]] [--stream-window jobs|
 - 源码：`research/tools/append4_study.cpp`（601 行）加六个片段 `append4_{volumes,plan_search,encode,container,decode,commands}.hpp`（REF-001）。档的映射表在 `research/tools/preference_tiers.hpp`，测试是 `research.preference_tier`。
 - `--jobs auto`（ADR-0009）：按"物理内存 50% − 常驻 − 预留"除以"最大帧 + 编码器估计"算 worker 数，上限 min(16, 核数, 帧数)；SDK 配方的核数取 round(核数 ÷ 1.4)。结果以 `{"jobs_auto":…}` 一行写到 stderr。
 - `recipe-pack` 是流式的：只列路径和大小，帧编码时才读入，写到 `OUT.partial`，逐帧读回比对后才改名。
-- `describe` 输出 JSON：包的字节数、文件数、trailer、每代的配方、帧数、最大帧原始字节、别名数。**没有每帧的压缩字节**（T2 因此没查清原因）。
+- `describe` 输出 JSON：包的字节数、文件数、trailer、每代的配方、帧数、最大帧原始字节、别名数。
+- DEV-069 之后，打包的 JSON 还有 `frame_stored_bytes`（每帧压缩字节）、`frame_first_file`（每帧第一个文件的序号，没有文件指向的帧为 null）和 `phases`（`list_ms`、`layout_ms`、`encode_wall_ms`、`read_ms_sum`、`compress_ms_sum`、`write_ms_sum`、`finish_ms`、`verify_ms`、`workers`）。只加了输出，包的字节不变（印度、us2 都和 MSVC 参考核对过）。
 - `verify` 解开每个文件逐字节比对；它的墙钟时间主要是 I/O 和比对，不能当成纯解码速度。
 
 ## 5. 本阶段的结果（dev 数据，没有碰留出集）
@@ -178,7 +187,7 @@ seedarc_append4_study [--jobs N|auto [--memory-budget B]] [--stream-window jobs|
 | brotli q11 lw28 | 比 xz 大 2.5% | 1 464 s | 不实用 |
 
 - 两次扫描中重测的 7 个锚点字节完全相同；时间漂移 0–21%。
-- **没测的**：不开 long 的 zstd `--fast`（这是 T3 的外部一半）。
+- 当时没测不开 long 的 zstd `--fast`，DEV-069 的 T3 补上了，见 §5.5。
 
 ### 5.4 T1 + T2（DEV-068）
 
@@ -200,9 +209,18 @@ seedarc_append4_study [--jobs N|auto [--memory-budget B]] [--stream-window jobs|
 
   - 两组都只在 32 → 64 MiB 这一步变大（dedup +2.0%，无 dedup +0.7%），其余都变小；与 E1 的字节一致，可以复现。
   - 已排除：帧内切块（SeedArc 的 SDK 用 solid 块、单块线程）；帧比字典大（64 MiB 帧最大一帧 66.1 MB，没超过字典；128 / 256 MiB 帧超过了字典，体积反而继续变小）。
-  - 猜想（未验证）：64 MiB 的帧边界把差别大的文件放进同一个 LZMA 流，把模型带偏了。要验证，需要每帧的压缩字节。
+  - 当时的猜想是"64 MiB 的帧边界把差别大的文件放进同一个 LZMA 流，把模型带偏了"；DEV-069 有了每帧字节后换了猜想，见 §5.5。
 
-### 5.5 更早的关键结果（摘要）
+### 5.5 T3、较快档复测、T2 定位（DEV-069）
+
+- 印度任务 `20261202T173019Z-4c4fcb6a`，29 min，exit 0；0 warning，CTest 53/53，写包哈希与 MSVC 参考一致。us2 任务 `20261202T173152Z-31397c0e`，99 min，exit 0：GCC 14 CTest 53/53、写包哈希一致；Clang 20 ASan+UBSan CTest 52/52 加 `solid_recipe`（`cmake -P`，2 463 s），报告 0；TSan `--jobs 3` 打包加 verify，报告 0。两边都已取回并 clean。
+- **T3 外部一半**（单线程）：zstd -3 开 long 4.08 s、不开 2.75 s；-1 2.28 s；`--fast=1` 2.19 s；`--fast=4` 2.01 s（165.6 MB）；lz4 -1 1.38 s（178.3 MB）。不比 lz4 大的 zstd 单元里最快的是 lz4 的 1.45 倍，**没到 1.5 倍**。
+- **T3 SeedArc 一半**（最快档 zstd-3，4 个 worker，一次调用 4 961 ms）：列目录 961、串行 layout（CRC32C + dedup）821、编码墙钟 1 046（压缩合计 2 869）、写索引和 trailer 570、verify 1 553 ms。压缩只占 14.5%，**远没到一半**；换 LZ4 估计只快约 7%。
+- 结论：最快档保持 zstd-3，不引进 LZ4。最快档要再快，该动的是 verify、列目录和串行 layout 这些工程开销，属于产品化时的工作。
+- **较快档复测**：zstd-17 32 MiB 三轮 42.10 / 42.43 / 42.60 s，平均 42.4 s ≤ 45 s，保留；邻格 128 MiB 平均 46.3 s，仍超限。
+- **T2 定位**：32 → 64 MiB 变大的部分全在 rustup 的 Windows 工具链二进制（64 MiB 帧的 4–8 帧）；cargo 源码那几帧照常小约 1.3%。新猜想（未验证）：rustup 里两套几乎相同的工具链（1.85.0 和 stable）被 64 MiB 的帧边界分到不同帧，长距离匹配断了；128 MiB 帧又能装进同一帧。
+
+### 5.6 更早的关键结果（摘要）
 
 - LZMA SDK mf2：完整归档每格小 0.18–0.50%，1–2 个 worker 时快 1.40–1.61×；字节在多台机器、多个工具链之间相同（DEV-054 / 057 / 059 / 060 / 061）。
 - DEV-062：中档（较小）在印度 2 个 worker 时比 7z 多线程小 2.61%、快 1.74×；只有 1 个 worker 时比小档还慢。
@@ -239,8 +257,8 @@ ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
   git archive --format=zip -o source.zip HEAD -- .clang-format .clang-tidy .gitattributes CMakeLists.txt CMakePresets.json LICENSE cli core fuzz research/scripts research/tools tests third_party vcpkg-configuration.json vcpkg.json
   ```
 
-  `29bea3d` 的 zip 是 `57f711ea…`（1 846 036 B），E1、DEV-068 和 REF-001-V 用的都是它。只要 `29bea3d` 之后没有改代码，就继续用它。
-- **任务模板**：`research/scripts/tier_t1t2_task.py`（由 `e1_task.py` 派生）。第 1–3 步：用固定工具链构建 Release、跑完整 CTest、用 `check_bounded_solid.cmake` 把写包哈希和 MSVC 参考 `cross-reference.json` 对一遍，再编出 zstd 1.5.7；第 4 步跑实验脚本。新实验只需换第 4 步。
+  `29bea3d` 的 zip 是 `57f711ea…`（1 846 036 B），E1、DEV-068 和 REF-001-V 用的是它。DEV-069 改了研究工具，用的是 `git stash create` 快照打的 `8c5bba7c…`（1 874 471 B）。和 `0b3dbe6` 打出的 zip 逐文件比过：共有的文件全部相同，只少了 `t3_fastest.py` 和 `t3_task.py`（当时没有被 Git 跟踪，`stash create` 不带；它们是单独上传的）。之后的任务从 `0b3dbe6` 或更新的提交重新打 zip，不要再用 `57f711ea…`。
+- **任务模板**：`research/scripts/t3_task.py`（最新，由 `tier_t1t2_task.py` 派生，多了 apt 下载外部工具）或 `tier_t1t2_task.py`。第 1–3 步：用固定工具链构建 Release、跑完整 CTest、用 `check_bounded_solid.cmake` 把写包哈希和 MSVC 参考 `cross-reference.json` 对一遍，再编出 zstd 1.5.7；第 4 步跑实验脚本。新实验只需换第 4 步。
 - 固定工具链借用服务器上一个老任务的 `work` 目录（GCC 14 和 vcpkg），**这个目录不能清理**；preflight 把它和其他老任务列成 `unknown-or-not-started` 是正常的。
 - 监控补丁：prepare 之后运行 `research/experiments/20261126-codec-capabilities-main-001/task-monitor-patch.py TASK_ID`，再 `git checkout --` 恢复同目录的 `monitor-patch.json`，并把补丁记录复制进本次实验目录。
 - 外部工具的 apt 下载要强制 IPv4 并重试（`-o Acquire::ForceIPv4=true -o Acquire::Retries=3`）；找程序时找真正的 ELF，Ubuntu 的 `/usr/bin/7za` 只是包装脚本。
@@ -259,8 +277,8 @@ ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
 ## 7. 下一步（建议顺序；开始前先和用户确认）
 
 1. **档名改名（r1 决定 1）还没实现，而且有一个坑需要用户定**：新名 `small` 指较小档，旧名 `small` 指最小档；新名 `fast` 指较快档，旧名 `fast` 指常规档。"旧名不再接受"做不到对这两个名字生效：旧脚本里写的 `small` / `fast` 会被静默解析成另一个配方。可选的处理：换掉会重名的新名、或者让工具对这两个名字先报错一段时间。实现之前先问用户，然后改 `preference_tiers.hpp`、测试 `research.preference_tier` 和 ADR-0013（写修订或新 ADR）。
-2. **T3（最快档要不要 LZ4）**：外部一半是不开 long 的 zstd `--fast=1/4`、`-1` 与 lz4 -1 同次对照；SeedArc 一半是把最快档的整包时间拆开（读取、dedup、编码、写出）。只有不开 long 的 Zstd 仍慢 1.5 倍以上、并且编码占整包时间一半以上，才进入 LZ4 的 B 级评估。**顺带复测较快档** zstd-17 32 MiB（以及邻格 128 MiB）。
-3. **T2 的原因**：需要每帧的压缩字节。可以在 `describe` 里加一项输出（研究工具，A 级），或者按帧单独打包。查清之前，提取上限规则用查表。
+2. **T2 原因的验证**：每帧字节已经有了（DEV-069）。验证"帧边界拆开两套工具链"的办法：逐文件看它和哪个文件匹配，或者只把这两套工具链换个顺序 / 放进同一帧重打。提取上限规则已经用查表，不受影响。
+3. 最快档的工程开销（verify、列目录、串行 layout、写索引）留到产品化时再看，按用户"先测完"的决定，现在不动。
 4. **E2**（打包时间能否预测）和 **T4**（规则会不会选出明显更差的配方）：T4 要等约束规则写成代码以后。
 5. 留出集上的一次性评估：五档定稿以后再做，数据来源由用户定。
 6. 以前留下的、仍然待定的：
@@ -269,6 +287,10 @@ ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
    - CLion 阶段检查（MCP 现在连不上）。
 
 ## 8. 坑与经验（新增的在前）
+
+- **本机不跑长测试**（用户 2026-12-02）：只做短暂构建。DEV-069 在 WSL 上跑的完整 CTest 被会话结束打断，结果作废，后来交给 us2 补跑。完整 CTest、ASan 和 TSan 都放到服务器上。
+- **us2 任务的本地回执** 在 `fetch --output` 给的目录里（`<ID>.receipt.json`），`clean --receipt` 用它；印度的回执放在 `research/local/dev0xx-receipts/`。
+- 在任务里生成合成数据时，先算好总大小再写进计划：DEV-069 的 TSan 树估成约 70 MB，实际是 173 MB。
 
 - **PowerShell 里 `Move-Item 目录\* 不存在的目标`** 会把第一个文件改名成那个目标、其余的报错。DEV-068 因此把回执改成了 `tmp-`，已经改回。移动多个文件时目标要先建成目录。
 - **`fetch --output`** 要给目录，见 §6.3。
@@ -286,7 +308,7 @@ ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
 
 ## 9. 本次交接时的核对
 
-- 写于 2026-12-02，DEV-068 完成之后；同日按用户要求提交并推送到 origin/main。
-- 远端：DEV-065、DEV-066（两次）、DEV-066b、DEV-068 的印度任务，REF-001-V 的 us2 两个任务和香港两次 fuzz，都已经取回并 clean。没有运行中的任务。
-- `docs/users_idea/` 两份原稿的 SHA256 没有变化（`368ad5b9…`、`550dd2ba…`）。
-- 写交接时只改了本文件和 STATUS 顶部指向本文件的一行，没有新的构建、测试或远端操作。CLion 没有检查。
+- 写于 2026-12-02，DEV-068 完成之后，并已推送；同日 DEV-069 完成后更新，DEV-069 已提交，**没有推送**。
+- 远端：DEV-065、DEV-066（两次）、DEV-066b、DEV-068、DEV-069 的印度任务，REF-001-V 和 DEV-069 的 us2 任务，香港两次 fuzz，都已经取回并 clean。没有运行中的任务。
+- `docs/users_idea/` 两份原稿的 SHA256 在 DEV-069 之后复核，没有变化（`368ad5b9…`、`550dd2ba…`）。
+- DEV-069 的检查见 §5.5。CLion 没有检查（MCP 连不上）。
