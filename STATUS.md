@@ -8,7 +8,27 @@
 
 ## 当前基线
 
-- **P1 codec 升格（2026-12-03，主Agent/Claude，用户 "Start P1"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) P1，把固实帧从 `codec::research` 挪进 libseedarc 的正式 codec 边界：
+- **P2 配方路径搬进 core（2026-12-03，主Agent/Claude，用户 "Start P2"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) P2，把研究工具 `recipe-pack`（rev 5 + 映射修订 3，Seed 表示，zstd trailer）照搬进 libseedarc：
+  - 新 `core/solid/`：`recipe.*`（配方文本 / 种子 / 分组，来自 `solid_plan.hpp`、`append_common.hpp`）、`tiers.cpp`（五档新名，ADR-0013 修订 1；旧名 `small|middle|fast` 报错并给新名，不静默映射）、`container.*`（头、GEN 记录、trailer、索引检查，来自 `append4_container.hpp` 的 rev 5 部分）、`layout.*`（切帧与 dedup）、`encode.*`（并行编码、按序写出、`--jobs auto` 预算）、`decode.*`（按帧解码、逐文件 CRC）、`solid_archive.cpp`；对外接口 `core/include/seedarc/solid_archive.hpp`：`pack_tree`、`describe_archive`、`verify_archive`、`tiers` / `find_tier`。
+  - **与研究工具的差别（都不改字节）**：
+    - 输入用 core 的 `input_tree`（符号链接 / 重解析点拒绝而不是跳过；路径按 ADR-0005 校验），文件顺序仍按研究工具的纯 UTF-8 字节序（不是 `archive_path_less`）；输入必须是目录，空树、超过 20 万文件或 1 GiB 明确报错；大于帧上限的文件照旧报错（A 段，P6 再改）。
+    - 输出经 `SafeOutputFile`（独占临时文件、提交时按 CRC32C 重读、不覆盖）。研究工具"写完整包读回比对源目录"在这里做不到（提交前读不回临时文件），所以**边写边验提前到 P2**：每帧编码后立即用读取端同一解码器解开、与原文比较；写完再用读取端的索引检查过一遍 trailer / GEN 记录，并要求与写入的索引逐项相同；最后提交时重读校验。`--jobs auto` 的每 worker 内存因此多算一份帧大小。
+    - 读取端只接受 core 写出的形状：rev 5、flags 7、单代、GEN 在偏移 32、帧首尾相接到 trailer；其他修订、raw trailer、显式表示、多代明确报"不支持"，不尽力而为。帧的存储大小有上限（raw + raw/16 + 1 MiB），读前先检查。
+    - 库不打印；`--jobs auto` 的选择放在 `PackSummary.jobs` 里返回。
+  - 测试：`solid.archive`（`tests/solid_tests.cpp`：配方往返与 27 种拒绝写法、五档写死、旧名提示、分组规则、worker 选择、头字节；真实目录上的打包 / describe / verify、1 / 2 / 自动 worker 与 0x 种子字节相同、已存在输出不动、坏配方 / 0 worker / 空树 / 单文件输入 / 取消都不留输出、恰好等于与超过帧上限、输出在输入里面时不收自己、帧 / trailer / 截断 / 修订号 / flags / 魔数损坏）；`research.core_identity`（`research/tools/check_core_identity.cmake` + 新探针 `seedarc_solid_core_probe`）：DEV-059 的 10 个配方包与 MSVC 参考哈希相同、另 6 个分组 / Zstd / dedup / 多帧配方、五档按名打包，都与 `recipe-pack seed` 逐字节相同，两边互读，旧档名退出码 2 且不留文件。
+  - 已验证：MSVC Release 构建 0 warning，`seedarc_solid_tests` 通过；本机小样本 4 个配方与 `recipe-pack` 字节相同（其中 2 个等于 MSVC 参考）；WSL GCC 15 全量构建 0 warning（克隆同步到 7e86ace 后打 P2 补丁），`seedarc_solid_tests` 通过，小样本 2 个配方字节相同。
+  - **us2 第一轮（任务 `20261203T075715Z-d7a0c3ad`，独占，98 分钟，exit 1；结果已下载并核对 SHA256，远端临时目录已清理，本机归档在 git 忽略的 `research/local/us2-task/p2-artifacts/`）**：
+    - GCC 14 Release：32/33 通过，`solid.archive` 通过；研究工具自己的参考哈希不变（bounded 13 项、SDK 11 项都等于 MSVC 参考）。
+    - ASan + UBSan（不含 `research.solid_recipe`）：31/32 通过，sanitizer 报告 0；TSan：`seedarc_solid_tests` 与三组多 worker 打包 + verify 都通过，报告 0。
+    - 唯一失败的是 `research.core_identity`，两套构建都卡在同一行：**测试脚本的毛病，不是 core 字节不对**。`both()` 里的 `packed` 没有 `PARENT_SCOPE` 传出，第 3 段读档名时拿到空串，`string(JSON)` 报语法错。出错时第 1、2 段（10 个 DEV-059 配方等于 MSVC 参考 + 6 个额外配方）和第一档 `smallest` 的字节比较都已通过；其余四档与旧名检查没跑到。已补上 `set(packed ... PARENT_SCOPE)`。
+    - GCC 14 有 1 条 `-Wfree-nonheap-object`（`container.cpp` `tail()` 往空的已 reserve vector 第一次 push_back，GCC 14 内联后的误报）；改为先按大小建好再原地填，MSVC 与 GCC 15 重建 0 warning、`seedarc_solid_tests` 通过；GCC 14 上是否消掉待复验。
+    - ASan 下 `core_identity` 到出错已用 2335 s，离原 TIMEOUT 2400 太近，硬上限放宽到 5400 s。
+  - **us2 复验（任务 `20261203T102921Z-6a55561c`，独占，56 分钟，exit 0；已下载核对 SHA256，远端临时目录已清理，本机归档在 `research/local/us2-task/p2b-artifacts/`）**：只重跑受影响的部分。
+    - GCC 14 Release 全量构建 **0 warning**（`-Wfree-nonheap-object` 已消）；`research.core_identity` 通过（628.85 s，全部三段：16 个配方 + 五档按名打包与 `recipe-pack` 逐字节相同、10 个等于 MSVC 参考、旧档名退出码 2 不留文件），`solid.archive` 通过。
+    - Clang 20 ASan + UBSan：两项都通过，构建 0 warning，sanitizer 报告 0；`core_identity` 用了 2532 s，超过原 TIMEOUT 2400，放宽到 5400 是必要的。
+    - 复验没有重跑其余 31 项与 TSan；它们在第一轮已通过，这次只改了测试脚本、一处 TIMEOUT 和 `tail()` 里拼尾部的写法（MSVC / GCC 15 / GCC 14 产物经 `core_identity` 确认字节未变）。
+  - **未做**：本机 MSVC 全量 CTest；CLion 诊断（MCP 未连上）；core 读取端的 fuzz 目标（计划 §7，留到 P3 与整树解压一起做）；`extract_archive`（P3）。
+- **P1 codec 升格（2026-12-03，主Agent/Claude，用户 "Start P1"，已提交 7e86ace 并推送）**：按[搬进 core 的计划](docs/core-port-plan.md) P1，把固实帧从 `codec::research` 挪进 libseedarc 的正式 codec 边界：
   - 新 `core/codec/solid.hpp/.cpp`（命名空间 `codec`）：`compress_solid_codec` / `decompress_solid_codec`、Zstd 固实帧、前缀解码、`solid_encoder_memory`、`valid_solid_*`，新增 `solid_lzma2_dictionary`（原来的匿名辅助函数，解码字典规则）。函数体从 `dictionary.cpp` 按行原样搬过来，只改了命名空间和固实帧错误信息的前缀（"corrupt solid frame: "）。
   - `lzma_sdk.*` 改到 `codec` 命名空间，LZMA SDK 的 C 代码（`seedarc_lzma_sdk_c`）随 libseedarc 常驻构建；`seedarc_codec_lzma_sdk` 目标删掉。这让 SDK 成为产品库的依赖（仓库里已有、ADR-0012 已审，计划 P1 范围内，B 级，已记录）。
   - `dictionary.*` 只留研究用的部分（字典训练 / 编解码、referenced、variant），仍是单独的研究目标；研究工具与测试里 59 处 `research::` 改为 `codec::`，`g5_study.cpp` 不动。

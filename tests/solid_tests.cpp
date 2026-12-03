@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Solid recipe archives (port plan P2): recipe text and Seed, tiers, grouping, the worker choice,
+// and pack / describe / verify on real directories with round trips, refusals and damage.
+// Byte identity with the research tool is research.core_identity (research/tools).
+#include "seedarc/solid_archive.hpp"
+#include "solid/container.hpp"
+#include "solid/encode.hpp"
+#include "solid/recipe.hpp"
+#include "test_fixture.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+using seedarc::ErrorCode;
+using namespace seedarc::experimental;
+namespace fs = std::filesystem;
+
+namespace {
+int failures = 0;
+
+void check(bool condition, const std::string &description) {
+    if (!condition) {
+        std::cerr << "FAIL: " << description << '\n';
+        ++failures;
+    }
+}
+
+template <class T>
+void check_code(const std::expected<T, seedarc::Error> &result, ErrorCode code,
+                const std::string &description) {
+    if (result || result.error().code != code) {
+        std::cerr << "FAIL: " << description << " (got "
+                  << (result ? std::string{"success"} : result.error().message) << ")\n";
+        ++failures;
+    }
+}
+
+fs::path u8path(std::string_view utf8) { return fs::path{std::u8string{utf8.begin(), utf8.end()}}; }
+
+std::vector<char> read_all(const fs::path &path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+}
+
+void write_all(const fs::path &path, const std::vector<char> &bytes) {
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
+std::vector<char> text(std::string_view line, std::size_t times) {
+    std::vector<char> out;
+    for (std::size_t i = 0; i < times; ++i) {
+        const auto n = std::to_string(i);
+        out.insert(out.end(), line.begin(), line.end());
+        out.insert(out.end(), n.begin(), n.end());
+        out.push_back('\n');
+    }
+    return out;
+}
+
+std::vector<char> noise(std::size_t size, std::uint64_t seed) {
+    std::vector<char> out(size);
+    for (auto &c : out) {
+        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+        c = static_cast<char>(seed >> 56);
+    }
+    return out;
+}
+
+void recipe_tests() {
+    using namespace seedarc::experimental::solid;
+    for (const auto *t : {"solid/zstd-9/g1-r0/frame-whole", "solid/zstd-19/g8-r3/frame-256MiB/dedup",
+                          "solid/lzma2-0/g2-r2/frame-16MiB", "solid/lzma2-0e-sdk/g1-r0/frame-whole",
+                          "solid/lzma2-9e-dict1024MiB-sdk/g4-r1/frame-64MiB/dedup",
+                          "solid/lzma2-6-dict128MiB/g1-r0/frame-32MiB"}) {
+        const auto r = parse_recipe(t);
+        check(r && recipe_text(*r) == t, std::string{"recipe round trip: "} + t);
+        check(r && decode_seed(encode_seed(*r)) == r, std::string{"Seed round trip: "} + t);
+        check(r && parse_recipe(seed_text(encode_seed(*r))) == r, std::string{"0x form: "} + t);
+    }
+    const auto zstd9 = parse_recipe("solid/zstd-9/g1-r0/frame-whole");
+    check(zstd9 && encode_seed(*zstd9) == 0x2400, "Seed of zstd-9 whole is 9 << 10");
+    check(seed_text(0) == "0x0" && seed_text(0x2400) == "0x2400", "Seed text");
+    const auto sdk = parse_recipe("solid/lzma2-1-dict128MiB-sdk/g1-r0/frame-whole");
+    check(sdk && ((encode_seed(*sdk) >> 20) & 3) == 1, "-sdk sets encoder code 1");
+    for (const auto *bad :
+         {"solid/lzma2-9-SDK/g1-r0/frame-whole", "solid/lzma2-9-sdk-sdk/g1-r0/frame-whole",
+          "solid/lzma2-9sdk/g1-r0/frame-whole", "solid/lzma2-9-sdk-dict128MiB/g1-r0/frame-whole",
+          "solid/lzma2-9-sdke/g1-r0/frame-whole", "solid/lzma2-9/g1-r0/frame-whole-sdk",
+          "solid/lzma2-9/g1-r0/frame-whole/sdk", "solid/zstd-9-sdk/g1-r0/frame-whole",
+          "solid/lzma2-0-sdk/g1-r0/frame-whole", "solid/lzma2-sdk/g1-r0/frame-whole",
+          "solid/zstd-09/g1-r0/frame-whole", "solid/zstd-9/g1-r1/frame-whole",
+          "solid/zstd-9/g9-r0/frame-whole", "solid/zstd-20/g1-r0/frame-whole",
+          "solid/zstd-9e/g1-r0/frame-whole", "solid/zstd-9-dict128MiB/g1-r0/frame-whole",
+          "solid/zstd-9/g1-r0/frame-1GiB", "solid/zstd-9/g1-r0/frame-1024MiB",
+          "solid/zstd-9/g1-r0/frame-32MiB/dedup/dedup", "solid/zstd-9/g2-r4/frame-whole",
+          " solid/zstd-9/g1-r0/frame-whole", "", "0x", "0X2400", "0xA400", "0x123456789",
+          "0x400000"}) {
+        check(!parse_recipe(bad), std::string{"recipe refused: "} + bad);
+    }
+    check(!decode_seed(0x2400 | (1U << 22)), "Seed bit 22 refused");
+    check(!decode_seed(0x2400 | (2U << 20)), "encoder code 2 refused");
+}
+
+void tier_tests() {
+    const std::vector<std::pair<std::string_view, std::string_view>> want{
+        {"smallest", "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup"},
+        {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup"},
+        {"medium", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup"},
+        {"faster", "solid/zstd-17/g1-r0/frame-32MiB/dedup"},
+        {"fastest", "solid/zstd-3/g1-r0/frame-32MiB/dedup"}};
+    const auto table = tiers();
+    check(table.size() == want.size(), "five tiers");
+    for (std::size_t i = 0; i < std::min(table.size(), want.size()); ++i) {
+        check(table[i].name == want[i].first && table[i].recipe == want[i].second,
+              "tier " + std::string{want[i].first} + " recipe");
+        check(solid::parse_recipe(table[i].recipe).has_value(), "tier recipe parses");
+        const auto found = find_tier(want[i].first);
+        check(found && found->recipe == want[i].second, "find_tier finds " + std::string{want[i].first});
+    }
+    check(find_tier("smaller") && find_tier("smaller")->memory_budget_percent == 75,
+          "smaller uses a 75% budget");
+    check(find_tier(default_tier).has_value(), "the default tier exists");
+    for (const auto &[old_name, new_name] :
+         std::vector<std::pair<std::string, std::string>>{{"small", "smallest"}, {"middle", "smaller"}, {"fast", "medium"}}) {
+        const auto r = find_tier(old_name);
+        check(!r && r.error().code == ErrorCode::invalid_argument &&
+                  r.error().message.find("`" + new_name + "`") != std::string::npos,
+              "old tier name " + old_name + " points to " + new_name);
+    }
+    for (const auto *bad : {"Medium", "", "medium ", "faste"}) {
+        check_code(find_tier(bad), ErrorCode::invalid_argument, std::string{"unknown tier: "} + bad);
+    }
+}
+
+void grouping_tests() {
+    using solid::group_key;
+    check(group_key(0, "a/b/c", 1) == "a" && group_key(0, "top", 1).empty(), "rule dir1");
+    check(group_key(1, "a/b/c", 1) == "a/b" && group_key(1, "a/c", 1) == "a" &&
+              group_key(1, "top", 1).empty(),
+          "rule dir2");
+    check(group_key(2, "a/B.TXT", 1) == "txt" && group_key(2, "a/.hidden", 1).empty() &&
+              group_key(2, "x.tar.GZ", 1) == "gz" && group_key(2, "dir.d/name", 1).empty(),
+          "rule ext");
+    check(group_key(3, "x", 1024) == "s" && group_key(3, "x", 1025) == "m" &&
+              group_key(3, "x", 16384) == "m" && group_key(3, "x", 16385) == "l",
+          "rule size");
+    const auto g = solid::grouping_by_bytes({2, 3}, {{"a", 5}, {"b", 9}, {"c", 9}, {"d", 1}});
+    check(g.keys.size() == 2 && g.keys.at("b") == 0 && g.keys.at("c") == 1 && g.other == 2,
+          "the k - 1 largest keys, ties by key");
+    check(g.of(2, "x.d", 1) == 2 && g.of(2, "y.b", 1) == 0, "other keys go to the last group");
+    const auto one = solid::grouping_by_bytes({0, 1}, {{"a", 5}});
+    check(one.keys.empty() && one.groups() == 1, "k = 1 names no key");
+}
+
+void job_tests() {
+    using solid::choose_jobs;
+    check(choose_jobs(0, 10, 4, 8).jobs == 1 && choose_jobs(0, 10, 4, 8).limited_by == "memory_over_budget",
+          "no budget: one worker");
+    check(choose_jobs(25, 10, 4, 8).jobs == 2 && choose_jobs(25, 10, 4, 8).limited_by == "memory",
+          "memory bound");
+    check(choose_jobs(1000, 10, 4, 3).jobs == 3 && choose_jobs(1000, 10, 4, 3).limited_by == "frames",
+          "frame bound");
+    check(choose_jobs(1000, 10, 4, 8).jobs == 4 && choose_jobs(1000, 10, 4, 8).limited_by == "cores",
+          "core bound");
+    check(choose_jobs(1000, 10, 64, 64).jobs == 16 && choose_jobs(1000, 10, 64, 64).limited_by == "cap",
+          "cap of 16");
+}
+
+void header_tests() {
+    const auto h = solid::header();
+    const std::vector<unsigned char> want{'S', 'A', 'D', 'X', 'R', '0', '0', '4', 5, 0, 0, 0, 0, 0, 1, 0,
+                                          9,   0,   0,   0,   7,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0};
+    check(std::ranges::equal(h, want, [](std::byte a, unsigned char b) { return std::to_integer<unsigned char>(a) == b; }),
+          "header bytes");
+}
+
+// A small tree: duplicates, an empty file, non-ASCII names, incompressible data, three groups.
+void make_tree(const fs::path &root) {
+    const auto line = text("alpha beta gamma ", 400);
+    write_all(root / "a" / "x.txt", line);
+    write_all(root / "a" / "dup.txt", line);
+    write_all(root / u8path("b/空.bin"), {});
+    write_all(root / u8path("b/中文/深.txt"), text("中文 数据 ", 300));
+    write_all(root / "c.dat", noise(100 * 1024, 7));
+}
+
+#if defined(_WIN32) || defined(__linux__)
+void archive_tests(const fs::path &work) {
+    const auto tree = work / "tree";
+    make_tree(tree);
+    const std::string recipe = "solid/zstd-3/g3-r0/frame-16MiB/dedup";
+    PackOptions one{recipe, 1u, std::nullopt, 50};
+    const auto a1 = work / "j1.sarc";
+    const auto packed = pack_tree(tree, a1, one);
+    check(packed.has_value(), "pack with one worker" + (packed ? "" : ": " + packed.error().message));
+    if (!packed) {
+        return;
+    }
+    check(packed->files == 5 && packed->recipe == recipe && packed->jobs.workers == 1,
+          "pack summary");
+    check(packed->archive_bytes == fs::file_size(a1), "summary size is the file size");
+    PackOptions two = one;
+    two.jobs = 2u;
+    PackOptions automatic{recipe, std::nullopt, std::nullopt, 50};
+    check(pack_tree(tree, work / "j2.sarc", two).has_value() &&
+              pack_tree(tree, work / "ja.sarc", automatic).has_value(),
+          "pack with two and automatic workers");
+    check(read_all(a1) == read_all(work / "j2.sarc") && read_all(a1) == read_all(work / "ja.sarc"),
+          "worker count does not change the bytes");
+    const auto seed = solid::parse_recipe(recipe);
+    PackOptions by_seed{solid::seed_text(solid::encode_seed(*seed)), 1u, std::nullopt, 50};
+    check(pack_tree(tree, work / "seed.sarc", by_seed).has_value() &&
+              read_all(a1) == read_all(work / "seed.sarc"),
+          "the 0x Seed form writes the same bytes");
+
+    const auto described = describe_archive(a1);
+    check(described && described->files == 5 && described->recipe == recipe &&
+              described->alias_files == 1 && described->alias_bytes == fs::file_size(tree / "a" / "x.txt") &&
+              described->archive_bytes == fs::file_size(a1),
+          "describe");
+    const auto verified = verify_archive(a1);
+    std::uint64_t total = 0;
+    for (const auto &e : fs::recursive_directory_iterator(tree)) {
+        total += e.is_regular_file() ? e.file_size() : 0;
+    }
+    check(verified && verified->files == 5 && verified->bytes == total, "verify");
+
+    // Refusals publish nothing and touch nothing.
+    const auto before = read_all(a1);
+    check_code(pack_tree(tree, a1, one), ErrorCode::output_conflict, "existing output refused");
+    check(read_all(a1) == before, "existing output untouched");
+    PackOptions bad = one;
+    bad.recipe = "solid/zstd-9/g1-r1/frame-whole";
+    check_code(pack_tree(tree, work / "bad.sarc", bad), ErrorCode::invalid_argument, "bad recipe refused");
+    check(!fs::exists(work / "bad.sarc"), "bad recipe leaves no output");
+    PackOptions zero = one;
+    zero.jobs = 0u;
+    check_code(pack_tree(tree, work / "zero.sarc", zero), ErrorCode::invalid_argument, "zero jobs refused");
+    fs::create_directories(work / "empty-tree" / "sub");
+    check_code(pack_tree(work / "empty-tree", work / "empty.sarc", one), ErrorCode::invalid_argument,
+               "a tree without files is refused");
+    check_code(pack_tree(tree / "c.dat", work / "file.sarc", one), ErrorCode::invalid_argument,
+               "a single file as input is refused");
+    std::stop_source stop;
+    stop.request_stop();
+    check_code(pack_tree(tree, work / "stopped.sarc", one, stop.get_token()), ErrorCode::cancelled,
+               "cancelled before it starts");
+    for (const auto *name : {"empty.sarc", "file.sarc", "stopped.sarc", "zero.sarc"}) {
+        check(!fs::exists(work / name), std::string{"no output: "} + name);
+    }
+
+    // Frame limit: a file of exactly the limit fits, one byte more is refused.
+    const auto limit_tree = work / "limit";
+    write_all(limit_tree / "exact", std::vector<char>(16u << 20, 'z'));
+    PackOptions fast{"solid/zstd-1/g1-r0/frame-16MiB", 1u, std::nullopt, 50};
+    check(pack_tree(limit_tree, work / "exact.sarc", fast).has_value() &&
+              verify_archive(work / "exact.sarc").has_value(),
+          "a file of exactly the frame limit");
+    write_all(limit_tree / "over", std::vector<char>((16u << 20) + 1, 'z'));
+    check_code(pack_tree(limit_tree, work / "over.sarc", fast), ErrorCode::resource_limit,
+               "a file above the frame limit is refused");
+    check(!fs::exists(work / "over.sarc"), "the refused pack leaves no output");
+
+    // An archive written inside its own input does not list itself.
+    const auto inner = tree / "inner.sarc";
+    const auto self = pack_tree(tree, inner, one);
+    check(self && self->files == 5, "the output inside the input is left out");
+    fs::remove(inner);
+
+    // Damage: frame bytes (index still fine), trailer bytes, truncation, revision, flags.
+    const auto damaged = [&](const std::string &name, auto &&change) {
+        auto bytes = before;
+        change(bytes);
+        const auto path = work / name;
+        write_all(path, bytes);
+        return path;
+    };
+    const auto frame_hit = damaged("frame.sarc", [&](std::vector<char> &b) {
+        // The first frame starts right after the GEN record: header 32 | tag 8 | length 4.
+        std::uint32_t body = 0;
+        for (int i = 0; i < 4; ++i) {
+            body |= std::uint32_t{static_cast<unsigned char>(b[40 + i])} << (8 * i);
+        }
+        b[32 + 16 + body + 4] ^= 0x40;
+    });
+    check(describe_archive(frame_hit).has_value(), "frame damage leaves the index readable");
+    check_code(verify_archive(frame_hit), ErrorCode::integrity_error, "frame damage found by verify");
+    const auto trailer_hit = damaged("trailer.sarc", [](std::vector<char> &b) { b[b.size() - 30] ^= 1; });
+    check_code(describe_archive(trailer_hit), ErrorCode::integrity_error, "trailer damage refused");
+    const auto cut = damaged("cut.sarc", [](std::vector<char> &b) { b.pop_back(); });
+    check_code(describe_archive(cut), ErrorCode::malformed_archive, "truncation refused");
+    const auto revision = damaged("rev.sarc", [](std::vector<char> &b) { b[8] = 4; });
+    check_code(verify_archive(revision), ErrorCode::unsupported_feature, "another revision refused");
+    const auto raw_trailer = damaged("raw.sarc", [](std::vector<char> &b) { b[20] = 3; });
+    check_code(verify_archive(raw_trailer), ErrorCode::unsupported_feature, "raw trailer form refused");
+    const auto not_ours = damaged("magic.sarc", [](std::vector<char> &b) { b[0] = 'X'; });
+    check_code(verify_archive(not_ours), ErrorCode::malformed_archive, "other magic refused");
+    check_code(verify_archive(work / "missing.sarc"), ErrorCode::io_error, "missing archive");
+}
+#endif
+} // namespace
+
+int main(int argc, char **argv) {
+    try {
+        recipe_tests();
+        tier_tests();
+        grouping_tests();
+        job_tests();
+        header_tests();
+#if defined(_WIN32) || defined(__linux__)
+        if (argc != 2) {
+            std::cerr << "usage: seedarc_solid_tests WORK_DIR\n";
+            return 2;
+        }
+        const auto work = fs::absolute(fs::path{argv[1]}) / ("solid-" + test_fixture::unique_suffix());
+        fs::create_directories(work);
+        archive_tests(work);
+        if (test_fixture::reparse_free(work)) {
+            if (const auto ec = test_fixture::remove_tree(work)) {
+                std::cerr << "FAIL: cleanup: " << ec.message() << '\n';
+                ++failures;
+            }
+        }
+#else
+        (void)argc, (void)argv;
+#endif
+    } catch (const std::exception &e) {
+        std::cerr << "FAIL: exception: " << e.what() << '\n';
+        return 1;
+    }
+    if (failures != 0) {
+        std::cerr << failures << " failure(s)\n";
+        return 1;
+    }
+    std::cout << "solid archive tests passed\n";
+    return 0;
+}

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// ADR-0013 amendment 1: the five preference tiers. The one table that maps a tier name to its
+// recipe and run default (moved from research/tools/preference_tiers.hpp, port plan P2, with the
+// new names).
+#include "seedarc/solid_archive.hpp"
+
+#include <array>
+#include <string>
+
+namespace seedarc::experimental {
+namespace {
+// DEV-057 / 062 / 068 / 069, India 4 vCPU, the dev "all" tree (544.7 MB): smallest 64.1 MB in
+// 262.5 s; smaller 65.2 MB in 135.8 s with two workers, which needs the 75% budget there; medium
+// 73.5 MB in 75.5 s; faster 84.5 MB in 43.2 s; fastest 106.5 MB in 5.1 s.
+constexpr std::array<Tier, 5> table{{
+    {"smallest", "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup", 50},
+    {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup", 75},
+    {"medium", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup", 50},
+    {"faster", "solid/zstd-17/g1-r0/frame-32MiB/dedup", 50},
+    {"fastest", "solid/zstd-3/g1-r0/frame-32MiB/dedup", 50},
+}};
+
+struct Renamed {
+    std::string_view old_name;
+    std::string_view new_name;
+};
+// The research tool's names before amendment 1. None of them is a current name.
+constexpr std::array<Renamed, 3> renamed{{
+    {"small", "smallest"},
+    {"middle", "smaller"},
+    {"fast", "medium"},
+}};
+} // namespace
+
+std::span<const Tier> tiers() noexcept { return table; }
+
+std::expected<Tier, Error> find_tier(std::string_view name) {
+    for (const auto &tier : table) {
+        if (tier.name == name) {
+            return tier;
+        }
+    }
+    for (const auto &r : renamed) {
+        if (r.old_name == name) {
+            return std::unexpected(Error{ErrorCode::invalid_argument,
+                                         "tier `" + std::string{r.old_name} +
+                                             "` was renamed to `" + std::string{r.new_name} +
+                                             "`"});
+        }
+    }
+    return std::unexpected(
+        Error{ErrorCode::invalid_argument,
+              "unknown tier (smallest, smaller, medium, faster or fastest)"});
+}
+} // namespace seedarc::experimental

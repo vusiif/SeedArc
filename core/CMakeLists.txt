@@ -3,7 +3,10 @@ configure_file(version_config.hpp.in generated/seedarc/version_config.hpp @ONLY)
 add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp archive.cpp
     filesystem/archive_path.cpp filesystem/unicode_profile.cpp
     filesystem/safe_output.cpp filesystem/input_tree.cpp codec/codec.cpp codec/solid.cpp
-    codec/lzma_sdk.cpp)
+    codec/lzma_sdk.cpp
+    # Solid recipe archives (docs/core-port-plan.md P2).
+    solid/recipe.cpp solid/tiers.cpp solid/container.cpp solid/layout.cpp solid/encode.cpp
+    solid/decode.cpp solid/solid_archive.cpp)
 # Linux safe output / input enumeration (ADR-0004); the files are empty on other platforms.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(libseedarc PRIVATE filesystem/safe_output_posix.cpp
@@ -15,7 +18,8 @@ target_include_directories(libseedarc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gener
     "${CMAKE_CURRENT_SOURCE_DIR}")
 seedarc_target_defaults(libseedarc)
 if(WIN32)
-    target_link_libraries(libseedarc PRIVATE ntdll bcrypt advapi32)
+    # psapi: the process working set for the automatic worker count (solid/encode.cpp).
+    target_link_libraries(libseedarc PRIVATE ntdll bcrypt advapi32 psapi)
 endif()
 
 # Third-party codecs come from the vcpkg manifest (vcpkg.json, pinned baseline); only the
@@ -45,7 +49,7 @@ if(NOT MSVC)
     target_compile_options(seedarc_lzma_sdk_c PRIVATE -fno-strict-aliasing)
 endif()
 target_link_libraries(seedarc_lzma_sdk_c PUBLIC Threads::Threads)
-target_link_libraries(libseedarc PRIVATE seedarc_lzma_sdk_c)
+target_link_libraries(libseedarc PRIVATE seedarc_lzma_sdk_c Threads::Threads)
 
 # Research-only codec adapters (dictionaries, referenced frames, encoder variants).
 if((BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS) OR SEEDARC_BUILD_RESEARCH_TOOLS)

@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// Solid frame encoding (research encode_solid steps 2-3, port plan P2): frames are independent,
+// so several workers may encode them; each result is handed over in frame order, so the bytes
+// never depend on the worker count. Every frame is decoded again right after it is encoded and
+// compared with its input (verification while writing, port plan 9.3). Internal to libseedarc.
+
+#include "seedarc/error.hpp"
+#include "seedarc/solid_archive.hpp"
+#include "solid/layout.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <vector>
+
+namespace seedarc::experimental::solid {
+inline constexpr unsigned max_encode_jobs = 16;
+
+struct EncodeOptions {
+    std::optional<unsigned> jobs; // unset: automatic (ADR-0009)
+    std::optional<std::uint64_t> memory_budget;
+    std::uint32_t memory_budget_percent = 50;
+};
+
+// Called once per frame, in frame order, with the encoded bytes.
+using DeliverFrame = std::function<std::expected<void, Error>(std::size_t frame,
+                                                              std::span<const std::byte> encoded)>;
+
+[[nodiscard]] std::expected<JobsReport, Error>
+encode_frames(const RecipeFields &recipe, const std::vector<FramePlan> &plan,
+              const std::vector<Entry> &entries, const FileSource &files,
+              const EncodeOptions &options, const DeliverFrame &deliver, std::stop_token stop);
+
+// ADR-0009: the worker count for the automatic choice.
+struct JobChoice {
+    std::size_t jobs = 1;
+    std::string_view limited_by;
+};
+[[nodiscard]] JobChoice choose_jobs(std::uint64_t available, std::uint64_t per_worker,
+                                    std::uint64_t cores, std::uint64_t frames) noexcept;
+} // namespace seedarc::experimental::solid

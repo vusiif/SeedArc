@@ -50,6 +50,15 @@ seedarc_target_defaults(seedarc_codec_tests)
 add_test(NAME codec.boundary COMMAND seedarc_codec_tests)
 set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
 
+# Solid recipe archives (port plan P2): recipes, tiers, grouping, and pack / describe / verify
+# with refusals and damage on real directories (Windows and Linux; elsewhere the in-memory part).
+add_executable(seedarc_solid_tests solid_tests.cpp)
+target_link_libraries(seedarc_solid_tests PRIVATE SeedArc::core)
+target_include_directories(seedarc_solid_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_solid_tests)
+add_test(NAME solid.archive COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-work-$<CONFIG>")
+set_tests_properties(solid.archive PROPERTIES TIMEOUT 120)
+
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # File system tests: Windows (NT safe output) and Linux (ADR-0004) run the same test names.
     # The primitives are platform specific; Linux has its own counterpart of the Windows test.

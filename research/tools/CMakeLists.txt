@@ -85,6 +85,24 @@ if(BUILD_TESTING)
     set_tests_properties(research.preference_tier PROPERTIES TIMEOUT 600)
 endif()
 
+# Port plan P2: a thin driver over libseedarc's solid archive API, and the byte comparison of its
+# pack_tree with recipe-pack (research.core_identity).
+add_executable(seedarc_solid_core_probe solid_core_probe.cpp)
+target_link_libraries(seedarc_solid_core_probe PRIVATE SeedArc::core)
+if(WIN32)
+    target_link_libraries(seedarc_solid_core_probe PRIVATE shell32)
+endif()
+seedarc_target_defaults(seedarc_solid_core_probe)
+if(BUILD_TESTING)
+    add_test(NAME research.core_identity COMMAND "${CMAKE_COMMAND}"
+        "-DTOOL=$<TARGET_FILE:seedarc_append4_study>" "-DCORE=$<TARGET_FILE:seedarc_solid_core_probe>"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/core-identity-check-$<CONFIG>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_core_identity.cmake")
+    # Release: about ten minutes on us2 (21 MiB LZMA2 9e frames, each case packed twice); ASan +
+    # UBSan there took 2335 s for all but the last four tiers, so the hard limit leaves room.
+    set_tests_properties(research.core_identity PROPERTIES TIMEOUT 5400)
+endif()
+
 # DEV-032: fuzz target for the research container reader. Ordinary builds replay the committed
 # corpus as a test; SEEDARC_BUILD_FUZZERS with Clang on Linux builds the libFuzzer executable.
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
