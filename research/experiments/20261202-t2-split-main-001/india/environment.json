@@ -1,0 +1,17 @@
+{
+  "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+  "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+  "cpu_count": 4,
+  "affinity": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "cpu_model": "AMD EPYC 7K62 48-Core Processor",
+  "mem_total": "MemTotal:        6067388 kB",
+  "tool_sha256": "b7a4be3072e73358472cf6b88220ca718b0ec3676d1d4c6df6b0b58c1cee6078",
+  "zstd_sha256": "f2e53041bebe27ed064a61631271a543e69ff8a6b8a6bded032dbac261438ee8",
+  "zstd_source": "v1.5.7-bb6cae2b2e.clean",
+  "source_zip_sha256": "bc46d8ea8b70fa5252e320e1798cefa73de88a162147c7cc5a6d17fc9eb5366b"
+}

@@ -1,0 +1,1493 @@
+{
+ "check": {
+  "frames": 32,
+  "mismatches": []
+ },
+ "codec": "lzma2-9e-sdk",
+ "failed_ranges": [],
+ "full_bytes": {
+  "128MiB": 70422265,
+  "32MiB": 73514934,
+  "64MiB": 75011565
+ },
+ "pairs": [
+  {
+   "delta": 1496805,
+   "identity_holds": true,
+   "p_by_g": [
+    {
+     "end": 16022,
+     "first": 16013,
+     "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libstd-99a5467416e27682.rlib",
+     "g": 2425941,
+     "index": 10,
+     "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/std-99a5467416e27682.dll.lib",
+     "pieces": [
+      {
+       "end": 16016,
+       "first": 16013,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libstd-99a5467416e27682.rlib",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-ec69d1e48748cc25.rlib",
+       "raw": 14564248,
+       "stored": 3738726,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16022,
+       "first": 16016,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-87e40fd01576b719.rlib",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/std-99a5467416e27682.dll.lib",
+       "raw": 17282698,
+       "stored": 4361168,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 31846946,
+     "stored": 5673953,
+     "toolchains": [
+      "1.85.0-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16207,
+     "first": 16191,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libstd-3854312d46c17a37.rlib",
+     "g": 246580,
+     "index": 16,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/libexec/rust-analyzer-proc-macro-srv.exe",
+     "pieces": [
+      {
+       "end": 16197,
+       "first": 16191,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libstd-3854312d46c17a37.rlib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-5fef3bc966bcbd22.rmeta",
+       "raw": 15414586,
+       "stored": 3683959,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16207,
+       "first": 16197,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-decd298ecf5515ea.rlib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/libexec/rust-analyzer-proc-macro-srv.exe",
+       "raw": 15660016,
+       "stored": 3065335,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 31074602,
+     "stored": 6502714,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16128,
+     "first": 16107,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libgimli-3c811bb1fe206759.rmeta",
+     "g": 29192,
+     "index": 12,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/librustc-stable_rt.lsan.dylib",
+     "pieces": [
+      {
+       "end": 16117,
+       "first": 16107,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libgimli-3c811bb1fe206759.rmeta",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rlib",
+       "raw": 12625080,
+       "stored": 3188742,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16128,
+       "first": 16117,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rmeta",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/librustc-stable_rt.lsan.dylib",
+       "raw": 20428459,
+       "stored": 4171431,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 33053539,
+     "stored": 7330981,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 7751,
+     "first": 6013,
+     "first_path": "cargo/flate2-1.1.11/src/mem.rs",
+     "g": 18014,
+     "index": 4,
+     "last_path": "cargo/icu_segmenter-2.4.0/tests/testdata/LineBreakLstm.txt",
+     "pieces": [
+      {
+       "end": 6076,
+       "first": 6013,
+       "first_path": "cargo/flate2-1.1.11/src/mem.rs",
+       "last_path": "cargo/flate2-1.1.9/src/gz/read.rs",
+       "raw": 250794,
+       "stored": 38824,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 7751,
+       "first": 6076,
+       "first_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+       "last_path": "cargo/icu_segmenter-2.4.0/tests/testdata/LineBreakLstm.txt",
+       "raw": 30028219,
+       "stored": 2942570,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 30279013,
+     "stored": 2963380,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 11510,
+     "first": 8913,
+     "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSOpenGL.rs",
+     "g": 12963,
+     "index": 6,
+     "last_path": "cargo/sysinfo-0.31.4/src/common/network.rs",
+     "pieces": [
+      {
+       "end": 8997,
+       "first": 8913,
+       "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSOpenGL.rs",
+       "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSSwitch.rs",
+       "raw": 1054355,
+       "stored": 85197,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 11510,
+       "first": 8997,
+       "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSTabView.rs",
+       "last_path": "cargo/sysinfo-0.31.4/src/common/network.rs",
+       "raw": 27842703,
+       "stored": 2192859,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 28897058,
+     "stored": 2265093,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 16000,
+     "first": 14854,
+     "first_path": "cargo/zruntime-0.2.4/src/reactor.rs",
+     "g": 6352,
+     "index": 8,
+     "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/wasm-component-ld.exe",
+     "pieces": [
+      {
+       "end": 14884,
+       "first": 14854,
+       "first_path": "cargo/zruntime-0.2.4/src/reactor.rs",
+       "last_path": "cargo/zruntime-0.2.4/src/unblock/io.rs",
+       "raw": 1199794,
+       "stored": 189712,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 16000,
+       "first": 14884,
+       "first_path": "cargo/zruntime-0.2.4/src/unblock/mod.rs",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/wasm-component-ld.exe",
+       "raw": 27983780,
+       "stored": 4374517,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc",
+        "other"
+       ]
+      }
+     ],
+     "raw": 29183574,
+     "stored": 4557877,
+     "toolchains": [
+      "1.85.0-x86_64-pc-windows-msvc",
+      "other"
+     ]
+    },
+    {
+     "end": 16161,
+     "first": 16152,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/ld.lld.pdb",
+     "g": 2564,
+     "index": 14,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/wasm-component-ld.exe",
+     "pieces": [
+      {
+       "end": 16156,
+       "first": 16152,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/ld.lld.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.exe",
+       "raw": 4648960,
+       "stored": 566661,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16161,
+       "first": 16156,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/wasm-component-ld.exe",
+       "raw": 10014208,
+       "stored": 2883460,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 14663168,
+     "stored": 3447557,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 1293,
+     "first": 0,
+     "first_path": "cargo/aead-0.5.2/.cargo-ok",
+     "g": 0,
+     "index": 0,
+     "last_path": "cargo/aws-lc-sys-0.47.0/aws-lc/ssl/ssl_client_hello_test.cc",
+     "pieces": [
+      {
+       "end": 1293,
+       "first": 0,
+       "first_path": "cargo/aead-0.5.2/.cargo-ok",
+       "last_path": "cargo/aws-lc-sys-0.47.0/aws-lc/ssl/ssl_client_hello_test.cc",
+       "raw": 33497094,
+       "stored": 3320923,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 33497094,
+     "stored": 3320923,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 2250,
+     "first": 1293,
+     "first_path": "cargo/aws-lc-sys-0.47.0/aws-lc/ssl/ssl_common_test.cc",
+     "g": 0,
+     "index": 1,
+     "last_path": "cargo/axum-0.7.9/src/middleware/from_extractor.rs",
+     "pieces": [
+      {
+       "end": 2250,
+       "first": 1293,
+       "first_path": "cargo/aws-lc-sys-0.47.0/aws-lc/ssl/ssl_common_test.cc",
+       "last_path": "cargo/axum-0.7.9/src/middleware/from_extractor.rs",
+       "raw": 32606506,
+       "stored": 1175784,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 32606506,
+     "stored": 1175784,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 3524,
+     "first": 2250,
+     "first_path": "cargo/axum-0.7.9/src/middleware/from_fn.rs",
+     "g": 0,
+     "index": 2,
+     "last_path": "cargo/brotli-8.0.4/src/enc/static_dict.rs",
+     "pieces": [
+      {
+       "end": 3524,
+       "first": 2250,
+       "first_path": "cargo/axum-0.7.9/src/middleware/from_fn.rs",
+       "last_path": "cargo/brotli-8.0.4/src/enc/static_dict.rs",
+       "raw": 27281189,
+       "stored": 3177378,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 27281189,
+     "stored": 3177378,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 6013,
+     "first": 3524,
+     "first_path": "cargo/brotli-8.0.4/src/enc/static_dict_lut.rs",
+     "g": 0,
+     "index": 3,
+     "last_path": "cargo/flate2-1.1.11/src/lib.rs",
+     "pieces": [
+      {
+       "end": 6013,
+       "first": 3524,
+       "first_path": "cargo/brotli-8.0.4/src/enc/static_dict_lut.rs",
+       "last_path": "cargo/flate2-1.1.11/src/lib.rs",
+       "raw": 25195212,
+       "stored": 1896268,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 25195212,
+     "stored": 1896268,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 8913,
+     "first": 7751,
+     "first_path": "cargo/icu_segmenter-2.4.0/tests/testdata/LineBreakRandomTest_15.1.txt",
+     "g": 0,
+     "index": 5,
+     "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSObjectController.rs",
+     "pieces": [
+      {
+       "end": 8913,
+       "first": 7751,
+       "first_path": "cargo/icu_segmenter-2.4.0/tests/testdata/LineBreakRandomTest_15.1.txt",
+       "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSObjectController.rs",
+       "raw": 25907376,
+       "stored": 3355495,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 25907376,
+     "stored": 3355495,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 14854,
+     "first": 11510,
+     "first_path": "cargo/sysinfo-0.31.4/src/common/system.rs",
+     "g": 0,
+     "index": 7,
+     "last_path": "cargo/zruntime-0.2.4/src/process/stdio.rs",
+     "pieces": [
+      {
+       "end": 14854,
+       "first": 11510,
+       "first_path": "cargo/sysinfo-0.31.4/src/common/system.rs",
+       "last_path": "cargo/zruntime-0.2.4/src/process/stdio.rs",
+       "raw": 28241662,
+       "stored": 2369718,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 28241662,
+     "stored": 2369718,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 16013,
+     "first": 16000,
+     "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/liballoc-4f54ad4ac4b0f4c5.rlib",
+     "g": 0,
+     "index": 9,
+     "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/librustc_std_workspace_std-1b7d91d365eb4502.rlib",
+     "pieces": [
+      {
+       "end": 16013,
+       "first": 16000,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/liballoc-4f54ad4ac4b0f4c5.rlib",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/librustc_std_workspace_std-1b7d91d365eb4502.rlib",
+       "raw": 20675606,
+       "stored": 4443724,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 20675606,
+     "stored": 4443724,
+     "toolchains": [
+      "1.85.0-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16107,
+     "first": 16022,
+     "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/std-99a5467416e27682.pdb",
+     "g": 0,
+     "index": 11,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libgimli-3c811bb1fe206759.rlib",
+     "pieces": [
+      {
+       "end": 16107,
+       "first": 16022,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/std-99a5467416e27682.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libgimli-3c811bb1fe206759.rlib",
+       "raw": 30236506,
+       "stored": 6242842,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc",
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 30236506,
+     "stored": 6242842,
+     "toolchains": [
+      "1.85.0-x86_64-pc-windows-msvc",
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16152,
+     "first": 16128,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/librustc-stable_rt.rtsan.dylib",
+     "g": 0,
+     "index": 13,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/ld.lld.exe",
+     "pieces": [
+      {
+       "end": 16152,
+       "first": 16128,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/librustc-stable_rt.rtsan.dylib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/ld.lld.exe",
+       "raw": 32902221,
+       "stored": 7373138,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 32902221,
+     "stored": 7373138,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16191,
+     "first": 16161,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/wasm-component-ld.pdb",
+     "g": 0,
+     "index": 15,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/librustc_std_workspace_std-8e7244f1eb1ad41f.rmeta",
+     "pieces": [
+      {
+       "end": 16191,
+       "first": 16161,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/wasm-component-ld.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/librustc_std_workspace_std-8e7244f1eb1ad41f.rmeta",
+       "raw": 31268741,
+       "stored": 6726306,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 31268741,
+     "stored": 6726306,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16258,
+     "first": 16207,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/libexec/rust-analyzer-proc-macro-srv.pdb",
+     "g": 0,
+     "index": 17,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/share/zsh/site-functions/_cargo",
+     "pieces": [
+      {
+       "end": 16258,
+       "first": 16207,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/libexec/rust-analyzer-proc-macro-srv.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/share/zsh/site-functions/_cargo",
+       "raw": 4629770,
+       "stored": 458852,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 4629770,
+     "stored": 458852,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    }
+   ],
+   "pair": [
+    "32MiB",
+    "64MiB"
+   ],
+   "q_by_g": [
+    {
+     "end": 2250,
+     "first": 0,
+     "first_path": "cargo/aead-0.5.2/.cargo-ok",
+     "g": 63286,
+     "index": 0,
+     "last_path": "cargo/axum-0.7.9/src/middleware/from_extractor.rs",
+     "pieces": [
+      {
+       "end": 1293,
+       "first": 0,
+       "first_path": "cargo/aead-0.5.2/.cargo-ok",
+       "last_path": "cargo/aws-lc-sys-0.47.0/aws-lc/ssl/ssl_client_hello_test.cc",
+       "raw": 33497094,
+       "stored": 3320923,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 2250,
+       "first": 1293,
+       "first_path": "cargo/aws-lc-sys-0.47.0/aws-lc/ssl/ssl_common_test.cc",
+       "last_path": "cargo/axum-0.7.9/src/middleware/from_extractor.rs",
+       "raw": 32606506,
+       "stored": 1175784,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 66103600,
+     "stored": 4433421,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 6076,
+     "first": 2250,
+     "first_path": "cargo/axum-0.7.9/src/middleware/from_fn.rs",
+     "g": 75584,
+     "index": 1,
+     "last_path": "cargo/flate2-1.1.9/src/gz/read.rs",
+     "pieces": [
+      {
+       "end": 3524,
+       "first": 2250,
+       "first_path": "cargo/axum-0.7.9/src/middleware/from_fn.rs",
+       "last_path": "cargo/brotli-8.0.4/src/enc/static_dict.rs",
+       "raw": 27281189,
+       "stored": 3177378,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 6013,
+       "first": 3524,
+       "first_path": "cargo/brotli-8.0.4/src/enc/static_dict_lut.rs",
+       "last_path": "cargo/flate2-1.1.11/src/lib.rs",
+       "raw": 25195212,
+       "stored": 1896268,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 6076,
+       "first": 6013,
+       "first_path": "cargo/flate2-1.1.11/src/mem.rs",
+       "last_path": "cargo/flate2-1.1.9/src/gz/read.rs",
+       "raw": 250794,
+       "stored": 38824,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 52727195,
+     "stored": 5036886,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 8997,
+     "first": 6076,
+     "first_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+     "g": 80170,
+     "index": 2,
+     "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSSwitch.rs",
+     "pieces": [
+      {
+       "end": 7751,
+       "first": 6076,
+       "first_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+       "last_path": "cargo/icu_segmenter-2.4.0/tests/testdata/LineBreakLstm.txt",
+       "raw": 30028219,
+       "stored": 2942570,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 8913,
+       "first": 7751,
+       "first_path": "cargo/icu_segmenter-2.4.0/tests/testdata/LineBreakRandomTest_15.1.txt",
+       "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSObjectController.rs",
+       "raw": 25907376,
+       "stored": 3355495,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 8997,
+       "first": 8913,
+       "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSOpenGL.rs",
+       "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSSwitch.rs",
+       "raw": 1054355,
+       "stored": 85197,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 56989950,
+     "stored": 6303092,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 14884,
+     "first": 8997,
+     "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSTabView.rs",
+     "g": 95210,
+     "index": 3,
+     "last_path": "cargo/zruntime-0.2.4/src/unblock/io.rs",
+     "pieces": [
+      {
+       "end": 11510,
+       "first": 8997,
+       "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSTabView.rs",
+       "last_path": "cargo/sysinfo-0.31.4/src/common/network.rs",
+       "raw": 27842703,
+       "stored": 2192859,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 14854,
+       "first": 11510,
+       "first_path": "cargo/sysinfo-0.31.4/src/common/system.rs",
+       "last_path": "cargo/zruntime-0.2.4/src/process/stdio.rs",
+       "raw": 28241662,
+       "stored": 2369718,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 14884,
+       "first": 14854,
+       "first_path": "cargo/zruntime-0.2.4/src/reactor.rs",
+       "last_path": "cargo/zruntime-0.2.4/src/unblock/io.rs",
+       "raw": 1199794,
+       "stored": 189712,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 57284159,
+     "stored": 4657079,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 16016,
+     "first": 14884,
+     "first_path": "cargo/zruntime-0.2.4/src/unblock/mod.rs",
+     "g": 142184,
+     "index": 4,
+     "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-ec69d1e48748cc25.rlib",
+     "pieces": [
+      {
+       "end": 16000,
+       "first": 14884,
+       "first_path": "cargo/zruntime-0.2.4/src/unblock/mod.rs",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/wasm-component-ld.exe",
+       "raw": 27983780,
+       "stored": 4374517,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc",
+        "other"
+       ]
+      },
+      {
+       "end": 16013,
+       "first": 16000,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/liballoc-4f54ad4ac4b0f4c5.rlib",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/librustc_std_workspace_std-1b7d91d365eb4502.rlib",
+       "raw": 20675606,
+       "stored": 4443724,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16016,
+       "first": 16013,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libstd-99a5467416e27682.rlib",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-ec69d1e48748cc25.rlib",
+       "raw": 14564248,
+       "stored": 3738726,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 63223634,
+     "stored": 12414783,
+     "toolchains": [
+      "1.85.0-x86_64-pc-windows-msvc",
+      "other"
+     ]
+    },
+    {
+     "end": 16258,
+     "first": 16197,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-decd298ecf5515ea.rlib",
+     "g": 165954,
+     "index": 8,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/share/zsh/site-functions/_cargo",
+     "pieces": [
+      {
+       "end": 16207,
+       "first": 16197,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-decd298ecf5515ea.rlib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/libexec/rust-analyzer-proc-macro-srv.exe",
+       "raw": 15660016,
+       "stored": 3065335,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16258,
+       "first": 16207,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/libexec/rust-analyzer-proc-macro-srv.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/share/zsh/site-functions/_cargo",
+       "raw": 4629770,
+       "stored": 458852,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 20289786,
+     "stored": 3358233,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16117,
+     "first": 16016,
+     "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-87e40fd01576b719.rlib",
+     "g": 173817,
+     "index": 5,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rlib",
+     "pieces": [
+      {
+       "end": 16022,
+       "first": 16016,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-87e40fd01576b719.rlib",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/std-99a5467416e27682.dll.lib",
+       "raw": 17282698,
+       "stored": 4361168,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16107,
+       "first": 16022,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/std-99a5467416e27682.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libgimli-3c811bb1fe206759.rlib",
+       "raw": 30236506,
+       "stored": 6242842,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc",
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16117,
+       "first": 16107,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libgimli-3c811bb1fe206759.rmeta",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rlib",
+       "raw": 12625080,
+       "stored": 3188742,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 60144284,
+     "stored": 13618935,
+     "toolchains": [
+      "1.85.0-x86_64-pc-windows-msvc",
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16156,
+     "first": 16117,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rmeta",
+     "g": 205420,
+     "index": 6,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.exe",
+     "pieces": [
+      {
+       "end": 16128,
+       "first": 16117,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rmeta",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/librustc-stable_rt.lsan.dylib",
+       "raw": 20428459,
+       "stored": 4171431,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16152,
+       "first": 16128,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/librustc-stable_rt.rtsan.dylib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/ld.lld.exe",
+       "raw": 32902221,
+       "stored": 7373138,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16156,
+       "first": 16152,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/ld.lld.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.exe",
+       "raw": 4648960,
+       "stored": 566661,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 57979640,
+     "stored": 11905810,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16197,
+     "first": 16156,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.pdb",
+     "g": 243176,
+     "index": 7,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-5fef3bc966bcbd22.rmeta",
+     "pieces": [
+      {
+       "end": 16161,
+       "first": 16156,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/wasm-component-ld.exe",
+       "raw": 10014208,
+       "stored": 2883460,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16191,
+       "first": 16161,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/wasm-component-ld.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/librustc_std_workspace_std-8e7244f1eb1ad41f.rmeta",
+       "raw": 31268741,
+       "stored": 6726306,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16197,
+       "first": 16191,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libstd-3854312d46c17a37.rlib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-5fef3bc966bcbd22.rmeta",
+       "raw": 15414586,
+       "stored": 3683959,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 56697535,
+     "stored": 13050549,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    }
+   ],
+   "sum_g_p": 2741606,
+   "sum_g_q": 1244801,
+   "sum_p": 73281983,
+   "sum_q": 74778788,
+   "verdict": {
+    "a_frames": [],
+    "a_holds": false,
+    "a_loss": 0,
+    "b_holds": true,
+    "b_share": 1.805,
+    "b_top": [
+     10,
+     16,
+     12
+    ],
+    "b_top_sum": 2701713,
+    "toolchain": "rejected: every piece is in one toolchain",
+    "toolchain_pieces": [
+     [
+      "1.85.0-x86_64-pc-windows-msvc"
+     ],
+     [
+      "1.85.0-x86_64-pc-windows-msvc"
+     ]
+    ]
+   }
+  },
+  {
+   "delta": -4589018,
+   "identity_holds": true,
+   "p_by_g": [
+    {
+     "end": 8997,
+     "first": 6076,
+     "first_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+     "g": 8929,
+     "index": 2,
+     "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSSwitch.rs",
+     "pieces": [
+      {
+       "end": 6077,
+       "first": 6076,
+       "first_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+       "last_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+       "raw": 22350,
+       "stored": 3987,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 8997,
+       "first": 6077,
+       "first_path": "cargo/flate2-1.1.9/src/lib.rs",
+       "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSSwitch.rs",
+       "raw": 56967600,
+       "stored": 6308034,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 56989950,
+     "stored": 6303092,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 2250,
+     "first": 0,
+     "first_path": "cargo/aead-0.5.2/.cargo-ok",
+     "g": 0,
+     "index": 0,
+     "last_path": "cargo/axum-0.7.9/src/middleware/from_extractor.rs",
+     "pieces": [
+      {
+       "end": 2250,
+       "first": 0,
+       "first_path": "cargo/aead-0.5.2/.cargo-ok",
+       "last_path": "cargo/axum-0.7.9/src/middleware/from_extractor.rs",
+       "raw": 66103600,
+       "stored": 4433421,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 66103600,
+     "stored": 4433421,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 6076,
+     "first": 2250,
+     "first_path": "cargo/axum-0.7.9/src/middleware/from_fn.rs",
+     "g": 0,
+     "index": 1,
+     "last_path": "cargo/flate2-1.1.9/src/gz/read.rs",
+     "pieces": [
+      {
+       "end": 6076,
+       "first": 2250,
+       "first_path": "cargo/axum-0.7.9/src/middleware/from_fn.rs",
+       "last_path": "cargo/flate2-1.1.9/src/gz/read.rs",
+       "raw": 52727195,
+       "stored": 5036886,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 52727195,
+     "stored": 5036886,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 14884,
+     "first": 8997,
+     "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSTabView.rs",
+     "g": 0,
+     "index": 3,
+     "last_path": "cargo/zruntime-0.2.4/src/unblock/io.rs",
+     "pieces": [
+      {
+       "end": 14884,
+       "first": 8997,
+       "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSTabView.rs",
+       "last_path": "cargo/zruntime-0.2.4/src/unblock/io.rs",
+       "raw": 57284159,
+       "stored": 4657079,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 57284159,
+     "stored": 4657079,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 16117,
+     "first": 16016,
+     "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-87e40fd01576b719.rlib",
+     "g": 0,
+     "index": 5,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rlib",
+     "pieces": [
+      {
+       "end": 16117,
+       "first": 16016,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-87e40fd01576b719.rlib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rlib",
+       "raw": 60144284,
+       "stored": 13618935,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc",
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 60144284,
+     "stored": 13618935,
+     "toolchains": [
+      "1.85.0-x86_64-pc-windows-msvc",
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16156,
+     "first": 16117,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rmeta",
+     "g": 0,
+     "index": 6,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.exe",
+     "pieces": [
+      {
+       "end": 16156,
+       "first": 16117,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rmeta",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.exe",
+       "raw": 57979640,
+       "stored": 11905810,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 57979640,
+     "stored": 11905810,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16197,
+     "first": 16156,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.pdb",
+     "g": 0,
+     "index": 7,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-5fef3bc966bcbd22.rmeta",
+     "pieces": [
+      {
+       "end": 16197,
+       "first": 16156,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-5fef3bc966bcbd22.rmeta",
+       "raw": 56697535,
+       "stored": 13050549,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 56697535,
+     "stored": 13050549,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16258,
+     "first": 16197,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-decd298ecf5515ea.rlib",
+     "g": 0,
+     "index": 8,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/share/zsh/site-functions/_cargo",
+     "pieces": [
+      {
+       "end": 16258,
+       "first": 16197,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-decd298ecf5515ea.rlib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/share/zsh/site-functions/_cargo",
+       "raw": 20289786,
+       "stored": 3358233,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 20289786,
+     "stored": 3358233,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 16016,
+     "first": 14884,
+     "first_path": "cargo/zruntime-0.2.4/src/unblock/mod.rs",
+     "g": -559,
+     "index": 4,
+     "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-ec69d1e48748cc25.rlib",
+     "pieces": [
+      {
+       "end": 14887,
+       "first": 14884,
+       "first_path": "cargo/zruntime-0.2.4/src/unblock/mod.rs",
+       "last_path": "cargo/zruntime-0.2.4/tests/process.rs",
+       "raw": 27031,
+       "stored": 8581,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 16016,
+       "first": 14887,
+       "first_path": "cargo/zruntime-0.2.4/tests/signal.rs",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-ec69d1e48748cc25.rlib",
+       "raw": 63196603,
+       "stored": 12405643,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc",
+        "other"
+       ]
+      }
+     ],
+     "raw": 63223634,
+     "stored": 12414783,
+     "toolchains": [
+      "1.85.0-x86_64-pc-windows-msvc",
+      "other"
+     ]
+    }
+   ],
+   "pair": [
+    "64MiB",
+    "128MiB"
+   ],
+   "q_by_g": [
+    {
+     "end": 16258,
+     "first": 16197,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-decd298ecf5515ea.rlib",
+     "g": 0,
+     "index": 4,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/share/zsh/site-functions/_cargo",
+     "pieces": [
+      {
+       "end": 16258,
+       "first": 16197,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-decd298ecf5515ea.rlib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/share/zsh/site-functions/_cargo",
+       "raw": 20289786,
+       "stored": 3358233,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 20289786,
+     "stored": 3358233,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 14887,
+     "first": 6077,
+     "first_path": "cargo/flate2-1.1.9/src/lib.rs",
+     "g": 95078,
+     "index": 1,
+     "last_path": "cargo/zruntime-0.2.4/tests/process.rs",
+     "pieces": [
+      {
+       "end": 8997,
+       "first": 6077,
+       "first_path": "cargo/flate2-1.1.9/src/lib.rs",
+       "last_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSSwitch.rs",
+       "raw": 56967600,
+       "stored": 6308034,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 14884,
+       "first": 8997,
+       "first_path": "cargo/objc2-app-kit-0.3.2/src/generated/NSTabView.rs",
+       "last_path": "cargo/zruntime-0.2.4/src/unblock/io.rs",
+       "raw": 57284159,
+       "stored": 4657079,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 14887,
+       "first": 14884,
+       "first_path": "cargo/zruntime-0.2.4/src/unblock/mod.rs",
+       "last_path": "cargo/zruntime-0.2.4/tests/process.rs",
+       "raw": 27031,
+       "stored": 8581,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 114278790,
+     "stored": 10878616,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 16197,
+     "first": 16117,
+     "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rmeta",
+     "g": 474741,
+     "index": 3,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-5fef3bc966bcbd22.rmeta",
+     "pieces": [
+      {
+       "end": 16156,
+       "first": 16117,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rmeta",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.exe",
+       "raw": 57979640,
+       "stored": 11905810,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      },
+      {
+       "end": 16197,
+       "first": 16156,
+       "first_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/bin/gcc-ld/lld-link.pdb",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-5fef3bc966bcbd22.rmeta",
+       "raw": 56697535,
+       "stored": 13050549,
+       "toolchains": [
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 114677175,
+     "stored": 24481618,
+     "toolchains": [
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    },
+    {
+     "end": 6077,
+     "first": 0,
+     "first_path": "cargo/aead-0.5.2/.cargo-ok",
+     "g": 1220844,
+     "index": 0,
+     "last_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+     "pieces": [
+      {
+       "end": 2250,
+       "first": 0,
+       "first_path": "cargo/aead-0.5.2/.cargo-ok",
+       "last_path": "cargo/axum-0.7.9/src/middleware/from_extractor.rs",
+       "raw": 66103600,
+       "stored": 4433421,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 6076,
+       "first": 2250,
+       "first_path": "cargo/axum-0.7.9/src/middleware/from_fn.rs",
+       "last_path": "cargo/flate2-1.1.9/src/gz/read.rs",
+       "raw": 52727195,
+       "stored": 5036886,
+       "toolchains": [
+        "other"
+       ]
+      },
+      {
+       "end": 6077,
+       "first": 6076,
+       "first_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+       "last_path": "cargo/flate2-1.1.9/src/gz/write.rs",
+       "raw": 22350,
+       "stored": 3987,
+       "toolchains": [
+        "other"
+       ]
+      }
+     ],
+     "raw": 118853145,
+     "stored": 8253450,
+     "toolchains": [
+      "other"
+     ]
+    },
+    {
+     "end": 16117,
+     "first": 14887,
+     "first_path": "cargo/zruntime-0.2.4/tests/signal.rs",
+     "g": 2806725,
+     "index": 2,
+     "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rlib",
+     "pieces": [
+      {
+       "end": 16016,
+       "first": 14887,
+       "first_path": "cargo/zruntime-0.2.4/tests/signal.rs",
+       "last_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libsysroot-ec69d1e48748cc25.rlib",
+       "raw": 63196603,
+       "stored": 12405643,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc",
+        "other"
+       ]
+      },
+      {
+       "end": 16117,
+       "first": 16016,
+       "first_path": "rustup/1.85.0-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libtest-87e40fd01576b719.rlib",
+       "last_path": "rustup/stable-x86_64-pc-windows-msvc/lib/rustlib/x86_64-apple-darwin/lib/libobject-9546a4f99ccd903d.rlib",
+       "raw": 60144284,
+       "stored": 13618935,
+       "toolchains": [
+        "1.85.0-x86_64-pc-windows-msvc",
+        "stable-x86_64-pc-windows-msvc"
+       ]
+      }
+     ],
+     "raw": 123340887,
+     "stored": 23217853,
+     "toolchains": [
+      "1.85.0-x86_64-pc-windows-msvc",
+      "other",
+      "stable-x86_64-pc-windows-msvc"
+     ]
+    }
+   ],
+   "sum_g_p": 8370,
+   "sum_g_q": 4597388,
+   "sum_p": 74778788,
+   "sum_q": 70189770
+  }
+ ],
+ "smoke": false
+}

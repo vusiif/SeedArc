@@ -1,0 +1,3 @@
+{"pair": ["32MiB", "64MiB"], "delta": 1496805, "sum_g_p": 2741606, "sum_g_q": 1244801, "identity_holds": true, "verdict": {"a_holds": false, "a_frames": [], "a_loss": 0, "b_holds": true, "b_top": [10, 16, 12], "b_top_sum": 2701713, "b_share": 1.805, "toolchain": "rejected: every piece is in one toolchain", "toolchain_pieces": [["1.85.0-x86_64-pc-windows-msvc"], ["1.85.0-x86_64-pc-windows-msvc"]]}}
+{"pair": ["64MiB", "128MiB"], "delta": -4589018, "sum_g_p": 8370, "sum_g_q": 4597388, "identity_holds": true, "verdict": null}
+{"check": {"frames": 32, "mismatches": 0}, "failed": 0}
