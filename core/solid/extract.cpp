@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// extract_archive (port plan P3): a whole solid archive into a new directory through safe output.
+//
+// Frames hold files grouped by recipe, not in path order, so the tree is planned from the index
+// first: every directory is created up front, then each file is written below its directory as
+// its frame is decoded (the handles of the current directory chain stay open and are reopened by
+// recorded identity when the chain changes). Before publication the staged tree is checked again
+// as a whole; on failure everything this run created is removed by identity, newest first.
+#include "seedarc/safe_output.hpp"
+#include "seedarc/solid_archive.hpp"
+#include "solid/decode.hpp"
+
+#include <algorithm>
+#include <functional>
+#include <map>
+#include <new>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace seedarc::experimental {
+namespace {
+constexpr auto root = static_cast<std::size_t>(-1);
+
+Error cancelled() { return {ErrorCode::cancelled, "extraction cancelled"}; }
+
+struct Node {
+    std::string name;
+    std::size_t parent = root;
+    bool directory = false;
+    bool made = false; // created by this run (and so to be removed on failure)
+    ObjectId id;
+    std::uint64_t size = 0; // files
+    std::uint32_t crc = 0;  // files
+};
+
+class Staging {
+  public:
+    Staging(SafeOutputDirectory staging, std::stop_token stop)
+        : staging_(std::move(staging)), stop_(std::move(stop)) {}
+
+    // Nodes for every file and every directory above one; children in first-seen order.
+    std::expected<void, Error> plan(const solid::Index &index) {
+        try {
+            std::map<std::string, std::size_t, std::less<>> seen; // path -> node
+            file_node_.reserve(index.entries.size());
+            for (const auto &e : index.entries) {
+                std::size_t parent = root;
+                std::size_t start = 0;
+                for (;;) {
+                    const auto slash = e.path.find('/', start);
+                    const auto last = slash == std::string::npos;
+                    const auto prefix = std::string_view{e.path}.substr(0, last ? e.path.size() : slash);
+                    const auto it = seen.find(prefix);
+                    if (it != seen.end()) {
+                        // parse_index's manifest check already refuses these; never rely on it.
+                        if (last || !nodes_[it->second].directory) {
+                            return std::unexpected(solid::malformed(
+                                "archive path is both a file and a directory, or repeated: " +
+                                e.path));
+                        }
+                        parent = it->second;
+                    } else {
+                        Node n;
+                        n.name = e.path.substr(start, prefix.size() - start);
+                        n.parent = parent;
+                        n.directory = !last;
+                        if (last) {
+                            n.size = e.size;
+                            n.crc = e.crc;
+                        }
+                        nodes_.push_back(std::move(n));
+                        children_.emplace_back();
+                        const auto k = nodes_.size() - 1;
+                        (parent == root ? top_ : children_[parent]).push_back(k);
+                        seen.emplace(std::string{prefix}, k);
+                        parent = k;
+                    }
+                    if (last) {
+                        file_node_.push_back(parent);
+                        break;
+                    }
+                    start = slash + 1;
+                }
+            }
+        } catch (const std::bad_alloc &) {
+            return std::unexpected(Error{ErrorCode::resource_limit, "out of memory planning the tree"});
+        }
+        return {};
+    }
+
+    // Depth-first pre-order: parents before children, each subtree contiguous.
+    std::vector<std::size_t> preorder() const {
+        std::vector<std::size_t> order;
+        order.reserve(nodes_.size());
+        std::vector<std::size_t> todo(top_.rbegin(), top_.rend());
+        while (!todo.empty()) {
+            const auto k = todo.back();
+            todo.pop_back();
+            order.push_back(k);
+            todo.insert(todo.end(), children_[k].rbegin(), children_[k].rend());
+        }
+        return order;
+    }
+
+    std::expected<std::uint64_t, Error> make_directories() {
+        std::uint64_t made = 0;
+        for (const auto k : preorder()) {
+            if (stop_.stop_requested()) {
+                return std::unexpected(cancelled());
+            }
+            if (!nodes_[k].directory) {
+                continue;
+            }
+            auto parent = open(nodes_[k].parent);
+            if (!parent) {
+                return std::unexpected(parent.error());
+            }
+            auto child = parent->get().create_child(nodes_[k].name);
+            if (!child) {
+                return std::unexpected(child.error());
+            }
+            const auto id = child->identity();
+            if (!id) {
+                (void)child->discard_empty(); // not recorded yet, so remove it here
+                return std::unexpected(id.error());
+            }
+            nodes_[k].id = *id;
+            nodes_[k].made = true;
+            ++made;
+            chain_.emplace_back(k, std::move(*child)); // its children come next in pre-order
+        }
+        return made;
+    }
+
+    std::expected<void, Error> write(std::size_t entry, std::span<const std::byte> bytes) {
+        auto &n = nodes_[file_node_[entry]];
+        auto parent = open(n.parent);
+        if (!parent) {
+            return std::unexpected(parent.error());
+        }
+        auto file = parent->get().begin_file(n.name);
+        if (!file) {
+            return std::unexpected(file.error());
+        }
+        const auto id = file->identity();
+        if (auto r = file->append(bytes); !r) {
+            return r;
+        }
+        if (auto r = file->commit(bytes.size(), stop_); !r) {
+            return r; // the session removed its own temporary
+        }
+        n.id = id;
+        n.made = true;
+        return {};
+    }
+
+    // Every staged directory holds exactly the planned names; every file keeps its identity, one
+    // link, its size and its CRC32C. Then the rename to the final name.
+    std::expected<void, Error> publish() {
+        chain_.clear();
+        const auto names = [this](const std::vector<std::size_t> &kids) {
+            std::vector<std::string> out;
+            out.reserve(kids.size());
+            for (const auto k : kids) {
+                out.push_back(nodes_[k].name);
+            }
+            return out;
+        };
+        if (auto r = staging_.require_exact_children(names(top_)); !r) {
+            return r;
+        }
+        for (const auto k : preorder()) {
+            if (stop_.stop_requested()) {
+                return std::unexpected(cancelled());
+            }
+            const auto &n = nodes_[k];
+            auto parent = open(n.parent);
+            if (!parent) {
+                return std::unexpected(parent.error());
+            }
+            if (!n.directory) {
+                if (auto r = parent->get().verify_owned_file(n.name, n.id, n.size, n.crc, stop_); !r) {
+                    return r;
+                }
+                continue;
+            }
+            auto child = parent->get().open_owned_child(n.name, n.id);
+            if (!child) {
+                return std::unexpected(child.error());
+            }
+            if (auto r = child->require_exact_children(names(children_[k])); !r) {
+                return r;
+            }
+            chain_.emplace_back(k, std::move(*child));
+        }
+        chain_.clear();
+        if (stop_.stop_requested()) {
+            return std::unexpected(cancelled());
+        }
+        return staging_.commit_staged();
+    }
+
+    // Removes what this run created, children before parents, each only by its recorded
+    // identity; then the staging directory. Returns a description of anything left behind.
+    std::string rollback() {
+        chain_.clear();
+        std::size_t failures = 0;
+        std::string first;
+        const auto note = [&](const Error &e) {
+            if (failures++ == 0) {
+                first = e.message;
+            }
+        };
+        const auto order = preorder();
+        for (auto it = order.rbegin(); it != order.rend(); ++it) {
+            const auto &n = nodes_[*it];
+            if (!n.made) {
+                continue;
+            }
+            auto parent = open(n.parent);
+            if (!parent) {
+                note(parent.error());
+                continue;
+            }
+            if (auto r = parent->get().remove_owned_child(n.name, n.id, n.directory); !r) {
+                note(r.error());
+            }
+        }
+        chain_.clear();
+        if (auto r = staging_.discard_empty(); !r) {
+            note(r.error());
+        }
+        if (failures == 0) {
+            return {};
+        }
+        return "cleanup incomplete (" + std::to_string(failures) + " objects, first: " + first +
+               "); a .seedarc-*.tmp directory may remain next to the target";
+    }
+
+    std::size_t entries() const noexcept { return file_node_.size(); }
+
+  private:
+    // The open handle of directory `k` (root: the staging directory). Keeps the chain of open
+    // handles from the top down to it, reusing the common part of the previous chain.
+    std::expected<std::reference_wrapper<const SafeOutputDirectory>, Error> open(std::size_t k) {
+        if (k == root) {
+            chain_.clear();
+            return std::cref(staging_);
+        }
+        std::vector<std::size_t> path;
+        for (auto p = k; p != root; p = nodes_[p].parent) {
+            path.push_back(p);
+        }
+        std::ranges::reverse(path);
+        std::size_t keep = 0;
+        while (keep < chain_.size() && keep < path.size() && chain_[keep].first == path[keep]) {
+            ++keep;
+        }
+        chain_.erase(chain_.begin() + static_cast<std::ptrdiff_t>(keep), chain_.end());
+        for (auto i = keep; i < path.size(); ++i) {
+            const auto &above = i == 0 ? staging_ : chain_.back().second;
+            auto child = above.open_owned_child(nodes_[path[i]].name, nodes_[path[i]].id);
+            if (!child) {
+                return std::unexpected(child.error());
+            }
+            chain_.emplace_back(path[i], std::move(*child));
+        }
+        return std::cref(chain_.back().second);
+    }
+
+    SafeOutputDirectory staging_;
+    std::stop_token stop_;
+    std::vector<Node> nodes_;
+    std::vector<std::vector<std::size_t>> children_;
+    std::vector<std::size_t> top_;       // children of the staging directory
+    std::vector<std::size_t> file_node_; // entry index -> node
+    std::vector<std::pair<std::size_t, SafeOutputDirectory>> chain_;
+};
+
+std::string utf8(const std::filesystem::path &p) {
+    const auto u = p.u8string();
+    return {reinterpret_cast<const char *>(u.data()), u.size()};
+}
+} // namespace
+
+std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path &archive,
+                                                     const std::filesystem::path &new_directory,
+                                                     std::stop_token stop) {
+    std::error_code ec;
+    const auto target = std::filesystem::absolute(new_directory, ec);
+    if (ec || !target.has_filename() || !target.has_parent_path()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid output directory"});
+    }
+    auto a = solid::open_archive(archive);
+    if (!a) {
+        return std::unexpected(a.error());
+    }
+    const auto parent = SafeOutputDirectory::open_existing(target.parent_path());
+    if (!parent) {
+        return std::unexpected(parent.error());
+    }
+    auto staging_dir = parent->create_staging_child(utf8(target.filename()));
+    if (!staging_dir) {
+        return std::unexpected(staging_dir.error());
+    }
+    Staging staging{std::move(*staging_dir), stop};
+    ExtractSummary s;
+    s.frames = a->index.frames.size();
+    const auto *first = a->index.entries.data();
+    auto run = [&]() -> std::expected<void, Error> {
+        if (auto r = staging.plan(a->index); !r) {
+            return r;
+        }
+        auto made = staging.make_directories();
+        if (!made) {
+            return std::unexpected(made.error());
+        }
+        s.directories = *made;
+        if (auto r = solid::visit_files(
+                *a,
+                [&](const solid::Entry &e, std::span<const std::byte> bytes)
+                    -> std::expected<void, Error> {
+                    if (stop.stop_requested()) {
+                        return std::unexpected(cancelled());
+                    }
+                    if (auto w = staging.write(static_cast<std::size_t>(&e - first), bytes); !w) {
+                        return w;
+                    }
+                    ++s.files;
+                    s.bytes += e.size;
+                    return {};
+                },
+                stop);
+            !r) {
+            return r;
+        }
+        if (s.files != staging.entries()) {
+            return std::unexpected(Error{ErrorCode::integrity_error,
+                                         "solid archive: not every file was in a frame"});
+        }
+        return staging.publish();
+    };
+    if (auto r = run(); !r) {
+        auto error = r.error();
+        if (const auto leftover = staging.rollback(); !leftover.empty()) {
+            error.message += "; " + leftover;
+        }
+        return std::unexpected(std::move(error));
+    }
+    return s;
+}
+} // namespace seedarc::experimental

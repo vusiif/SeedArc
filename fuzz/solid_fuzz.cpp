@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Fuzz target: libseedarc's solid recipe archive reader (port plan P3; docs/core-port-plan.md §7).
+// The archive bytes go through the same index checks as describe / verify / extract, then every
+// frame is decoded and every file checked against its CRC32C, all in memory.
+#include "solid/decode.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <expected>
+#include <span>
+
+using namespace seedarc::experimental;
+
+namespace {
+void require(bool condition) {
+    if (!condition) {
+        std::abort();
+    }
+}
+
+// Frames may declare up to 1 GiB (the reader's limit, allocated before decoding); the fuzzer
+// skips decoding such inputs so its memory limit measures leaks, not that design limit.
+constexpr std::uint64_t fuzz_frame_limit = std::uint64_t{64} << 20;
+} // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
+    const std::span<const std::byte> bytes{reinterpret_cast<const std::byte *>(data), size};
+    auto archive = solid::open_archive_bytes(bytes);
+    if (!archive) {
+        return 0;
+    }
+    // Properties of an accepted index: every entry and frame lies inside the archive's data area.
+    const auto &m = archive->index;
+    std::uint64_t raw_total = 0;
+    for (const auto &f : m.frames) {
+        require(f.offset >= m.data_start && f.offset <= m.trailer_offset &&
+                f.stored <= m.trailer_offset - f.offset);
+        if (f.raw > fuzz_frame_limit) {
+            return 0;
+        }
+        raw_total += f.raw;
+    }
+    for (const auto &e : m.entries) {
+        require(e.frame < m.frames.size());
+        const auto raw = m.frames[e.frame].raw;
+        require(e.frame_offset <= raw && e.size <= raw - e.frame_offset);
+    }
+    if (raw_total > 4 * fuzz_frame_limit) {
+        return 0;
+    }
+    std::uint64_t seen = 0;
+    const auto visited = solid::visit_files(
+        *archive,
+        [&](const solid::Entry &, std::span<const std::byte>) -> std::expected<void, seedarc::Error> {
+            ++seen;
+            return {};
+        },
+        {});
+    require(!visited || seen == m.entries.size());
+    return 0;
+}

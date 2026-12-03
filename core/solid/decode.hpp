@@ -19,12 +19,16 @@
 #include <vector>
 
 namespace seedarc::experimental::solid {
+// An archive read from a file, or from bytes in memory (the fuzz target; `memory` must outlive it).
 struct ArchiveFile {
     std::ifstream stream;
+    std::span<const std::byte> memory;
+    bool in_memory = false;
     std::uint64_t size = 0;
     Index index;
 };
 [[nodiscard]] std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path);
+[[nodiscard]] std::expected<ArchiveFile, Error> open_archive_bytes(std::span<const std::byte> bytes);
 
 // Every frame in order, decoded; every file in it checked. `each` sees each entry with its bytes
 // (aliases included, in archive order within the frame).

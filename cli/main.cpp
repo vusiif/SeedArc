@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The M3 container behind compress / verify / extract was removed on 2026-12-02; the commands
-// come back on the solid recipe format (docs/core-port-plan.md, P3). Until then they report that
-// they are not available. Argument handling, cancellation and exit codes return with them.
+// seedarc: compress / describe / verify / extract on the solid recipe format (port plan P3,
+// docs/core-port-plan.md section 3.3). The format is experimental and not frozen.
 #include "seedarc/error.hpp"
+#include "seedarc/solid_archive.hpp"
 #include "seedarc/version.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <iostream>
+#include <limits>
+#include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,6 +23,12 @@
 #include <windows.h>
 
 #include <shellapi.h>
+#else
+#include <csignal>
+#include <ctime>
+#include <thread>
+
+#include <signal.h>
 #endif
 
 namespace {
@@ -29,14 +39,28 @@ using seedarc::ErrorCode;
 constexpr std::string_view help =
     "SeedArc - experimental compression project (alpha)\n"
     "Usage:\n"
+    "  seedarc compress <directory> -o <archive> [--tier <name> | --recipe <recipe>]\n"
+    "                   [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  seedarc describe <archive>\n"
+    "  seedarc verify <archive>\n"
+    "  seedarc extract <archive> -o <new-directory>\n"
     "  seedarc --help | --version\n"
     "\n"
-    "compress, verify and extract are being rebuilt on the solid recipe format and are not\n"
-    "available in this build. The earlier experimental chunked format (M3) was removed.\n"
+    "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
+    "recipe text or its 0x Seed value; a tier only names a recipe, and the archive records the\n"
+    "recipe. --jobs and --memory-budget change how fast it runs, never the archive bytes.\n"
+    "\n"
+    "The archive format is experimental and will change; do not keep data only in it. The\n"
+    "regular files below <directory> are packed; empty directories are not recorded, and\n"
+    "symbolic links and junctions are refused. Every frame is decoded and checked while the\n"
+    "archive is written. describe prints the recipe and sizes as JSON; verify decodes the\n"
+    "whole archive and needs no source directory. Outputs are never overwritten: the archive\n"
+    "and the extraction directory must not exist yet. Work happens in a temporary named\n"
+    ".seedarc-<hex>.tmp next to the output; one may remain only if the process is killed.\n"
     "\n"
     "Exit codes: 0 success, 1 damaged or invalid archive, 2 usage error, 3 not implemented,\n"
-    "4 cancelled, 5 I/O, conflict, limit or path error.\n"
-    "Planned commands (not implemented): compress, verify, extract, search, benchmark\n";
+    "4 cancelled, 5 I/O, conflict, limit, unsupported or path error.\n"
+    "Planned commands (not implemented): search, benchmark\n";
 
 // Command line arguments stay in the native encoding so that non-ASCII paths survive.
 using Argument = fs::path::string_type;
@@ -54,6 +78,36 @@ std::string printable(const Argument &argument) {
         text += c >= 0x20 && c < 0x7f ? static_cast<char>(c) : '?';
     }
     return text;
+}
+
+// Tier names and recipes are ASCII; anything else cannot match one.
+std::optional<std::string> ascii(const Argument &argument) {
+    std::string text;
+    for (const auto c : argument) {
+        if (c < 0x20 || c >= 0x7f) {
+            return std::nullopt;
+        }
+        text += static_cast<char>(c);
+    }
+    return text;
+}
+
+std::optional<std::uint64_t> parse_unsigned(const Argument &text) {
+    if (text.empty() || text.size() > 20) {
+        return std::nullopt;
+    }
+    std::uint64_t value = 0;
+    for (const auto c : text) {
+        if (c < '0' || c > '9') {
+            return std::nullopt;
+        }
+        const auto digit = static_cast<std::uint64_t>(c - '0');
+        if (value > (std::numeric_limits<std::uint64_t>::max() - digit) / 10) {
+            return std::nullopt;
+        }
+        value = value * 10 + digit;
+    }
+    return value;
 }
 
 int exit_code(ErrorCode code) {
@@ -87,14 +141,208 @@ int usage_error(std::string message) {
     return report_error({ErrorCode::invalid_argument, std::move(message)});
 }
 
+std::stop_source &cancellation() {
+    static std::stop_source source;
+    return source;
+}
+
+#ifdef _WIN32
+BOOL WINAPI on_console_event(DWORD) {
+    cancellation().request_stop(); // the running operation cleans up and exits with code 4
+    return TRUE;
+}
+#else
+// SIGINT / SIGTERM / SIGHUP request cancellation (the operation cleans up and exits with code
+// 4), as Ctrl+C does on Windows. The signals are blocked and received by a dedicated thread with
+// sigtimedwait, so no work happens in a signal handler (request_stop is not async-signal-safe).
+// The signals are blocked before any worker thread starts, so the workers inherit the mask.
+class CancelOnSignal {
+  public:
+    CancelOnSignal() {
+        sigemptyset(&signals_);
+        sigaddset(&signals_, SIGINT);
+        sigaddset(&signals_, SIGTERM);
+        sigaddset(&signals_, SIGHUP);
+        if (pthread_sigmask(SIG_BLOCK, &signals_, nullptr) != 0) {
+            return; // signals keep their default action
+        }
+        waiter_ = std::jthread{[this](std::stop_token done) {
+            const timespec interval{0, 100'000'000};
+            while (!done.stop_requested()) {
+                if (sigtimedwait(&signals_, nullptr, &interval) > 0) {
+                    cancellation().request_stop();
+                }
+            }
+        }};
+    }
+    CancelOnSignal(const CancelOnSignal &) = delete;
+    CancelOnSignal &operator=(const CancelOnSignal &) = delete;
+    ~CancelOnSignal() = default; // joins the waiter; the process exits right after
+
+  private:
+    sigset_t signals_{};
+    std::jthread waiter_;
+};
+#endif
+
+struct Operands {
+    std::vector<fs::path> positional;
+    std::optional<fs::path> output;
+    std::optional<Argument> tier;
+    std::optional<Argument> recipe;
+    bool jobs_given = false;
+    std::optional<unsigned> jobs; // given but unset: auto
+    std::optional<std::uint64_t> memory_budget;
+};
+
+std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, std::string &error) {
+    Operands operands;
+    const auto value = [&](std::size_t &i, bool already, std::string_view what) -> const Argument * {
+        if (already || i + 1 >= arguments.size()) {
+            error = std::string{what} + " requires exactly one value";
+            return nullptr;
+        }
+        return &arguments[++i];
+    };
+    for (std::size_t i = 2; i < arguments.size(); ++i) {
+        const auto &a = arguments[i];
+        if (is(a, "-o") || is(a, "--output")) {
+            const auto *v = value(i, operands.output.has_value(), "-o");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.output = fs::path{*v};
+        } else if (is(a, "--tier")) {
+            const auto *v = value(i, operands.tier.has_value(), "--tier");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.tier = *v;
+        } else if (is(a, "--recipe")) {
+            const auto *v = value(i, operands.recipe.has_value(), "--recipe");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.recipe = *v;
+        } else if (is(a, "--jobs")) {
+            const auto *v = value(i, operands.jobs_given, "--jobs");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.jobs_given = true;
+            if (!is(*v, "auto")) {
+                const auto n = parse_unsigned(*v);
+                if (!n || *n > std::numeric_limits<unsigned>::max()) {
+                    error = "--jobs requires a number or auto";
+                    return std::nullopt;
+                }
+                operands.jobs = static_cast<unsigned>(*n);
+            }
+        } else if (is(a, "--memory-budget")) {
+            const auto *v = value(i, operands.memory_budget.has_value(), "--memory-budget");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.memory_budget = parse_unsigned(*v);
+            if (!operands.memory_budget) {
+                error = "--memory-budget requires a number of bytes";
+                return std::nullopt;
+            }
+        } else if (!a.empty() && a.front() == '-') {
+            error = "unknown option: " + printable(a);
+            return std::nullopt;
+        } else {
+            operands.positional.emplace_back(a);
+        }
+    }
+    return operands;
+}
+
+int compress(const Operands &o, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    if (o.tier && o.recipe) {
+        return usage_error("give either --tier or --recipe, not both");
+    }
+    PackOptions options;
+    std::string tier_name;
+    if (o.recipe) {
+        const auto text = ascii(*o.recipe);
+        if (!text) {
+            return usage_error("not a solid recipe (canonical text or 0x Seed value)");
+        }
+        options.recipe = *text;
+    } else {
+        const auto name = o.tier ? ascii(*o.tier) : std::optional<std::string>{default_tier};
+        const auto tier = find_tier(name ? std::string_view{*name} : std::string_view{"?"});
+        if (!tier) {
+            return report_error(tier.error());
+        }
+        tier_name = tier->name;
+        options.recipe = tier->recipe;
+        options.memory_budget_percent = tier->memory_budget_percent;
+    }
+    options.jobs = o.jobs;
+    options.memory_budget = o.memory_budget;
+    const auto packed = pack_tree(o.positional.front(), *o.output, options, stop);
+    if (!packed) {
+        return report_error(packed.error());
+    }
+    std::cout << "compressed: " << packed->files << " files, " << packed->input_bytes << " bytes -> "
+              << packed->archive_bytes << " bytes, " << packed->frames << " frames\n"
+              << "recipe: " << packed->recipe;
+    if (!tier_name.empty()) {
+        std::cout << " (tier " << tier_name << ')';
+    }
+    std::cout << "\nworkers: " << packed->jobs.workers
+              << (packed->jobs.automatic ? " (auto, limited by " + packed->jobs.limited_by + ")"
+                                         : std::string{})
+              << '\n';
+    return std::cout ? 0 : 5;
+}
+
+std::string json_string(std::string_view value) {
+    std::string out = "\"";
+    for (const auto raw : value) {
+        const auto c = static_cast<unsigned char>(raw);
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += raw;
+        } else if (c < 0x20) {
+            constexpr char hex[] = "0123456789abcdef";
+            out += "\\u00";
+            out += hex[c >> 4];
+            out += hex[c & 15];
+        } else {
+            out += raw;
+        }
+    }
+    return out + '"';
+}
+
+int describe(const fs::path &archive) {
+    const auto d = seedarc::experimental::describe_archive(archive);
+    if (!d) {
+        return report_error(d.error());
+    }
+    std::cout << "{\"format\":\"solid-recipe-experimental\",\"archive_bytes\":" << d->archive_bytes
+              << ",\"files\":" << d->files << ",\"recipe\":" << json_string(d->recipe)
+              << ",\"recipe_seed\":" << d->recipe_seed << ",\"frames\":" << d->frames
+              << ",\"max_frame_raw_bytes\":" << d->max_frame_raw_bytes
+              << ",\"raw_bytes\":" << d->raw_bytes << ",\"alias_files\":" << d->alias_files
+              << ",\"alias_bytes\":" << d->alias_bytes
+              << ",\"trailer_stored_bytes\":" << d->trailer_stored_bytes
+              << ",\"trailer_raw_bytes\":" << d->trailer_raw_bytes << "}\n";
+    return std::cout ? 0 : 5;
+}
+
 int run(const std::vector<Argument> &arguments) {
+    using namespace seedarc::experimental;
     if (arguments.size() < 2) {
         std::cerr << help;
         return usage_error("a command is required");
     }
     const auto &command = arguments[1];
-    if (is(command, "compress") || is(command, "verify") || is(command, "extract") ||
-        is(command, "search") || is(command, "benchmark")) {
+    if (is(command, "search") || is(command, "benchmark")) {
         return report_error(
             {ErrorCode::not_implemented, "command is not implemented yet: " + printable(command)});
     }
@@ -110,7 +358,56 @@ int run(const std::vector<Argument> &arguments) {
         }
         return 0;
     }
-    return usage_error("unknown command or option: " + printable(command));
+    const bool is_compress = is(command, "compress");
+    const bool is_extract = is(command, "extract");
+    if (!is_compress && !is_extract && !is(command, "verify") && !is(command, "describe")) {
+        return usage_error("unknown command or option: " + printable(command));
+    }
+    std::string problem;
+    const auto operands = parse_operands(arguments, problem);
+    if (!operands) {
+        return usage_error(std::move(problem));
+    }
+    if (operands->positional.size() != 1) {
+        return usage_error(printable(command) + " requires exactly one input path");
+    }
+    if ((is_compress || is_extract) != operands->output.has_value()) {
+        return usage_error(is_compress || is_extract ? printable(command) + " requires -o <path>"
+                                                     : printable(command) + " does not take -o");
+    }
+    if (!is_compress && (operands->tier || operands->recipe || operands->jobs_given ||
+                         operands->memory_budget)) {
+        return usage_error("--tier, --recipe, --jobs and --memory-budget apply only to compress");
+    }
+    const auto &input = operands->positional.front();
+    if (is(command, "describe")) {
+        return describe(input);
+    }
+#ifdef _WIN32
+    SetConsoleCtrlHandler(on_console_event, TRUE);
+#else
+    const CancelOnSignal cancel_on_signal;
+#endif
+    const auto stop = cancellation().get_token();
+    if (is_compress) {
+        return compress(*operands, stop);
+    }
+    if (is_extract) {
+        const auto r = extract_archive(input, *operands->output, stop);
+        if (!r) {
+            return report_error(r.error());
+        }
+        std::cout << "extracted: " << r->files << " files, " << r->bytes << " bytes, "
+                  << r->directories << " directories, " << r->frames << " frames\n";
+        return std::cout ? 0 : 5;
+    }
+    const auto r = verify_archive(input, stop);
+    if (!r) {
+        return report_error(r.error());
+    }
+    std::cout << "verified: " << r->files << " files, " << r->bytes << " bytes, " << r->frames
+              << " frames\n";
+    return std::cout ? 0 : 5;
 }
 } // namespace
 

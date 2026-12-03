@@ -8,6 +8,18 @@
 
 ## 当前基线
 
+- **P3 CLI、整树解压、读取端 fuzz（2026-12-03，主Agent/Claude，用户 "Start P3"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) P3：
+  - `extract_archive`（新 `core/solid/extract.cpp`，接口在 `solid_archive.hpp`）：整包写到新目录，全经 `safe_output`。帧按配方分组而不是按路径排，所以先从索引规划整棵树、先建好所有目录，再按帧写文件（当前目录链的句柄保持打开，换链时按记录的身份重开）；发布前再整体检查一遍暂存树（子项名单完全一致、身份、单链接、大小、CRC32C），再一次改名、不替换。任何失败或取消都按身份、先子后父删掉本次建的东西，不发布。规划时再查一次"同一路径既是文件又是目录 / 重复"（`parse_index` 已拒，这里不依赖它）。
+  - `decode`：`open_archive_bytes` 从内存读同一套索引检查（给 fuzz 用），`read_at` 对范围再做一次越界检查。
+  - CLI（`cli/main.cpp` 重写）：`compress DIR -o OUT [--tier 名 | --recipe 配方] [--jobs N|auto] [--memory-budget 字节]`、`describe`（JSON）、`verify`（不要源目录）、`extract -o 新目录`；不写档 / 配方用 `medium`；`--tier` 与 `--recipe` 同给报用法错；旧档名退出码 2 并给新名；Ctrl+C / SIGINT·SIGTERM·SIGHUP 取消（退出码 4）沿用 M3 的做法；`--codec` / `--level` 已删。
+  - 测试：`check_cli.cmake` 重写为 `cli.usage`、`cli.missing_archive`、`cli.round_trip`（默认档、describe JSON、往返逐文件比对含非 ASCII 名 / 空文件 / 重复文件 / `a.d` 排在 `a/` 前、不覆盖、输出在输入里、非归档、空树、0 worker）、`cli.tiers`（五档各打一包，与 `--recipe` 文本和 0x 种子、不同 worker 数的包逐字节相同，并往返）、`cli.old_tiers`、Linux 上 `cli.posix_refusals`；`solid.archive` 加整树解压（与输入逐项相同、已存在目标拒绝、坏帧 / 取消 / 缺包 / 父路径是文件都不留输出也不留暂存目录）和内存读取。新 fuzz 目标 `solid`（`fuzz/solid_fuzz.cpp`，`fuzz.replay.solid`），语料 `fuzz/corpus/solid/`：研究工具 14 个 rev 5 样本（core 只收其中 1 个，其余按"不支持"拒，作拒绝路径的种子）+ 3 个 `seedarc compress` 写的小包。
+  - 已验证：MSVC Release 全量构建 0 warning，短测试 34/34（不含 `research.solid_recipe`、`codec_probe`、`lzma_sdk`、`core_identity` 四个长测试）；WSL GCC 15 全量构建 0 warning，短测试 35/35（多 `cli.posix_refusals`）。
+  - **us2（任务 `20261203T124604Z-9aa037ba`，独占，51 分钟，exit 0；已下载核对 SHA256，远端临时目录已清理，本机归档在 git 忽略的 `research/local/us2-task/p3-artifacts/`）**：
+    - GCC 14 Release：全量构建 0 warning，全量 CTest 39/39（`research.core_identity` 625 s 通过，读取端改动后与 `recipe-pack` 和 MSVC 参考仍逐字节相同；`cli.posix_refusals` 通过）。
+    - Clang 20 ASan + UBSan：构建 0 warning，产品测试 25/25（core、crc32c、path、codec、solid、filesystem、unicode、cli、fuzz 回放），sanitizer 报告 0。
+    - Clang 20 TSan：`solid.archive`、`cli.round_trip`、`cli.tiers` 3/3，报告 0。
+    - libFuzzer（Clang 20，ASan+UBSan）：`solid` 600 s、2183 万次执行、新增 181 个单元、峰值 RSS 253 MB；`path` 60 s、44.7 万次；崩溃 / 超时产物 0。只是冒烟，不是长跑。
+  - **未做**：本机 MSVC 全量 CTest；CLion 诊断（MCP 未连上）。空目录仍不记录（格式没有目录条目，P6 再定）。
 - **P2 配方路径搬进 core（2026-12-03，主Agent/Claude，用户 "Start P2"，已提交 6051a87 并推送）**：按[搬进 core 的计划](docs/core-port-plan.md) P2，把研究工具 `recipe-pack`（rev 5 + 映射修订 3，Seed 表示，zstd trailer）照搬进 libseedarc：
   - 新 `core/solid/`：`recipe.*`（配方文本 / 种子 / 分组，来自 `solid_plan.hpp`、`append_common.hpp`）、`tiers.cpp`（五档新名，ADR-0013 修订 1；旧名 `small|middle|fast` 报错并给新名，不静默映射）、`container.*`（头、GEN 记录、trailer、索引检查，来自 `append4_container.hpp` 的 rev 5 部分）、`layout.*`（切帧与 dedup）、`encode.*`（并行编码、按序写出、`--jobs auto` 预算）、`decode.*`（按帧解码、逐文件 CRC）、`solid_archive.cpp`；对外接口 `core/include/seedarc/solid_archive.hpp`：`pack_tree`、`describe_archive`、`verify_archive`、`tiers` / `find_tier`。
   - **与研究工具的差别（都不改字节）**：

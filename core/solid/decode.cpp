@@ -4,15 +4,26 @@
 #include "codec/solid.hpp"
 #include "seedarc/archive.hpp"
 
+#include <algorithm>
 #include <ios>
 #include <new>
 
 namespace seedarc::experimental::solid {
 namespace {
-std::expected<std::vector<std::byte>, Error> read_at(std::ifstream &in, std::uint64_t offset,
+// Callers keep offset + size within a.size (every range comes from checked index fields).
+std::expected<std::vector<std::byte>, Error> read_at(ArchiveFile &a, std::uint64_t offset,
                                                      std::uint64_t size) {
+    if (offset > a.size || size > a.size - offset) {
+        return std::unexpected(malformed("range outside the archive"));
+    }
     try {
         std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+        if (a.in_memory) {
+            std::ranges::copy(a.memory.subspan(static_cast<std::size_t>(offset), bytes.size()),
+                              bytes.begin());
+            return bytes;
+        }
+        auto &in = a.stream;
         in.clear();
         in.seekg(static_cast<std::streamoff>(offset));
         if (!in || !in.read(reinterpret_cast<char *>(bytes.data()),
@@ -24,6 +35,8 @@ std::expected<std::vector<std::byte>, Error> read_at(std::ifstream &in, std::uin
         return std::unexpected(Error{ErrorCode::resource_limit, "out of memory reading the archive"});
     }
 }
+
+std::expected<ArchiveFile, Error> read_index(ArchiveFile a);
 } // namespace
 
 std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path) {
@@ -38,17 +51,30 @@ std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path
         return std::unexpected(Error{ErrorCode::io_error, "cannot read the archive size"});
     }
     a.size = static_cast<std::uint64_t>(end);
+    return read_index(std::move(a));
+}
+
+std::expected<ArchiveFile, Error> open_archive_bytes(std::span<const std::byte> bytes) {
+    ArchiveFile a;
+    a.memory = bytes;
+    a.in_memory = true;
+    a.size = bytes.size();
+    return read_index(std::move(a));
+}
+
+namespace {
+std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
     if (a.size < header_bytes + footer_bytes) {
         return std::unexpected(malformed("not a SeedArc solid archive (too short)"));
     }
-    auto head = read_at(a.stream, 0, header_bytes);
+    auto head = read_at(a, 0, header_bytes);
     if (!head) {
         return std::unexpected(head.error());
     }
     if (auto h = check_header(*head); !h) {
         return std::unexpected(h.error());
     }
-    auto foot = read_at(a.stream, a.size - footer_bytes, footer_bytes);
+    auto foot = read_at(a, a.size - footer_bytes, footer_bytes);
     if (!foot) {
         return std::unexpected(foot.error());
     }
@@ -59,7 +85,7 @@ std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path
     if (footer->trailer_size > max_trailer_stored) {
         return std::unexpected(Error{ErrorCode::resource_limit, "solid archive: trailer too large"});
     }
-    auto stored = read_at(a.stream, footer->trailer_offset, footer->trailer_size);
+    auto stored = read_at(a, footer->trailer_offset, footer->trailer_size);
     if (!stored) {
         return std::unexpected(stored.error());
     }
@@ -79,7 +105,7 @@ std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path
     if (footer->trailer_offset - header_bytes < record_size) {
         return std::unexpected(malformed("generation record outside the archive"));
     }
-    auto record = read_at(a.stream, header_bytes, record_size);
+    auto record = read_at(a, header_bytes, record_size);
     if (!record) {
         return std::unexpected(record.error());
     }
@@ -90,6 +116,7 @@ std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path
     a.index = std::move(*index);
     return a;
 }
+} // namespace
 
 std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &each,
                                        std::stop_token stop) {
@@ -103,7 +130,7 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
             return std::unexpected(Error{ErrorCode::cancelled, "reading cancelled"});
         }
         const auto &frame = m.frames[f];
-        auto stored = read_at(archive.stream, frame.offset, frame.stored);
+        auto stored = read_at(archive, frame.offset, frame.stored);
         if (!stored) {
             return std::unexpected(stored.error());
         }

@@ -107,4 +107,19 @@ struct VerifySummary {
 // no source directory.
 [[nodiscard]] std::expected<VerifySummary, Error>
 verify_archive(const std::filesystem::path &archive, std::stop_token stop = {});
+
+struct ExtractSummary {
+    std::uint64_t files = 0;
+    std::uint64_t directories = 0; // created to hold the files (empty ones are not recorded)
+    std::uint64_t bytes = 0;
+    std::uint64_t frames = 0;
+};
+// Writes every file of the archive below a new directory `new_directory` (it must not exist; its
+// parent must). Everything goes through safe output: a staging directory next to the target,
+// files written exclusively and re-read against their CRC32C, the whole staged tree checked again
+// (exact children, identities, sizes, checksums), then one rename without replacement. Any
+// failure or cancellation removes what this run created and publishes nothing.
+[[nodiscard]] std::expected<ExtractSummary, Error>
+extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,
+                std::stop_token stop = {});
 } // namespace seedarc::experimental

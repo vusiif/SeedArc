@@ -82,9 +82,13 @@ else()
     endforeach()
 endif()
 
-# compress / extract / verify are being rebuilt on the solid recipe format (docs/core-port-plan.md
-# P3); until then they only report that, which cli.not_yet checks.
-set(cli_cases help short_help help_command version missing unknown extra search benchmark not_yet)
+# The CLI on the solid recipe format (docs/core-port-plan.md P3): usage, round trips through every
+# tier, refusals; posix_refusals (links, shared output directories) on Linux only.
+set(cli_cases help short_help help_command version missing unknown extra search benchmark usage
+    missing_archive round_trip tiers old_tiers)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND cli_cases posix_refusals)
+endif()
 foreach(case IN LISTS cli_cases)
     add_test(NAME cli.${case}
         COMMAND "${CMAKE_COMMAND}"
@@ -93,5 +97,5 @@ foreach(case IN LISTS cli_cases)
             "-DCASE=${case}"
             "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-work-$<CONFIG>"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake")
-    set_tests_properties(cli.${case} PROPERTIES TIMEOUT 60)
+    set_tests_properties(cli.${case} PROPERTIES TIMEOUT 300)
 endforeach()

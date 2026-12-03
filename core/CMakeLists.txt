@@ -6,7 +6,7 @@ add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp archive.cpp
     codec/lzma_sdk.cpp
     # Solid recipe archives (docs/core-port-plan.md P2).
     solid/recipe.cpp solid/tiers.cpp solid/container.cpp solid/layout.cpp solid/encode.cpp
-    solid/decode.cpp solid/solid_archive.cpp)
+    solid/decode.cpp solid/solid_archive.cpp solid/extract.cpp)
 # Linux safe output / input enumeration (ADR-0004); the files are empty on other platforms.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(libseedarc PRIVATE filesystem/safe_output_posix.cpp

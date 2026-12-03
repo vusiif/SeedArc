@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Solid recipe archives (port plan P2): recipe text and Seed, tiers, grouping, the worker choice,
-// and pack / describe / verify on real directories with round trips, refusals and damage.
-// Byte identity with the research tool is research.core_identity (research/tools).
+// Solid recipe archives (port plan P2 / P3): recipe text and Seed, tiers, grouping, the worker
+// choice, and pack / describe / verify / extract on real directories with round trips, refusals
+// and damage; the in-memory reader of the fuzz target. Byte identity with the research tool is
+// research.core_identity (research/tools).
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
+#include "solid/decode.hpp"
 #include "solid/encode.hpp"
 #include "solid/recipe.hpp"
 #include "test_fixture.hpp"
@@ -11,10 +13,13 @@
 #include <algorithm>
 #include <cstdint>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -194,6 +199,63 @@ void make_tree(const fs::path &root) {
 }
 
 #if defined(_WIN32) || defined(__linux__)
+// Relative path -> contents of every regular file below root; directories listed with a '/'.
+std::map<std::string, std::vector<char>> snapshot(const fs::path &root) {
+    std::map<std::string, std::vector<char>> out;
+    for (const auto &e : fs::recursive_directory_iterator(root)) {
+        const auto u = fs::relative(e.path(), root).generic_u8string();
+        std::string name{reinterpret_cast<const char *>(u.data()), u.size()};
+        if (e.is_directory()) {
+            out[name + "/"];
+        } else {
+            out[name] = read_all(e.path());
+        }
+    }
+    return out;
+}
+
+bool leftovers(const fs::path &dir) {
+    for (const auto &e : fs::directory_iterator(dir)) {
+        if (e.path().filename().string().starts_with(".seedarc-")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &archive,
+                   const fs::path &frame_hit) {
+    const auto out = work / "out";
+    const auto got = extract_archive(archive, out);
+    check(got.has_value(), "extract" + (got ? "" : ": " + got.error().message));
+    if (!got) {
+        return;
+    }
+    // Five files in a, b, b/中文 (the empty directory-free tree of make_tree).
+    check(got->files == 5 && got->directories == 3 && got->frames == describe_archive(archive)->frames,
+          "extract summary");
+    check(snapshot(out) == snapshot(tree), "the extracted tree equals the input");
+    check_code(extract_archive(archive, out), ErrorCode::output_conflict, "existing target refused");
+
+    // Failures publish nothing and leave no staging directory.
+    check_code(extract_archive(frame_hit, work / "damaged-out"), ErrorCode::integrity_error,
+               "a damaged frame stops the extraction");
+    std::stop_source stop;
+    stop.request_stop();
+    check_code(extract_archive(archive, work / "stopped-out", stop.get_token()), ErrorCode::cancelled,
+               "cancelled extraction");
+    check_code(extract_archive(work / "missing.sarc", work / "missing-out"), ErrorCode::io_error,
+               "missing archive");
+    fs::create_directories(work / "file-parent");
+    write_all(work / "file-parent" / "plain", text("x", 1));
+    check(!extract_archive(archive, work / "file-parent" / "plain" / "out").has_value(),
+          "a file as the parent is refused");
+    for (const auto *name : {"damaged-out", "stopped-out", "missing-out"}) {
+        check(!fs::exists(work / name), std::string{"no output: "} + name);
+    }
+    check(!leftovers(work), "no staging directory left behind");
+}
+
 void archive_tests(const fs::path &work) {
     const auto tree = work / "tree";
     make_tree(tree);
@@ -305,6 +367,20 @@ void archive_tests(const fs::path &work) {
     const auto not_ours = damaged("magic.sarc", [](std::vector<char> &b) { b[0] = 'X'; });
     check_code(verify_archive(not_ours), ErrorCode::malformed_archive, "other magic refused");
     check_code(verify_archive(work / "missing.sarc"), ErrorCode::io_error, "missing archive");
+
+    // The in-memory reader (fuzz target) sees what the file reader sees.
+    const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(before.data()),
+                                       reinterpret_cast<const std::byte *>(before.data()) + before.size());
+    auto in_memory = solid::open_archive_bytes(image);
+    check(in_memory && in_memory->index.entries.size() == 5 &&
+              solid::visit_files(*in_memory, [](const solid::Entry &, std::span<const std::byte>) {
+                  return std::expected<void, seedarc::Error>{};
+              }, {}).has_value(),
+          "in-memory reader");
+    check_code(solid::open_archive_bytes(std::span{image}.first(image.size() - 1)),
+               ErrorCode::malformed_archive, "in-memory truncation refused");
+
+    extract_tests(work, tree, a1, frame_hit);
 }
 #endif
 } // namespace

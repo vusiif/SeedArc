@@ -2,12 +2,16 @@
 # Each target is built twice: as a corpus replay test (ordinary builds, BUILD_TESTING) and, with
 # SEEDARC_BUILD_FUZZERS, as a libFuzzer executable (MSVC /fsanitize=fuzzer, or Clang
 # -fsanitize=fuzzer on Linux; see docs/testing.md and docs/linux-l1-validation.md).
-set(SEEDARC_FUZZ_TARGETS path)
+# path: archive path rules (ADR-0005). solid: the solid recipe archive reader (port plan P3);
+# corpus/solid holds the research tool's rev 5 samples (research/tools/fuzz-corpus/append4) and
+# three small archives written by seedarc compress.
+set(SEEDARC_FUZZ_TARGETS path solid)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
         add_executable(seedarc_fuzz_replay_${target} ${target}_fuzz.cpp replay_main.cpp)
         target_link_libraries(seedarc_fuzz_replay_${target} PRIVATE SeedArc::core)
+        target_include_directories(seedarc_fuzz_replay_${target} PRIVATE "${PROJECT_SOURCE_DIR}/core")
         seedarc_target_defaults(seedarc_fuzz_replay_${target})
         add_test(NAME fuzz.replay.${target}
             COMMAND seedarc_fuzz_replay_${target} "${CMAKE_CURRENT_SOURCE_DIR}/corpus/${target}")
@@ -28,6 +32,7 @@ if(SEEDARC_BUILD_FUZZERS AND NOT MSVC)
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
         add_executable(seedarc_fuzz_${target} ${target}_fuzz.cpp)
         target_link_libraries(seedarc_fuzz_${target} PRIVATE SeedArc::core)
+        target_include_directories(seedarc_fuzz_${target} PRIVATE "${PROJECT_SOURCE_DIR}/core")
         seedarc_target_defaults(seedarc_fuzz_${target})
         target_compile_options(seedarc_fuzz_${target} PRIVATE -fsanitize=fuzzer
             ${seedarc_fuzz_sanitizers})
@@ -44,6 +49,7 @@ elseif(SEEDARC_BUILD_FUZZERS)
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
         add_executable(seedarc_fuzz_${target} ${target}_fuzz.cpp)
         target_link_libraries(seedarc_fuzz_${target} PRIVATE SeedArc::core)
+        target_include_directories(seedarc_fuzz_${target} PRIVATE "${PROJECT_SOURCE_DIR}/core")
         seedarc_target_defaults(seedarc_fuzz_${target})
         target_compile_options(seedarc_fuzz_${target} PRIVATE /fsanitize=address /fsanitize=fuzzer)
         target_link_options(seedarc_fuzz_${target} PRIVATE /INCREMENTAL:NO)
