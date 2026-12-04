@@ -92,7 +92,7 @@ JobChoice choose_jobs(std::uint64_t available, std::uint64_t per_worker, std::ui
 
 std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                                                const std::vector<FramePlan> &plan,
-                                               const std::vector<Entry> &entries,
+                                               std::vector<Entry> &entries,
                                                const FileSource &files,
                                                const EncodeOptions &options,
                                                const DeliverFrame &deliver, std::stop_token stop) {
@@ -104,11 +104,17 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
         try {
             std::vector<std::byte> joined;
             joined.reserve(static_cast<std::size_t>(std::max<std::uint64_t>(plan[f].raw, 1)));
-            for (const auto i : plan[f].members) {
-                if (auto added = files.append(i, entries[i].crc, joined); !added) {
+            const auto &members = plan[f].members;
+            for (std::size_t m = 0; m < members.size(); ++m) {
+                const auto i = members[m];
+                const bool known = plan[f].crc_known[m] != 0;
+                auto added = files.append(
+                    i, known ? std::optional{entries[i].crc} : std::nullopt, joined);
+                if (!added) {
                     encoded[f] = std::unexpected(added.error());
                     return;
                 }
+                entries[i].crc = *added; // each member belongs to one frame only
             }
             if (joined.empty()) {
                 joined.push_back(std::byte{0}); // retain a frame for all-empty files

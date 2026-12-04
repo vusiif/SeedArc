@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Solid recipe archives (port plan P2 / P3): recipe text and Seed, tiers, grouping, the worker
 // choice, and pack / describe / verify / extract on real directories with round trips, refusals
-// and damage; the in-memory reader of the fuzz target. Byte identity with the research tool is
+// and damage; dedup with copies, size-only and CRC32C-only matches (P5); the in-memory reader of
+// the fuzz target. Byte identity with the research tool is
 // research.core_identity (research/tools).
+#include "seedarc/archive.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
 #include "solid/decode.hpp"
@@ -21,6 +23,7 @@
 #include <map>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 using seedarc::ErrorCode;
@@ -382,6 +385,149 @@ void archive_tests(const fs::path &work) {
 
     extract_tests(work, tree, a1, frame_hit);
 }
+
+std::uint32_t crc_of(const std::vector<char> &bytes) {
+    return crc32c(std::as_bytes(std::span{bytes}));
+}
+
+// Other bytes of the same size and CRC32C: the first byte changed, and bits of the last four
+// bytes flipped to cancel it (a CRC over inputs of one length is affine in the input bits).
+std::vector<char> crc_twin(const std::vector<char> &p) {
+    const auto base = crc_of(p);
+    const auto delta = [&](std::size_t byte, unsigned bit) {
+        auto q = p;
+        q[byte] = static_cast<char>(q[byte] ^ (1 << bit));
+        return crc_of(q) ^ base;
+    };
+    std::uint32_t basis[32] = {}, combo[32] = {};
+    for (unsigned k = 0; k < 32; ++k) {
+        auto v = delta(p.size() - 4 + k / 8, k % 8);
+        std::uint32_t c = 1U << k;
+        for (int b = 31; b >= 0 && v != 0; --b) {
+            if (((v >> b) & 1U) == 0) {
+                continue;
+            }
+            if (basis[b] == 0) {
+                basis[b] = v;
+                combo[b] = c;
+                break;
+            }
+            v ^= basis[b];
+            c ^= combo[b];
+        }
+    }
+    auto target = delta(0, 0);
+    std::uint32_t flips = 0;
+    for (int b = 31; b >= 0; --b) {
+        if (((target >> b) & 1U) != 0 && basis[b] != 0) {
+            target ^= basis[b];
+            flips ^= combo[b];
+        }
+    }
+    auto q = p;
+    q[0] = static_cast<char>(q[0] ^ 1);
+    for (unsigned k = 0; k < 32; ++k) {
+        if (((flips >> k) & 1U) != 0) {
+            const auto at = p.size() - 4 + k / 8;
+            q[at] = static_cast<char>(q[at] ^ (1 << (k % 8)));
+        }
+    }
+    return q;
+}
+
+// ADR-0008 dedup (P5 settles it per class of equal size and CRC32C, in parallel): copies become
+// aliases of the first copy, files that only share the size or even the CRC32C do not, empty
+// files never do, and none of it depends on the number of threads.
+void dedup_tests(const fs::path &work) {
+    const auto tree = work / "dedup";
+    const auto x = text("repeated line ", 400);
+    const auto p = noise(3000, 7);
+    const auto q = crc_twin(p);
+    check(q.size() == p.size() && q != p && crc_of(q) == crc_of(p), "a CRC32C twin is built");
+    auto s2 = noise(3000, 8);
+    write_all(tree / "a" / "one.txt", x);
+    write_all(tree / "b" / "two.txt", x);
+    write_all(tree / "c" / "three.txt", x);
+    write_all(tree / "d" / "p", p);
+    write_all(tree / "d" / "q", q);
+    write_all(tree / "d" / "r", q);
+    write_all(tree / "e" / "s1", noise(3000, 9));
+    write_all(tree / "e" / "s2", s2);
+    write_all(tree / "z" / "empty1", {});
+    write_all(tree / "z" / "empty2", {});
+
+    const std::string recipe = "solid/zstd-3/g1-r0/frame-16MiB/dedup";
+    const auto a1 = work / "dedup-j1.sarc";
+    check(pack_tree(tree, a1, {recipe, 1u, std::nullopt, 50}).has_value(), "dedup pack, one thread");
+    check(pack_tree(tree, work / "dedup-j4.sarc", {recipe, 4u, std::nullopt, 50}).has_value() &&
+              pack_tree(tree, work / "dedup-ja.sarc", {recipe, std::nullopt, std::nullopt, 50})
+                  .has_value(),
+          "dedup pack, four and automatic threads");
+    check(read_all(a1) == read_all(work / "dedup-j4.sarc") &&
+              read_all(a1) == read_all(work / "dedup-ja.sarc"),
+          "dedup bytes do not depend on the thread count");
+
+    const auto described = describe_archive(a1);
+    check(described && described->files == 10 && described->alias_files == 3 &&
+              described->alias_bytes == 2 * x.size() + q.size(),
+          "three aliases: two copies of one.txt, one of q");
+    const auto opened = solid::open_archive(a1);
+    check(opened.has_value(), "dedup archive opens");
+    if (!opened) {
+        return;
+    }
+    std::map<std::string, const solid::Entry *> by_path;
+    for (const auto &e : opened->index.entries) {
+        by_path[e.path] = &e;
+    }
+    const auto place = [&](const std::string &path) {
+        const auto *e = by_path.at(path);
+        return std::pair{e->frame, e->frame_offset};
+    };
+    check(place("b/two.txt") == place("a/one.txt") && place("c/three.txt") == place("a/one.txt"),
+          "copies point at the first copy");
+    check(place("d/r") == place("d/q"), "a copy of the twin points at the twin");
+    check(place("d/q") != place("d/p"), "same size and CRC32C but other bytes is no alias");
+    check(place("e/s2") != place("e/s1"), "same size, other bytes is no alias");
+    check(by_path.at("d/q")->crc == crc_of(q) && by_path.at("e/s2")->crc == crc_of(s2) &&
+              by_path.at("a/one.txt")->crc == crc_of(x),
+          "entries carry their CRC32C");
+    check(verify_archive(a1).has_value(), "dedup archive verifies");
+    const auto out = work / "dedup-out";
+    check(extract_archive(a1, out).has_value() && snapshot(out) == snapshot(tree),
+          "dedup archive extracts to the input");
+
+    const auto plain = work / "dedup-off.sarc";
+    const bool off = pack_tree(tree, plain, {"solid/zstd-3/g1-r0/frame-16MiB", 2u, std::nullopt, 50})
+                         .has_value();
+    const auto off_described = describe_archive(plain);
+    check(off && off_described && off_described->alias_files == 0 && verify_archive(plain).has_value(),
+          "without dedup every file is stored and verifies");
+}
+
+// Reads go through per-thread directory caches (P5) that hold at most 16 levels: a tree deeper
+// than that, with files at every level and directories that share only part of their path, packs
+// to the same bytes with any thread count and extracts to the input.
+void deep_tests(const fs::path &work) {
+    const auto tree = work / "deep";
+    auto dir = tree;
+    for (int level = 0; level < 20; ++level) {
+        dir /= "d" + std::to_string(level);
+        write_all(dir / "f.txt", text("level " + std::to_string(level) + " ", 20));
+        write_all(dir / ("side" + std::to_string(level)) / "g.bin", noise(500, 100 + level));
+    }
+    const std::string recipe = "solid/zstd-3/g1-r0/frame-16MiB/dedup";
+    const auto a1 = work / "deep-j1.sarc";
+    const auto packed = pack_tree(tree, a1, {recipe, 1u, std::nullopt, 50});
+    check(packed && packed->files == 40, "a tree 21 directories deep (40 files) packs");
+    check(pack_tree(tree, work / "deep-j4.sarc", {recipe, 4u, std::nullopt, 50}).has_value() &&
+              read_all(a1) == read_all(work / "deep-j4.sarc"),
+          "deep tree bytes do not depend on the thread count");
+    const auto out = work / "deep-out";
+    check(verify_archive(a1).has_value() && extract_archive(a1, out).has_value() &&
+              snapshot(out) == snapshot(tree),
+          "deep tree round trip");
+}
 #endif
 } // namespace
 
@@ -400,6 +546,8 @@ int main(int argc, char **argv) {
         const auto work = fs::absolute(fs::path{argv[1]}) / ("solid-" + test_fixture::unique_suffix());
         fs::create_directories(work);
         archive_tests(work);
+        dedup_tests(work);
+        deep_tests(work);
         if (test_fixture::reparse_free(work)) {
             if (const auto ec = test_fixture::remove_tree(work)) {
                 std::cerr << "FAIL: cleanup: " << ec.message() << '\n';

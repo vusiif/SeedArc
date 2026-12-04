@@ -4,7 +4,9 @@
 // Solid frame encoding (research encode_solid steps 2-3, port plan P2): frames are independent,
 // so several workers may encode them; each result is handed over in frame order, so the bytes
 // never depend on the worker count. Every frame is decoded again right after it is encoded and
-// compared with its input (verification while writing, port plan 9.3). Internal to libseedarc.
+// compared with its input (verification while writing, port plan 9.3). The CRC32C of a member the
+// layout did not read is computed here from the bytes joined and stored in its entry. Internal to
+// libseedarc.
 
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
@@ -34,7 +36,7 @@ using DeliverFrame = std::function<std::expected<void, Error>(std::size_t frame,
 
 [[nodiscard]] std::expected<JobsReport, Error>
 encode_frames(const RecipeFields &recipe, const std::vector<FramePlan> &plan,
-              const std::vector<Entry> &entries, const FileSource &files,
+              std::vector<Entry> &entries, const FileSource &files,
               const EncodeOptions &options, const DeliverFrame &deliver, std::stop_token stop);
 
 // ADR-0009: the worker count for the automatic choice.

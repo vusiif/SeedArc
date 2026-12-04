@@ -52,6 +52,28 @@ class InputFile {
     std::unique_ptr<Impl> impl_;
 };
 
+// At most this many directory handles stay open in one DirectoryCache.
+inline constexpr std::size_t max_cached_directories = 16;
+
+// The directories leading to the last file opened through it (up to max_cached_directories of
+// them), kept open: archive order puts the files of one directory together, so the next file
+// usually needs one open instead of one per path component (port plan P5). Use one per thread
+// and with one tree only; a held directory is the object enumerated (it is opened by name
+// relative to its held parent, like an uncached one), and every file is still checked against
+// its enumerated identity, size and last-write time.
+class DirectoryCache {
+  public:
+    DirectoryCache();
+    DirectoryCache(DirectoryCache &&) noexcept;
+    DirectoryCache &operator=(DirectoryCache &&) noexcept;
+    ~DirectoryCache();
+
+  private:
+    friend class InputTree;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
 // A regular file or a directory tree. Below the root every object is opened relative to its
 // parent handle without following reparse points; symbolic links, junctions and other reparse
 // points are rejected, not skipped and not followed.
@@ -68,8 +90,10 @@ class InputTree {
     [[nodiscard]] std::expected<std::vector<InputEntry>, Error>
     enumerate(const ArchiveLimits &limits, const ObjectId *exclude, std::stop_token stop) const;
 
-    // Re-opens a file entry and checks that it is still the enumerated object.
-    [[nodiscard]] std::expected<InputFile, Error> open_file(const InputEntry &entry) const;
+    // Re-opens a file entry and checks that it is still the enumerated object. With a cache, the
+    // directories it shares with the cache's last file are not opened again.
+    [[nodiscard]] std::expected<InputFile, Error> open_file(const InputEntry &entry,
+                                                            DirectoryCache *cache = nullptr) const;
 
   private:
     struct Impl;

@@ -369,7 +369,13 @@ std::expected<std::vector<InputEntry>, Error> InputTree::enumerate(const Archive
     return std::move(entries);
 }
 
-std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry) const {
+struct DirectoryCache::Impl {
+    std::vector<std::wstring> names; // the first names.size() components of the last file
+    std::vector<Handle> handles;     // handles[k]: the directory names[0..k]
+};
+
+std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry,
+                                                     DirectoryCache *cache) const {
     if (entry.directory) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "entry is a directory"});
     }
@@ -403,17 +409,37 @@ std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry) co
         }
         return finish(std::move(file));
     }
-    std::vector<Handle> chain;
-    chain.reserve(entry.components.size());
+    const auto depth = entry.components.size() - 1;
     auto parent = impl_->root.get();
-    for (std::size_t i = 0; i + 1 < entry.components.size(); ++i) {
+    std::size_t reused = 0;
+    if (cache != nullptr) {
+        auto &held = *cache->impl_;
+        while (reused < held.names.size() && reused < depth &&
+               held.names[reused] == entry.components[reused]) {
+            ++reused;
+        }
+        held.names.resize(reused);
+        while (held.handles.size() > reused) {
+            held.handles.pop_back(); // Handle closes, but cannot be move-assigned for erase
+        }
+        if (reused > 0) {
+            parent = held.handles.back().get();
+        }
+    }
+    std::vector<Handle> transient; // directories past the cache, closed on return
+    for (auto i = reused; i < depth; ++i) {
         auto directory =
             open_child(parent, entry.components[i], directory_access, true, entry.path);
         if (!directory) {
             return std::unexpected(directory.error());
         }
-        chain.push_back(std::move(*directory));
-        parent = chain.back().get();
+        auto &into = cache != nullptr && i < max_cached_directories ? cache->impl_->handles
+                                                                     : transient;
+        if (&into != &transient) {
+            cache->impl_->names.push_back(entry.components[i]);
+        }
+        into.push_back(std::move(*directory));
+        parent = into.back().get();
     }
     auto file = open_child(parent, entry.components.back(), file_access, false, entry.path);
     if (!file) {
@@ -473,6 +499,7 @@ Error unsupported() {
 
 struct InputTree::Impl {};
 struct InputFile::Impl {};
+struct DirectoryCache::Impl {};
 
 std::expected<InputTree, Error> InputTree::open(const std::filesystem::path &) {
     return std::unexpected(unsupported());
@@ -483,7 +510,7 @@ InputTree::enumerate(const ArchiveLimits &, const ObjectId *, std::stop_token) c
     return std::unexpected(unsupported());
 }
 
-std::expected<InputFile, Error> InputTree::open_file(const InputEntry &) const {
+std::expected<InputFile, Error> InputTree::open_file(const InputEntry &, DirectoryCache *) const {
     return std::unexpected(unsupported());
 }
 
@@ -503,5 +530,10 @@ InputFile::InputFile(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 InputFile::InputFile(InputFile &&) noexcept = default;
 InputFile &InputFile::operator=(InputFile &&) noexcept = default;
 InputFile::~InputFile() = default;
+
+DirectoryCache::DirectoryCache() : impl_(std::make_unique<Impl>()) {}
+DirectoryCache::DirectoryCache(DirectoryCache &&) noexcept = default;
+DirectoryCache &DirectoryCache::operator=(DirectoryCache &&) noexcept = default;
+DirectoryCache::~DirectoryCache() = default;
 } // namespace seedarc::experimental::internal
 #endif // defined(_WIN32) || !defined(__linux__)

@@ -346,7 +346,13 @@ std::expected<std::vector<InputEntry>, Error> InputTree::enumerate(const Archive
     return std::move(entries);
 }
 
-std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry) const {
+struct DirectoryCache::Impl {
+    std::vector<std::string> names; // the first names.size() components of the last file
+    std::vector<Fd> fds;            // fds[k]: the directory names[0..k]
+};
+
+std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry,
+                                                     DirectoryCache *cache) const {
     if (entry.directory) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "entry is a directory"});
     }
@@ -383,9 +389,23 @@ std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry) co
         }
         return finish(std::move(file));
     }
-    Fd parent;
+    const auto depth = entry.components.size() - 1;
     int current = impl_->root.get();
-    for (std::size_t i = 0; i + 1 < entry.components.size(); ++i) {
+    std::size_t reused = 0;
+    if (cache != nullptr) {
+        auto &held = *cache->impl_;
+        while (reused < held.names.size() && reused < depth &&
+               held.names[reused] == entry.components[reused]) {
+            ++reused;
+        }
+        held.names.resize(reused);
+        held.fds.erase(held.fds.begin() + static_cast<std::ptrdiff_t>(reused), held.fds.end());
+        if (reused > 0) {
+            current = held.fds.back().get();
+        }
+    }
+    Fd parent; // a directory past the cache, closed on return
+    for (auto i = reused; i < depth; ++i) {
         Fd next{::openat(current, entry.components[i].c_str(), directory_flags)};
         if (!next.valid()) {
             if (errno == ELOOP || errno == ENOTDIR || errno == ENOENT) {
@@ -393,8 +413,14 @@ std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry) co
             }
             return std::unexpected(with_path(posix_error("open input"), entry.path));
         }
-        parent = std::move(next);
-        current = parent.get();
+        if (cache != nullptr && i < max_cached_directories) {
+            cache->impl_->names.push_back(entry.components[i]);
+            cache->impl_->fds.push_back(std::move(next));
+            current = cache->impl_->fds.back().get();
+        } else {
+            parent = std::move(next);
+            current = parent.get();
+        }
     }
     Fd file{::openat(current, entry.components.back().c_str(), file_flags)};
     if (!file.valid()) {
@@ -465,5 +491,10 @@ InputFile::InputFile(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 InputFile::InputFile(InputFile &&) noexcept = default;
 InputFile &InputFile::operator=(InputFile &&) noexcept = default;
 InputFile::~InputFile() = default;
+
+DirectoryCache::DirectoryCache() : impl_(std::make_unique<Impl>()) {}
+DirectoryCache::DirectoryCache(DirectoryCache &&) noexcept = default;
+DirectoryCache &DirectoryCache::operator=(DirectoryCache &&) noexcept = default;
+DirectoryCache::~DirectoryCache() = default;
 } // namespace seedarc::experimental::internal
 #endif

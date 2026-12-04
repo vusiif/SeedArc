@@ -1,71 +1,186 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "solid/layout.hpp"
 
+#include <algorithm>
+#include <atomic>
+#include <limits>
 #include <map>
 #include <optional>
+#include <thread>
+#include <tuple>
 #include <utility>
 
 namespace seedarc::experimental::solid {
+namespace {
+constexpr auto none = std::numeric_limits<std::size_t>::max();
+
+Error cancelled() { return {ErrorCode::cancelled, "packing cancelled"}; }
+
+// Runs task(k) for every k below `count` on up to `threads` threads. Tasks start in order of k
+// and none past the first failure is started, so every task before the first failure has run:
+// the error returned (the one of the smallest failing k) never depends on the thread count.
+template <class Task>
+std::expected<void, Error> for_each_task(std::size_t count, std::size_t threads,
+                                         std::stop_token stop, Task &&task) {
+    std::vector<std::optional<Error>> errors(count);
+    std::atomic<std::size_t> next{0}, first_failure{none};
+    const auto work = [&] {
+        for (;;) {
+            if (stop.stop_requested()) {
+                return;
+            }
+            const auto k = next.fetch_add(1);
+            if (k >= count || k > first_failure.load()) {
+                return;
+            }
+            if (auto done = task(k); !done) {
+                errors[k] = std::move(done.error());
+                auto seen = first_failure.load();
+                while (k < seen && !first_failure.compare_exchange_weak(seen, k)) {
+                }
+            }
+        }
+    };
+    const auto pool_size = std::min(threads, count);
+    if (pool_size <= 1) {
+        work();
+    } else {
+        std::vector<std::jthread> pool;
+        pool.reserve(pool_size);
+        for (std::size_t t = 0; t < pool_size; ++t) {
+            pool.emplace_back(work);
+        }
+    } // joins
+    for (auto &error : errors) {
+        if (error) {
+            return std::unexpected(std::move(*error));
+        }
+    }
+    if (stop.stop_requested()) {
+        return std::unexpected(cancelled());
+    }
+    return {};
+}
+} // namespace
+
 std::expected<std::vector<FramePlan>, Error> plan_frames(std::vector<Entry> &entries,
                                                          const FileSource &files,
                                                          std::size_t groups,
                                                          const RecipeFields &recipe,
+                                                         std::size_t threads,
                                                          std::stop_token stop) {
     const auto limit = frame_limit(recipe);
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        if (files.size(i) > limit) {
+            return std::unexpected(Error{ErrorCode::resource_limit,
+                                         "file exceeds the recipe's frame limit: " +
+                                             entries[i].path});
+        }
+    }
+    std::vector<char> known(entries.size(), 0);
+    std::vector<std::size_t> alias_of(entries.size(), none);
+    if (recipe.dedup) {
+        // Only a non-empty file whose size another file of its group shares can be an alias or
+        // have one; those are read now.
+        std::map<std::pair<std::uint8_t, std::uint64_t>, std::size_t> sizes;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            if (files.size(i) > 0) {
+                ++sizes[{entries[i].group, files.size(i)}];
+            }
+        }
+        std::vector<std::size_t> wanted;
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            if (files.size(i) > 0 && sizes[{entries[i].group, files.size(i)}] > 1) {
+                wanted.push_back(i);
+                known[i] = 1;
+            }
+        }
+        auto read = for_each_task(wanted.size(), threads, stop,
+                                  [&](std::size_t k) -> std::expected<void, Error> {
+                                      auto crc = files.crc(wanted[k]);
+                                      if (!crc) {
+                                          return std::unexpected(crc.error());
+                                      }
+                                      entries[wanted[k]].crc = *crc;
+                                      return {};
+                                  });
+        if (!read) {
+            return std::unexpected(read.error());
+        }
+        // Files of one group with the same size and CRC32C, in archive order. Within a class a
+        // file becomes an alias of the first earlier file with the same bytes; the classes are
+        // independent, so they are settled in parallel with the same outcome as one pass in
+        // archive order.
+        std::map<std::tuple<std::uint8_t, std::uint64_t, std::uint32_t>, std::vector<std::size_t>>
+            by_key;
+        for (const auto i : wanted) {
+            by_key[{entries[i].group, files.size(i), entries[i].crc}].push_back(i);
+        }
+        std::vector<const std::vector<std::size_t> *> classes;
+        for (const auto &[key, members] : by_key) {
+            if (members.size() > 1) {
+                classes.push_back(&members);
+            }
+        }
+        std::ranges::sort(classes, {}, [](const auto *c) { return c->front(); });
+        auto compared = for_each_task(
+            classes.size(), threads, stop, [&](std::size_t k) -> std::expected<void, Error> {
+                const auto &members = *classes[k];
+                std::vector<std::size_t> firsts{members.front()};
+                for (std::size_t m = 1; m < members.size(); ++m) {
+                    const auto i = members[m];
+                    bool matched = false;
+                    for (const auto j : firsts) {
+                        const auto equal = files.same(j, i);
+                        if (!equal) {
+                            return std::unexpected(equal.error());
+                        }
+                        if (*equal) {
+                            alias_of[i] = j;
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (!matched) {
+                        firsts.push_back(i);
+                    }
+                }
+                return {};
+            });
+        if (!compared) {
+            return std::unexpected(compared.error());
+        }
+    }
+
     std::vector<FramePlan> plan;
     for (std::size_t g = 0; g < groups; ++g) {
         bool open = false;
         std::uint64_t budget = 0;
-        std::map<std::pair<std::uint64_t, std::uint32_t>, std::vector<std::size_t>> firsts;
         for (std::size_t i = 0; i < entries.size(); ++i) {
             if (entries[i].group != g) {
                 continue;
             }
             if (stop.stop_requested()) {
-                return std::unexpected(Error{ErrorCode::cancelled, "packing cancelled"});
+                return std::unexpected(cancelled());
             }
             const auto size = files.size(i);
-            if (size > limit) {
-                return std::unexpected(Error{ErrorCode::resource_limit,
-                                             "file exceeds the recipe's frame limit: " +
-                                                 entries[i].path});
-            }
             if (!open || size > limit - budget) {
-                plan.push_back({static_cast<std::uint8_t>(g), {}, 0});
+                plan.push_back({static_cast<std::uint8_t>(g), {}, {}, 0});
                 open = true;
                 budget = 0;
             }
             budget += size;
-            auto &frame = plan.back();
             auto &e = entries[i];
-            const auto crc = files.crc(i);
-            if (!crc) {
-                return std::unexpected(crc.error());
+            if (alias_of[i] != none) { // an earlier file of this group, already placed
+                e.frame = entries[alias_of[i]].frame;
+                e.frame_offset = entries[alias_of[i]].frame_offset;
+                continue;
             }
-            e.crc = *crc;
-            if (recipe.dedup && size > 0) {
-                auto &bucket = firsts[{size, e.crc}];
-                std::optional<std::size_t> same;
-                for (const auto j : bucket) {
-                    const auto equal = files.same(j, i);
-                    if (!equal) {
-                        return std::unexpected(equal.error());
-                    }
-                    if (*equal) {
-                        same = j;
-                        break;
-                    }
-                }
-                if (same) {
-                    e.frame = entries[*same].frame;
-                    e.frame_offset = entries[*same].frame_offset;
-                    continue;
-                }
-                bucket.push_back(i);
-            }
+            auto &frame = plan.back();
             e.frame = static_cast<std::uint32_t>(plan.size() - 1);
             e.frame_offset = frame.raw;
             frame.members.push_back(i);
+            frame.crc_known.push_back(known[i]);
             frame.raw += size;
         }
     }
