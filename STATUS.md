@@ -8,7 +8,7 @@
 
 ## 当前基线
 
-- **P4 研究工具的配方映射与档表改用 core（2026-12-03，主Agent/Claude，用户 "Start P4"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) P4，范围按用户选的 "Mapping and tiers only" 收窄（理由见计划 §9.4：`recipe-pack` 的写入路径与 append / pack / 分卷 / probe 共用，改调 core 删不掉代码，还会改掉研究测试和脚本读的测量 JSON）：
+- **P4 研究工具的配方映射与档表改用 core（2026-12-03，主Agent/Claude，用户 "Start P4"，已提交 d1042ce 并推送）**：按[搬进 core 的计划](docs/core-port-plan.md) P4，范围按用户选的 "Mapping and tiers only" 收窄（理由见计划 §9.4：`recipe-pack` 的写入路径与 append / pack / 分卷 / probe 共用，改调 core 删不掉代码，还会改掉研究测试和脚本读的测量 JSON）：
   - `solid_plan.hpp`：映射修订 3 的配方文本、种子编解码、合法性、字典 / 帧上限表改为转调 `core/solid/recipe.hpp`（研究工具的 `Plan` 与 core 的互转）；只留研究用的显式表示（两个字）和修订 2。原来那份约 200 行删掉。
   - `recipe_commands.hpp`：`recipe-pack tier` 改用 core 的 `find_tier`，档名变为 `smallest|smaller|medium|faster|fastest`；旧名 `small|middle|fast` 退出码 2 并给新名（core 的消息）。删 `research/tools/preference_tiers.hpp`。不写 `--jobs` 时五档都按各自百分比给出预算（smaller 75%，其余 50%），JSON 的 `memory_budget_bytes` 不再出现 `null`；只影响运行默认值，不改字节。
   - `research.preference_tier`（`check_preference_tier.cmake`）改为五档：配方写死、与 `recipe-pack seed` 逐字节相同、describe 只记配方、verify；预算与 `jobs_auto` 一致；显式 `--jobs` / `--memory-budget` 优先且字节不变；旧名和未知名不留输出、旧名提示新名。
