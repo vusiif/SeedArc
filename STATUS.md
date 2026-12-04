@@ -1,13 +1,14 @@
 # SeedArc 当前状态与协作交接
 
-更新日期：2026-11-30。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
+更新日期：2026-12-04。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
 
-接续阅读：[HANDOFF.md](HANDOFF.md)（2026-12-02 交接快照，写于 DEV-068 之后、DEV-069 之后更新：偏好分级五档与 r1 决定、E1 / 外部扫描 / T1 / T2 / T3 结果、远端任务做法、下一步与坑；非独立进度台账，当前状态仍以本文件为准）。
+接续阅读：[HANDOFF.md](HANDOFF.md)（2026-12-04 交接快照，写于 P0.5–P4 提交并推送之后：搬进 core 的进度、用户决定、构建与远端做法、下一步 P5 与坑；非独立进度台账，当前状态仍以本文件为准）。
 
 用户思想统一阅读入口：[用户思想汇总](docs/user-vision.md)（2026-11-25，保留原稿及测试后方向演变，最新明确意见优先）。本次原稿两份SHA与已读快照一致；新增汇总采用联合取舍、用户选择、追加/单文件提取并列及中文支持要求，早期位宽、搜索、外置Seed和加密设想保留其候选/修正边界。仅整理文档，没有新增实验或独立审计DEV-023结果。
 
 ## 当前基线
 
+- **本机 MSVC 全量 CTest（2026-12-04，主Agent/Claude，用户 "Run CTest now"）**：`b98ab54`，`build/msvc-sdk` Release（增量构建，无需重编，0 warning）。**38/38 通过**，含四个长测试：`research.solid_recipe` 354.6 s、`core_identity` 209.2 s、`codec_probe` 73.0 s、`lzma_sdk` 19.2 s。CTest 共 676 s，没有触到 40 分钟的软上限。这补上了 P0.5–P4 一直缺的本机全量 CTest，Windows 专属的 `filesystem.safe_output` 也在其中。同日用户定下两条：CLion 检查延后到发布前，阶段验收不再列为缺项；本机只要不是几个小时的任务都暂时允许跑。另外，留出集不是阻塞项，五档定稿后用新数据现建（见 HANDOFF §7）。
 - **P4 研究工具的配方映射与档表改用 core（2026-12-03，主Agent/Claude，用户 "Start P4"，已提交 d1042ce 并推送）**：按[搬进 core 的计划](docs/core-port-plan.md) P4，范围按用户选的 "Mapping and tiers only" 收窄（理由见计划 §9.4：`recipe-pack` 的写入路径与 append / pack / 分卷 / probe 共用，改调 core 删不掉代码，还会改掉研究测试和脚本读的测量 JSON）：
   - `solid_plan.hpp`：映射修订 3 的配方文本、种子编解码、合法性、字典 / 帧上限表改为转调 `core/solid/recipe.hpp`（研究工具的 `Plan` 与 core 的互转）；只留研究用的显式表示（两个字）和修订 2。原来那份约 200 行删掉。
   - `recipe_commands.hpp`：`recipe-pack tier` 改用 core 的 `find_tier`，档名变为 `smallest|smaller|medium|faster|fastest`；旧名 `small|middle|fast` 退出码 2 并给新名（core 的消息）。删 `research/tools/preference_tiers.hpp`。不写 `--jobs` 时五档都按各自百分比给出预算（smaller 75%，其余 50%），JSON 的 `memory_budget_bytes` 不再出现 `null`；只影响运行默认值，不改字节。
