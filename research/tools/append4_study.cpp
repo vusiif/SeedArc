@@ -27,7 +27,7 @@
 // the newest intact trailer in the prefix plus every valid record, verifies every file by CRC,
 // refuses conflicting copies and applies the production manifest checks (ADR-0005).
 #include "append_common.hpp"
-#include "preference_tiers.hpp"
+#include "seedarc/solid_archive.hpp"
 #include "seedarc/safe_output.hpp"
 #include "solid_plan.hpp"
 #include "splitmix64/splitmix64.hpp"
@@ -99,8 +99,8 @@ constexpr std::string_view usage =
     "  append4_study extract ARCHIVE PATH OUT_DIR BASENAME   (indexed read; revision-5 solid)\n"
     "  append4_study extract-profile ARCHIVE INPUT_DIR UNIFORM_SAMPLE_COUNT EMPTY_OUT_DIR\n"
     "  append4_study recipe-pack seed|explicit RECIPE INPUT_DIR OUT   (ADR-0006, mapping rev 3)\n"
-    "  append4_study recipe-pack tier fast|middle|small INPUT_DIR OUT   (ADR-0013: the tier's "
-    "recipe;"
+    "  append4_study recipe-pack tier smallest|smaller|medium|faster|fastest INPUT_DIR OUT\n"
+    "      (ADR-0013 amendment 1, libseedarc's tier table: the tier's recipe;"
     " without --jobs, --jobs auto and the tier's memory budget)\n"
     "  append4_study recipe-append OLD NEW_DIR OUT [RECIPE]   (no RECIPE: keep the last one)\n"
     "  append4_study describe ARCHIVE\n"

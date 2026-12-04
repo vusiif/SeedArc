@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# ADR-0013: `recipe-pack tier fast|middle|small`. Each tier expands to its fixed recipe text (locked
-# here), writes the same bytes as `recipe-pack seed` with that recipe, and records the recipe, not
-# the tier name. Run defaults never change the bytes: without --jobs the tier uses --jobs auto and
-# its budget (middle: 75% of physical memory, larger than the default half); an explicit --jobs /
-# --memory-budget wins. Unknown tier names are refused without output.
+# ADR-0013 amendment 1: `recipe-pack tier smallest|smaller|medium|faster|fastest`, from the tier
+# table in libseedarc (port plan P4). Each tier expands to its fixed recipe text (locked here),
+# writes the same bytes as `recipe-pack seed` with that recipe, and records the recipe, not the
+# tier name. Run defaults never change the bytes: without --jobs the tier uses --jobs auto and its
+# budget (smaller: 75% of physical memory, the others 50%); an explicit --jobs / --memory-budget
+# wins. The retired names small / middle / fast and unknown names are refused without output.
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${WORK}")
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
@@ -20,7 +21,7 @@ if(NOT code EQUAL 0)
 endif()
 set(tree "${root}/small/all")
 
-# Runs the tool; returns stdout, the tier line and the jobs_auto line (empty when absent).
+# Runs the tool; returns stdout, stderr, the tier line and the jobs_auto line (empty when absent).
 function(run expected name)
     execute_process(COMMAND "${TOOL}" ${ARGN} RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
     if(err MATCHES "ERROR: AddressSanitizer|runtime error:|LeakSanitizer|ThreadSanitizer" OR NOT code EQUAL expected)
@@ -29,6 +30,7 @@ function(run expected name)
     string(REGEX MATCH "\\{\"tier\":[^\n]*" tier "${err}")
     string(REGEX MATCH "\\{\"jobs_auto\":[^\n]*" auto "${err}")
     set(${name}_out "${out}" PARENT_SCOPE)
+    set(${name}_err "${err}" PARENT_SCOPE)
     set(${name}_tier "${tier}" PARENT_SCOPE)
     set(${name}_auto "${auto}" PARENT_SCOPE)
 endfunction()
@@ -40,12 +42,14 @@ function(same left right)
     endif()
 endfunction()
 
-# 1. The three tiers: locked recipe texts, tier = recipe-pack seed byte for byte, describe names the
-#    recipe, default run options reported.
-set(fast_recipe "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup")
-set(middle_recipe "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup")
-set(small_recipe "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup")
-foreach(tier fast middle small)
+# 1. The five tiers: locked recipe texts, tier = recipe-pack seed byte for byte, describe names the
+#    recipe, default run options (jobs auto and the tier's budget) reported.
+set(smallest_recipe "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup")
+set(smaller_recipe "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup")
+set(medium_recipe "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup")
+set(faster_recipe "solid/zstd-17/g1-r0/frame-32MiB/dedup")
+set(fastest_recipe "solid/zstd-3/g1-r0/frame-32MiB/dedup")
+foreach(tier smallest smaller medium faster fastest)
     set(want "${${tier}_recipe}")
     run(0 t recipe-pack tier ${tier} "${tree}" "${root}/${tier}.sadx")
     if(t_tier STREQUAL "")
@@ -55,22 +59,16 @@ foreach(tier fast middle small)
     string(JSON recipe GET "${t_tier}" tier recipe)
     string(JSON jobs GET "${t_tier}" tier jobs)
     string(JSON budget_type TYPE "${t_tier}" tier memory_budget_bytes)
-    if(NOT name STREQUAL tier OR NOT recipe STREQUAL want OR NOT jobs STREQUAL "auto" OR t_auto STREQUAL "")
+    if(NOT name STREQUAL tier OR NOT recipe STREQUAL want OR NOT jobs STREQUAL "auto" OR t_auto STREQUAL ""
+       OR NOT budget_type STREQUAL "NUMBER")
         message(FATAL_ERROR "${tier}: wrong tier report: ${t_tier}\n${t_auto}")
     endif()
+    string(JSON budget GET "${t_tier}" tier memory_budget_bytes)
     string(JSON auto_budget GET "${t_auto}" jobs_auto budget_bytes)
-    if(tier STREQUAL "middle")
-        string(JSON budget GET "${t_tier}" tier memory_budget_bytes)
-        if(NOT budget_type STREQUAL "NUMBER" OR NOT auto_budget STREQUAL budget)
-            message(FATAL_ERROR "middle: budget ${budget}, jobs_auto ${auto_budget}")
-        endif()
-        set(middle_budget "${budget}")
-    else()
-        if(NOT budget_type STREQUAL "NULL")
-            message(FATAL_ERROR "${tier}: unexpected budget in ${t_tier}")
-        endif()
-        set(${tier}_auto_budget "${auto_budget}")
+    if(NOT auto_budget STREQUAL budget)
+        message(FATAL_ERROR "${tier}: budget ${budget}, jobs_auto ${auto_budget}")
     endif()
+    set(${tier}_budget "${budget}")
     run(0 s --jobs 1 recipe-pack seed "${want}" "${tree}" "${root}/${tier}-seed.sadx")
     same(${tier} ${tier}-seed)
     run(0 d describe "${root}/${tier}.sadx")
@@ -80,37 +78,48 @@ foreach(tier fast middle small)
     endif()
     run(0 v verify "${root}/${tier}.sadx" "${tree}")
 endforeach()
-# The middle tier's budget is larger than the tool's default (half the physical memory).
-if(NOT middle_budget GREATER fast_auto_budget)
-    message(FATAL_ERROR "middle budget ${middle_budget} is not above the default ${fast_auto_budget}")
+# The 50% tiers share one budget; smaller's 75% is larger.
+foreach(tier smallest faster fastest)
+    if(NOT ${tier}_budget STREQUAL medium_budget)
+        message(FATAL_ERROR "${tier} budget ${${tier}_budget} differs from medium ${medium_budget}")
+    endif()
+endforeach()
+if(NOT smaller_budget GREATER medium_budget)
+    message(FATAL_ERROR "smaller budget ${smaller_budget} is not above ${medium_budget}")
 endif()
 
 # 2. Explicit run options win and never change the bytes.
-run(0 e1 --jobs auto recipe-pack tier middle "${tree}" "${root}/middle-auto.sadx")
+run(0 e1 --jobs auto recipe-pack tier smaller "${tree}" "${root}/smaller-auto.sadx")
 string(JSON budget_type TYPE "${e1_tier}" tier memory_budget_bytes)
 string(JSON auto_budget GET "${e1_auto}" jobs_auto budget_bytes)
-if(NOT budget_type STREQUAL "NULL" OR NOT auto_budget STREQUAL fast_auto_budget)
-    message(FATAL_ERROR "--jobs auto should keep the default budget: ${e1_tier}\n${e1_auto}")
+if(NOT budget_type STREQUAL "NULL" OR NOT auto_budget LESS smaller_budget)
+    message(FATAL_ERROR "--jobs auto should keep the tool's default budget: ${e1_tier}\n${e1_auto}")
 endif()
-same(middle middle-auto)
-run(0 e2 --jobs auto --memory-budget 1073741824 recipe-pack tier middle "${tree}" "${root}/middle-1g.sadx")
+same(smaller smaller-auto)
+run(0 e2 --jobs auto --memory-budget 1073741824 recipe-pack tier smaller "${tree}" "${root}/smaller-1g.sadx")
 string(JSON budget GET "${e2_tier}" tier memory_budget_bytes)
 if(NOT budget EQUAL 1073741824)
     message(FATAL_ERROR "--memory-budget should win: ${e2_tier}")
 endif()
-same(middle middle-1g)
-run(0 e3 --jobs 2 recipe-pack tier fast "${tree}" "${root}/fast-j2.sadx")
+same(smaller smaller-1g)
+run(0 e3 --jobs 2 recipe-pack tier medium "${tree}" "${root}/medium-j2.sadx")
 string(JSON jobs GET "${e3_tier}" tier jobs)
 if(NOT jobs EQUAL 2 OR NOT e3_auto STREQUAL "")
     message(FATAL_ERROR "--jobs 2 should win: ${e3_tier}\n${e3_auto}")
 endif()
-same(fast fast-j2)
+same(medium medium-j2)
 
-# 3. Unknown tiers: refused, nothing written.
-foreach(bad Fast medium fast- FAST)
+# 3. Retired and unknown tiers: refused, nothing written; a retired name gets its new name.
+set(small_new smallest)
+set(middle_new smaller)
+set(fast_new medium)
+foreach(bad small middle fast Medium medium- FASTEST)
     run(2 b recipe-pack tier "${bad}" "${tree}" "${root}/bad.sadx")
     if(EXISTS "${root}/bad.sadx" OR EXISTS "${root}/bad.sadx.partial")
         message(FATAL_ERROR "tier '${bad}' wrote output")
+    endif()
+    if(DEFINED ${bad}_new AND NOT b_err MATCHES "renamed to `${${bad}_new}`")
+        message(FATAL_ERROR "tier '${bad}' should name its new name: ${b_err}")
     endif()
 endforeach()
 file(REMOVE_RECURSE "${root}")

@@ -8,6 +8,17 @@
 
 ## 当前基线
 
+- **P4 研究工具的配方映射与档表改用 core（2026-12-03，主Agent/Claude，用户 "Start P4"，未提交）**：按[搬进 core 的计划](docs/core-port-plan.md) P4，范围按用户选的 "Mapping and tiers only" 收窄（理由见计划 §9.4：`recipe-pack` 的写入路径与 append / pack / 分卷 / probe 共用，改调 core 删不掉代码，还会改掉研究测试和脚本读的测量 JSON）：
+  - `solid_plan.hpp`：映射修订 3 的配方文本、种子编解码、合法性、字典 / 帧上限表改为转调 `core/solid/recipe.hpp`（研究工具的 `Plan` 与 core 的互转）；只留研究用的显式表示（两个字）和修订 2。原来那份约 200 行删掉。
+  - `recipe_commands.hpp`：`recipe-pack tier` 改用 core 的 `find_tier`，档名变为 `smallest|smaller|medium|faster|fastest`；旧名 `small|middle|fast` 退出码 2 并给新名（core 的消息）。删 `research/tools/preference_tiers.hpp`。不写 `--jobs` 时五档都按各自百分比给出预算（smaller 75%，其余 50%），JSON 的 `memory_budget_bytes` 不再出现 `null`；只影响运行默认值，不改字节。
+  - `research.preference_tier`（`check_preference_tier.cmake`）改为五档：配方写死、与 `recipe-pack seed` 逐字节相同、describe 只记配方、verify；预算与 `jobs_auto` 一致；显式 `--jobs` / `--memory-budget` 优先且字节不变；旧名和未知名不留输出、旧名提示新名。
+  - `recipe-pack`、`describe`、`verify`、`extract` 仍是研究工具自己的实现；`research.core_identity` 继续守住两边字节相同。之后的 E2、T4、留出集在 core 的 CLI 上跑。
+  - 已验证：MSVC Release 全量构建 0 warning，短测试 34/34（含 `research.preference_tier`、`solid_seed`、`solid_search`、`bounded_*`、`append4_study`）；WSL GCC 15（克隆同步到 04a645d 后打 P4 补丁）全量构建 0 warning，短测试 35/35。
+  - **us2（任务 `20261203T154240Z-53f5dd73`，独占，104 分钟，exit 0；已下载核对 SHA256，远端临时目录已清理，本机归档在 git 忽略的 `research/local/us2-task/p4-artifacts/`）**：
+    - GCC 14 Release：全量构建 0 warning，全量 CTest 39/39（`research.solid_recipe` 1073 s、`codec_probe` 230 s、`lzma_sdk` 53 s、`core_identity` 624 s、`preference_tier` 都通过）；研究工具自己的参考哈希不变：bounded 13 项、SDK 11 项都等于 MSVC 参考。
+    - Clang 20 ASan + UBSan：构建 0 warning，`research.*`（不含 `solid_recipe`，ASan 下超时，REF-001-V）加 `solid.archive` 13/13，sanitizer 报告 0（`core_identity` 2646 s，在 5400 s 上限内）。
+    - 没跑 TSan：P4 没改并发代码。
+  - **未做**：本机 MSVC 全量 CTest；CLion 诊断（MCP 未连上）。
 - **P3 CLI、整树解压、读取端 fuzz（2026-12-03，主Agent/Claude，用户 "Start P3"，已提交 d45468d 并推送）**：按[搬进 core 的计划](docs/core-port-plan.md) P3：
   - `extract_archive`（新 `core/solid/extract.cpp`，接口在 `solid_archive.hpp`）：整包写到新目录，全经 `safe_output`。帧按配方分组而不是按路径排，所以先从索引规划整棵树、先建好所有目录，再按帧写文件（当前目录链的句柄保持打开，换链时按记录的身份重开）；发布前再整体检查一遍暂存树（子项名单完全一致、身份、单链接、大小、CRC32C），再一次改名、不替换。任何失败或取消都按身份、先子后父删掉本次建的东西，不发布。规划时再查一次"同一路径既是文件又是目录 / 重复"（`parse_index` 已拒，这里不依赖它）。
   - `decode`：`open_archive_bytes` 从内存读同一套索引检查（给 fuzz 用），`read_at` 对范围再做一次越界检查。

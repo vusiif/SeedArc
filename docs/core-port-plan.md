@@ -1,6 +1,6 @@
 # 把固实配方从研究工具搬进 core 的计划
 
-- 状态：**§9 的 5 件事用户已全部定下（2026-12-02）。P0.5 删除已做（用户看过 §9.2 清单后同意），未提交**：MSVC / GCC 全量构建 0 warning；us2 上 GCC 14 CTest 31/31、ASan+UBSan 30/30、append4 参考哈希不变、`g5_study` 通过（见 STATUS）。P0.5 已提交（341f0cd）。**P1 已做并提交（7e86ace）**：固实帧移到 `core/codec/solid.*`、LZMA SDK 进 libseedarc；us2 上 CTest 31/31、ASan+UBSan 30/30、研究工具参考哈希不变、fuzz 构建与冒烟通过（见 STATUS）。**P2 已做并提交（6051a87，2026-12-03）**：`core/solid/` 与 `solid_archive.hpp`；边写边验因安全输出的限制提前到 P2。§7 字节一致在 MSVC（小样本）、GCC 15（小样本）、GCC 14 与 Clang 20 ASan+UBSan（us2，`research.core_identity` 全部三段）通过；us2 上 GCC 14 全量 CTest 32/33（唯一失败是测试脚本作用域错误，已修后复验通过）、ASan 报告 0、TSan 报告 0（见 STATUS）。Clang 只在 sanitizer 构建上验过。**P3 已做并提交（d45468d，2026-12-03）**：`extract_archive`、CLI 四个命令、`solid` fuzz 目标；MSVC / GCC 15 构建 0 warning、短测试全过；us2 上 GCC 14 全量 CTest 39/39、ASan+UBSan 产品测试 25/25、TSan 3/3、`solid` fuzz 600 s 冒烟无产物（见 STATUS）。
+- 状态：**§9 的 5 件事用户已全部定下（2026-12-02）。P0.5 删除已做（用户看过 §9.2 清单后同意），未提交**：MSVC / GCC 全量构建 0 warning；us2 上 GCC 14 CTest 31/31、ASan+UBSan 30/30、append4 参考哈希不变、`g5_study` 通过（见 STATUS）。P0.5 已提交（341f0cd）。**P1 已做并提交（7e86ace）**：固实帧移到 `core/codec/solid.*`、LZMA SDK 进 libseedarc；us2 上 CTest 31/31、ASan+UBSan 30/30、研究工具参考哈希不变、fuzz 构建与冒烟通过（见 STATUS）。**P2 已做并提交（6051a87，2026-12-03）**：`core/solid/` 与 `solid_archive.hpp`；边写边验因安全输出的限制提前到 P2。§7 字节一致在 MSVC（小样本）、GCC 15（小样本）、GCC 14 与 Clang 20 ASan+UBSan（us2，`research.core_identity` 全部三段）通过；us2 上 GCC 14 全量 CTest 32/33（唯一失败是测试脚本作用域错误，已修后复验通过）、ASan 报告 0、TSan 报告 0（见 STATUS）。Clang 只在 sanitizer 构建上验过。**P3 已做并提交（d45468d，2026-12-03）**：`extract_archive`、CLI 四个命令、`solid` fuzz 目标；MSVC / GCC 15 构建 0 warning、短测试全过；us2 上 GCC 14 全量 CTest 39/39、ASan+UBSan 产品测试 25/25、TSan 3/3、`solid` fuzz 600 s 冒烟无产物（见 STATUS）。**P4 已做（收窄范围，未提交）**：研究工具的配方映射与档表改用 core，`recipe-pack` 自己的写入路径保留（理由见 §9.4）；MSVC / GCC 15 构建 0 warning、短测试全过；us2 上 GCC 14 全量 CTest 39/39、参考哈希不变、ASan+UBSan 研究测试 13/13 报告 0（见 STATUS）。
 - 日期：2026-12-02
 - 起草：主 Agent（Claude）
 - 来由：用户 2026-12-02 同意的顺序：T2 验证（DEV-070）→ 把研究工具搬进 core（同时洗掉工程开销）→ 在 core 上做 E2、T4 → 留出集 → 冻结格式。
@@ -178,7 +178,7 @@ seedarc extract ARCHIVE -o NEW_DIR
 | P1 | codec 升格：固实 Zstd、LZMA SDK、liblzma 帧接口从 `codec::research` 移进正式 codec 边界 | 现有测试全过；研究工具字节不变 | — |
 | P2 | 照搬 rev 5 配方路径进 `core/solid/`，加 `solid_archive.hpp` | §7 字节一致全部通过 | P1 |
 | P3 | CLI：`compress`（`--tier` / `--recipe`）、`describe`、`verify`（新写，不要源目录）、`extract`（新写，整树，经 `safe_output`） | 往返、负面、档测试；ASan + UBSan | P2 |
-| P4 | 研究工具的 `recipe-pack` 等改调 core | 研究工具的 CTest 与参考哈希不变 | P2 |
+| P4 | 研究工具的配方映射与档表改用 core（收窄，见 §9.4） | 研究工具的 CTest 与参考哈希不变 | P2 |
 | P5 | §6 前三项提速 | 每项先过字节核对，再印度实测 | P3 |
 | P6 | B 段格式修订（预发布标记、trailer 级别、大文件的存法、可配置的资源上限） | 新金样本、ADR、fuzz；含大文件的往返与实测 | P5，§9 第 5 条 |
 | P7 | 第二批：追加、合并、单文件提取 | 搬研究工具对应测试 | P6 |
@@ -193,6 +193,7 @@ seedarc extract ARCHIVE -o NEW_DIR
 2. **文件扩展名：已定，`.sarc`**（同上）。新格式的魔数与 M3 不同，偶尔遇到旧的 `.sarc` 文件，读取端会按"不支持的格式"明确拒绝，不会误读。研究工具的 `.sadx` 不变，只用于研究。
 3. **边写边验：已定（用户 2026-12-02），所有档都验，不提供跳过的选项。**用户原话："不省，所有档都验，作为一个压缩软件，安全性还是很重要的，不能为了任何东西，牺牲安全性"。P5 实测边写边验的代价只用来优化它本身，不作为取消它的理由。
 4. **研究工具改调 core（P4）：已定（用户 2026-12-02："可以，改调 core，只留一份"）。**core 版与研究工具逐字节一致后，研究工具的 `recipe-pack`、`describe`、`verify`、`extract` 改为调用 core，原来那份实现删掉；各种 probe 留在研究工具里。之后的实验记录要写明所用的 core 提交。
+   - **范围收窄（用户 2026-12-03 选 "Mapping and tiers only"）**：动手时发现 ecipe-pack 的写入路径（ppend4_encode、容器、流式写出）同时被 append、pack、分卷和各 probe 共用，改调 core 删不掉研究代码，还会改掉研究测试和 16 个脚本读的测量 JSON。所以 P4 只做：配方的文本 / 种子 / 合法性和五档表只在 core 定义，研究工具转调（solid_plan.hpp、ecipe_commands.hpp，删 preference_tiers.hpp）；研究工具的档名改为新五档，旧名报错并给新名。ecipe-pack、describe、erify、xtract 仍用研究工具自己的实现，esearch.core_identity 继续证明两边写出的字节相同；E2、T4、留出集改在 core 的 CLI 上跑。
 5. **大于帧上限的文件：已定（用户 2026-12-02），v1 用做法 A。**用户原话："这一个版本先做A，C的话其实也是一种解法，但感觉可能得留到下一个大版本，也就是v2.0了，因为改动太大了，需要重新设计一套工具。测试数据的话，E盘有很多"。
    - **A（v1）**：遇到大于帧上限的文件，先收掉当前帧，把它按帧上限切成几段，每段单独一帧，下一个文件再开新帧。内存上限不变，规则确定，只存不压的文件同样适用，每段照常边写边验。代价是同一文件各段之间不能互相引用。
    - **B 不采用**：大文件独占一帧、允许超过上限，内存跟着文件大小走，违反资源上限的底线。
@@ -272,4 +273,4 @@ M3 的代码和别的东西缠在一起，不能整块删：
 - **T2 已有结论（DEV-070）**：常规档配方不变。它查出帧边界位置会明显影响体积（一对相关文件被拆开就多 30%），所以"按内容放帧边界"与"大于帧上限的文件怎么存"是同一处切帧规则，建议在 P6 之前一起研究、一起写进格式修订。
 - **遍历顺序与研究工具不同**：一旦不同，字节就不同。P2 一开始就用参考哈希卡住。
 - **边写边验与内存**：每帧的原文要在内存里多留到解码比对结束，峰值内存会略增；`--jobs auto` 的预算公式（ADR-0009）要相应调整，并在印度核对峰值。
-- **两份实现分叉**：P4 之前研究工具和 core 各有一份，期间只修 bug、不加功能。
+- **两份实现分叉**：P4 之后配方映射与档表只有 core 一份，但写入 / 读取仍各有一份；研究工具那份只修 bug、不加功能，`research.core_identity` 守住字节一致。

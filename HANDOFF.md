@@ -144,13 +144,13 @@
 ```text
 seedarc_append4_study [--jobs N|auto [--memory-budget B]] [--stream-window jobs|all|N] [--trailer raw|zstd] COMMAND ...
   recipe-pack seed|explicit RECIPE DIR OUT     recipe-append OLD NEW_DIR OUT [RECIPE]
-  recipe-pack tier fast|middle|small DIR OUT   （ADR-0013；还是旧的三档名）
+  recipe-pack tier smallest|smaller|medium|faster|fastest DIR OUT   （ADR-0013 修订 1；P4 起用 core 的档表，旧名报错）
   consolidate[-check] ARCHIVE [OUT] [RECIPE]   describe ARCHIVE   verify ARCHIVE DIR
   extract ARCHIVE PATH OUT_DIR NAME            memory-estimate RECIPE   payload-compare A B
   codec-probe / dup-probe / cut-probe（只测量）
 ```
 
-- 源码：`research/tools/append4_study.cpp`（601 行）加六个片段 `append4_{volumes,plan_search,encode,container,decode,commands}.hpp`（REF-001）。档的映射表在 `research/tools/preference_tiers.hpp`，测试是 `research.preference_tier`。
+- 源码：`research/tools/append4_study.cpp`（601 行）加六个片段 `append4_{volumes,plan_search,encode,container,decode,commands}.hpp`（REF-001）。档的映射表 P4 起只在 `core/solid/tiers.cpp`（`preference_tiers.hpp` 已删），测试是 `research.preference_tier`。
 - `--jobs auto`（ADR-0009）：按"物理内存 50% − 常驻 − 预留"除以"最大帧 + 编码器估计"算 worker 数，上限 min(16, 核数, 帧数)；SDK 配方的核数取 round(核数 ÷ 1.4)。结果以 `{"jobs_auto":…}` 一行写到 stderr。
 - `recipe-pack` 是流式的：只列路径和大小，帧编码时才读入，写到 `OUT.partial`，逐帧读回比对后才改名。
 - `describe` 输出 JSON：包的字节数、文件数、trailer、每代的配方、帧数、最大帧原始字节、别名数。

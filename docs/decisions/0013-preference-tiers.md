@@ -113,4 +113,6 @@
   - 五档的配方文本写死，改了就失败；
   - 每档打出的包与同一配方逐字节相同，包里不出现档名；
   - 三个旧名都被拒绝，错误信息含对应的新名，不留输出。
-- 实现之前，研究工具仍认 `fast|middle|small`，含义是上文的旧三档。
+- ~~实现之前，研究工具仍认 `fast|middle|small`，含义是上文的旧三档。~~
+
+**已实现**：表在 core/solid/tiers.cpp（P2，CLI 在 P3 接上）；P4（2026-12-03）研究工具的 ecipe-pack tier 也改用这张表，认 smallest|smaller|medium|faster|fastest，旧名报错并给新名，preference_tiers.hpp 已删。上文"映射表"一节写的旧路径与旧三档只是历史记录。
