@@ -3,8 +3,10 @@
 # SEEDARC_BUILD_FUZZERS, as a libFuzzer executable (MSVC /fsanitize=fuzzer, or Clang
 # -fsanitize=fuzzer on Linux; see docs/testing.md and docs/linux-l1-validation.md).
 # path: archive path rules (ADR-0005). solid: the solid recipe archive reader (port plan P3);
-# corpus/solid holds the research tool's rev 5 samples (research/tools/fuzz-corpus/append4) and
-# three small archives written by seedarc compress.
+# corpus/solid holds the research tool's rev 5 samples (research/tools/fuzz-corpus/append4; since
+# format version 1 the reader refuses them at the header, so they only cover that refusal) and
+# four small version-1 archives written by seedarc compress (P6): dedup over two groups, an SDK
+# LZMA2 frame, empty directories with fixed modification times, and split files with an alias.
 set(SEEDARC_FUZZ_TARGETS path solid)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)

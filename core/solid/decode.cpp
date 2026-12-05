@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <ios>
+#include <map>
 #include <new>
 
 namespace seedarc::experimental::solid {
@@ -71,7 +72,7 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
     if (!head) {
         return std::unexpected(head.error());
     }
-    if (auto h = check_header(*head); !h) {
+    if (const auto h = check_header(*head); !h) {
         return std::unexpected(h.error());
     }
     auto foot = read_at(a, a.size - footer_bytes, footer_bytes);
@@ -123,8 +124,11 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
     const auto &m = archive.index;
     std::vector<std::vector<const Entry *>> members(m.frames.size());
     for (const auto &e : m.entries) {
-        members[e.frame].push_back(&e); // parse_index checked every frame index
+        for (std::uint32_t k = 0; k < e.frames; ++k) {
+            members[e.frame + k].push_back(&e); // parse_index checked every frame range
+        }
     }
+    std::map<const Entry *, Crc32c> running; // split files with pieces still to come
     for (std::size_t f = 0; f < m.frames.size(); ++f) {
         if (stop.stop_requested()) {
             return std::unexpected(Error{ErrorCode::cancelled, "reading cancelled"});
@@ -149,13 +153,35 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
         stored->clear();
         stored->shrink_to_fit();
         for (const auto *e : members[f]) {
-            const auto view = std::span<const std::byte>{raw}.subspan(
-                static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
-            if (crc32c(view) != e->crc) {
+            const auto mismatch = [&] {
                 return std::unexpected(Error{ErrorCode::integrity_error,
                                              "solid archive: file checksum mismatch: " + e->path});
+            };
+            if (e->frames == 1) {
+                const auto view = std::span<const std::byte>{raw}.subspan(
+                    static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
+                if (crc32c(view) != e->crc) {
+                    return mismatch();
+                }
+                if (auto r = each(*e, view, Piece{0, true}); !r) {
+                    return r;
+                }
+                continue;
             }
-            if (auto r = each(*e, view); !r) {
+            // A piece of a split file: the whole frame (parse_index checked the sizes).
+            const auto k = f - e->frame;
+            const bool last = k + 1 == e->frames;
+            auto &crc = running[e];
+            crc.update(raw);
+            if (last) {
+                const auto value = crc.value();
+                running.erase(e);
+                if (value != e->crc) {
+                    return mismatch();
+                }
+            }
+            const auto offset = static_cast<std::uint64_t>(k) * frame_limit(m.recipe.fields);
+            if (auto r = each(*e, raw, Piece{offset, last}); !r) {
                 return r;
             }
         }

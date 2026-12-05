@@ -30,21 +30,57 @@ std::optional<std::uint64_t> decimal(std::string_view text) {
     return v;
 }
 
-// "0x" then 1-8 lower-case hex digits.
-std::optional<std::uint32_t> hex32(std::string_view text) {
-    text.remove_prefix(2);
-    if (text.empty() || text.size() > 8) {
-        return std::nullopt;
-    }
-    std::uint32_t v = 0;
-    for (const auto c : text) {
-        const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
-        if (d < 0) {
-            return std::nullopt;
+// ---- seed mapping revision 4 (ADR-0015) ----------------------------------------------------------
+struct CodecSetting {
+    std::uint8_t codec = 0;
+    std::uint8_t level = 0;
+    bool extreme = false;
+    std::uint8_t dict_code = 0;
+    std::uint8_t encoder = 0;
+};
+
+// The LZMA SDK encoder's presets in revision 4: the SDK has every binary-tree match finder and
+// HC4, so it takes every liblzma preset except 0 without extreme (HC3). Fixed here, not asked of
+// liblzma, so that the numbering never depends on a library; solid.archive checks that it equals
+// codec::lzma2_sdk_supports.
+constexpr bool sdk_preset(std::uint8_t level, bool extreme) noexcept { return extreme || level >= 1; }
+
+struct CodecTable {
+    std::array<CodecSetting, codec_setting_count> items{};
+    std::size_t filled = 0;
+};
+
+constexpr CodecTable make_codec_table() {
+    CodecTable t;
+    const auto add = [&t](CodecSetting s) {
+        if (t.filled < t.items.size()) {
+            t.items[t.filled] = s;
         }
-        v = (v << 4) | static_cast<std::uint32_t>(d);
+        ++t.filled;
+    };
+    for (std::uint8_t level = 1; level <= 19; ++level) {
+        add({static_cast<std::uint8_t>(codec::solid_zstd), level, false, 0, encoder_liblzma});
     }
-    return v;
+    for (const auto encoder : {encoder_liblzma, encoder_sdk}) {
+        for (std::uint8_t level = 0; level <= 9; ++level) {
+            for (const bool extreme : {false, true}) {
+                if (encoder == encoder_sdk && !sdk_preset(level, extreme)) {
+                    continue;
+                }
+                for (std::uint8_t dict = 0; dict < dict_sizes.size(); ++dict) {
+                    add({static_cast<std::uint8_t>(codec::solid_lzma2), level, extreme, dict, encoder});
+                }
+            }
+        }
+    }
+    return t;
+}
+constexpr CodecTable codec_table = make_codec_table();
+static_assert(codec_table.filled == codec_setting_count, "codec setting count");
+static_assert(recipe_count == 74'472, "revision 4 recipe count (ADR-0015)");
+
+std::uint32_t plan_index(const Plan &p) noexcept {
+    return p.k == 1 ? 0U : 1U + (std::uint32_t{p.k} - 2) * 4 + p.rule;
 }
 } // namespace
 
@@ -65,24 +101,53 @@ std::uint32_t dict_size(const RecipeFields &f) noexcept { return dict_sizes[f.di
 
 std::uint32_t encode_seed(const Recipe &r) noexcept {
     const auto &f = r.fields;
-    return std::uint32_t{r.plan.rule} | (static_cast<std::uint32_t>(r.plan.k - 1) << 2) |
-           (std::uint32_t{f.frame_code} << 5) | (std::uint32_t{f.codec} << 8) |
-           (std::uint32_t{f.level} << 10) | (f.extreme ? 1U << 15 : 0U) |
-           (f.dedup ? 1U << 16 : 0U) | (std::uint32_t{f.dict_code} << 17) |
-           (std::uint32_t{f.encoder} << 20);
+    std::uint32_t c = 0;
+    while (c + 1 < codec_setting_count &&
+           !(codec_table.items[c].codec == f.codec && codec_table.items[c].level == f.level &&
+             codec_table.items[c].extreme == f.extreme &&
+             codec_table.items[c].dict_code == f.dict_code &&
+             codec_table.items[c].encoder == f.encoder)) {
+        ++c;
+    }
+    return ((c * static_cast<std::uint32_t>(frame_limits.size()) + f.frame_code) * 2 +
+            (f.dedup ? 1U : 0U)) *
+               plan_count +
+           plan_index(r.plan);
 }
 
-std::optional<Recipe> decode_seed(std::uint32_t value) noexcept {
-    if ((value >> 22) != 0) {
+Recipe decode_seed(std::uint32_t value) noexcept {
+    auto n = value % recipe_count;
+    const auto p = n % plan_count;
+    n /= plan_count;
+    const bool dedup = n % 2 != 0;
+    n /= 2;
+    const auto frame = n % static_cast<std::uint32_t>(frame_limits.size());
+    const auto &s = codec_table.items[n / static_cast<std::uint32_t>(frame_limits.size())];
+    Recipe r;
+    r.plan = p == 0 ? Plan{0, 1}
+                    : Plan{static_cast<std::uint8_t>((p - 1) % 4), static_cast<std::uint8_t>((p - 1) / 4 + 2)};
+    r.fields = {static_cast<std::uint8_t>(frame), s.codec, s.level, s.extreme, dedup, s.dict_code,
+                s.encoder};
+    return r;
+}
+
+std::optional<std::uint32_t> parse_seed_text(std::string_view text) noexcept {
+    if (!text.starts_with("0x")) {
         return std::nullopt;
     }
-    const Recipe r{{static_cast<std::uint8_t>(value & 3), static_cast<std::uint8_t>(((value >> 2) & 7) + 1)},
-                   {static_cast<std::uint8_t>((value >> 5) & 7),
-                    static_cast<std::uint8_t>((value >> 8) & 3),
-                    static_cast<std::uint8_t>((value >> 10) & 31), ((value >> 15) & 1) != 0,
-                    ((value >> 16) & 1) != 0, static_cast<std::uint8_t>((value >> 17) & 7),
-                    static_cast<std::uint8_t>((value >> 20) & 3)}};
-    return valid_recipe(r) ? std::optional{r} : std::nullopt;
+    text.remove_prefix(2);
+    if (text.empty() || text.size() > 8) {
+        return std::nullopt;
+    }
+    std::uint32_t v = 0;
+    for (const auto c : text) {
+        const int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        if (d < 0) {
+            return std::nullopt;
+        }
+        v = (v << 4) | static_cast<std::uint32_t>(d);
+    }
+    return v;
 }
 
 std::string recipe_text(const Recipe &r) {
@@ -98,8 +163,8 @@ std::string recipe_text(const Recipe &r) {
 
 std::optional<Recipe> parse_recipe(std::string_view text) {
     if (text.starts_with("0x")) {
-        const auto bits = hex32(text);
-        return bits ? decode_seed(*bits) : std::nullopt;
+        const auto value = parse_seed_text(text);
+        return value ? std::optional{decode_seed(*value)} : std::nullopt;
     }
     const std::string_view original = text;
     // Consumes `prefix`, then a non-empty field up to `stop` (or the end when stop is '\0').
@@ -196,6 +261,30 @@ std::string seed_text(std::uint32_t value) {
         }
     }
     return out;
+}
+
+std::uint32_t trailer_level(const Recipe &r) {
+    // India, 2026-12-04, dev "all" tree (1.48 MB raw trailer): level 19 about 237.5 KB in
+    // 0.7-1.2 s, 9 about 256 KB in 0.06 s, 3 about 285 KB in 0.015 s; level 19 took about a third
+    // of the fastest tier's 2.86 s and 0.3 % of the smallest tier's 298 s.
+    struct Level {
+        std::string_view recipe;
+        std::uint32_t level;
+    };
+    constexpr std::array<Level, 5> levels{{
+        {"solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup", 19},
+        {"solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup", 19},
+        {"solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup", 9},
+        {"solid/zstd-17/g1-r0/frame-32MiB/dedup", 9},
+        {"solid/zstd-3/g1-r0/frame-32MiB/dedup", 3},
+    }};
+    const auto text = recipe_text(r);
+    for (const auto &l : levels) {
+        if (l.recipe == text) {
+            return l.level;
+        }
+    }
+    return default_trailer_level;
 }
 
 std::string group_key(std::uint8_t rule, std::string_view path, std::uint64_t size) {

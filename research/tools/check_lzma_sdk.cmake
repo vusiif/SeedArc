@@ -70,14 +70,14 @@ if(sdk_hash STREQUAL lib_hash)
     message(FATAL_ERROR "the -sdk recipe wrote the same bytes as liblzma")
 endif()
 
-# 2. Seed value, text and explicit form: bit 20 set, the hex Seed writes the same bytes, the
+# 2. Seed value, text and explicit form: Seed 43500 under mapping revision 4 (SDK settings start
+#    at 119; preset 1 with dictionary code 1 is 119 + 6; x 6 x 2 x 29), the hex Seed writes the same bytes, the
 #    explicit record carries the same payload; describe names the encoder.
 run(0 packed recipe-pack seed "${far_sdk}" "${far}" "${root}/sdk-text.sadx")
 string(JSON sdk_seed GET "${packed}" recipe_seed)
-math(EXPR sdk_code "(${sdk_seed} >> 20) & 3")
 math(EXPR sdk_hex "${sdk_seed}" OUTPUT_FORMAT HEXADECIMAL)
-if(NOT sdk_code EQUAL 1)
-    message(FATAL_ERROR "-sdk Seed ${sdk_hex} has encoder code ${sdk_code}")
+if(NOT sdk_seed EQUAL 43500)
+    message(FATAL_ERROR "-sdk Seed ${sdk_hex} is not 43500")
 endif()
 run(0 ignored recipe-pack seed "${sdk_hex}" "${far}" "${root}/sdk-hex.sadx")
 same(sdk-text sdk-hex)
@@ -147,21 +147,13 @@ if(NOT want STREQUAL got)
 endif()
 
 # 5. Refusals publish nothing: spellings (upper case, doubled, wrong place, no dash, before the
-#    dictionary, after /g), Zstd with -sdk, preset 0 (HC3), and Seeds with Zstd + encoder 1,
-#    LZMA2 0 + encoder 1, encoder codes 2 and 3.
-math(EXPR zstd_sdk "9 * 1024 | 1048576")
-math(EXPR lzma0_sdk "256 | 1048576")
-math(EXPR code2 "256 | 9 * 1024 | 2097152")
-math(EXPR code3 "256 | 9 * 1024 | 3145728")
-foreach(v zstd_sdk lzma0_sdk code2 code3)
-    math(EXPR ${v} "${${v}}" OUTPUT_FORMAT HEXADECIMAL)
-endforeach()
+#    dictionary, after /g), Zstd with -sdk and preset 0 (HC3). Under seed mapping revision 4
+#    (ADR-0015) every Seed value names a recipe, so there are no bad Seed values to try here.
 foreach(bad "solid/lzma2-9-SDK/g1-r0/frame-whole" "solid/lzma2-9-sdk-sdk/g1-r0/frame-whole"
         "solid/lzma2-9sdk/g1-r0/frame-whole" "solid/lzma2-9-sdk-dict128MiB/g1-r0/frame-whole"
         "solid/lzma2-9-sdke/g1-r0/frame-whole" "solid/lzma2-9/g1-r0/frame-whole-sdk"
         "solid/lzma2-9/g1-r0/frame-whole/sdk" "solid/zstd-9-sdk/g1-r0/frame-whole"
-        "solid/lzma2-0-sdk/g1-r0/frame-whole" "solid/lzma2-sdk/g1-r0/frame-whole"
-        "${zstd_sdk}" "${lzma0_sdk}" "${code2}" "${code3}")
+        "solid/lzma2-0-sdk/g1-r0/frame-whole" "solid/lzma2-sdk/g1-r0/frame-whole")
     run(2 ignored recipe-pack seed "${bad}" "${far}" "${root}/bad.sadx")
     if(EXISTS "${root}/bad.sadx")
         message(FATAL_ERROR "recipe '${bad}' published an archive")

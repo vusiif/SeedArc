@@ -13,14 +13,18 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <new>
 #include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace seedarc::experimental {
 namespace {
@@ -96,9 +100,14 @@ class TreeFiles final : public solid::FileSource {
         return equal;
     }
 
-    std::expected<std::uint32_t, Error> append(std::size_t i, std::optional<std::uint32_t> expected,
+    std::expected<std::uint32_t, Error> append(std::size_t i, std::uint64_t offset,
+                                               std::uint64_t length,
+                                               std::optional<std::uint32_t> expected,
                                                std::vector<std::byte> &joined) const override {
         const auto &f = files_[i];
+        if (offset > f.size || length > f.size - offset) {
+            return std::unexpected(Error{ErrorCode::invalid_argument, "read outside the file"});
+        }
         auto file = [&] {
             Lease cache{*this};
             return tree_.open_file(f, cache.get());
@@ -106,8 +115,13 @@ class TreeFiles final : public solid::FileSource {
         if (!file) {
             return std::unexpected(file.error());
         }
+        if (offset != 0) {
+            if (auto moved = file->seek(offset); !moved) {
+                return std::unexpected(moved.error());
+            }
+        }
         const auto at = joined.size();
-        joined.resize(at + static_cast<std::size_t>(f.size));
+        joined.resize(at + static_cast<std::size_t>(length));
         const auto target = std::span{joined}.subspan(at);
         const auto got = file->read(target);
         if (!got) {
@@ -116,7 +130,11 @@ class TreeFiles final : public solid::FileSource {
         if (*got != target.size()) {
             return std::unexpected(input_changed(f.path));
         }
-        if (auto unchanged = file->confirm_unchanged(); !unchanged) {
+        // A piece that ends before the end of the file checks the file's size and time; the
+        // last piece (or the whole file) also checks that nothing follows.
+        auto unchanged = offset + length == f.size ? file->confirm_unchanged()
+                                                   : file->confirm_same_metadata();
+        if (!unchanged) {
             return std::unexpected(unchanged.error());
         }
         const auto crc = crc32c(target);
@@ -237,50 +255,88 @@ std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
     if (!tree) {
         return std::unexpected(tree.error());
     }
+    if (options.max_files == 0 || options.max_files > max_archive_files) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "max_files must be between 1 and " +
+                                         std::to_string(max_archive_files)});
+    }
     ArchiveLimits limits;
-    limits.max_index_bytes = solid::max_trailer_raw;
-    limits.max_entries = 4 * max_solid_files; // directories included; files are checked below
-    limits.max_total_output = max_solid_input_bytes;
+    limits.max_index_bytes = std::numeric_limits<std::uint64_t>::max(); // the trailer bounds it
+    limits.max_entries = 2 * options.max_files; // directories included; files are checked below
+    limits.max_total_output = std::numeric_limits<std::uint64_t>::max(); // sums are checked
     auto listed = tree->enumerate(limits, &out->identity(), stop);
     if (!listed) {
         return std::unexpected(listed.error());
     }
     std::vector<InputEntry> files;
+    std::vector<std::string> directories; // every directory below the root, then the empty ones
     for (auto &entry : *listed) {
-        if (entry.directory) {
-            continue;
-        }
         if (entry.components.empty()) {
-            return std::unexpected(Error{ErrorCode::invalid_argument, "the input must be a directory"});
+            if (!entry.directory) {
+                return std::unexpected(
+                    Error{ErrorCode::invalid_argument, "the input must be a directory"});
+            }
+            continue; // the root itself
+        }
+        if (entry.directory) {
+            directories.push_back(std::move(entry.path));
+            continue;
         }
         files.push_back(std::move(entry));
     }
     listed->clear();
-    if (files.empty()) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "the input has no files"});
-    }
-    if (files.size() > max_solid_files) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "input has too many files"});
-    }
     // The recipe's file order is plain UTF-8 byte order of the paths (not archive_path_less).
     std::ranges::sort(files, {}, &InputEntry::path);
+    std::ranges::sort(directories);
+    {
+        // A directory is empty when no file or directory path continues it with '/'; in byte
+        // order such paths follow it directly, after any sibling that only extends its name.
+        std::set<std::string_view> all{directories.begin(), directories.end()};
+        for (const auto &f : files) {
+            all.insert(f.path);
+        }
+        std::vector<std::string> empty;
+        for (auto &d : directories) {
+            const auto below = d + "/";
+            const auto it = all.lower_bound(below);
+            if (it == all.end() || !it->starts_with(below)) {
+                empty.push_back(d); // a copy: `all` still views `directories`
+            }
+        }
+        all.clear();
+        directories = std::move(empty);
+    }
+    if (files.empty() && directories.empty()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "the input is empty"});
+    }
+    if (files.size() + directories.size() > options.max_files) {
+        return std::unexpected(Error{ErrorCode::resource_limit,
+                                     "input has more than " + std::to_string(options.max_files) +
+                                         " files and empty directories"});
+    }
 
     // Grouping from paths and sizes alone.
     std::map<std::string, std::uint64_t> key_bytes;
     std::uint64_t input_bytes = 0;
     for (const auto &f : files) {
+        if (f.size > std::numeric_limits<std::uint64_t>::max() - input_bytes) {
+            return std::unexpected(Error{ErrorCode::resource_limit, "input too large"});
+        }
         key_bytes[solid::group_key(recipe->plan.rule, f.path, f.size)] += f.size;
         input_bytes += f.size;
     }
     solid::Index index;
     index.recipe = *recipe;
+    index.trailer_level = solid::trailer_level(*recipe); // part of the recipe (strict Seed)
     index.grouping = solid::grouping_by_bytes(recipe->plan, key_bytes);
     index.entries.resize(files.size());
     for (std::size_t i = 0; i < files.size(); ++i) {
         index.entries[i].path = files[i].path;
         index.entries[i].size = files[i].size;
+        index.entries[i].modified = internal::unix_nanoseconds(files[i]);
         index.entries[i].group = index.grouping.of(recipe->plan.rule, files[i].path, files[i].size);
     }
+    index.directories = std::move(directories);
     const TreeFiles source{*tree, files};
     // The reads before layout (CRC32C and dedup comparisons) use --jobs threads, or one per core
     // (at most 16, each holding one or two 1 MiB buffers); their number never changes the bytes.
@@ -294,7 +350,7 @@ std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
     }
 
     // header | GEN record | frames as they are encoded | trailer | footer
-    const auto head = solid::header();
+    const auto head = solid::header(index.trailer_level);
     const auto body = solid::gen_body(*recipe, index.grouping);
     const auto record = solid::gen_record(body);
     if (auto r = out->append(head); !r) {
@@ -350,6 +406,7 @@ std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
         return std::unexpected(reread.error());
     }
     if (reread->entries != index.entries || reread->frames != index.frames ||
+        reread->directories != index.directories || reread->trailer_level != index.trailer_level ||
         reread->recipe != index.recipe || reread->grouping != index.grouping) {
         return std::unexpected(Error{ErrorCode::integrity_error, "written index differs"});
     }
@@ -360,7 +417,11 @@ std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
     PackSummary summary;
     summary.recipe = solid::recipe_text(*recipe);
     summary.recipe_seed = solid::encode_seed(*recipe);
+    summary.given_seed = solid::parse_seed_text(options.recipe);
     summary.files = index.entries.size();
+    summary.empty_directories = index.directories.size();
+    summary.split_files = static_cast<std::uint64_t>(
+        std::ranges::count_if(index.entries, [](const solid::Entry &e) { return e.frames > 1; }));
     summary.input_bytes = input_bytes;
     summary.archive_bytes = archive_bytes;
     summary.frames = index.frames.size();
@@ -380,6 +441,12 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     ArchiveDescription d;
     d.archive_bytes = a->size;
     d.files = m.entries.size();
+    d.empty_directories = m.directories.size();
+    d.split_files = static_cast<std::uint64_t>(
+        std::ranges::count_if(m.entries, [](const solid::Entry &e) { return e.frames > 1; }));
+    d.format_version = solid::format_version;
+    d.experimental = true; // the reader accepts version 1 only with the flag set
+    d.trailer_level = m.trailer_level;
     d.recipe = solid::recipe_text(m.recipe);
     d.recipe_seed = solid::encode_seed(m.recipe);
     d.frames = m.frames.size();
@@ -410,9 +477,10 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
     s.frames = a->index.frames.size();
     auto r = solid::visit_files(
         *a,
-        [&](const solid::Entry &e, std::span<const std::byte>) -> std::expected<void, Error> {
-            ++s.files;
-            s.bytes += e.size;
+        [&](const solid::Entry &, std::span<const std::byte> bytes,
+            solid::Piece piece) -> std::expected<void, Error> {
+            s.bytes += bytes.size();
+            s.files += piece.last ? 1 : 0;
             return {};
         },
         stop);

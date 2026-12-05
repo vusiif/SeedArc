@@ -27,4 +27,7 @@ class Crc32c {
 };
 
 [[nodiscard]] std::uint32_t crc32c(std::span<const std::byte> bytes) noexcept;
+// The CRC32C of A followed by B from crc32c(A), crc32c(B) and the length of B.
+[[nodiscard]] std::uint32_t crc32c_combine(std::uint32_t first, std::uint32_t second,
+                                           std::uint64_t second_length) noexcept;
 } // namespace seedarc::experimental

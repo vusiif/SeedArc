@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 // The Linux implementation is in input_tree_posix.cpp; other platforms get the stubs below.
@@ -490,6 +491,50 @@ std::expected<void, Error> InputFile::confirm_unchanged() {
     }
     return {};
 }
+
+std::expected<void, Error> InputFile::seek(std::uint64_t offset) {
+    if (impl_->consumed != 0 || offset > impl_->size ||
+        offset > static_cast<std::uint64_t>(std::numeric_limits<LONGLONG>::max())) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid input seek"});
+    }
+    LARGE_INTEGER to{};
+    to.QuadPart = static_cast<LONGLONG>(offset);
+    if (!SetFilePointerEx(impl_->file.get(), to, nullptr, FILE_BEGIN)) {
+        return std::unexpected(with_path(win_error("seek input"), impl_->path));
+    }
+    impl_->consumed = offset;
+    return {};
+}
+
+std::expected<void, Error> InputFile::confirm_same_metadata() {
+    const auto info = describe(impl_->file.get());
+    if (!info) {
+        return std::unexpected(with_path(info.error(), impl_->path));
+    }
+    if (info->size != impl_->size || info->last_write != impl_->last_write) {
+        return std::unexpected(impl_->changed());
+    }
+    return {};
+}
+
+std::int64_t unix_nanoseconds(const InputEntry &entry) noexcept {
+    // FILETIME ticks of 100 ns since 1601-01-01; 11644473600 s separate the two epochs.
+    constexpr std::int64_t epoch_ticks = 116'444'736'000'000'000;
+    constexpr auto max = std::numeric_limits<std::int64_t>::max();
+    constexpr auto min = std::numeric_limits<std::int64_t>::min();
+    const auto ticks = entry.last_write;
+    if (ticks < min + epoch_ticks) {
+        return min;
+    }
+    const auto since = ticks - epoch_ticks;
+    if (since > max / 100) {
+        return max;
+    }
+    if (since < min / 100) {
+        return min;
+    }
+    return since * 100;
+}
 #else
 namespace {
 Error unsupported() {
@@ -519,6 +564,14 @@ std::expected<std::size_t, Error> InputFile::read(std::span<std::byte>) {
 }
 
 std::expected<void, Error> InputFile::confirm_unchanged() { return std::unexpected(unsupported()); }
+
+std::expected<void, Error> InputFile::seek(std::uint64_t) { return std::unexpected(unsupported()); }
+
+std::expected<void, Error> InputFile::confirm_same_metadata() {
+    return std::unexpected(unsupported());
+}
+
+std::int64_t unix_nanoseconds(const InputEntry &entry) noexcept { return entry.last_write; }
 #endif
 
 InputTree::InputTree(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}

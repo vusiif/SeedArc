@@ -54,7 +54,7 @@ foreach(frame whole 16MiB 32MiB 64MiB 128MiB 256MiB)
             string(JSON label GET "${described}" generations 0 recipe)
             string(JSON revision GET "${described}" generations 0 mapping_revision)
             string(JSON representation GET "${described}" generations 0 representation)
-            if(NOT label STREQUAL recipe OR NOT revision EQUAL 3 OR NOT representation STREQUAL rep)
+            if(NOT label STREQUAL recipe OR NOT revision EQUAL 4 OR NOT representation STREQUAL rep)
                 message(FATAL_ERROR "describe does not return the written recipe: ${described}")
             endif()
         endforeach()
@@ -106,7 +106,8 @@ execute_process(COMMAND "${TOOL}" payload-compare "${root}/big-zstd-19.sadx" "${
 if(differ EQUAL 0)
     message(FATAL_ERROR "Zstd and LZMA2 payloads compared equal")
 endif()
-# LZMA2 extreme (ADR-0007): Seed bit 15 / explicit second-word bit 16; both representations give
+# LZMA2 extreme (ADR-0007): Seed 39732 under mapping revision 4 (codec setting 19 + 95, frame
+# code 1, plan g2-r1 = 2; ADR-0015) / explicit second-word bit 16; both representations give
 # the same payload, the hex Seed names the same recipe, describe marks extreme as declared, and
 # append and consolidation keep it.
 set(extreme "solid/lzma2-9e/g2-r1/frame-16MiB")
@@ -123,10 +124,9 @@ endforeach()
 run(0 ignored payload-compare "${root}/x-seed.sadx" "${root}/x-explicit.sadx")
 run(0 packed recipe-pack seed "${extreme}" "${first}" "${root}/x-text.sadx")
 string(JSON x_seed GET "${packed}" recipe_seed)
-math(EXPR x_bit "(${x_seed} >> 15) & 1")
 math(EXPR x_hex "${x_seed}" OUTPUT_FORMAT HEXADECIMAL)
-if(NOT x_bit EQUAL 1)
-    message(FATAL_ERROR "extreme Seed ${x_hex} does not set bit 15")
+if(NOT x_seed EQUAL 39732)
+    message(FATAL_ERROR "extreme Seed ${x_hex} is not 39732")
 endif()
 run(0 ignored recipe-pack seed "${x_hex}" "${first}" "${root}/x-hex.sadx")
 file(SHA256 "${root}/x-text.sadx" x_text_hash)
@@ -153,23 +153,23 @@ file(SHA256 "${root}/x-fresh.sadx" x_fresh_hash)
 if(NOT x_one_hash STREQUAL x_fresh_hash)
     message(FATAL_ERROR "consolidating an extreme archive differs from recipe-pack")
 endif()
-# Records no writer produces: Zstd with extreme (Seed bit 15, explicit bit 16), Zstd with a
-# dictionary code (Seed bits 17-19, explicit bits 18-20; ADR-0011), Zstd with the SDK encoder
-# (Seed bits 20-21, explicit bits 21-22; ADR-0012), or a reserved bit set (Seed bit 22, explicit
-# bit 23; Seed bit 16 / explicit bit 17 are dedup since ADR-0008). Every reader
-# refuses the record, and extract writes nothing.
+# Records no writer produces. Seed (mapping revision 4, ADR-0015): every value names a recipe, so
+# the bad records are non-canonical Seeds of the same recipe (value + k x 74472, and 0xffffffff),
+# which writers never store. Explicit: Zstd with extreme (bit 16), with a dictionary code (bits
+# 18-20; ADR-0011), with the SDK encoder (bits 21-22; ADR-0012), or bit 23 set (bit 17 is dedup
+# since ADR-0008). Every reader refuses the record, and extract writes nothing.
 run(0 zseed --trailer raw recipe-pack seed "solid/zstd-9/g2-r1/frame-16MiB" "${first}" "${root}/z-seed.sadx")
 run(0 ignored --trailer raw recipe-pack explicit "solid/zstd-9/g2-r1/frame-16MiB" "${first}" "${root}/z-explicit.sadx")
 string(JSON z_seed GET "${zseed}" recipe_seed)
-math(EXPR z_extreme "${z_seed} | 32768")
-math(EXPR z_dict "${z_seed} | 131072")
-math(EXPR z_sdk "${z_seed} | 1048576")
-math(EXPR x_reserved "${x_seed} | 4194304")
+math(EXPR z_next "${z_seed} + 74472")
+math(EXPR z_far "${z_seed} + 57000 * 74472")
+math(EXPR z_max "4294967295")
+math(EXPR x_next "${x_seed} + 74472")
 math(EXPR z_word "1 | 65536")      # frame code 1 (16 MiB), codec 0, extreme
 math(EXPR z_dict_word "1 | 262144") # frame code 1, codec 0, dict code 1
 math(EXPR z_sdk_word "1 | 2097152")  # frame code 1, codec 0, encoder 1
 math(EXPR x_word "1 | 256 | 8388608") # frame code 1, codec 1, bit 23
-foreach(case "z-seed;${z_extreme}" "z-seed;${z_dict}" "z-seed;${z_sdk}" "x-seed;${x_reserved}"
+foreach(case "z-seed;${z_next}" "z-seed;${z_far}" "z-seed;${z_max}" "x-seed;${x_next}"
         "z-explicit;${z_word}" "z-explicit;${z_dict_word}" "z-explicit;${z_sdk_word}" "x-explicit;${x_word}")
     list(GET case 0 source)
     list(GET case 1 value)
@@ -219,10 +219,10 @@ run(0 ignored payload-compare "${root}/d-seed.sadx" "${root}/d-explicit.sadx")
 run(0 packed recipe-pack seed "${dedup}" "${root}/dup" "${root}/d-text.sadx")
 string(JSON d_seed GET "${packed}" recipe_seed)
 string(JSON d_data GET "${packed}" parts data)
-math(EXPR d_bit "(${d_seed} >> 16) & 1")
+# Revision 4: ((zstd-9 = 8, frame code 1) x 2 + dedup) x 29 = 2871.
 math(EXPR d_hex "${d_seed}" OUTPUT_FORMAT HEXADECIMAL)
-if(NOT d_bit EQUAL 1)
-    message(FATAL_ERROR "dedup Seed ${d_hex} does not set bit 16")
+if(NOT d_seed EQUAL 2871)
+    message(FATAL_ERROR "dedup Seed ${d_hex} is not 2871")
 endif()
 run(0 ignored recipe-pack seed "${d_hex}" "${root}/dup" "${root}/d-hex.sadx")
 same_file("${root}/d-text.sadx" "${root}/d-hex.sadx" "dedup Seed value and text form")
@@ -284,7 +284,7 @@ if(NOT one_aliases EQUAL 4)
 endif()
 # Aliases no writer produces are refused: without the dedup bit, pointing at another file's bytes
 # or at a later file, across groups and across generations. Extract writes nothing.
-math(EXPR d_plain_seed "${d_seed} & 65535")
+math(EXPR d_plain_seed "${d_seed} - 29") # the same recipe without dedup (revision 4)
 execute_process(COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_LIST_DIR}/recipe_fixture.py" retag
     "${root}/d-seed.sadx" "${root}/bad-d-nodedup.sadx" "${d_plain_seed}" RESULT_VARIABLE code)
 if(NOT code EQUAL 0)
@@ -343,10 +343,10 @@ endforeach()
 run(0 ignored payload-compare "${root}/w-seed.sadx" "${root}/w-explicit.sadx")
 run(0 packed recipe-pack seed "${dict}" "${root}/far" "${root}/w-text.sadx")
 string(JSON w_seed GET "${packed}" recipe_seed)
-math(EXPR w_code "(${w_seed} >> 17) & 7")
+# Revision 4: codec setting 19 + dictionary code 1 = 20, x 6 x 2 x 29 = 6960.
 math(EXPR w_hex "${w_seed}" OUTPUT_FORMAT HEXADECIMAL)
-if(NOT w_code EQUAL 1)
-    message(FATAL_ERROR "dictionary Seed ${w_hex} does not carry code 1 in bits 17-19")
+if(NOT w_seed EQUAL 6960)
+    message(FATAL_ERROR "dictionary Seed ${w_hex} is not 6960")
 endif()
 run(0 ignored recipe-pack seed "${w_hex}" "${root}/far" "${root}/w-hex.sadx")
 same_file("${root}/w-text.sadx" "${root}/w-hex.sadx" "dictionary Seed value and text form")
@@ -697,7 +697,7 @@ run(0 described describe "${root}/mixed.sadx")
 string(JSON rev0 GET "${described}" generations 0 mapping_revision)
 string(JSON rev1 GET "${described}" generations 1 mapping_revision)
 string(JSON label0 TYPE "${described}" generations 0 recipe)
-if(NOT rev0 EQUAL 2 OR NOT rev1 EQUAL 3 OR NOT label0 STREQUAL "NULL")
+if(NOT rev0 EQUAL 2 OR NOT rev1 EQUAL 4 OR NOT label0 STREQUAL "NULL")
     message(FATAL_ERROR "mixed revision description is wrong: ${described}")
 endif()
 run(0 ignored verify "${root}/mixed.sadx" "${all}")
@@ -748,11 +748,12 @@ endif()
 
 # 4. Refusals publish nothing.
 # Zstd 0 / 20, LZMA2 10, leading zero, unknown codec, frame 48 MiB, k 9; extreme spellings
-# (Zstd, upper case, dash, doubled, without a preset, leading zero, LZMA2 10); Seeds: Zstd 0 with
-# extreme, Zstd 9 with extreme, bit 22 (LZMA2 9), frame code 7, codec 2, LZMA2 level 10; dedup spellings
-# (doubled, upper case, trailing slash, wrong place, dash); dictionary spellings and Seeds
+# (Zstd, upper case, dash, doubled, without a preset, leading zero, LZMA2 10); Seed spellings
+# (every 32-bit value is a Seed under mapping revision 4, ADR-0015, so only malformed text: empty,
+# upper-case X, upper-case digit, nine digits, not hex); dedup spellings
+# (doubled, upper case, trailing slash, wrong place, dash); dictionary spellings
 # (Zstd with a dictionary, an unlisted size, lower case, leading zero, empty, extreme after the
-# dictionary, other unit, bare code; Seed dict code 5 and Zstd 9 with code 1).
+# dictionary, other unit, bare code).
 foreach(bad "solid/zstd-0/g1-r0/frame-32MiB" "solid/zstd-20/g1-r0/frame-32MiB"
         "solid/lzma2-10/g1-r0/frame-32MiB" "solid/zstd-09/g1-r0/frame-32MiB"
         "solid/brotli-5/g1-r0/frame-32MiB" "solid/zstd-9/g1-r0/frame-48MiB"
@@ -762,11 +763,11 @@ foreach(bad "solid/zstd-0/g1-r0/frame-32MiB" "solid/zstd-20/g1-r0/frame-32MiB"
         "solid/lzma2-e/g1-r0/frame-32MiB" "solid/lzma2-09e/g1-r0/frame-32MiB"
         "solid/lzma2-10e/g1-r0/frame-32MiB" "solid/zstd-9/g1-r0/frame-32MiB/dedup/dedup"
         "solid/zstd-9/g1-r0/frame-32MiB/Dedup" "solid/zstd-9/g1-r0/frame-32MiB/dedup/"
-        "solid/zstd-9/g1-r0/dedup/frame-32MiB" "solid/zstd-9/g1-r0/frame-32MiB-dedup" "0x8000" "0xa400" "0x402500" "0x24e0" "0x2620" "0x2920"
+        "solid/zstd-9/g1-r0/dedup/frame-32MiB" "solid/zstd-9/g1-r0/frame-32MiB-dedup" "0x" "0X1" "0xA" "0x123456789" "0xg"
         "solid/zstd-9-dict128MiB/g1-r0/frame-32MiB" "solid/lzma2-9-dict64MiB/g1-r0/frame-32MiB"
         "solid/lzma2-9-dict128mib/g1-r0/frame-32MiB" "solid/lzma2-9-dict0128MiB/g1-r0/frame-32MiB"
         "solid/lzma2-9-dict/g1-r0/frame-32MiB" "solid/lzma2-9-dict128MiBe/g1-r0/frame-32MiB"
-        "solid/lzma2-9-dict1GiB/g1-r0/frame-32MiB" "solid/lzma2-9-dict1/g1-r0/frame-32MiB" "0xa2500" "0x22400")
+        "solid/lzma2-9-dict1GiB/g1-r0/frame-32MiB" "solid/lzma2-9-dict1/g1-r0/frame-32MiB")
     run(2 ignored recipe-pack seed "${bad}" "${first}" "${root}/bad.sadx")
 endforeach()
 run(2 ignored recipe-pack other "solid/zstd-9/g1-r0/frame-32MiB" "${first}" "${root}/bad.sadx")

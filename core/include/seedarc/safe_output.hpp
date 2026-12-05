@@ -118,6 +118,10 @@ class SafeOutputFile {
     // those bytes. The prefix is excluded from checksum() and compared byte for byte at commit.
     [[nodiscard]] std::expected<void, Error> reserve_prefix(std::size_t size);
     [[nodiscard]] std::expected<void, Error> write_prefix(std::span<const std::byte> bytes);
+    // The last-write time the committed file gets, in nanoseconds since 1970-01-01 UTC (Windows
+    // keeps 100 ns steps; times before 1601 become 1601). Set at commit after the last write;
+    // without a call the file keeps the time it was written.
+    [[nodiscard]] std::expected<void, Error> set_modified_time(std::int64_t unix_nanoseconds);
     [[nodiscard]] std::expected<void, Error> commit(std::uint64_t expected_size,
                                                     std::stop_token stop = {});
 

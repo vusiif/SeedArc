@@ -12,6 +12,8 @@
 #include <array>
 #include <cerrno>
 #include <cstring>
+#include <ctime>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -297,6 +299,7 @@ struct SafeOutputFile::Impl {
     bool finished = false;
     std::vector<std::byte> prefix;
     bool prefix_written = true;
+    std::optional<std::int64_t> modified; // nanoseconds since 1970 to set at commit
 
     // The temporary has no name, so it disappears when the descriptor closes. The explicit step
     // releases its space right away; if that fails the error says so.
@@ -876,6 +879,14 @@ std::expected<void, Error> SafeOutputFile::write_prefix(std::span<const std::byt
     return {};
 }
 
+std::expected<void, Error> SafeOutputFile::set_modified_time(std::int64_t unix_nanoseconds) {
+    if (!impl_ || impl_->finished) {
+        return std::unexpected(closed_session());
+    }
+    impl_->modified = unix_nanoseconds;
+    return {};
+}
+
 std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
                                                   std::stop_token stop) {
     if (!impl_ || impl_->finished) {
@@ -941,6 +952,20 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
     }
     if (faults != nullptr && faults->fail_commit) {
         return impl_->fail(posix_error("commit without replacement", ENOSPC));
+    }
+    if (impl_->modified) {
+        // Floor division: the nanoseconds field must lie in [0, 1e9).
+        auto seconds = *impl_->modified / 1'000'000'000;
+        auto nanoseconds = *impl_->modified % 1'000'000'000;
+        if (nanoseconds < 0) {
+            --seconds;
+            nanoseconds += 1'000'000'000;
+        }
+        const timespec times[2] = {{0, UTIME_OMIT},
+                                   {static_cast<time_t>(seconds), static_cast<long>(nanoseconds)}};
+        if (::futimens(file, times) != 0) {
+            return impl_->fail(posix_error("set modification time"));
+        }
     }
     const int directory = impl_->directory->fd.get();
     if (link_temporary(file, directory, impl_->final_name,

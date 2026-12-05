@@ -41,35 +41,37 @@ class Staging {
     Staging(SafeOutputDirectory staging, std::stop_token stop)
         : staging_(std::move(staging)), stop_(std::move(stop)) {}
 
-    // Nodes for every file and every directory above one; children in first-seen order.
+    // Nodes for every file, every recorded empty directory and every directory above one;
+    // children in first-seen order.
     std::expected<void, Error> plan(const solid::Index &index) {
         try {
             std::map<std::string, std::size_t, std::less<>> seen; // path -> node
-            file_node_.reserve(index.entries.size());
-            for (const auto &e : index.entries) {
+            // Adds the nodes of `path`; its last component is a file unless `directory`.
+            const auto add = [&](const std::string &path, bool directory,
+                                 const solid::Entry *file) -> std::expected<std::size_t, Error> {
                 std::size_t parent = root;
                 std::size_t start = 0;
                 for (;;) {
-                    const auto slash = e.path.find('/', start);
+                    const auto slash = path.find('/', start);
                     const auto last = slash == std::string::npos;
-                    const auto prefix = std::string_view{e.path}.substr(0, last ? e.path.size() : slash);
+                    const auto prefix = std::string_view{path}.substr(0, last ? path.size() : slash);
                     const auto it = seen.find(prefix);
                     if (it != seen.end()) {
                         // parse_index's manifest check already refuses these; never rely on it.
                         if (last || !nodes_[it->second].directory) {
                             return std::unexpected(solid::malformed(
                                 "archive path is both a file and a directory, or repeated: " +
-                                e.path));
+                                path));
                         }
                         parent = it->second;
                     } else {
                         Node n;
-                        n.name = e.path.substr(start, prefix.size() - start);
+                        n.name = path.substr(start, prefix.size() - start);
                         n.parent = parent;
-                        n.directory = !last;
-                        if (last) {
-                            n.size = e.size;
-                            n.crc = e.crc;
+                        n.directory = !last || directory;
+                        if (last && file != nullptr) {
+                            n.size = file->size;
+                            n.crc = file->crc;
                         }
                         nodes_.push_back(std::move(n));
                         children_.emplace_back();
@@ -79,10 +81,22 @@ class Staging {
                         parent = k;
                     }
                     if (last) {
-                        file_node_.push_back(parent);
-                        break;
+                        return parent;
                     }
                     start = slash + 1;
+                }
+            };
+            file_node_.reserve(index.entries.size());
+            for (const auto &e : index.entries) {
+                auto k = add(e.path, false, &e);
+                if (!k) {
+                    return std::unexpected(k.error());
+                }
+                file_node_.push_back(*k);
+            }
+            for (const auto &d : index.directories) {
+                if (auto k = add(d, true, nullptr); !k) {
+                    return std::unexpected(k.error());
                 }
             }
         } catch (const std::bad_alloc &) {
@@ -135,21 +149,44 @@ class Staging {
         return made;
     }
 
-    std::expected<void, Error> write(std::size_t entry, std::span<const std::byte> bytes) {
+    // One piece of file `entry`; a split file's session stays open from its first piece to its
+    // last (decode checks the file's CRC32C before handing over the last piece). The commit sets
+    // the recorded modification time after the last write.
+    std::expected<void, Error> write(const solid::Entry &e, std::size_t entry,
+                                     std::span<const std::byte> bytes, solid::Piece piece) {
         auto &n = nodes_[file_node_[entry]];
-        auto parent = open(n.parent);
-        if (!parent) {
-            return std::unexpected(parent.error());
+        auto open_file = writing_.find(entry);
+        if (piece.offset == 0) {
+            if (open_file != writing_.end()) {
+                return std::unexpected(Error{ErrorCode::integrity_error, "file written twice"});
+            }
+            auto parent = open(n.parent);
+            if (!parent) {
+                return std::unexpected(parent.error());
+            }
+            auto file = parent->get().begin_file(n.name);
+            if (!file) {
+                return std::unexpected(file.error());
+            }
+            open_file = writing_.emplace(entry, std::move(*file)).first;
+        } else if (open_file == writing_.end() || open_file->second.bytes_written() != piece.offset) {
+            return std::unexpected(Error{ErrorCode::integrity_error, "file pieces out of order"});
         }
-        auto file = parent->get().begin_file(n.name);
-        if (!file) {
-            return std::unexpected(file.error());
-        }
-        const auto id = file->identity();
-        if (auto r = file->append(bytes); !r) {
+        auto &file = open_file->second;
+        if (auto r = file.append(bytes); !r) {
+            writing_.erase(open_file); // the session removes its own temporary
             return r;
         }
-        if (auto r = file->commit(bytes.size(), stop_); !r) {
+        if (!piece.last) {
+            return {};
+        }
+        const auto id = file.identity();
+        auto r = file.set_modified_time(e.modified);
+        if (r) {
+            r = file.commit(e.size, stop_);
+        }
+        writing_.erase(open_file);
+        if (!r) {
             return r; // the session removed its own temporary
         }
         n.id = id;
@@ -161,6 +198,10 @@ class Staging {
     // link, its size and its CRC32C. Then the rename to the final name.
     std::expected<void, Error> publish() {
         chain_.clear();
+        if (!writing_.empty()) {
+            return std::unexpected(Error{ErrorCode::integrity_error,
+                                         "solid archive: a split file ended early"});
+        }
         const auto names = [this](const std::vector<std::size_t> &kids) {
             std::vector<std::string> out;
             out.reserve(kids.size());
@@ -206,6 +247,7 @@ class Staging {
     // Removes what this run created, children before parents, each only by its recorded
     // identity; then the staging directory. Returns a description of anything left behind.
     std::string rollback() {
+        writing_.clear(); // unfinished sessions remove their own temporaries
         chain_.clear();
         std::size_t failures = 0;
         std::string first;
@@ -278,6 +320,7 @@ class Staging {
     std::vector<std::size_t> top_;       // children of the staging directory
     std::vector<std::size_t> file_node_; // entry index -> node
     std::vector<std::pair<std::size_t, SafeOutputDirectory>> chain_;
+    std::map<std::size_t, SafeOutputFile> writing_; // entry -> split file between pieces
 };
 
 std::string utf8(const std::filesystem::path &p) {
@@ -321,16 +364,17 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
         s.directories = *made;
         if (auto r = solid::visit_files(
                 *a,
-                [&](const solid::Entry &e, std::span<const std::byte> bytes)
-                    -> std::expected<void, Error> {
+                [&](const solid::Entry &e, std::span<const std::byte> bytes,
+                    solid::Piece piece) -> std::expected<void, Error> {
                     if (stop.stop_requested()) {
                         return std::unexpected(cancelled());
                     }
-                    if (auto w = staging.write(static_cast<std::size_t>(&e - first), bytes); !w) {
+                    if (auto w = staging.write(e, static_cast<std::size_t>(&e - first), bytes, piece);
+                        !w) {
                         return w;
                     }
-                    ++s.files;
-                    s.bytes += e.size;
+                    s.bytes += bytes.size();
+                    s.files += piece.last ? 1 : 0;
                     return {};
                 },
                 stop);

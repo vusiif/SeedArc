@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// Solid recipes, seed mapping revision 3 (ADR-0006, widened by ADR-0007 / 0008 / 0011 / 0012),
-// and the grouping rules they select. Pure computation, no I/O. Ported byte for byte from the
-// research tool (research/tools/solid_plan.hpp, append_common.hpp; port plan P2). Internal to
-// libseedarc; the public entry point is seedarc/solid_archive.hpp.
+// Solid recipes, seed mapping revision 4 (ADR-0015; the recipes themselves are those of ADR-0006
+// as widened by ADR-0007 / 0008 / 0011 / 0012), and the grouping rules they select. Pure
+// computation, no I/O. The one definition of the mapping: the research tool uses it too
+// (research/tools/solid_plan.hpp). Internal to libseedarc; the public entry point is
+// seedarc/solid_archive.hpp.
 
 #include <array>
 #include <cstddef>
@@ -15,7 +16,7 @@
 #include <string_view>
 
 namespace seedarc::experimental::solid {
-inline constexpr std::uint16_t recipe_mapping_revision = 3;
+inline constexpr std::uint16_t recipe_mapping_revision = 4;
 inline constexpr std::uint8_t max_groups = 8;
 inline constexpr std::uint8_t encoder_liblzma = 0;
 inline constexpr std::uint8_t encoder_sdk = 1;
@@ -53,17 +54,42 @@ struct Recipe {
 [[nodiscard]] std::uint64_t frame_limit(const RecipeFields &f) noexcept;
 [[nodiscard]] std::uint32_t dict_size(const RecipeFields &f) noexcept; // 0: the preset's own
 
-// Seed value: bits 0-1 rule | 2-4 k - 1 | 5-7 frame | 8-9 codec | 10-14 level | 15 extreme |
-// 16 dedup | 17-19 dict | 20-21 encoder | 22-31 zero.
+// Seed mapping revision 4 (ADR-0015): the valid recipes are numbered densely, 0 to
+// recipe_count - 1, as ((codec setting x 6 + frame code) x 2 + dedup) x 29 + plan, where the
+// codec setting counts, in order, Zstandard 1-19; LZMA2 liblzma preset 0-9 x extreme off / on x
+// dictionary code 0-4; LZMA2 SDK (preset 1-9 without extreme, 0-9 with it) x dictionary code
+// 0-4; and plan 0 is k = 1, plan 1 + (k - 2) x 4 + rule for k = 2-8. Every 32-bit value is a
+// Seed: it means recipe value mod recipe_count. The canonical Seed of a recipe is its number, the
+// smallest of its Seeds; archives store only canonical Seeds. Any change to this order or to the
+// set of recipes is a new revision.
+inline constexpr std::uint32_t codec_setting_count = 19 + 100 + 95;
+inline constexpr std::uint32_t plan_count = 1 + 7 * 4;
+inline constexpr std::uint32_t recipe_count =
+    codec_setting_count * static_cast<std::uint32_t>(frame_limits.size()) * 2 * plan_count;
+// `r` must be valid (valid_recipe); the result is canonical.
 [[nodiscard]] std::uint32_t encode_seed(const Recipe &r) noexcept;
-[[nodiscard]] std::optional<Recipe> decode_seed(std::uint32_t value) noexcept;
+// Any value; the recipe is always valid.
+[[nodiscard]] Recipe decode_seed(std::uint32_t value) noexcept;
+[[nodiscard]] constexpr bool canonical_seed(std::uint32_t value) noexcept {
+    return value < recipe_count;
+}
+// "0x" then 1-8 lower-case hex digits.
+[[nodiscard]] std::optional<std::uint32_t> parse_seed_text(std::string_view text) noexcept;
 
 // Canonical text, e.g. solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup.
 [[nodiscard]] std::string recipe_text(const Recipe &r);
-// The canonical text (it must print back exactly) or a Seed value as "0x" + lower-case hex.
+// The canonical text (it must print back exactly) or any Seed value as "0x" + lower-case hex.
 [[nodiscard]] std::optional<Recipe> parse_recipe(std::string_view text);
 // "0x" + lower-case hex without leading zeros, as the research tool's describe prints it.
 [[nodiscard]] std::string seed_text(std::uint32_t value);
+
+// Part of the seed mapping since revision 3 amendment 2 (ADR-0006 §7, ADR-0014 decision 6; kept
+// by revision 4, ADR-0015 decision 6): the Zstandard level of a SeedArc format-version-1 trailer
+// is part of what a recipe means, so one Seed gives one archive (the strict-seed rule). The five
+// tier recipes map to 19 / 19 / 9 / 9 / 3 (smallest to fastest); every other recipe to 19.
+// Changing this table changes archive bytes for the same Seed and needs a new mapping revision.
+inline constexpr std::uint32_t default_trailer_level = 19;
+[[nodiscard]] std::uint32_t trailer_level(const Recipe &r);
 
 // The key a file's path and size give under `rule`.
 [[nodiscard]] std::string group_key(std::uint8_t rule, std::string_view path, std::uint64_t size);

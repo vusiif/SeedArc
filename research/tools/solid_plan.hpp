@@ -59,12 +59,13 @@ inline std::optional<Plan> parse_solid_explicit(std::string_view text) {
     p.k = static_cast<std::uint8_t>(*groups);
     return valid_solid_plan(p) ? std::optional{p} : std::nullopt;
 }
-// ---- solid-recipe-r1, seed mapping revision 3 (ADR-0006) --------------------------------------
+// ---- solid recipes, seed mapping revision 4 (ADR-0015; recipes of ADR-0006) -------------------
 // A recipe names the whole solid write strategy: grouping rule and k (as revision 2), the frame
 // limit step, the codec and its level, and the ADR-0007 / 0008 / 0011 / 0012 widenings (extreme,
-// dedup, LZMA2 dictionary, encoder). Port plan P4: the mapping itself (validity, Seed bits,
+// dedup, LZMA2 dictionary, encoder). Port plan P4: the mapping itself (validity, Seed numbering,
 // canonical text) is defined once, in libseedarc (core/solid/recipe.hpp); this tool converts its
 // Plan to and from core's and keeps only what is research-only (the explicit descriptor below).
+// Revision 3 (Seed bit fields) was dropped with ADR-0015; no archive of it is kept.
 namespace core_solid = seedarc::experimental::solid;
 inline constexpr std::uint16_t solid_recipe_revision = core_solid::recipe_mapping_revision;
 inline constexpr std::uint8_t recipe_encoder_liblzma = core_solid::encoder_liblzma;
@@ -97,8 +98,10 @@ inline bool valid_recipe(const SolidRecipe &r) {
 inline std::uint32_t recipe_dict_size(const RecipeFields &f) { return core_solid::dict_size(f); }
 inline std::uint64_t recipe_frame_limit(const RecipeFields &f) { return core_solid::frame_limit(f); }
 inline std::uint32_t encode_recipe_seed(const SolidRecipe &r) { return core_solid::encode_seed(to_core(r)); }
+// A GEN record's Seed: only canonical values (ADR-0015 decision 8), as libseedarc reads them.
 inline std::optional<SolidRecipe> decode_recipe_seed(std::uint32_t value) {
-    return from_core(core_solid::decode_seed(value));
+    return core_solid::canonical_seed(value) ? std::optional{from_core(core_solid::decode_seed(value))}
+                                             : std::nullopt;
 }
 // Research only: the concrete descriptor (two words) of the explicit representation: layout ID
 // 2, rule, k, level | frame code, codec, extreme (bit 16), dedup (bit 17), dict code (bits

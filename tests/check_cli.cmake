@@ -30,9 +30,10 @@ macro(fresh_work name)
 endmacro()
 
 # The input tree of the round trips: nested directories, a name that sorts between a directory
-# and its contents ("a.d" < "a/"), an empty file, a duplicate (dedup alias), a non-ASCII name.
+# and its contents ("a.d" < "a/"), an empty file, a duplicate (dedup alias), a non-ASCII name,
+# an empty directory (recorded since format version 1).
 function(make_tree root)
-    file(MAKE_DIRECTORY "${root}/a/b" "${root}/c" "${root}/a.d")
+    file(MAKE_DIRECTORY "${root}/a/b" "${root}/c" "${root}/a.d" "${root}/hollow")
     string(REPEAT "SeedArc packs a whole tree into solid frames. " 300 text)
     file(WRITE "${root}/a/b/text.txt" "${text}")
     file(WRITE "${root}/c/copy.txt" "${text}")
@@ -108,6 +109,10 @@ elseif(CASE STREQUAL "usage")
     expect_cli(2 "" "apply only to compress" verify archive --tier medium)
     expect_cli(2 "" "apply only to compress" extract archive -o out --jobs 2)
     expect_cli(2 "" "apply only to compress" describe archive --recipe x)
+    expect_cli(2 "" "apply only to compress" verify archive --max-files 5)
+    expect_cli(2 "" "--max-files requires a number from 1 to 4000000" compress input -o out --max-files 0)
+    expect_cli(2 "" "--max-files requires a number from 1 to 4000000"
+        compress input -o out --max-files 4000001)
 elseif(CASE STREQUAL "missing_archive")
     fresh_work(missing-archive)
     foreach(command IN ITEMS verify describe)
@@ -124,6 +129,10 @@ elseif(CASE STREQUAL "round_trip")
     make_tree("${work}/in")
     # No tier and no recipe: the default tier medium.
     expect_cli(0 "compressed: 6 files, 27629 bytes" "" compress "${work}/in" -o "${work}/a.sarc")
+    string(FIND "${cli_stdout}" "also: 1 empty directories, 0 files split over frames" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "${CASE}: empty directory not reported: ${cli_stdout}")
+    endif()
     string(FIND "${cli_stdout}" "recipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup (tier medium)" at)
     if(at EQUAL -1)
         message(FATAL_ERROR "${CASE}: default tier not reported: ${cli_stdout}")
@@ -131,12 +140,19 @@ elseif(CASE STREQUAL "round_trip")
     expect_cli(0 "\"recipe\":\"solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup\"" "" describe "${work}/a.sarc")
     string(JSON files GET "${cli_stdout}" files)
     string(JSON aliases GET "${cli_stdout}" alias_files)
-    if(NOT files EQUAL 6 OR NOT aliases EQUAL 1)
+    string(JSON hollow GET "${cli_stdout}" empty_directories)
+    string(JSON version GET "${cli_stdout}" format_version)
+    string(JSON experimental GET "${cli_stdout}" experimental)
+    if(NOT files EQUAL 6 OR NOT aliases EQUAL 1 OR NOT hollow EQUAL 1 OR NOT version EQUAL 1
+       OR NOT experimental STREQUAL "ON")
         message(FATAL_ERROR "${CASE}: describe says ${cli_stdout}")
     endif()
     expect_cli(0 "verified: 6 files, 27629 bytes" "" verify "${work}/a.sarc")
-    expect_cli(0 "extracted: 6 files, 27629 bytes, 4 directories" "" extract "${work}/a.sarc" -o "${work}/out")
+    expect_cli(0 "extracted: 6 files, 27629 bytes, 5 directories" "" extract "${work}/a.sarc" -o "${work}/out")
     expect_same_tree("${work}/in" "${work}/out")
+    if(NOT IS_DIRECTORY "${work}/out/hollow")
+        message(FATAL_ERROR "${CASE}: the empty directory was not extracted")
+    endif()
     # Nothing is overwritten.
     expect_cli(5 "" "output name already exists" compress "${work}/in" -o "${work}/a.sarc")
     expect_cli(5 "" "output name already exists" extract "${work}/a.sarc" -o "${work}/out")
@@ -150,7 +166,9 @@ elseif(CASE STREQUAL "round_trip")
     expect_cli(1 "" "not a SeedArc solid archive" extract "${work}/text.sarc" -o "${work}/bad-out")
     # Empty input, a file as input: usage errors, no archive.
     file(MAKE_DIRECTORY "${work}/nothing")
-    expect_cli(2 "" "the input has no files" compress "${work}/nothing" -o "${work}/none.sarc")
+    expect_cli(2 "" "the input is empty" compress "${work}/nothing" -o "${work}/none.sarc")
+    expect_cli(5 "" "input has more than 6 files and empty directories"
+        compress "${work}/in" -o "${work}/none.sarc" --max-files 6)
     expect_cli(2 "" "jobs must be between 1 and 16" compress "${work}/in" -o "${work}/none.sarc" --jobs 0)
     foreach(path IN ITEMS bad-out none.sarc)
         if(EXISTS "${work}/${path}")
@@ -164,23 +182,33 @@ elseif(CASE STREQUAL "tiers")
     # worker count never changes them.
     fresh_work(tiers)
     make_tree("${work}/in")
-    foreach(case "smallest;solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup"
-            "smaller;solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup"
-            "medium;solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup"
-            "faster;solid/zstd-17/g1-r0/frame-32MiB/dedup"
-            "fastest;solid/zstd-3/g1-r0/frame-32MiB/dedup")
-        list(POP_FRONT case tier recipe)
+    # Each tier's recipe also sets the trailer level (ADR-0014 decision 6).
+    foreach(case "smallest;solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup;19"
+            "smaller;solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup;19"
+            "medium;solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup;9"
+            "faster;solid/zstd-17/g1-r0/frame-32MiB/dedup;9"
+            "fastest;solid/zstd-3/g1-r0/frame-32MiB/dedup;3")
+        list(POP_FRONT case tier recipe level)
         expect_cli(0 "(tier ${tier})" "" compress "${work}/in" -o "${work}/${tier}.sarc" --tier ${tier})
         expect_cli(0 "recipe: ${recipe}\n" "" compress "${work}/in" -o "${work}/${tier}-recipe.sarc"
             --recipe "${recipe}" --jobs 1)
         expect_cli(0 "\"recipe\":\"${recipe}\"" "" describe "${work}/${tier}.sarc")
-        string(JSON seed GET "${cli_stdout}" recipe_seed)
-        math(EXPR seed "${seed}" OUTPUT_FORMAT HEXADECIMAL)
+        string(JSON got_level GET "${cli_stdout}" trailer_level)
+        if(NOT got_level EQUAL level)
+            message(FATAL_ERROR "${CASE}: ${tier} has trailer level ${got_level}, want ${level}")
+        endif()
+        string(JSON seed_value GET "${cli_stdout}" recipe_seed)
+        math(EXPR seed "${seed_value}" OUTPUT_FORMAT HEXADECIMAL)
         string(TOLOWER "${seed}" seed)
-        expect_cli(0 "recipe: ${recipe}\n" "" compress "${work}/in" -o "${work}/${tier}-seed.sarc"
+        expect_cli(0 "recipe: ${recipe}\nseed: ${seed}\n" "" compress "${work}/in" -o "${work}/${tier}-seed.sarc"
             --recipe ${seed} --jobs 2 --memory-budget 1000000000)
+        # ADR-0015: any Seed of the same recipe (value + k x 74472) writes the canonical archive.
+        math(EXPR alias "${seed_value} + 3 * 74472" OUTPUT_FORMAT HEXADECIMAL)
+        string(TOLOWER "${alias}" alias)
+        expect_cli(0 "seed: ${seed} (canonical; given ${alias})" "" compress "${work}/in"
+            -o "${work}/${tier}-alias.sarc" --recipe ${alias} --jobs 1)
         file(SHA256 "${work}/${tier}.sarc" want)
-        foreach(other IN ITEMS recipe seed)
+        foreach(other IN ITEMS recipe seed alias)
             file(SHA256 "${work}/${tier}-${other}.sarc" got)
             if(NOT got STREQUAL want)
                 message(FATAL_ERROR "${CASE}: ${tier} by ${other} differs from the tier archive")

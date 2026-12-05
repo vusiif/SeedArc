@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <iostream>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -67,6 +68,29 @@ void test_crc_matches_bitwise() {
         bytewise.update(all.subspan(i, 1));
     }
     check(split && bytewise.value() == whole, "CRC32C incremental updates match one shot");
+    // P6: combining the CRC32C of two pieces gives the CRC32C of both, for every split.
+    bool combined = true;
+    for (std::size_t cut = 0; cut <= 1000; ++cut) {
+        const auto a = crc32c(all.first(cut)), b = crc32c(all.subspan(cut, 1000 - cut));
+        combined = combined && crc32c_combine(a, b, 1000 - cut) == whole;
+    }
+    // Three pieces folded left to right, as the large-file segments are; together they are the
+    // whole buffer (4 103 bytes).
+    const auto three = crc32c_combine(crc32c_combine(crc32c(all.first(300)), crc32c(all.subspan(300, 3000)), 3000),
+                                      crc32c(all.subspan(3300, 803)), 803);
+    check(combined && three == crc32c(all), "CRC32C combine matches one shot");
+    // Long pieces without the data: concatenation is associative, so (A B) C and A (B C) must
+    // agree for lengths past 2^32 and up to the top bit of the length (all of the x^(2^k) table).
+    bool associative = true;
+    const std::uint32_t a = 0x12345678U, b = 0x9abcdef0U, c = 0x0f1e2d3cU;
+    for (const auto &[lb, lc] : {std::pair<std::uint64_t, std::uint64_t>{std::uint64_t{5} << 32, 3},
+                                 {std::uint64_t{1} << 62, std::uint64_t{1} << 63},
+                                 {(std::uint64_t{1} << 63) - 1, 1},
+                                 {123456789012345ULL, 987654321098ULL}}) {
+        associative = associative && crc32c_combine(crc32c_combine(a, b, lb), c, lc) ==
+                                         crc32c_combine(a, crc32c_combine(b, c, lc), lb + lc);
+    }
+    check(associative, "CRC32C combine is associative for long lengths");
 }
 
 void test_crc_vectors() {

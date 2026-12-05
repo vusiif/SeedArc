@@ -29,9 +29,13 @@ struct InputEntry {
     std::vector<std::filesystem::path::string_type> components;
     bool directory = false;
     std::uint64_t size = 0;
-    std::int64_t last_write = 0;
+    std::int64_t last_write = 0; // native: FILETIME ticks on Windows, nanoseconds on Linux
     ObjectId id;
 };
+
+// The entry's last-write time as nanoseconds since 1970-01-01 UTC, saturated to the int64 range
+// (years 1677..2262; P6 records it in the archive).
+[[nodiscard]] std::int64_t unix_nanoseconds(const InputEntry &entry) noexcept;
 
 // One input file, opened without write sharing. read() fills the buffer except at end of file.
 class InputFile {
@@ -41,9 +45,14 @@ class InputFile {
     ~InputFile();
 
     [[nodiscard]] std::expected<std::size_t, Error> read(std::span<std::byte> buffer);
+    // Moves the read position to `offset` (at most the enumerated size); only before a read.
+    [[nodiscard]] std::expected<void, Error> seek(std::uint64_t offset);
     // After the last read: the file ended exactly at the enumerated size and its size and
     // last-write time are still the enumerated ones.
     [[nodiscard]] std::expected<void, Error> confirm_unchanged();
+    // After reading a range that ends before the end of the file: its size and last-write time
+    // are still the enumerated ones.
+    [[nodiscard]] std::expected<void, Error> confirm_same_metadata();
 
   private:
     friend class InputTree;

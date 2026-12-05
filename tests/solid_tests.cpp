@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Solid recipe archives (port plan P2 / P3): recipe text and Seed, tiers, grouping, the worker
 // choice, and pack / describe / verify / extract on real directories with round trips, refusals
-// and damage; dedup with copies, size-only and CRC32C-only matches (P5); the in-memory reader of
-// the fuzz target. Byte identity with the research tool is
-// research.core_identity (research/tools).
+// and damage; dedup with copies, size-only and CRC32C-only matches (P5); format version 1 (P6):
+// split large files, empty directories, modification times, the file-count bound and index
+// damage past the trailer checksum; the in-memory reader of the fuzz target. Frame identity with
+// the research tool is research.core_identity (research/tools).
 #include "seedarc/archive.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
@@ -13,14 +14,18 @@
 #include "test_fixture.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <map>
+#include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <utility>
@@ -32,6 +37,15 @@ namespace fs = std::filesystem;
 
 namespace {
 int failures = 0;
+
+// Member by member: GCC's -Wmissing-field-initializers flags aggregate initialisation that leaves
+// out members, designated or not, and PackOptions grows.
+PackOptions pack_options(std::string recipe, std::optional<unsigned> jobs) {
+    PackOptions options;
+    options.recipe = std::move(recipe);
+    options.jobs = jobs;
+    return options;
+}
 
 void check(bool condition, const std::string &description) {
     if (!condition) {
@@ -83,6 +97,23 @@ std::vector<char> noise(std::size_t size, std::uint64_t seed) {
     return out;
 }
 
+// `size` bytes of a repeated 4 KiB noise block, with the block index stamped into each block so
+// that no two blocks are equal: large but cheap to compress, so tests of files above the 16 MiB
+// frame limit stay fast under sanitizers.
+std::vector<char> blocks(std::size_t size, std::uint64_t seed) {
+    const auto unit = noise(4096, seed);
+    std::vector<char> out(size);
+    for (std::size_t at = 0; at < size; at += unit.size()) {
+        const auto n = std::min(unit.size(), size - at);
+        std::copy_n(unit.begin(), n, out.begin() + static_cast<std::ptrdiff_t>(at));
+        const auto block = at / unit.size();
+        for (std::size_t k = 0; k < 8 && k < n; ++k) {
+            out[at + k] = static_cast<char>(block >> (8 * k));
+        }
+    }
+    return out;
+}
+
 void recipe_tests() {
     using namespace seedarc::experimental::solid;
     for (const auto *t : {"solid/zstd-9/g1-r0/frame-whole", "solid/zstd-19/g8-r3/frame-256MiB/dedup",
@@ -94,11 +125,52 @@ void recipe_tests() {
         check(r && decode_seed(encode_seed(*r)) == r, std::string{"Seed round trip: "} + t);
         check(r && parse_recipe(seed_text(encode_seed(*r))) == r, std::string{"0x form: "} + t);
     }
+    // Seed mapping revision 4 (ADR-0015): fixed vectors, worked out by hand from the order.
+    // zstd-9: codec setting 8; ((8 x 6 + 0) x 2 + 0) x 29 + 0.
     const auto zstd9 = parse_recipe("solid/zstd-9/g1-r0/frame-whole");
-    check(zstd9 && encode_seed(*zstd9) == 0x2400, "Seed of zstd-9 whole is 9 << 10");
-    check(seed_text(0) == "0x0" && seed_text(0x2400) == "0x2400", "Seed text");
-    const auto sdk = parse_recipe("solid/lzma2-1-dict128MiB-sdk/g1-r0/frame-whole");
-    check(sdk && ((encode_seed(*sdk) >> 20) & 3) == 1, "-sdk sets encoder code 1");
+    check(zstd9 && encode_seed(*zstd9) == 2784, "Seed of zstd-9 whole");
+    // lzma2-9e-sdk: codec setting 19 + 100 + 90 = 209; frame 32 MiB is code 2; dedup.
+    const auto medium = parse_recipe("solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup");
+    check(medium && encode_seed(*medium) == ((209 * 6 + 2) * 2 + 1) * 29, "Seed of the medium tier");
+    // The last plan: k = 8, rule 3 is 1 + 6 x 4 + 3 = 28.
+    const auto g8 = parse_recipe("solid/zstd-1/g8-r3/frame-whole");
+    check(g8 && encode_seed(*g8) == 28, "Seed of zstd-1 g8-r3 whole");
+    check(seed_text(0) == "0x0" && seed_text(0xae0) == "0xae0", "Seed text");
+    // Every number below recipe_count is a valid recipe and its own canonical Seed.
+    bool dense = true;
+    std::set<std::string> texts;
+    for (std::uint32_t i = 0; i < recipe_count; ++i) {
+        const auto r = decode_seed(i);
+        dense = dense && valid_recipe(r) && encode_seed(r) == i && trailer_level(r) >= 1;
+        texts.insert(recipe_text(r));
+    }
+    check(dense && texts.size() == recipe_count, "every number is a distinct valid recipe");
+    // ...and they are all the valid recipes: count the whole field space (this also checks the
+    // fixed SDK preset list against codec::lzma2_sdk_supports, which valid_recipe asks).
+    std::uint32_t valid = 0;
+    for (std::uint8_t codec = 0; codec < 4; ++codec) {
+        for (std::uint8_t level = 0; level < 32; ++level) {
+            for (const bool extreme : {false, true}) {
+                for (std::uint8_t dict = 0; dict < 8; ++dict) {
+                    for (std::uint8_t encoder = 0; encoder < 4; ++encoder) {
+                        const Recipe r{{0, 1}, {0, codec, level, extreme, false, dict, encoder}};
+                        valid += valid_recipe(r) ? 1U : 0U;
+                    }
+                }
+            }
+        }
+    }
+    check(valid == codec_setting_count, "the codec settings are exactly the valid ones");
+    // Any 32-bit value names the recipe of its value mod recipe_count.
+    for (const std::uint32_t v : {recipe_count, recipe_count + 2784, 0xffffffffU, 0x80000000U, 0x400000U}) {
+        check(valid_recipe(decode_seed(v)) && decode_seed(v) == decode_seed(v % recipe_count) &&
+                  !canonical_seed(v) && encode_seed(decode_seed(v)) == v % recipe_count,
+              "Seed " + seed_text(v) + " means its value mod recipe_count");
+    }
+    check(canonical_seed(recipe_count - 1) && !canonical_seed(recipe_count), "canonical bound");
+    check(parse_recipe("0xffffffff") == decode_seed(0xffffffffU) &&
+              parse_recipe("0x0000ae0") == zstd9 && parse_seed_text("0x400000") == 0x400000U,
+          "every 0x value parses");
     for (const auto *bad :
          {"solid/lzma2-9-SDK/g1-r0/frame-whole", "solid/lzma2-9-sdk-sdk/g1-r0/frame-whole",
           "solid/lzma2-9sdk/g1-r0/frame-whole", "solid/lzma2-9-sdk-dict128MiB/g1-r0/frame-whole",
@@ -111,11 +183,9 @@ void recipe_tests() {
           "solid/zstd-9/g1-r0/frame-1GiB", "solid/zstd-9/g1-r0/frame-1024MiB",
           "solid/zstd-9/g1-r0/frame-32MiB/dedup/dedup", "solid/zstd-9/g2-r4/frame-whole",
           " solid/zstd-9/g1-r0/frame-whole", "", "0x", "0X2400", "0xA400", "0x123456789",
-          "0x400000"}) {
+          "0x-1", "0x 1", "x2400", "2400"}) {
         check(!parse_recipe(bad), std::string{"recipe refused: "} + bad);
     }
-    check(!decode_seed(0x2400 | (1U << 22)), "Seed bit 22 refused");
-    check(!decode_seed(0x2400 | (2U << 20)), "encoder code 2 refused");
 }
 
 void tier_tests() {
@@ -136,6 +206,20 @@ void tier_tests() {
     }
     check(find_tier("smaller") && find_tier("smaller")->memory_budget_percent == 75,
           "smaller uses a 75% budget");
+    // Trailer levels are part of the recipe (part of the seed mapping, ADR-0006 §7 / ADR-0015):
+    // smallest to fastest 19 / 19 / 9 / 9 / 3; every other recipe gets the default. The tier's
+    // Seed value gives the same level as its text.
+    const std::array<std::uint32_t, 5> levels{19, 19, 9, 9, 3};
+    for (std::size_t i = 0; i < std::min(table.size(), levels.size()); ++i) {
+        const auto r = solid::parse_recipe(table[i].recipe);
+        const auto by_seed = r ? solid::parse_recipe(solid::seed_text(solid::encode_seed(*r))) : std::nullopt;
+        check(r && by_seed && solid::trailer_level(*r) == levels[i] &&
+                  solid::trailer_level(*by_seed) == levels[i],
+              "tier " + std::string{table[i].name} + " trailer level");
+    }
+    const auto other = solid::parse_recipe("solid/zstd-9/g1-r0/frame-32MiB");
+    check(other && solid::trailer_level(*other) == solid::default_trailer_level,
+          "other recipes get the default trailer level");
     check(find_tier(default_tier).has_value(), "the default tier exists");
     for (const auto &[old_name, new_name] :
          std::vector<std::pair<std::string, std::string>>{{"small", "smallest"}, {"middle", "smaller"}, {"fast", "medium"}}) {
@@ -184,11 +268,32 @@ void job_tests() {
 }
 
 void header_tests() {
-    const auto h = solid::header();
-    const std::vector<unsigned char> want{'S', 'A', 'D', 'X', 'R', '0', '0', '4', 5, 0, 0, 0, 0, 0, 1, 0,
-                                          9,   0,   0,   0,   7,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0};
+    // Format version 1 (ADR-0014): magic, version 1, flags 1 (experimental), trailer level 19.
+    const auto h = solid::header(19);
+    const std::vector<unsigned char> want{'S', 'E', 'E', 'D', 'A', 'R', 'C', '1', 1, 0, 0, 0, 1, 0, 0, 0,
+                                          19,  0,   0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0};
     check(std::ranges::equal(h, want, [](std::byte a, unsigned char b) { return std::to_integer<unsigned char>(a) == b; }),
           "header bytes");
+    check(solid::check_header(h) == 19U, "the header gives its trailer level");
+    auto bad = h;
+    bad[12] = std::byte{0}; // experimental flag cleared
+    check_code(solid::check_header(bad), ErrorCode::unsupported_feature, "a header without the flag");
+    bad = h;
+    bad[16] = std::byte{0}; // trailer level 0
+    check_code(solid::check_header(bad), ErrorCode::malformed_archive, "trailer level 0");
+    bad = h;
+    bad[16] = std::byte{23};
+    check_code(solid::check_header(bad), ErrorCode::malformed_archive, "trailer level 23");
+    bad = h;
+    bad[28] = std::byte{1}; // reserved
+    check_code(solid::check_header(bad), ErrorCode::malformed_archive, "reserved bits set");
+    bad = h;
+    bad[8] = std::byte{2};
+    check_code(solid::check_header(bad), ErrorCode::unsupported_feature, "format version 2");
+    const std::string research = "SADXR004";
+    std::ranges::transform(research, bad.begin(), [](char c) { return static_cast<std::byte>(c); });
+    check_code(solid::check_header(bad), ErrorCode::unsupported_feature,
+               "a research-tool archive is named, not misread");
 }
 
 // A small tree: duplicates, an empty file, non-ASCII names, incompressible data, three groups.
@@ -263,7 +368,7 @@ void archive_tests(const fs::path &work) {
     const auto tree = work / "tree";
     make_tree(tree);
     const std::string recipe = "solid/zstd-3/g3-r0/frame-16MiB/dedup";
-    PackOptions one{recipe, 1u, std::nullopt, 50};
+    PackOptions one = pack_options(recipe, 1u);
     const auto a1 = work / "j1.sarc";
     const auto packed = pack_tree(tree, a1, one);
     check(packed.has_value(), "pack with one worker" + (packed ? "" : ": " + packed.error().message));
@@ -275,17 +380,27 @@ void archive_tests(const fs::path &work) {
     check(packed->archive_bytes == fs::file_size(a1), "summary size is the file size");
     PackOptions two = one;
     two.jobs = 2u;
-    PackOptions automatic{recipe, std::nullopt, std::nullopt, 50};
+    PackOptions automatic = pack_options(recipe, std::nullopt);
     check(pack_tree(tree, work / "j2.sarc", two).has_value() &&
               pack_tree(tree, work / "ja.sarc", automatic).has_value(),
           "pack with two and automatic workers");
     check(read_all(a1) == read_all(work / "j2.sarc") && read_all(a1) == read_all(work / "ja.sarc"),
           "worker count does not change the bytes");
     const auto seed = solid::parse_recipe(recipe);
-    PackOptions by_seed{solid::seed_text(solid::encode_seed(*seed)), 1u, std::nullopt, 50};
+    PackOptions by_seed = pack_options(solid::seed_text(solid::encode_seed(*seed)), 1u);
     check(pack_tree(tree, work / "seed.sarc", by_seed).has_value() &&
               read_all(a1) == read_all(work / "seed.sarc"),
           "the 0x Seed form writes the same bytes");
+    // A non-canonical Seed of the same recipe: same bytes (the canonical Seed is recorded); the
+    // summary keeps the value given.
+    const auto canonical = solid::encode_seed(*seed);
+    const auto given = canonical + 7 * solid::recipe_count;
+    const auto by_alias = pack_tree(tree, work / "seed-alias.sarc", pack_options(solid::seed_text(given), 1u));
+    check(by_alias && by_alias->recipe_seed == canonical && by_alias->given_seed == given &&
+              read_all(a1) == read_all(work / "seed-alias.sarc"),
+          "a non-canonical Seed writes the canonical archive");
+    const auto by_text = pack_tree(tree, work / "seed-text.sarc", pack_options(recipe, 1u));
+    check(by_text && !by_text->given_seed, "no given Seed for a recipe text");
 
     const auto described = describe_archive(a1);
     check(described && described->files == 5 && described->recipe == recipe &&
@@ -310,9 +425,9 @@ void archive_tests(const fs::path &work) {
     PackOptions zero = one;
     zero.jobs = 0u;
     check_code(pack_tree(tree, work / "zero.sarc", zero), ErrorCode::invalid_argument, "zero jobs refused");
-    fs::create_directories(work / "empty-tree" / "sub");
+    fs::create_directories(work / "empty-tree");
     check_code(pack_tree(work / "empty-tree", work / "empty.sarc", one), ErrorCode::invalid_argument,
-               "a tree without files is refused");
+               "an empty input is refused");
     check_code(pack_tree(tree / "c.dat", work / "file.sarc", one), ErrorCode::invalid_argument,
                "a single file as input is refused");
     std::stop_source stop;
@@ -323,17 +438,14 @@ void archive_tests(const fs::path &work) {
         check(!fs::exists(work / name), std::string{"no output: "} + name);
     }
 
-    // Frame limit: a file of exactly the limit fits, one byte more is refused.
+    // Frame limit: a file of exactly the limit fits one frame (split cases: split_tests).
     const auto limit_tree = work / "limit";
     write_all(limit_tree / "exact", std::vector<char>(16u << 20, 'z'));
-    PackOptions fast{"solid/zstd-1/g1-r0/frame-16MiB", 1u, std::nullopt, 50};
-    check(pack_tree(limit_tree, work / "exact.sarc", fast).has_value() &&
+    PackOptions fast = pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u);
+    const auto exact = pack_tree(limit_tree, work / "exact.sarc", fast);
+    check(exact && exact->frames == 1 && exact->split_files == 0 &&
               verify_archive(work / "exact.sarc").has_value(),
           "a file of exactly the frame limit");
-    write_all(limit_tree / "over", std::vector<char>((16u << 20) + 1, 'z'));
-    check_code(pack_tree(limit_tree, work / "over.sarc", fast), ErrorCode::resource_limit,
-               "a file above the frame limit is refused");
-    check(!fs::exists(work / "over.sarc"), "the refused pack leaves no output");
 
     // An archive written inside its own input does not list itself.
     const auto inner = tree / "inner.sarc";
@@ -364,9 +476,12 @@ void archive_tests(const fs::path &work) {
     const auto cut = damaged("cut.sarc", [](std::vector<char> &b) { b.pop_back(); });
     check_code(describe_archive(cut), ErrorCode::malformed_archive, "truncation refused");
     const auto revision = damaged("rev.sarc", [](std::vector<char> &b) { b[8] = 4; });
-    check_code(verify_archive(revision), ErrorCode::unsupported_feature, "another revision refused");
-    const auto raw_trailer = damaged("raw.sarc", [](std::vector<char> &b) { b[20] = 3; });
-    check_code(verify_archive(raw_trailer), ErrorCode::unsupported_feature, "raw trailer form refused");
+    check_code(verify_archive(revision), ErrorCode::unsupported_feature, "another version refused");
+    const auto flags = damaged("flags.sarc", [](std::vector<char> &b) { b[12] = 3; });
+    check_code(verify_archive(flags), ErrorCode::unsupported_feature, "unknown flags refused");
+    const auto level = damaged("level.sarc", [](std::vector<char> &b) { b[16] = 3; });
+    check_code(verify_archive(level), ErrorCode::malformed_archive,
+               "a changed header fails the trailer's header checksum");
     const auto not_ours = damaged("magic.sarc", [](std::vector<char> &b) { b[0] = 'X'; });
     check_code(verify_archive(not_ours), ErrorCode::malformed_archive, "other magic refused");
     check_code(verify_archive(work / "missing.sarc"), ErrorCode::io_error, "missing archive");
@@ -376,7 +491,8 @@ void archive_tests(const fs::path &work) {
                                        reinterpret_cast<const std::byte *>(before.data()) + before.size());
     auto in_memory = solid::open_archive_bytes(image);
     check(in_memory && in_memory->index.entries.size() == 5 &&
-              solid::visit_files(*in_memory, [](const solid::Entry &, std::span<const std::byte>) {
+              solid::visit_files(*in_memory, [](const solid::Entry &, std::span<const std::byte>,
+                                                solid::Piece) {
                   return std::expected<void, seedarc::Error>{};
               }, {}).has_value(),
           "in-memory reader");
@@ -458,9 +574,9 @@ void dedup_tests(const fs::path &work) {
 
     const std::string recipe = "solid/zstd-3/g1-r0/frame-16MiB/dedup";
     const auto a1 = work / "dedup-j1.sarc";
-    check(pack_tree(tree, a1, {recipe, 1u, std::nullopt, 50}).has_value(), "dedup pack, one thread");
-    check(pack_tree(tree, work / "dedup-j4.sarc", {recipe, 4u, std::nullopt, 50}).has_value() &&
-              pack_tree(tree, work / "dedup-ja.sarc", {recipe, std::nullopt, std::nullopt, 50})
+    check(pack_tree(tree, a1, pack_options(recipe, 1u)).has_value(), "dedup pack, one thread");
+    check(pack_tree(tree, work / "dedup-j4.sarc", pack_options(recipe, 4u)).has_value() &&
+              pack_tree(tree, work / "dedup-ja.sarc", pack_options(recipe, std::nullopt))
                   .has_value(),
           "dedup pack, four and automatic threads");
     check(read_all(a1) == read_all(work / "dedup-j4.sarc") &&
@@ -498,7 +614,7 @@ void dedup_tests(const fs::path &work) {
           "dedup archive extracts to the input");
 
     const auto plain = work / "dedup-off.sarc";
-    const bool off = pack_tree(tree, plain, {"solid/zstd-3/g1-r0/frame-16MiB", 2u, std::nullopt, 50})
+    const bool off = pack_tree(tree, plain, pack_options("solid/zstd-3/g1-r0/frame-16MiB", 2u))
                          .has_value();
     const auto off_described = describe_archive(plain);
     check(off && off_described && off_described->alias_files == 0 && verify_archive(plain).has_value(),
@@ -518,15 +634,226 @@ void deep_tests(const fs::path &work) {
     }
     const std::string recipe = "solid/zstd-3/g1-r0/frame-16MiB/dedup";
     const auto a1 = work / "deep-j1.sarc";
-    const auto packed = pack_tree(tree, a1, {recipe, 1u, std::nullopt, 50});
+    const auto packed = pack_tree(tree, a1, pack_options(recipe, 1u));
     check(packed && packed->files == 40, "a tree 21 directories deep (40 files) packs");
-    check(pack_tree(tree, work / "deep-j4.sarc", {recipe, 4u, std::nullopt, 50}).has_value() &&
+    check(pack_tree(tree, work / "deep-j4.sarc", pack_options(recipe, 4u)).has_value() &&
               read_all(a1) == read_all(work / "deep-j4.sarc"),
           "deep tree bytes do not depend on the thread count");
     const auto out = work / "deep-out";
     check(verify_archive(a1).has_value() && extract_archive(a1, out).has_value() &&
               snapshot(out) == snapshot(tree),
           "deep tree round trip");
+}
+
+// Relative path -> last-write time of every regular file below root.
+std::map<std::string, fs::file_time_type> file_times(const fs::path &root) {
+    std::map<std::string, fs::file_time_type> out;
+    for (const auto &e : fs::recursive_directory_iterator(root)) {
+        if (e.is_regular_file()) {
+            const auto u = fs::relative(e.path(), root).generic_u8string();
+            out[std::string{reinterpret_cast<const char *>(u.data()), u.size()}] = e.last_write_time();
+        }
+    }
+    return out;
+}
+
+// The archive with its index changed by `change` and the trailer written again (the frames stay):
+// shows what the reader's own checks refuse, past the trailer checksum.
+std::vector<std::byte> rewritten(const std::vector<char> &archive,
+                                 const std::function<void(solid::Index &)> &change) {
+    const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(archive.data()),
+                                       reinterpret_cast<const std::byte *>(archive.data()) + archive.size());
+    auto opened = solid::open_archive_bytes(image);
+    if (!opened) {
+        return {};
+    }
+    auto index = opened->index;
+    change(index);
+    const auto body = solid::gen_body(index.recipe, index.grouping);
+    auto tail = solid::tail(index, body);
+    if (!tail) {
+        return {};
+    }
+    std::vector<std::byte> out(image.begin(),
+                               image.begin() + static_cast<std::ptrdiff_t>(index.trailer_offset));
+    out.insert(out.end(), tail->begin(), tail->end());
+    return out;
+}
+
+// P6 (ADR-0014): files larger than the frame limit are split over limit-sized frames of their
+// own; copies of them are aliases; empty directories and file modification times survive.
+void split_tests(const fs::path &work) {
+    constexpr std::size_t limit = 16u << 20;
+    const auto tree = work / "split";
+    // Compressible contents keep the archive small, so the 17 rewrites below stay cheap.
+    const auto big = blocks(2 * limit + 777, 21);
+    write_all(tree / "a.txt", text("before ", 50));
+    write_all(tree / "big", big);
+    write_all(tree / "big-copy", big);
+    write_all(tree / "exact2", blocks(2 * limit, 22));
+    write_all(tree / "z.txt", text("after ", 50));
+    fs::create_directories(tree / "e1");
+    fs::create_directories(tree / "e2" / "sub");
+    // Times: one before 1970, one with a sub-second part, the rest as written.
+    const auto now = fs::last_write_time(tree / "a.txt");
+    fs::last_write_time(tree / "a.txt", now - std::chrono::hours(24 * 365 * 60));
+    fs::last_write_time(tree / "big", now - std::chrono::hours(1000) + std::chrono::microseconds(1234567));
+
+    const std::string recipe = "solid/zstd-1/g1-r0/frame-16MiB/dedup";
+    const auto a1 = work / "split-j1.sarc";
+    const auto packed = pack_tree(tree, a1, pack_options(recipe, 1u));
+    check(packed.has_value(), "split pack" + (packed ? "" : ": " + packed.error().message));
+    if (!packed) {
+        return;
+    }
+    // a.txt | big: 3 frames | big-copy: alias | exact2: 2 frames | z.txt
+    check(packed->files == 5 && packed->frames == 7 && packed->split_files == 3 &&
+              packed->empty_directories == 2 && packed->max_frame_raw_bytes == limit,
+          "split summary: 7 frames, 3 split entries, 2 empty directories");
+    check(pack_tree(tree, work / "split-j4.sarc", pack_options(recipe, 4u)).has_value() &&
+              read_all(a1) == read_all(work / "split-j4.sarc"),
+          "split bytes do not depend on the thread count");
+    const auto described = describe_archive(a1);
+    check(described && described->split_files == 3 && described->empty_directories == 2 &&
+              described->alias_files == 1 && described->alias_bytes == big.size() &&
+              described->format_version == 1 && described->experimental &&
+              described->trailer_level == solid::trailer_zstd_level,
+          "split describe");
+    const auto verified = verify_archive(a1);
+    check(verified && verified->files == 5 && verified->frames == 7 &&
+              verified->bytes == 2 * big.size() + 2 * limit + text("before ", 50).size() +
+                                     text("after ", 50).size(),
+          "split verify");
+    const auto out = work / "split-out";
+    const auto got = extract_archive(a1, out);
+    check(got && got->files == 5 && got->directories == 3 && snapshot(out) == snapshot(tree),
+          "split round trip with empty directories");
+    check(got && file_times(out) == file_times(tree), "modification times survive the round trip");
+
+    const auto off = pack_tree(tree, work / "split-off.sarc", pack_options("solid/zstd-1/g1-r0/frame-16MiB", 2u));
+    check(off && off->frames == 10 && verify_archive(work / "split-off.sarc").has_value(),
+          "without dedup the copy takes 3 frames of its own");
+
+    // A tree of empty directories only.
+    const auto dirs = work / "only-dirs";
+    fs::create_directories(dirs / "x" / "y");
+    fs::create_directories(dirs / "w");
+    const auto only = pack_tree(dirs, work / "only-dirs.sarc", pack_options(recipe, 1u));
+    check(only && only->files == 0 && only->empty_directories == 2 && only->frames == 0,
+          "a tree of empty directories packs");
+    check(extract_archive(work / "only-dirs.sarc", work / "only-dirs-out").has_value() &&
+              snapshot(work / "only-dirs-out") == snapshot(dirs),
+          "empty directories round trip");
+
+    // File-count bound, on a small tree (files and empty directories both count): 2 files and
+    // the 2 empty directories x/y and w.
+    const auto counted = work / "counted";
+    fs::create_directories(counted);
+    fs::copy(dirs, counted, fs::copy_options::recursive);
+    write_all(counted / "a.txt", text("a ", 5));
+    write_all(counted / "x" / "b.txt", text("b ", 5));
+    PackOptions few = pack_options(recipe, 1u);
+    few.max_files = 3;
+    check_code(pack_tree(counted, work / "few.sarc", few), ErrorCode::resource_limit, "max_files refused");
+    few.max_files = 0;
+    check_code(pack_tree(counted, work / "zero-files.sarc", few), ErrorCode::invalid_argument,
+               "max_files 0 refused");
+    few.max_files = 4;
+    const auto four = pack_tree(counted, work / "four.sarc", few);
+    check(four && four->files == 2 && four->empty_directories == 2, "max_files at the count");
+    check(!fs::exists(work / "few.sarc") && !fs::exists(work / "zero-files.sarc"), "refusals write nothing");
+
+    // Index damage past the trailer checksum: the reader's own checks.
+    const auto bytes = read_all(a1);
+    const auto refused = [&](const std::string &what, const std::function<void(solid::Index &)> &change,
+                             std::optional<ErrorCode> code = ErrorCode::malformed_archive) {
+        const auto image = rewritten(bytes, change);
+        check(!image.empty(), "rewrite for: " + what);
+        const auto opened = solid::open_archive_bytes(image);
+        if (code) {
+            check_code(opened, *code, what);
+        } else {
+            check(!opened.has_value(), what);
+        }
+    };
+    const auto entry = [](solid::Index &m, std::string_view path) -> solid::Entry & {
+        return *std::ranges::find(m.entries, path, &solid::Entry::path);
+    };
+    check(solid::open_archive_bytes(rewritten(bytes, [](solid::Index &) {})).has_value(),
+          "an unchanged rewrite is accepted");
+    refused("split file with one frame too many", [&](auto &m) { ++entry(m, "big").frames; });
+    refused("split file with one frame too few", [&](auto &m) { --entry(m, "big").frames; });
+    refused("split alias with another frame count", [&](auto &m) { entry(m, "big-copy").frames = 2; });
+    refused("split alias with an offset", [&](auto &m) { entry(m, "big-copy").frame_offset = 1; });
+    refused("split file at the wrong first frame", [&](auto &m) { ++entry(m, "big").frame; });
+    refused("small file claiming two frames", [&](auto &m) { entry(m, "z.txt").frames = 2; });
+    refused("frame count zero", [&](auto &m) { entry(m, "a.txt").frames = 0; });
+    refused("a split piece of the wrong size", [&](auto &m) { m.frames[1].raw -= 1; });
+    refused("a split piece in another group", [&](auto &m) { m.frames[2].group = 1; });
+    refused("a listed directory with a file below it", [&](auto &m) { entry(m, "z.txt").path = "e1/z.txt"; });
+    refused("a listed directory with a directory below it",
+            [&](auto &m) { m.directories = {"e1", "e2", "e2/sub"}; });
+    refused("directories out of order", [&](auto &m) { m.directories = {"e2/sub", "e1"}; });
+    refused("a repeated directory", [&](auto &m) { m.directories = {"e1", "e1"}; });
+    refused("a directory named like a file", [&](auto &m) { m.directories = {"a.txt", "e1"}; }, std::nullopt);
+    refused("a bad directory path", [&](auto &m) { m.directories = {"../e1"}; }, std::nullopt);
+    // A non-canonical Seed of the same recipe (value + recipe_count) in both copies of the GEN
+    // body, every checksum right: refused, so one recipe has one archive (ADR-0015 decision 8).
+    {
+        const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(bytes.data()),
+                                           reinterpret_cast<const std::byte *>(bytes.data()) + bytes.size());
+        const auto opened = solid::open_archive_bytes(image);
+        auto body = opened ? solid::gen_body(opened->index.recipe, opened->index.grouping)
+                           : std::vector<std::byte>{};
+        constexpr std::size_t seed_at = 20; // offset 8, index 4, first file 4, revision 2, length 2
+        const bool shaped = body.size() >= seed_at + 4;
+        if (shaped) {
+            std::uint32_t v = 0;
+            for (std::size_t i = 0; i < 4; ++i) {
+                v |= std::to_integer<std::uint32_t>(body[seed_at + i]) << (8 * i);
+            }
+            check(v == solid::encode_seed(opened->index.recipe), "the GEN body holds the canonical Seed");
+            v += solid::recipe_count;
+            for (std::size_t i = 0; i < 4; ++i) {
+                body[seed_at + i] = static_cast<std::byte>((v >> (8 * i)) & 0xff);
+            }
+        }
+        check(shaped, "non-canonical rewrite: GEN body");
+        const auto record = solid::gen_record(body);
+        const auto tail = shaped ? std::optional{solid::tail(opened->index, body)} : std::nullopt;
+        check(tail && tail->has_value(), "non-canonical rewrite: tail");
+        if (tail && *tail) {
+            std::vector<std::byte> forged(image.begin(),
+                                          image.begin() + static_cast<std::ptrdiff_t>(opened->index.trailer_offset));
+            std::ranges::copy(record, forged.begin() + static_cast<std::ptrdiff_t>(solid::header_bytes));
+            forged.insert(forged.end(), (*tail)->begin(), (*tail)->end());
+            check_code(solid::open_archive_bytes(forged), ErrorCode::malformed_archive, "a non-canonical Seed");
+        }
+    }
+    // A wrong CRC32C of a split file (and of its alias, which must match it): the index is fine,
+    // the last piece is not.
+    const auto crc_bad = rewritten(bytes, [&](solid::Index &m) {
+        entry(m, "big").crc ^= 1;
+        entry(m, "big-copy").crc ^= 1;
+    });
+    auto crc_archive = solid::open_archive_bytes(crc_bad);
+    std::uint64_t pieces = 0;
+    check(crc_archive &&
+              !solid::visit_files(*crc_archive,
+                                  [&](const solid::Entry &e, std::span<const std::byte>, solid::Piece p)
+                                      -> std::expected<void, seedarc::Error> {
+                                      pieces += e.path == "big" && !p.last ? 1 : 0;
+                                      return {};
+                                  },
+                                  {})
+                   .has_value() &&
+              pieces == 2,
+          "a split file's checksum is checked at its last piece");
+    write_all(work / "crc-bad.sarc", {reinterpret_cast<const char *>(crc_bad.data()),
+                                      reinterpret_cast<const char *>(crc_bad.data()) + crc_bad.size()});
+    check_code(extract_archive(work / "crc-bad.sarc", work / "crc-bad-out"), ErrorCode::integrity_error,
+               "extracting a split file with a bad checksum fails");
+    check(!fs::exists(work / "crc-bad-out") && !leftovers(work), "and publishes nothing");
 }
 #endif
 } // namespace
@@ -548,6 +875,7 @@ int main(int argc, char **argv) {
         archive_tests(work);
         dedup_tests(work);
         deep_tests(work);
+        split_tests(work);
         if (test_fixture::reparse_free(work)) {
             if (const auto ec = test_fixture::remove_tree(work)) {
                 std::cerr << "FAIL: cleanup: " << ec.message() << '\n';

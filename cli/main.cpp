@@ -40,7 +40,7 @@ constexpr std::string_view help =
     "SeedArc - experimental compression project (alpha)\n"
     "Usage:\n"
     "  seedarc compress <directory> -o <archive> [--tier <name> | --recipe <recipe>]\n"
-    "                   [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
     "  seedarc describe <archive>\n"
     "  seedarc verify <archive>\n"
     "  seedarc extract <archive> -o <new-directory>\n"
@@ -51,8 +51,10 @@ constexpr std::string_view help =
     "recipe. --jobs and --memory-budget change how fast it runs, never the archive bytes.\n"
     "\n"
     "The archive format is experimental and will change; do not keep data only in it. The\n"
-    "regular files below <directory> are packed; empty directories are not recorded, and\n"
-    "symbolic links and junctions are refused. Every frame is decoded and checked while the\n"
+    "regular files below <directory> are packed with their modification times, and so are\n"
+    "empty directories; symbolic links and junctions are refused. Files larger than a frame\n"
+    "are split over frames of their own. --max-files (default 2000000, at most 4000000)\n"
+    "bounds the files and empty directories packed. Every frame is decoded and checked while the\n"
     "archive is written. describe prints the recipe and sizes as JSON; verify decodes the\n"
     "whole archive and needs no source directory. Outputs are never overwritten: the archive\n"
     "and the extraction directory must not exist yet. Work happens in a temporary named\n"
@@ -193,6 +195,7 @@ struct Operands {
     bool jobs_given = false;
     std::optional<unsigned> jobs; // given but unset: auto
     std::optional<std::uint64_t> memory_budget;
+    std::optional<std::uint64_t> max_files;
 };
 
 std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, std::string &error) {
@@ -248,6 +251,18 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 error = "--memory-budget requires a number of bytes";
                 return std::nullopt;
             }
+        } else if (is(a, "--max-files")) {
+            const auto *v = value(i, operands.max_files.has_value(), "--max-files");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.max_files = parse_unsigned(*v);
+            if (!operands.max_files || *operands.max_files == 0 ||
+                *operands.max_files > seedarc::experimental::max_archive_files) {
+                error = "--max-files requires a number from 1 to " +
+                        std::to_string(seedarc::experimental::max_archive_files);
+                return std::nullopt;
+            }
         } else if (!a.empty() && a.front() == '-') {
             error = "unknown option: " + printable(a);
             return std::nullopt;
@@ -283,17 +298,24 @@ int compress(const Operands &o, std::stop_token stop) {
     }
     options.jobs = o.jobs;
     options.memory_budget = o.memory_budget;
+    options.max_files = o.max_files.value_or(default_max_files);
     const auto packed = pack_tree(o.positional.front(), *o.output, options, stop);
     if (!packed) {
         return report_error(packed.error());
     }
     std::cout << "compressed: " << packed->files << " files, " << packed->input_bytes << " bytes -> "
               << packed->archive_bytes << " bytes, " << packed->frames << " frames\n"
+              << "also: " << packed->empty_directories << " empty directories, "
+              << packed->split_files << " files split over frames\n"
               << "recipe: " << packed->recipe;
     if (!tier_name.empty()) {
         std::cout << " (tier " << tier_name << ')';
     }
-    std::cout << "\nworkers: " << packed->jobs.workers
+    std::cout << "\nseed: 0x" << std::hex << packed->recipe_seed;
+    if (packed->given_seed && *packed->given_seed != packed->recipe_seed) {
+        std::cout << " (canonical; given 0x" << *packed->given_seed << ')';
+    }
+    std::cout << std::dec << "\nworkers: " << packed->jobs.workers
               << (packed->jobs.automatic ? " (auto, limited by " + packed->jobs.limited_by + ")"
                                          : std::string{})
               << '\n';
@@ -324,8 +346,12 @@ int describe(const fs::path &archive) {
     if (!d) {
         return report_error(d.error());
     }
-    std::cout << "{\"format\":\"solid-recipe-experimental\",\"archive_bytes\":" << d->archive_bytes
-              << ",\"files\":" << d->files << ",\"recipe\":" << json_string(d->recipe)
+    std::cout << "{\"format\":\"seedarc\",\"format_version\":" << d->format_version
+              << ",\"experimental\":" << (d->experimental ? "true" : "false")
+              << ",\"archive_bytes\":" << d->archive_bytes << ",\"files\":" << d->files
+              << ",\"empty_directories\":" << d->empty_directories
+              << ",\"split_files\":" << d->split_files << ",\"trailer_level\":" << d->trailer_level
+              << ",\"recipe\":" << json_string(d->recipe)
               << ",\"recipe_seed\":" << d->recipe_seed << ",\"frames\":" << d->frames
               << ",\"max_frame_raw_bytes\":" << d->max_frame_raw_bytes
               << ",\"raw_bytes\":" << d->raw_bytes << ",\"alias_files\":" << d->alias_files
@@ -376,8 +402,9 @@ int run(const std::vector<Argument> &arguments) {
                                                      : printable(command) + " does not take -o");
     }
     if (!is_compress && (operands->tier || operands->recipe || operands->jobs_given ||
-                         operands->memory_budget)) {
-        return usage_error("--tier, --recipe, --jobs and --memory-budget apply only to compress");
+                         operands->memory_budget || operands->max_files)) {
+        return usage_error(
+            "--tier, --recipe, --jobs, --memory-budget and --max-files apply only to compress");
     }
     const auto &input = operands->positional.front();
     if (is(command, "describe")) {

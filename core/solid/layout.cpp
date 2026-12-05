@@ -70,12 +70,14 @@ std::expected<std::vector<FramePlan>, Error> plan_frames(std::vector<Entry> &ent
                                                          std::size_t threads,
                                                          std::stop_token stop) {
     const auto limit = frame_limit(recipe);
+    std::uint64_t frame_count = 0; // an upper bound, before dedup
     for (std::size_t i = 0; i < entries.size(); ++i) {
-        if (files.size(i) > limit) {
+        const auto need = frames_for(files.size(i), limit);
+        if (need > std::numeric_limits<std::uint32_t>::max() - frame_count) {
             return std::unexpected(Error{ErrorCode::resource_limit,
-                                         "file exceeds the recipe's frame limit: " +
-                                             entries[i].path});
+                                         "too many frames for one archive: " + entries[i].path});
         }
+        frame_count += need;
     }
     std::vector<char> known(entries.size(), 0);
     std::vector<std::size_t> alias_of(entries.size(), none);
@@ -164,13 +166,36 @@ std::expected<std::vector<FramePlan>, Error> plan_frames(std::vector<Entry> &ent
                 return std::unexpected(cancelled());
             }
             const auto size = files.size(i);
+            auto &e = entries[i];
+            if (size > limit) {
+                // Split: the open frame of the group closes; limit-sized frames of its own.
+                open = false;
+                e.frame_offset = 0;
+                e.frames = static_cast<std::uint32_t>(frames_for(size, limit));
+                if (alias_of[i] != none) {
+                    e.frame = entries[alias_of[i]].frame;
+                    continue;
+                }
+                e.frame = static_cast<std::uint32_t>(plan.size());
+                for (std::uint64_t at = 0; at < size; at += limit) {
+                    FramePlan piece;
+                    piece.group = static_cast<std::uint8_t>(g);
+                    piece.members.push_back(i);
+                    piece.crc_known.push_back(known[i]);
+                    piece.raw = std::min(limit, size - at);
+                    piece.segment = true;
+                    piece.source_offset = at;
+                    plan.push_back(std::move(piece));
+                }
+                continue;
+            }
             if (!open || size > limit - budget) {
                 plan.push_back({static_cast<std::uint8_t>(g), {}, {}, 0});
                 open = true;
                 budget = 0;
             }
             budget += size;
-            auto &e = entries[i];
+            e.frames = 1;
             if (alias_of[i] != none) { // an earlier file of this group, already placed
                 e.frame = entries[alias_of[i]].frame;
                 e.frame_offset = entries[alias_of[i]].frame_offset;

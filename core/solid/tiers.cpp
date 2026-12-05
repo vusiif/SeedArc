@@ -11,7 +11,8 @@ namespace seedarc::experimental {
 namespace {
 // DEV-057 / 062 / 068 / 069, India 4 vCPU, the dev "all" tree (544.7 MB): smallest 64.1 MB in
 // 262.5 s; smaller 65.2 MB in 135.8 s with two workers, which needs the 75% budget there; medium
-// 73.5 MB in 75.5 s; faster 84.5 MB in 43.2 s; fastest 106.5 MB in 5.1 s.
+// 73.5 MB in 75.5 s; faster 84.5 MB in 43.2 s; fastest 106.5 MB in 5.1 s. Each recipe's trailer
+// level is part of the seed mapping (solid::trailer_level in recipe.cpp), not of this table.
 constexpr std::array<Tier, 5> table{{
     {"smallest", "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup", 50},
     {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup", 75},

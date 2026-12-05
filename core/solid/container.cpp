@@ -16,15 +16,16 @@
 namespace seedarc::experimental::solid {
 namespace {
 using Tag = std::array<char, 8>;
-constexpr Tag magic{'S', 'A', 'D', 'X', 'R', '0', '0', '4'};
-constexpr Tag footer_magic{'S', 'A', 'D', 'X', 'E', 'N', 'D', '4'};
-constexpr Tag gen_tag{'S', 'A', 'D', 'X', 'G', 'E', 'N', '4'};
-constexpr std::uint32_t revision = 5;
-constexpr std::uint32_t chunk_field = 65536; // fields the revision fixes (v4 block mode values)
-constexpr std::uint32_t level_field = 9;
-constexpr std::uint32_t flag_seed = 1, flag_solid = 2, flag_zstd_trailer = 4;
-constexpr std::uint32_t flags = flag_seed | flag_solid | flag_zstd_trailer;
+constexpr Tag magic{'S', 'E', 'E', 'D', 'A', 'R', 'C', '1'};
+constexpr Tag footer_magic{'S', 'A', 'R', 'C', 'E', 'N', 'D', '1'};
+constexpr Tag gen_tag{'S', 'A', 'R', 'C', 'G', 'E', 'N', '1'};
+constexpr Tag research_magic{'S', 'A', 'D', 'X', 'R', '0', '0', '4'}; // only to name it
+constexpr std::uint32_t flag_experimental = 1;
 constexpr std::uint32_t max_generations = 1024;
+// Smallest trailer records: a file (path of one byte), a frame, an empty directory.
+constexpr std::size_t min_file_record = 2 + 1 + 8 + 4 + 8 + 4 + 4 + 8;
+constexpr std::size_t min_frame_record = 8 + 8 + 8 + 4 + 1;
+constexpr std::size_t min_directory_record = 2 + 1;
 
 std::span<const std::byte> as_bytes(const Tag &t) { return std::as_bytes(std::span{t}); }
 
@@ -33,6 +34,9 @@ Error unsupported(std::string_view what) {
 }
 Error corrupt(std::string_view what) {
     return {ErrorCode::integrity_error, "solid archive: " + std::string{what}};
+}
+Error too_many(std::string_view what) {
+    return {ErrorCode::resource_limit, "solid archive: too many " + std::string{what}};
 }
 
 void put_text(std::vector<std::byte> &out, std::string_view s) {
@@ -65,14 +69,14 @@ std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body) {
         return std::unexpected(malformed("bad generation record"));
     }
     if (*rev != recipe_mapping_revision || *len != 4) {
-        return std::unexpected(unsupported("the generation is not a seed mapping revision 3 recipe"));
+        return std::unexpected(unsupported("the generation is not a seed mapping revision 4 recipe"));
     }
+    // Writers store only canonical Seeds (ADR-0015 decision 8), so one recipe has one archive.
     const auto value = r.get(4);
-    const auto recipe = value ? decode_seed(static_cast<std::uint32_t>(*value)) : std::nullopt;
-    if (!recipe) {
+    if (!value || !canonical_seed(static_cast<std::uint32_t>(*value))) {
         return std::unexpected(malformed("bad solid recipe record"));
     }
-    Gen g{*recipe, {}};
+    Gen g{decode_seed(static_cast<std::uint32_t>(*value)), {}};
     const auto nkeys = r.get(4);
     if (!nkeys || *nkeys >= max_groups) {
         return std::unexpected(malformed("bad key table"));
@@ -105,10 +109,11 @@ std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body) {
     return g;
 }
 
-// ADR-0006 2.4 / ADR-0008: the frames must be exactly what the writer's greedy rule gives for
-// the recipe (per group, files in archive order, a frame closes before a file that does not fit;
-// an all-empty frame holds one zero byte); duplicates may only repeat an earlier file of the
-// same group, and only under dedup (research check_recipe_frames, one generation).
+// ADR-0006 2.4 / ADR-0008 / ADR-0014: the frames must be exactly what the writer's greedy rule
+// gives for the recipe. Per group, files in archive order; a frame closes before a file that does
+// not fit the frame limit; an all-empty frame holds one zero byte. A file larger than the limit
+// closes the open frame and takes limit-sized frames of its own (the last one the rest).
+// Duplicates may only repeat an earlier file of the same group, and only under dedup.
 std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t groups) {
     const auto limit = frame_limit(m.recipe.fields);
     const auto mismatch = [] {
@@ -136,11 +141,43 @@ std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t group
             any = false;
             return true;
         };
+        const auto is_copy = [&](const Entry &e) {
+            const auto first = placed.find({e.frame, e.frame_offset});
+            return m.recipe.fields.dedup && e.size > 0 && first != placed.end() &&
+                   first->second->size == e.size && first->second->crc == e.crc &&
+                   first->second->frames == e.frames;
+        };
         for (const auto &e : m.entries) {
             if (e.group != grp) {
                 continue;
             }
-            if (e.size > limit || (e.size > limit - budget && !flush())) {
+            if (e.size > limit) {
+                if (!flush() || e.frame_offset != 0 || e.frames != frames_for(e.size, limit)) {
+                    return mismatch();
+                }
+                if (e.frame != next) {
+                    if (!is_copy(e)) {
+                        return mismatch();
+                    }
+                    continue;
+                }
+                if (m.frames.size() - next < e.frames) {
+                    return mismatch();
+                }
+                auto left = e.size;
+                for (std::uint32_t k = 0; k < e.frames; ++k) {
+                    const auto &f = m.frames[next + k];
+                    const auto piece = std::min(left, limit);
+                    if (f.group != grp || f.raw != piece) {
+                        return mismatch();
+                    }
+                    left -= piece;
+                }
+                placed.emplace(std::pair{e.frame, e.frame_offset}, &e);
+                next += e.frames;
+                continue;
+            }
+            if (e.frames != 1 || (e.size > limit - budget && !flush())) {
                 return mismatch();
             }
             if (next >= m.frames.size()) {
@@ -155,9 +192,7 @@ std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t group
                 joined += e.size;
                 continue;
             }
-            const auto first = placed.find({e.frame, e.frame_offset});
-            if (!m.recipe.fields.dedup || e.size == 0 || first == placed.end() ||
-                first->second->size != e.size || first->second->crc != e.crc) {
+            if (!is_copy(e)) {
                 return mismatch();
             }
         }
@@ -171,25 +206,50 @@ std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t group
     return {};
 }
 
-// The production manifest checks (ADR-0005) over the file paths with their implied parent
-// directories: per-path profile, duplicates, case collisions, a file used as a directory.
-std::expected<void, Error> check_manifest(const std::vector<Entry> &entries) {
-    std::vector<PathEntry> manifest;
-    manifest.reserve(entries.size());
-    std::set<std::string_view> directories; // views into `entries`
-    for (const auto &e : entries) {
-        manifest.push_back({e.path, false});
-        for (auto slash = e.path.find('/'); slash != std::string::npos;
-             slash = e.path.find('/', slash + 1)) {
-            directories.insert(std::string_view{e.path}.substr(0, slash));
+// Listed directories are empty: no file or other directory lies below one.
+std::expected<void, Error> check_empty_directories(const Index &m) {
+    std::set<std::string_view> all; // views into `m`
+    for (const auto &e : m.entries) {
+        all.insert(e.path);
+    }
+    all.insert(m.directories.begin(), m.directories.end());
+    for (const auto &d : m.directories) {
+        const auto below = d + "/";
+        const auto it = all.lower_bound(below);
+        if (it != all.end() && it->starts_with(below)) {
+            return std::unexpected(malformed("a listed empty directory has entries below it"));
         }
+    }
+    return {};
+}
+
+// The production manifest checks (ADR-0005) over the file paths, the empty directories and the
+// directories the file paths imply: per-path profile, duplicates, case collisions, a file used as
+// a directory.
+std::expected<void, Error> check_manifest(const Index &m) {
+    std::vector<PathEntry> manifest;
+    manifest.reserve(m.entries.size() + m.directories.size());
+    std::set<std::string_view> directories; // views into `m`
+    const auto parents = [&](const std::string &path) {
+        for (auto slash = path.find('/'); slash != std::string::npos;
+             slash = path.find('/', slash + 1)) {
+            directories.insert(std::string_view{path}.substr(0, slash));
+        }
+    };
+    for (const auto &e : m.entries) {
+        manifest.push_back({e.path, false});
+        parents(e.path);
+    }
+    for (const auto &d : m.directories) {
+        directories.insert(d);
+        parents(d);
     }
     for (const auto d : directories) {
         manifest.push_back({std::string{d}, true});
     }
     PathLimits limits;
     limits.max_entries = manifest.size();
-    limits.max_metadata_bytes = 64 * 1024 * 1024;
+    limits.max_metadata_bytes = std::numeric_limits<std::uint64_t>::max(); // the trailer bounds it
     return validate_manifest_paths(manifest, limits);
 }
 } // namespace
@@ -198,16 +258,16 @@ Error malformed(std::string_view what) {
     return {ErrorCode::malformed_archive, "solid archive: " + std::string{what}};
 }
 
-std::array<std::byte, header_bytes> header() {
+std::array<std::byte, header_bytes> header(std::uint32_t trailer_level) {
     std::vector<std::byte> out;
     const auto m = as_bytes(magic);
     out.insert(out.end(), m.begin(), m.end());
-    put(out, revision, 4);
-    put(out, chunk_field, 4);
-    put(out, level_field, 4);
-    put(out, flags, 4);
-    put(out, 0, 4); // redundancy off
-    put(out, 0, 4); // no checkpoints
+    put(out, format_version, 4);
+    put(out, flag_experimental, 4);
+    put(out, trailer_level, 4);
+    put(out, 0, 4); // reserved
+    put(out, 0, 4);
+    put(out, 0, 4);
     std::array<std::byte, header_bytes> fixed{};
     std::ranges::copy(out, fixed.begin());
     return fixed;
@@ -247,8 +307,11 @@ std::vector<std::byte> gen_record(std::span<const std::byte> body) {
 
 std::expected<std::vector<std::byte>, Error> tail(const Index &index,
                                                   std::span<const std::byte> gen) {
+    if (index.entries.size() > max_archive_files || index.directories.size() > max_archive_files) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "too many files for one archive"});
+    }
     std::vector<std::byte> t;
-    put(t, crc32c(header()), 4); // the header has no CRC of its own
+    put(t, crc32c(header(index.trailer_level)), 4); // the header has no CRC of its own
     put(t, index.entries.size(), 4);
     put(t, 1, 4);
     put(t, header_bytes, 8);
@@ -260,7 +323,9 @@ std::expected<std::vector<std::byte>, Error> tail(const Index &index,
         put(t, e.size, 8);
         put(t, e.frame, 4);
         put(t, e.frame_offset, 8);
+        put(t, e.frames, 4);
         put(t, e.crc, 4);
+        put(t, static_cast<std::uint64_t>(e.modified), 8);
     }
     put(t, index.frames.size(), 4);
     for (const auto &f : index.frames) {
@@ -270,10 +335,14 @@ std::expected<std::vector<std::byte>, Error> tail(const Index &index,
         put(t, 0, 4); // generation
         t.push_back(static_cast<std::byte>(f.group));
     }
+    put(t, index.directories.size(), 4);
+    for (const auto &d : index.directories) {
+        put_text(t, d);
+    }
     if (t.empty() || t.size() > max_trailer_raw) {
         return std::unexpected(Error{ErrorCode::resource_limit, "trailer too large to compress"});
     }
-    auto frame = codec::compress_solid(t, trailer_zstd_level);
+    auto frame = codec::compress_solid(t, index.trailer_level);
     if (!frame) {
         return std::unexpected(frame.error());
     }
@@ -298,25 +367,28 @@ std::expected<std::vector<std::byte>, Error> tail(const Index &index,
     return out;
 }
 
-std::expected<void, Error> check_header(std::span<const std::byte> bytes) {
+std::expected<std::uint32_t, Error> check_header(std::span<const std::byte> bytes) {
+    if (bytes.size() >= header_bytes &&
+        std::memcmp(bytes.data(), research_magic.data(), research_magic.size()) == 0) {
+        return std::unexpected(unsupported(
+            "this is a research-tool archive (.sadx container v4); read it with the research tool"));
+    }
     if (bytes.size() < header_bytes || std::memcmp(bytes.data(), magic.data(), magic.size()) != 0) {
         return std::unexpected(malformed("not a SeedArc solid archive (bad magic)"));
     }
     Reader r{bytes, magic.size()};
-    const auto ver = r.get(4), ck = r.get(4), lv = r.get(4), fl = r.get(4), red = r.get(4),
-               cpb = r.get(4);
-    if (*ver != revision) {
-        return std::unexpected(unsupported("unsupported format revision"));
+    const auto version = r.get(4), flags = r.get(4), level = r.get(4), a = r.get(4), b = r.get(4),
+               c = r.get(4);
+    if (*version != format_version) {
+        return std::unexpected(unsupported("unsupported format version " + std::to_string(*version)));
     }
-    if (*ck != chunk_field || *lv != level_field || (*fl & ~std::uint64_t{7}) != 0 ||
-        (*fl & flag_solid) == 0 || *red != 0 || *cpb != 0) {
+    if (*flags != flag_experimental) {
+        return std::unexpected(unsupported("unsupported header flags"));
+    }
+    if (*level == 0 || *level > max_trailer_level || *a != 0 || *b != 0 || *c != 0) {
         return std::unexpected(malformed("bad header"));
     }
-    if (*fl != flags) {
-        return std::unexpected(
-            unsupported("only the Seed representation with a compressed trailer is supported"));
-    }
-    return {};
+    return static_cast<std::uint32_t>(*level);
 }
 
 std::expected<Footer, Error> parse_footer(std::span<const std::byte> footer,
@@ -372,18 +444,22 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
                                         std::span<const std::byte> record,
                                         std::span<const std::byte> raw_trailer,
                                         const Footer &footer) {
-    if (auto h = check_header(header_read); !h) {
-        return std::unexpected(h.error());
+    const auto level = check_header(header_read);
+    if (!level) {
+        return std::unexpected(level.error());
     }
     Index m;
+    m.trailer_level = *level;
     m.trailer_offset = footer.trailer_offset;
     m.trailer_stored_bytes = footer.trailer_size;
     m.trailer_raw_bytes = raw_trailer.size();
     Reader t{raw_trailer, 0};
     const auto hcrc = t.get(4), count = t.get(4), ngens = t.get(4);
-    if (!ngens || *hcrc != crc32c(header_read.first(header_bytes)) || *count > max_solid_files ||
-        *ngens != 1) {
+    if (!ngens || *hcrc != crc32c(header_read.first(header_bytes)) || *ngens != 1) {
         return std::unexpected(malformed("bad counts"));
+    }
+    if (*count > max_archive_files) {
+        return std::unexpected(too_many("files"));
     }
     // The generation: its trailer copy must equal the GEN record at offset 32.
     const auto off = t.get(8), after = t.get(4), blen = t.get(4);
@@ -415,8 +491,12 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
     m.recipe = gen->recipe;
     m.grouping = std::move(gen->grouping);
     m.data_start = header_bytes + record_overhead + *blen;
-    if (*after == 0 || *after != *count || m.data_start > m.trailer_offset) {
+    if (*after != *count || m.data_start > m.trailer_offset) {
         return std::unexpected(malformed("bad generation order"));
+    }
+    // Every count is checked against the bytes left before anything is reserved for it.
+    if (*count > (raw_trailer.size() - t.at) / min_file_record) {
+        return std::unexpected(malformed("bad file count"));
     }
     std::uint64_t total = 0;
     m.entries.reserve(static_cast<std::size_t>(*count));
@@ -424,29 +504,29 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
         Entry e;
         auto path = get_text(t, 1);
         const auto size = path ? t.get(8) : std::nullopt;
-        if (!size || *size > max_solid_input_bytes) {
-            return std::unexpected(malformed("bad entry"));
-        }
-        const auto frame = t.get(4), at = t.get(8), crc = t.get(4);
-        if (!crc) {
+        const auto frame = t.get(4), at = t.get(8), frames = t.get(4), crc = t.get(4),
+                   modified = t.get(8);
+        // Reads fail only at the end of the trailer, so `modified` present means all are.
+        if (!size || !modified || *frames == 0 ||
+            *size > std::numeric_limits<std::uint64_t>::max() - total) {
             return std::unexpected(malformed("bad solid entry"));
         }
         e.path = std::move(*path);
         e.size = *size;
         e.frame = static_cast<std::uint32_t>(*frame);
         e.frame_offset = *at;
+        e.frames = static_cast<std::uint32_t>(*frames);
         e.crc = static_cast<std::uint32_t>(*crc);
+        e.modified = static_cast<std::int64_t>(*modified);
         total += e.size;
         m.entries.push_back(std::move(e));
     }
-    if (total > max_solid_input_bytes) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "solid archive: content too large"});
-    }
     const auto nframes = t.get(4);
-    if (!nframes || *nframes > max_solid_files) {
+    if (!nframes || *nframes > (raw_trailer.size() - t.at) / min_frame_record) {
         return std::unexpected(malformed("bad frame count"));
     }
     auto next_offset = m.data_start;
+    m.frames.reserve(static_cast<std::size_t>(*nframes));
     for (std::uint64_t i = 0; i < *nframes; ++i) {
         const auto foff = t.get(8), stored = t.get(8), raw = t.get(8), fgen = t.get(4),
                    group = t.get(1);
@@ -461,9 +541,31 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
     if (next_offset != m.trailer_offset) {
         return std::unexpected(malformed("frames do not fill the archive up to the trailer"));
     }
+    const auto ndirs = t.get(4);
+    if (!ndirs || *ndirs > (raw_trailer.size() - t.at) / min_directory_record) {
+        return std::unexpected(malformed("bad directory count"));
+    }
+    if (*ndirs > max_archive_files) {
+        return std::unexpected(too_many("directories"));
+    }
+    m.directories.reserve(static_cast<std::size_t>(*ndirs));
+    for (std::uint64_t i = 0; i < *ndirs; ++i) {
+        auto path = get_text(t, 1);
+        if (!path || (!m.directories.empty() && !(m.directories.back() < *path))) {
+            return std::unexpected(malformed("bad directory entry"));
+        }
+        m.directories.push_back(std::move(*path));
+    }
+    if (t.at != raw_trailer.size()) {
+        return std::unexpected(malformed("trailing bytes in the trailer"));
+    }
+    if (m.entries.empty() && m.directories.empty()) {
+        return std::unexpected(malformed("an archive with neither files nor directories"));
+    }
     for (auto &e : m.entries) {
-        if (e.frame >= m.frames.size() || e.frame_offset > m.frames[e.frame].raw ||
-            m.frames[e.frame].raw - e.frame_offset < e.size) {
+        if (e.frame >= m.frames.size() || m.frames.size() - e.frame < e.frames ||
+            (e.frames == 1 && (e.frame_offset > m.frames[e.frame].raw ||
+                               m.frames[e.frame].raw - e.frame_offset < e.size))) {
             return std::unexpected(malformed("solid entry outside its frame"));
         }
         e.group = m.frames[e.frame].group;
@@ -474,10 +576,10 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
     if (auto ok = check_recipe_frames(m, m.grouping.groups()); !ok) {
         return std::unexpected(ok.error());
     }
-    if (t.at != raw_trailer.size()) {
-        return std::unexpected(malformed("trailing bytes in the trailer"));
+    if (auto ok = check_empty_directories(m); !ok) {
+        return std::unexpected(ok.error());
     }
-    if (auto ok = check_manifest(m.entries); !ok) {
+    if (auto ok = check_manifest(m); !ok) {
         return std::unexpected(ok.error());
     }
     return m;

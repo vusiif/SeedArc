@@ -29,7 +29,44 @@ constexpr auto crc32c_tables = [] {
 std::uint32_t byte_at(std::span<const std::byte> bytes, std::size_t i) noexcept {
     return std::to_integer<std::uint32_t>(bytes[i]);
 }
+
+// Polynomials over GF(2) in the reflected representation (bit 31 is x^0), modulo the CRC32C
+// polynomial: the zlib crc32_combine method.
+constexpr std::uint32_t multiply_mod(std::uint32_t a, std::uint32_t b) noexcept {
+    std::uint32_t product = 0;
+    for (std::uint32_t m = 1U << 31; m != 0; m >>= 1) {
+        if ((a & m) != 0) {
+            product ^= b;
+        }
+        b = (b & 1U) != 0 ? (b >> 1) ^ 0x82f63b78U : b >> 1;
+    }
+    return product;
+}
+
+// x^(2^k) modulo the polynomial, for k = 0..66 (a 64-bit byte count is 3 + 64 bit positions).
+constexpr auto x_to_2k = [] {
+    std::array<std::uint32_t, 67> table{};
+    std::uint32_t p = 1U << 30; // x^1
+    for (auto &entry : table) {
+        entry = p;
+        p = multiply_mod(p, p);
+    }
+    return table;
+}();
 } // namespace
+
+std::uint32_t crc32c_combine(std::uint32_t first, std::uint32_t second,
+                             std::uint64_t second_length) noexcept {
+    // Shift `first` past second_length zero bytes (x^(8n)), then add the second CRC.
+    std::uint32_t shift = 1U << 31; // x^0
+    unsigned k = 3;                 // 8 = 2^3 bits per byte
+    for (auto n = second_length; n != 0; n >>= 1, ++k) {
+        if ((n & 1U) != 0) {
+            shift = multiply_mod(x_to_2k[k], shift);
+        }
+    }
+    return multiply_mod(shift, first) ^ second;
+}
 
 void Crc32c::update(std::span<const std::byte> bytes) noexcept {
     const auto &t = crc32c_tables;

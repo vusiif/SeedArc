@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Port plan P2 acceptance: libseedarc's pack_tree writes the same bytes as the research tool's
-# recipe-pack (Seed representation) for the same recipe and tree, whatever the worker count; each
-# reads the other's archive; the DEV-059 cases also equal the committed MSVC reference hashes
-# (research/experiments/20261129-dev058-verify-main-001/msvc-reference.json); the five tiers
+# Port plan P2 acceptance, kept through P6: libseedarc's pack_tree writes the same GEN record and
+# the same frame bytes as the research tool's recipe-pack (Seed representation) for the same
+# recipe and tree, whatever the worker count. Since format version 1 (ADR-0014) only the header,
+# trailer and footer differ (compare_frames.py); each tool verifies its own archive; the research
+# archives of the DEV-059 cases still equal the committed MSVC reference hashes, made again for
+# seed mapping revision 4 (research/experiments/20261204-seed-r4-reference-main-001/; the
+# revision-3 ones of 20261129-dev058-verify-main-001 stay as history); the five tiers
 # (ADR-0013 amendment 1) pack their recipes; the retired tier names are refused with the new
-# name and leave no output.
+# name and leave no output. The fixtures have no file above a frame limit and no empty directory.
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${WORK}")
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
@@ -28,7 +31,7 @@ execute_process(COMMAND "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_LIST_DIR}
 if(NOT code EQUAL 0)
     message(FATAL_ERROR "fixture dedup failed")
 endif()
-file(READ "${CMAKE_CURRENT_LIST_DIR}/../experiments/20261129-dev058-verify-main-001/msvc-reference.json"
+file(READ "${CMAKE_CURRENT_LIST_DIR}/../experiments/20261204-seed-r4-reference-main-001/msvc-reference.json"
     reference)
 
 function(run expected output)
@@ -41,30 +44,28 @@ function(run expected output)
 endfunction()
 
 # Packs TREE with RECIPE by both writers (core with JOBS workers, or by tier name when given),
-# compares the bytes, cross-reads both archives and returns the hash.
+# compares the GEN record and the frames, verifies both archives and returns the research hash.
 function(both name tree recipe jobs core_recipe)
     set(research_out "${root}/${name}.sadx")
     set(core_out "${root}/${name}.sarc")
     run(0 ignored "${TOOL}" --jobs 1 recipe-pack seed "${recipe}" "${root}/${tree}" "${research_out}")
     run(0 packed "${CORE}" pack "${core_recipe}" "${root}/${tree}" "${core_out}" --jobs ${jobs})
     file(SHA256 "${research_out}" research_hash)
-    file(SHA256 "${core_out}" core_hash)
-    if(NOT research_hash STREQUAL core_hash)
-        message(FATAL_ERROR "${name}: core ${core_hash} differs from recipe-pack ${research_hash}")
-    endif()
+    run(0 compared "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_LIST_DIR}/compare_frames.py"
+        "${research_out}" "${core_out}")
     string(JSON packed_recipe GET "${packed}" recipe)
     if(NOT packed_recipe STREQUAL recipe)
         message(FATAL_ERROR "${name}: core reports recipe ${packed_recipe}")
     endif()
-    run(0 ignored "${TOOL}" verify "${core_out}" "${root}/${tree}")
-    run(0 verified "${CORE}" verify "${research_out}")
+    run(0 ignored "${TOOL}" verify "${research_out}" "${root}/${tree}")
+    run(0 verified "${CORE}" verify "${core_out}")
     run(0 described "${CORE}" describe "${core_out}")
     string(JSON described_recipe GET "${described}" recipe)
     if(NOT described_recipe STREQUAL recipe)
         message(FATAL_ERROR "${name}: describe says ${described}")
     endif()
     file(REMOVE "${research_out}")
-    set(hash "${core_hash}" PARENT_SCOPE)
+    set(hash "${research_hash}" PARENT_SCOPE)
     set(packed "${packed}" PARENT_SCOPE)
 endfunction()
 
@@ -128,7 +129,7 @@ foreach(case "small;smallest" "middle;smaller" "fast;medium")
     endif()
 endforeach()
 
-message(STATUS "core pack_tree matches recipe-pack byte for byte")
+message(STATUS "core pack_tree writes recipe-pack's GEN record and frames byte for byte")
 cmake_path(IS_PREFIX WORK "${root}" NORMALIZE owned)
 if(NOT owned OR IS_SYMLINK "${root}")
     message(FATAL_ERROR "unexpected cleanup path")

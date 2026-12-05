@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -211,7 +212,8 @@ std::expected<Handle, Error> relative_open(HANDLE parent, std::uint64_t volume,
     const ACCESS_MASK access =
         directory ? FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE | (create ? DELETE : 0) |
                         (create || owned ? FILE_LIST_DIRECTORY : 0)
-                  : FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE;
+                  : FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE |
+                        (create ? FILE_WRITE_ATTRIBUTES : 0); // set_modified_time
     // Creation never opens a pre-existing object. Existing directories are opened as
     // reparse objects first and checked, rather than traversing their targets.
     const ULONG options = FILE_SYNCHRONOUS_IO_NONALERT |
@@ -450,6 +452,7 @@ struct SafeOutputFile::Impl {
     bool finished = false;         // committed or failed; no further writes
     std::vector<std::byte> prefix; // reserved leading bytes, excluded from crc
     bool prefix_written = true;    // false between reserve_prefix() and write_prefix()
+    std::optional<std::int64_t> modified; // FILETIME ticks to set at commit
 
     Impl(std::shared_ptr<SafeOutputDirectory::Impl> parent, Handle handle, std::wstring temporary,
          std::wstring name, const ObjectId &identity)
@@ -1114,6 +1117,25 @@ std::expected<void, Error> SafeOutputFile::write_prefix(std::span<const std::byt
 #endif
 }
 
+std::expected<void, Error> SafeOutputFile::set_modified_time(std::int64_t unix_nanoseconds) {
+#ifdef _WIN32
+    if (!impl_ || impl_->finished) {
+        return std::unexpected(closed_session());
+    }
+    // FILETIME: 100 ns ticks since 1601-01-01, rounded down; 0 would mean "leave unchanged".
+    constexpr std::int64_t epoch_ticks = 116'444'736'000'000'000;
+    auto ticks = unix_nanoseconds / 100;
+    if (unix_nanoseconds % 100 < 0) {
+        --ticks;
+    }
+    impl_->modified = std::max<std::int64_t>(ticks + epoch_ticks, 1); // no overflow: |ticks| < 2^57
+    return {};
+#else
+    (void)unix_nanoseconds;
+    return std::unexpected(unsupported());
+#endif
+}
+
 std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
                                                   std::stop_token stop) {
 #ifdef _WIN32
@@ -1179,6 +1201,15 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
     }
     if (faults != nullptr && faults->fail_commit) {
         return impl_->fail(win_error("commit without replacement", ERROR_DISK_FULL));
+    }
+    if (impl_->modified) {
+        FILETIME when{};
+        const auto ticks = static_cast<std::uint64_t>(*impl_->modified);
+        when.dwLowDateTime = static_cast<DWORD>(ticks & 0xffffffffU);
+        when.dwHighDateTime = static_cast<DWORD>(ticks >> 32);
+        if (!SetFileTime(file, nullptr, nullptr, &when)) {
+            return impl_->fail(win_error("set modification time"));
+        }
     }
     if (const auto renamed = rename_in_place_no_replace(file, impl_->final_name); !renamed) {
         return impl_->fail(renamed.error());

@@ -3,6 +3,7 @@
 
 #include "codec/lzma_sdk.hpp"
 #include "codec/solid.hpp"
+#include "seedarc/archive.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -99,17 +100,28 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     const auto count = plan.size();
     std::vector<std::expected<std::vector<std::byte>, Error>> encoded(
         count, std::unexpected(Error{ErrorCode::io_error, "frame not encoded"}));
+    std::vector<std::uint32_t> piece_crc(count, 0); // split files: the CRC32C of each piece
     // Joins, encodes, then decodes the frame and compares it with what was joined.
     const auto encode_one = [&](std::size_t f) {
         try {
             std::vector<std::byte> joined;
             joined.reserve(static_cast<std::size_t>(std::max<std::uint64_t>(plan[f].raw, 1)));
             const auto &members = plan[f].members;
-            for (std::size_t m = 0; m < members.size(); ++m) {
+            if (plan[f].segment) {
+                auto added = files.append(members.front(), plan[f].source_offset, plan[f].raw,
+                                          std::nullopt, joined);
+                if (!added) {
+                    encoded[f] = std::unexpected(added.error());
+                    return;
+                }
+                piece_crc[f] = *added; // combined in frame order once every piece is done
+            }
+            for (std::size_t m = 0; !plan[f].segment && m < members.size(); ++m) {
                 const auto i = members[m];
                 const bool known = plan[f].crc_known[m] != 0;
-                auto added = files.append(
-                    i, known ? std::optional{entries[i].crc} : std::nullopt, joined);
+                auto added = files.append(i, 0, files.size(i),
+                                          known ? std::optional{entries[i].crc} : std::nullopt,
+                                          joined);
                 if (!added) {
                     encoded[f] = std::unexpected(added.error());
                     return;
@@ -203,6 +215,26 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
         encoded[f] = std::vector<std::byte>{}; // delivered: release the slot
         return deliver(f, bytes);
     };
+    // After every frame: each split file's CRC32C from its pieces, in order. A file whose CRC32C
+    // the layout read (dedup) must still have it; the pieces were read through separate opens.
+    const auto finish_split_files = [&]() -> std::expected<JobsReport, Error> {
+        for (std::size_t f = 0; f < count; ++f) {
+            if (!plan[f].segment || plan[f].source_offset != 0) {
+                continue;
+            }
+            const auto i = plan[f].members.front();
+            auto crc = piece_crc[f];
+            for (auto k = f + 1; k < count && plan[k].segment && plan[k].members.front() == i; ++k) {
+                crc = crc32c_combine(crc, piece_crc[k], plan[k].raw);
+            }
+            if (plan[f].crc_known.front() != 0 && crc != entries[i].crc) {
+                return std::unexpected(
+                    Error{ErrorCode::io_error, "input changed while packing: " + entries[i].path});
+            }
+            entries[i].crc = crc;
+        }
+        return report;
+    };
     const auto workers = std::min<std::size_t>(jobs, count);
     report.workers = std::max<std::size_t>(workers, 1);
     if (workers <= 1) {
@@ -219,7 +251,7 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                 return std::unexpected(r.error());
             }
         }
-        return report;
+        return finish_split_files();
     }
     const auto window = budget_window ? std::clamp(*budget_window, workers, count)
                                       : std::min(count, 2 * workers);
@@ -285,6 +317,6 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     if (next_deliver != count) {
         return std::unexpected(Error{ErrorCode::io_error, "solid frames not all delivered"});
     }
-    return report;
+    return finish_split_files();
 }
 } // namespace seedarc::experimental::solid

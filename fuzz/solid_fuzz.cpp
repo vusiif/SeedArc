@@ -42,21 +42,35 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
         raw_total += f.raw;
     }
     for (const auto &e : m.entries) {
-        require(e.frame < m.frames.size());
-        const auto raw = m.frames[e.frame].raw;
-        require(e.frame_offset <= raw && e.size <= raw - e.frame_offset);
+        require(e.frames >= 1 && e.frame < m.frames.size() && e.frames <= m.frames.size() - e.frame);
+        if (e.frames == 1) {
+            const auto raw = m.frames[e.frame].raw;
+            require(e.frame_offset <= raw && e.size <= raw - e.frame_offset);
+        } else {
+            // A split file fills its frames exactly (P6).
+            std::uint64_t sum = 0;
+            for (std::uint32_t k = 0; k < e.frames; ++k) {
+                sum += m.frames[e.frame + k].raw;
+            }
+            require(e.frame_offset == 0 && sum == e.size);
+        }
     }
     if (raw_total > 4 * fuzz_frame_limit) {
         return 0;
     }
-    std::uint64_t seen = 0;
+    std::uint64_t seen = 0, bytes_seen = 0, expected_bytes = 0;
+    for (const auto &e : m.entries) {
+        expected_bytes += e.size;
+    }
     const auto visited = solid::visit_files(
         *archive,
-        [&](const solid::Entry &, std::span<const std::byte>) -> std::expected<void, seedarc::Error> {
-            ++seen;
+        [&](const solid::Entry &, std::span<const std::byte> piece,
+            solid::Piece where) -> std::expected<void, seedarc::Error> {
+            seen += where.last ? 1 : 0;
+            bytes_seen += piece.size();
             return {};
         },
         {});
-    require(!visited || seen == m.entries.size());
+    require(!visited || (seen == m.entries.size() && bytes_seen == expected_bytes));
     return 0;
 }

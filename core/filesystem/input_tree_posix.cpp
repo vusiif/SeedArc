@@ -482,6 +482,30 @@ std::expected<void, Error> InputFile::confirm_unchanged() {
     return {};
 }
 
+std::expected<void, Error> InputFile::seek(std::uint64_t offset) {
+    // read() uses pread at `consumed`, so the position is only bookkeeping here.
+    if (impl_->consumed != 0 || offset > impl_->size ||
+        offset > static_cast<std::uint64_t>(std::numeric_limits<off_t>::max())) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid input seek"});
+    }
+    impl_->consumed = offset;
+    return {};
+}
+
+std::expected<void, Error> InputFile::confirm_same_metadata() {
+    const auto status = stat_fd(impl_->file.get());
+    if (!status) {
+        return std::unexpected(with_path(status.error(), impl_->path));
+    }
+    const auto info = describe(*status);
+    if (!info || info->size != impl_->size || info->last_write != impl_->last_write) {
+        return std::unexpected(impl_->changed());
+    }
+    return {};
+}
+
+std::int64_t unix_nanoseconds(const InputEntry &entry) noexcept { return entry.last_write; }
+
 InputTree::InputTree(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 InputTree::InputTree(InputTree &&) noexcept = default;
 InputTree &InputTree::operator=(InputTree &&) noexcept = default;

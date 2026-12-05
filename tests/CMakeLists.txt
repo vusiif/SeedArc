@@ -57,7 +57,10 @@ target_link_libraries(seedarc_solid_tests PRIVATE SeedArc::core)
 target_include_directories(seedarc_solid_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
 seedarc_target_defaults(seedarc_solid_tests)
 add_test(NAME solid.archive COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-work-$<CONFIG>")
-set_tests_properties(solid.archive PROPERTIES TIMEOUT 120)
+# Hard limit. Release takes 2-4 s, but the split group (P6) packs files above the 16 MiB minimum
+# frame limit several times; unoptimized ASan + UBSan builds on a 3 vCPU server needed more than
+# 120 s (TSan 59 s), so the limit leaves room for that rather than marking a slow run as failed.
+set_tests_properties(solid.archive PROPERTIES TIMEOUT 900)
 
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # File system tests: Windows (NT safe output) and Linux (ADR-0004) run the same test names.
