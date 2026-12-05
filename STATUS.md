@@ -8,7 +8,7 @@
 
 ## 当前基线
 
-- **P7 第二批：追加、合并、选择解压（2026-12-05，主Agent/Claude，用户"开始吧"，已实现，未提交）**：用户四个问题都选推荐项：
+- **P7 第二批：追加、合并、选择解压（2026-12-05，主Agent/Claude，用户"开始吧"，已实现，已提交 `8ff9621` 并推送）**：用户四个问题都选推荐项：
   - 追加写成新文件（"New file"）；
   - 路径冲突拒绝（"Refuse"）；
   - 新一代默认沿用上一代配方、可另选（"Last gen's, or choose"）；
@@ -36,7 +36,19 @@
     - `research.core_identity`：这次没改帧编码，在含研究工具的构建里才跑得到，约 4–10 min。
     - Linux GCC 与 ASan/UBSan、TSan：要上传源码，需要用户同意。
     - CLion 诊断：按约定放到发布前。
-  - **下一步**：用户决定是否提交；远端 Linux / sanitizer 复核；之后 E2、T4、留出集、冻结格式。
+  - **远端（用户 2026-12-05 "都可以"，结果已取回、全部通过）**：us2 任务 `20261205T101946Z-02df0648`（独占、3 h）。
+    - 源码 zip 由 `8ff9621` 经 `git -c core.autocrlf=false archive` 打成，含 `.gitattributes`，UCD 数据为 LF：231 个条目，1 537 594 B，SHA256 `ce63192b…`。连同 task.sh 等 4 个文件共 1 549 400 B，上传用 15 s。
+    - 内容：
+      - GCC 14 Release 0 警告；crc32c、solid.archive、cli.*（含新的 `cli.generations`）、fuzz.*、research.core_identity / solid_recipe / lzma_sdk / append4_fuzz_replay；`split_tree.py` 三档对修订 4 的 MSVC 哈希。
+      - ASan+UBSan 全部产品测试和 `split_tree.py` 最快档；core_identity 这次不在 ASan 下重跑，因为帧编码没改。
+      - TSan：solid.archive、cli.round_trip、cli.tiers、cli.generations。
+    - 输入与回执在 git 忽略的 `research/local/us2-task/p7/`。
+    - **结果**：10:20–11:06 UTC，用时 46 min，exit 0，日志没有截断。用户 "Yes, fetch it" 后取回 14 872 B，用时 8.9 s，SHA256 `c29a1040…` 已核对，存 `research/local/us2-task/p7/fetched/`；远端 work 已 clean，结果和日志保留。工具链：GCC 14.2、Clang 20.1.2、CMake 3.28.3。
+      - GCC 14 Release 0 警告，24/24 通过（含 `cli.generations`、`cli.posix_refusals`；`research.core_identity` 616 s、`research.solid_recipe` 1 056 s）。
+      - `split_tree.py` 三档与修订 4 的 MSVC 哈希相同（最快 `e2a6d77e…` / 3、常规 `5d490a7a…` / 9、最小 `ba113102…` / 19），所以 Linux 上单代字节也没变。
+      - ASan+UBSan 0 警告，产品测试 26/26（`solid.archive` 252 s，在 900 s 以内），`split_tree.py` 最快档对哈希，sanitizer 报告 0。
+      - TSan 0 警告，4/4（`solid.archive` 79 s），报告 0。
+  - **下一步**：E2、T4、留出集、冻结格式。
 - **Seed 映射修订 4：每个 32 位值都能用（2026-12-04，主Agent/Claude，ADR 已接受，已实现，2026-12-05 提交 `27c4dbc`，未推送）**：用户同日定方向——"随机抽到的编号一定能用"、配方数应远小于种子数、可以多个种子对应一个配方、手动选选项时生成最小的种子。草案 [ADR-0015](docs/decisions/0015-dense-seed-mapping.md)：合法配方稠密编号为 0 到 N − 1（手算 N = 74 472，实现时穷举确认），任意 Seed 取 s mod N，规范 Seed 即编号；配方变了就开新修订；trailer 级别表不变。用户同日选"Store canonical"：归档存规范 Seed（ADR 第 8 条）。修订 3 连同固定样例一并删去（用户同日 "Yes, drop it"；已有的研究结果保留为历史数据）。**实现**（用户 "Yes, start it"，细节见 ADR-0015 "实现"一节）：
   - `core/solid/recipe.*` 稠密编号，N = 74 472 由穷举测试确认（字段空间里正好 214 个合法编解码设置，固定的 SDK 清单与 `lzma2_sdk_supports` 一致）。
   - GEN 读取端（core 与研究工具）只收规范值。

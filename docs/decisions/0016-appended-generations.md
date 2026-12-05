@@ -106,4 +106,4 @@ P6 的格式版本 1 只有一个 GEN 记录。研究工具的 append4 早就能
 - 验证：
   - MSVC Release 0 警告；本机全量 CTest 26/26，这个构建没有配置研究工具。
   - P6 的 4 个版本 1 样本仍能 `verify`。`split_tree.py`（P6 的拆分树：切段、别名、空目录、固定 mtime）最快档和常规档的包与修订 4 的 MSVC 参考哈希相同（`e2a6d77e…`、`5d490a7a…`），所以单代写出的字节没变。
-  - 没跑：`research.core_identity`（研究工具没有配置进这个构建；本次没改帧编码）、Linux / sanitizer（需要上传，待用户同意）。
+  - us2 Linux（任务 `20261205T101946Z-02df0648`，源码为提交 `8ff9621`）：GCC 14 Release 0 警告，24/24 通过（含 `research.core_identity`、`cli.generations`）；`split_tree.py` 三档与修订 4 的 MSVC 哈希相同；ASan+UBSan 产品测试 26/26，TSan 4/4，sanitizer 报告 0。
