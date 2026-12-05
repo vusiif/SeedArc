@@ -43,6 +43,15 @@ struct Piece {
 // until the last piece arrives.
 using VisitFile =
     std::function<std::expected<void, Error>(const Entry &, std::span<const std::byte>, Piece)>;
+// Optional: called once per frame, in order, with the frame's stored bytes, after the frame has
+// decoded and `each` has seen its files (append copies old frames this way, P7). As with `each`,
+// a split file's checksum is known only at its last frame.
+using VisitStored =
+    std::function<std::expected<void, Error>(std::size_t frame, std::span<const std::byte> stored)>;
+// `wanted`, when not empty, has one flag per frame: frames whose flag is 0 are neither read nor
+// decoded (a split file's frames must be all wanted or all not).
 [[nodiscard]] std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &each,
-                                                     std::stop_token stop);
+                                                     std::stop_token stop,
+                                                     const VisitStored &on_stored = {},
+                                                     std::span<const char> wanted = {});
 } // namespace seedarc::experimental::solid

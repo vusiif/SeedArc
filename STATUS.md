@@ -8,6 +8,35 @@
 
 ## 当前基线
 
+- **P7 第二批：追加、合并、选择解压（2026-12-05，主Agent/Claude，用户"开始吧"，已实现，未提交）**：用户四个问题都选推荐项：
+  - 追加写成新文件（"New file"）；
+  - 路径冲突拒绝（"Refuse"）；
+  - 新一代默认沿用上一代配方、可另选（"Last gen's, or choose"）；
+  - 解压可选文件和目录（"Files and folders"）。
+
+  格式扩展写成 [ADR-0016](docs/decisions/0016-appended-generations.md)（已接受，格式仍未冻结）。users_idea 两份原稿哈希与快照一致（`368ad5b9…`、`550dd2ba…`）。
+  - **已实现**：
+    - 格式版本 1 加多代：每代有自己的 GEN 记录、配方、分组和帧，trailer 逐代列出，每帧带代号；读取端逐代检查，去重别名不跨代，整包做路径清单检查。
+    - `append_tree` / CLI `append`：旧帧先解码核对再原样复制，旧包不动、不留死字节。冲突（同路径、只差大小写、文件与目录相撞）在写出之前报 `output_conflict`。
+    - `consolidate_archive` / CLI `consolidate`：先解到新包旁的私有暂存目录（子目录 `tree`，原因见 ADR "后果"），再按旧索引的 mtime 打包；发布前核对路径、大小、CRC32C、mtime 和空目录与旧包完全一致；暂存树不论成败都按身份删除。
+    - `extract_archive(…, paths)` / CLI `extract 包 -o 目录 [路径...]`：只解码含选中文件的帧，未知路径和空路径在写出之前拒绝。
+    - describe 的 JSON 加 `generations`。
+  - **已验证**：
+    - MSVC Release 0 警告（中文输出里的"警告"也查过）；本机全量 CTest 26/26。这个构建没配置研究工具，所以没有 `research.*`。
+    - `solid.archive` 的"代"组：
+      - 追加：线程数无关；旧部分逐字节相同；三代往返；第三代用自己的配方，trailer 级别 3。
+      - 6 种拒绝；选择解压。
+      - 合并：等于对解出的树做 `pack_tree`；单代包用原配方合并，字节与原包相同；另选配方；不覆盖已有输出；无残留。
+      - 8 种跨代的索引改坏都被拒绝。
+    - `cli.generations` 中合并与 `compress` 的 SHA256 相同。
+    - P6 的 4 个版本 1 样本仍能 `verify`；fuzz 语料加三代样本 `core-v1-generations.sarc`，replay 通过。
+    - 单代字节不变：`split_tree.py` 最快档和常规档的包与修订 4 的 MSVC 参考哈希相同（`e2a6d77e…`、`5d490a7a…`；常规档打包 20.0 s），包在 scratchpad，测完已删。
+    - 过程中修了一处问题：合并第一次在 Windows 上报 error 32。暂存目录根的句柄带 DELETE 权限，而输入树打开根目录时有意不给 FILE_SHARE_DELETE。改为在暂存目录的子目录里解出和打包，两边的共享规则都没有放宽。
+  - **未做**：
+    - `research.core_identity`：这次没改帧编码，在含研究工具的构建里才跑得到，约 4–10 min。
+    - Linux GCC 与 ASan/UBSan、TSan：要上传源码，需要用户同意。
+    - CLion 诊断：按约定放到发布前。
+  - **下一步**：用户决定是否提交；远端 Linux / sanitizer 复核；之后 E2、T4、留出集、冻结格式。
 - **Seed 映射修订 4：每个 32 位值都能用（2026-12-04，主Agent/Claude，ADR 已接受，已实现，2026-12-05 提交 `27c4dbc`，未推送）**：用户同日定方向——"随机抽到的编号一定能用"、配方数应远小于种子数、可以多个种子对应一个配方、手动选选项时生成最小的种子。草案 [ADR-0015](docs/decisions/0015-dense-seed-mapping.md)：合法配方稠密编号为 0 到 N − 1（手算 N = 74 472，实现时穷举确认），任意 Seed 取 s mod N，规范 Seed 即编号；配方变了就开新修订；trailer 级别表不变。用户同日选"Store canonical"：归档存规范 Seed（ADR 第 8 条）。修订 3 连同固定样例一并删去（用户同日 "Yes, drop it"；已有的研究结果保留为历史数据）。**实现**（用户 "Yes, start it"，细节见 ADR-0015 "实现"一节）：
   - `core/solid/recipe.*` 稠密编号，N = 74 472 由穷举测试确认（字段空间里正好 214 个合法编解码设置，固定的 SDK 清单与 `lzma2_sdk_supports` 一致）。
   - GEN 读取端（core 与研究工具）只收规范值。

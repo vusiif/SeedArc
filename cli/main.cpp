@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // seedarc: compress / describe / verify / extract on the solid recipe format (port plan P3,
-// docs/core-port-plan.md section 3.3). The format is experimental and not frozen.
+// docs/core-port-plan.md section 3.3); append, consolidate and extraction of selected paths (P7,
+// ADR-0016). The format is experimental and not frozen.
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "seedarc/version.hpp"
@@ -11,6 +12,7 @@
 #include <iostream>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -41,9 +43,13 @@ constexpr std::string_view help =
     "Usage:\n"
     "  seedarc compress <directory> -o <archive> [--tier <name> | --recipe <recipe>]\n"
     "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
+    "  seedarc append <archive> <directory> -o <new-archive> [--tier <name> | --recipe <recipe>]\n"
+    "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
+    "  seedarc consolidate <archive> -o <new-archive> [--tier <name> | --recipe <recipe>]\n"
+    "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
     "  seedarc describe <archive>\n"
     "  seedarc verify <archive>\n"
-    "  seedarc extract <archive> -o <new-directory>\n"
+    "  seedarc extract <archive> -o <new-directory> [<path>...]\n"
     "  seedarc --help | --version\n"
     "\n"
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
@@ -59,6 +65,14 @@ constexpr std::string_view help =
     "whole archive and needs no source directory. Outputs are never overwritten: the archive\n"
     "and the extraction directory must not exist yet. Work happens in a temporary named\n"
     ".seedarc-<hex>.tmp next to the output; one may remain only if the process is killed.\n"
+    "\n"
+    "append writes a new archive: the old one's contents as they are plus a new generation\n"
+    "with the files below <directory>; paths already in the archive are refused. Without\n"
+    "--tier or --recipe the new generation uses the last generation's recipe. consolidate\n"
+    "repacks every generation into one (by default with the last generation's recipe); it\n"
+    "extracts into a temporary directory next to the new archive first, so it needs free space\n"
+    "for the whole tree there. extract with paths writes only those files and folders (archive\n"
+    "paths, as describe lists them; a folder means everything below it).\n"
     "\n"
     "Exit codes: 0 success, 1 damaged or invalid archive, 2 usage error, 3 not implemented,\n"
     "4 cancelled, 5 I/O, conflict, limit, unsupported or path error.\n"
@@ -273,20 +287,22 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
     return operands;
 }
 
-int compress(const Operands &o, std::stop_token stop) {
+// The pack options of compress, append and consolidate. Without --tier and --recipe: the default
+// tier for compress; empty (the last generation's recipe) for the others. Returns an exit code on
+// a usage error.
+std::optional<int> pack_options(const Operands &o, bool default_to_tier,
+                                seedarc::experimental::PackOptions &options, std::string &tier_name) {
     using namespace seedarc::experimental;
     if (o.tier && o.recipe) {
         return usage_error("give either --tier or --recipe, not both");
     }
-    PackOptions options;
-    std::string tier_name;
     if (o.recipe) {
         const auto text = ascii(*o.recipe);
         if (!text) {
             return usage_error("not a solid recipe (canonical text or 0x Seed value)");
         }
         options.recipe = *text;
-    } else {
+    } else if (o.tier || default_to_tier) {
         const auto name = o.tier ? ascii(*o.tier) : std::optional<std::string>{default_tier};
         const auto tier = find_tier(name ? std::string_view{*name} : std::string_view{"?"});
         if (!tier) {
@@ -299,6 +315,35 @@ int compress(const Operands &o, std::stop_token stop) {
     options.jobs = o.jobs;
     options.memory_budget = o.memory_budget;
     options.max_files = o.max_files.value_or(default_max_files);
+    return std::nullopt;
+}
+
+// The recipe, Seed and workers lines of a pack summary.
+void print_recipe(const seedarc::experimental::PackSummary &packed, const std::string &tier_name,
+                  bool from_last) {
+    std::cout << "recipe: " << packed.recipe;
+    if (!tier_name.empty()) {
+        std::cout << " (tier " << tier_name << ')';
+    } else if (from_last) {
+        std::cout << " (the last generation's)";
+    }
+    std::cout << "\nseed: 0x" << std::hex << packed.recipe_seed;
+    if (packed.given_seed && *packed.given_seed != packed.recipe_seed) {
+        std::cout << " (canonical; given 0x" << *packed.given_seed << ')';
+    }
+    std::cout << std::dec << "\nworkers: " << packed.jobs.workers
+              << (packed.jobs.automatic ? " (auto, limited by " + packed.jobs.limited_by + ")"
+                                        : std::string{})
+              << '\n';
+}
+
+int compress(const Operands &o, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    PackOptions options;
+    std::string tier_name;
+    if (const auto bad = pack_options(o, true, options, tier_name)) {
+        return *bad;
+    }
     const auto packed = pack_tree(o.positional.front(), *o.output, options, stop);
     if (!packed) {
         return report_error(packed.error());
@@ -306,20 +351,63 @@ int compress(const Operands &o, std::stop_token stop) {
     std::cout << "compressed: " << packed->files << " files, " << packed->input_bytes << " bytes -> "
               << packed->archive_bytes << " bytes, " << packed->frames << " frames\n"
               << "also: " << packed->empty_directories << " empty directories, "
-              << packed->split_files << " files split over frames\n"
-              << "recipe: " << packed->recipe;
-    if (!tier_name.empty()) {
-        std::cout << " (tier " << tier_name << ')';
-    }
-    std::cout << "\nseed: 0x" << std::hex << packed->recipe_seed;
-    if (packed->given_seed && *packed->given_seed != packed->recipe_seed) {
-        std::cout << " (canonical; given 0x" << *packed->given_seed << ')';
-    }
-    std::cout << std::dec << "\nworkers: " << packed->jobs.workers
-              << (packed->jobs.automatic ? " (auto, limited by " + packed->jobs.limited_by + ")"
-                                         : std::string{})
-              << '\n';
+              << packed->split_files << " files split over frames\n";
+    print_recipe(*packed, tier_name, false);
     return std::cout ? 0 : 5;
+}
+
+int append(const Operands &o, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    PackOptions options;
+    std::string tier_name;
+    if (const auto bad = pack_options(o, false, options, tier_name)) {
+        return *bad;
+    }
+    const auto r = append_tree(o.positional[0], o.positional[1], *o.output, options, stop);
+    if (!r) {
+        return report_error(r.error());
+    }
+    const auto &added = r->added;
+    std::cout << "appended: generation " << r->generation << ", " << added.files << " files, "
+              << added.input_bytes << " bytes, " << added.frames << " frames\n"
+              << "archive: " << r->old_archive_bytes << " -> " << added.archive_bytes << " bytes, "
+              << added.empty_directories << " empty directories\n";
+    print_recipe(added, tier_name, r->recipe_from_last);
+    return std::cout ? 0 : 5;
+}
+
+int consolidate(const Operands &o, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    PackOptions options;
+    std::string tier_name;
+    if (const auto bad = pack_options(o, false, options, tier_name)) {
+        return *bad;
+    }
+    const auto r = consolidate_archive(o.positional.front(), *o.output, options, stop);
+    if (!r) {
+        return report_error(r.error());
+    }
+    const auto &packed = r->packed;
+    std::cout << "consolidated: " << r->generations_before << " generations, "
+              << r->archive_bytes_before << " -> " << packed.archive_bytes << " bytes\n"
+              << "files: " << packed.files << ", " << packed.input_bytes << " bytes, "
+              << packed.frames << " frames, " << packed.empty_directories
+              << " empty directories\n";
+    print_recipe(packed, tier_name, r->recipe_from_last);
+    if (!r->leftover.empty()) {
+        std::cerr << "seedarc: warning: the archive is complete, but " << r->leftover << '\n';
+    }
+    return std::cout ? 0 : 5;
+}
+
+// Archive paths from the command line: UTF-8, '/' separated (on Windows '\' is taken as '/').
+std::vector<std::string> archive_paths(std::span<const fs::path> given) {
+    std::vector<std::string> out;
+    for (const auto &p : given) {
+        const auto u = p.generic_u8string();
+        out.emplace_back(reinterpret_cast<const char *>(u.data()), u.size());
+    }
+    return out;
 }
 
 std::string json_string(std::string_view value) {
@@ -352,7 +440,15 @@ int describe(const fs::path &archive) {
               << ",\"empty_directories\":" << d->empty_directories
               << ",\"split_files\":" << d->split_files << ",\"trailer_level\":" << d->trailer_level
               << ",\"recipe\":" << json_string(d->recipe)
-              << ",\"recipe_seed\":" << d->recipe_seed << ",\"frames\":" << d->frames
+              << ",\"recipe_seed\":" << d->recipe_seed << ",\"generations\":[";
+    for (std::size_t i = 0; i < d->generations.size(); ++i) {
+        const auto &g = d->generations[i];
+        std::cout << (i == 0 ? "" : ",") << "{\"index\":" << g.index << ",\"files\":" << g.files
+                  << ",\"frames\":" << g.frames << ",\"raw_bytes\":" << g.raw_bytes
+                  << ",\"recipe\":" << json_string(g.recipe) << ",\"recipe_seed\":" << g.recipe_seed
+                  << '}';
+    }
+    std::cout << "],\"frames\":" << d->frames
               << ",\"max_frame_raw_bytes\":" << d->max_frame_raw_bytes
               << ",\"raw_bytes\":" << d->raw_bytes << ",\"alias_files\":" << d->alias_files
               << ",\"alias_bytes\":" << d->alias_bytes
@@ -385,8 +481,11 @@ int run(const std::vector<Argument> &arguments) {
         return 0;
     }
     const bool is_compress = is(command, "compress");
+    const bool is_append = is(command, "append");
+    const bool is_consolidate = is(command, "consolidate");
     const bool is_extract = is(command, "extract");
-    if (!is_compress && !is_extract && !is(command, "verify") && !is(command, "describe")) {
+    const bool packs = is_compress || is_append || is_consolidate;
+    if (!packs && !is_extract && !is(command, "verify") && !is(command, "describe")) {
         return usage_error("unknown command or option: " + printable(command));
     }
     std::string problem;
@@ -394,17 +493,20 @@ int run(const std::vector<Argument> &arguments) {
     if (!operands) {
         return usage_error(std::move(problem));
     }
-    if (operands->positional.size() != 1) {
-        return usage_error(printable(command) + " requires exactly one input path");
+    const auto count = operands->positional.size();
+    if (is_append ? count != 2 : is_extract ? count == 0 : count != 1) {
+        return usage_error(is_append    ? std::string{"append requires an archive and a directory"}
+                           : is_extract ? std::string{"extract requires an archive"}
+                                        : printable(command) + " requires exactly one input path");
     }
-    if ((is_compress || is_extract) != operands->output.has_value()) {
-        return usage_error(is_compress || is_extract ? printable(command) + " requires -o <path>"
-                                                     : printable(command) + " does not take -o");
+    if ((packs || is_extract) != operands->output.has_value()) {
+        return usage_error(packs || is_extract ? printable(command) + " requires -o <path>"
+                                               : printable(command) + " does not take -o");
     }
-    if (!is_compress && (operands->tier || operands->recipe || operands->jobs_given ||
-                         operands->memory_budget || operands->max_files)) {
-        return usage_error(
-            "--tier, --recipe, --jobs, --memory-budget and --max-files apply only to compress");
+    if (!packs && (operands->tier || operands->recipe || operands->jobs_given ||
+                   operands->memory_budget || operands->max_files)) {
+        return usage_error("--tier, --recipe, --jobs, --memory-budget and --max-files apply only "
+                           "to compress, append and consolidate");
     }
     const auto &input = operands->positional.front();
     if (is(command, "describe")) {
@@ -419,8 +521,15 @@ int run(const std::vector<Argument> &arguments) {
     if (is_compress) {
         return compress(*operands, stop);
     }
+    if (is_append) {
+        return append(*operands, stop);
+    }
+    if (is_consolidate) {
+        return consolidate(*operands, stop);
+    }
     if (is_extract) {
-        const auto r = extract_archive(input, *operands->output, stop);
+        const auto selected = archive_paths(std::span{operands->positional}.subspan(1));
+        const auto r = extract_archive(input, *operands->output, selected, stop);
         if (!r) {
             return report_error(r.error());
         }

@@ -590,6 +590,13 @@ SafeOutputDirectory::create_staging_child(std::string_view final_basename) const
     return SafeOutputDirectory{std::move(*staged)};
 }
 
+std::optional<std::string> SafeOutputDirectory::staging_name() const {
+    if (!impl_ || impl_->discarded || impl_->staged_name.empty()) {
+        return std::nullopt;
+    }
+    return impl_->name;
+}
+
 std::expected<void, Error> SafeOutputDirectory::commit_staged() {
     if (!impl_ || impl_->discarded || impl_->staged_name.empty() || !impl_->parent) {
         return std::unexpected(

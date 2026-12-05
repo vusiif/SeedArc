@@ -3,7 +3,8 @@
 // choice, and pack / describe / verify / extract on real directories with round trips, refusals
 // and damage; dedup with copies, size-only and CRC32C-only matches (P5); format version 1 (P6):
 // split large files, empty directories, modification times, the file-count bound and index
-// damage past the trailer checksum; the in-memory reader of the fuzz target. Frame identity with
+// damage past the trailer checksum; appended generations, selective extraction and consolidation
+// (P7); the in-memory reader of the fuzz target. Frame identity with
 // the research tool is research.core_identity (research/tools).
 #include "seedarc/archive.hpp"
 #include "seedarc/solid_archive.hpp"
@@ -669,8 +670,8 @@ std::vector<std::byte> rewritten(const std::vector<char> &archive,
     }
     auto index = opened->index;
     change(index);
-    const auto body = solid::gen_body(index.recipe, index.grouping);
-    auto tail = solid::tail(index, body);
+    auto tail = solid::tail(index);
+
     if (!tail) {
         return {};
     }
@@ -803,8 +804,11 @@ void split_tests(const fs::path &work) {
         const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(bytes.data()),
                                            reinterpret_cast<const std::byte *>(bytes.data()) + bytes.size());
         const auto opened = solid::open_archive_bytes(image);
-        auto body = opened ? solid::gen_body(opened->index.recipe, opened->index.grouping)
-                           : std::vector<std::byte>{};
+        auto index = opened ? opened->index : solid::Index{};
+        if (index.generations.empty()) {
+            index.generations.emplace_back(); // an empty body: not shaped
+        }
+        auto &body = index.generations[0].body; // the copy in the trailer and in the record
         constexpr std::size_t seed_at = 20; // offset 8, index 4, first file 4, revision 2, length 2
         const bool shaped = body.size() >= seed_at + 4;
         if (shaped) {
@@ -812,7 +816,7 @@ void split_tests(const fs::path &work) {
             for (std::size_t i = 0; i < 4; ++i) {
                 v |= std::to_integer<std::uint32_t>(body[seed_at + i]) << (8 * i);
             }
-            check(v == solid::encode_seed(opened->index.recipe), "the GEN body holds the canonical Seed");
+            check(v == solid::encode_seed(index.generations[0].recipe), "the GEN body holds the canonical Seed");
             v += solid::recipe_count;
             for (std::size_t i = 0; i < 4; ++i) {
                 body[seed_at + i] = static_cast<std::byte>((v >> (8 * i)) & 0xff);
@@ -820,7 +824,7 @@ void split_tests(const fs::path &work) {
         }
         check(shaped, "non-canonical rewrite: GEN body");
         const auto record = solid::gen_record(body);
-        const auto tail = shaped ? std::optional{solid::tail(opened->index, body)} : std::nullopt;
+        const auto tail = shaped ? std::optional{solid::tail(index)} : std::nullopt;
         check(tail && tail->has_value(), "non-canonical rewrite: tail");
         if (tail && *tail) {
             std::vector<std::byte> forged(image.begin(),
@@ -855,6 +859,175 @@ void split_tests(const fs::path &work) {
                "extracting a split file with a bad checksum fails");
     check(!fs::exists(work / "crc-bad-out") && !leftovers(work), "and publishes nothing");
 }
+
+// Union of two snapshots (the trees share no file paths).
+std::map<std::string, std::vector<char>> merged(std::map<std::string, std::vector<char>> a,
+                                                const std::map<std::string, std::vector<char>> &b) {
+    a.insert(b.begin(), b.end());
+    return a;
+}
+
+// P7 (ADR-0016): appended generations, selective extraction and consolidation.
+void generation_tests(const fs::path &work) {
+    constexpr std::size_t limit = 16u << 20;
+    const std::string recipe = "solid/zstd-1/g1-r0/frame-16MiB/dedup";
+    const std::string fastest = "solid/zstd-3/g1-r0/frame-32MiB/dedup";
+    const auto base = work / "gen-base";
+    make_tree(base);
+    // The second generation: a split file, a copy of a first-generation file (stored again: dedup
+    // stays inside one generation), a copy inside the generation (an alias), an empty directory.
+    const auto more = work / "gen-more";
+    write_all(more / "new" / "big", blocks(limit + 4321, 31));
+    write_all(more / "new" / "x-copy.txt", read_all(base / "a" / "x.txt"));
+    write_all(more / "new" / "twin-1", text("twin ", 80));
+    write_all(more / "new" / "twin-2", text("twin ", 80));
+    write_all(more / "top.txt", text("top ", 10));
+    fs::create_directories(more / "hollow");
+    const auto third = work / "gen-third";
+    write_all(third / "z" / "last.txt", text("third generation ", 40));
+
+    const auto g1 = work / "gen-1.sarc";
+    const auto g2 = work / "gen-2.sarc";
+    check(pack_tree(base, g1, pack_options(recipe, 2u)).has_value(), "generations: base pack");
+    const auto added = append_tree(g1, more, g2, pack_options("", 1u));
+    check(added && added->generation == 1 && added->recipe_from_last && added->added.files == 5 &&
+              added->added.split_files == 1 && added->added.recipe == recipe &&
+              added->added.empty_directories == 1 && added->old_archive_bytes == fs::file_size(g1),
+          "append: generation 1 with the last generation's recipe" +
+              (added ? "" : ": " + added.error().message));
+    if (!added) {
+        return;
+    }
+    check(append_tree(g1, more, work / "gen-2-j4.sarc", pack_options("", 4u)).has_value() &&
+              read_all(g2) == read_all(work / "gen-2-j4.sarc"),
+          "append bytes do not depend on the thread count");
+    // The old archive up to its trailer is copied byte for byte (same recipe: same header).
+    {
+        const auto old = solid::open_archive(g1);
+        const auto a = read_all(g1);
+        const auto b = read_all(g2);
+        check(old && b.size() > old->index.trailer_offset &&
+                  std::equal(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(old->index.trailer_offset),
+                             b.begin()),
+              "append copies the old generations unchanged");
+    }
+    const auto d2 = describe_archive(g2);
+    check(d2 && d2->generations.size() == 2 && d2->files == 10 && d2->generations[0].files == 5 &&
+              d2->generations[1].files == 5 && d2->recipe == recipe && d2->split_files == 1 &&
+              d2->alias_files == 2, // a/dup.txt and new/twin-2; new/x-copy.txt is stored again
+          "describe lists both generations");
+    const auto v2 = verify_archive(g2);
+    check(v2 && v2->files == 10, "verify reads every generation");
+    const auto out2 = work / "gen-2-out";
+    const auto x2 = extract_archive(g2, out2);
+    check(x2 && x2->files == 10 && snapshot(out2) == merged(snapshot(base), snapshot(more)),
+          "a two-generation archive round-trips");
+
+    // A third generation with its own recipe (and so its own trailer level).
+    const auto g3 = work / "gen-3.sarc";
+    const auto third_added = append_tree(g2, third, g3, pack_options(fastest, std::nullopt));
+    const auto d3 = describe_archive(g3);
+    check(third_added && !third_added->recipe_from_last && d3 && d3->generations.size() == 3 &&
+              d3->generations[2].recipe == fastest && d3->recipe == fastest &&
+              d3->generations[0].recipe == recipe && d3->trailer_level == 3,
+          "a generation with its own recipe");
+    const auto out3 = work / "gen-3-out";
+    check(extract_archive(g3, out3).has_value() &&
+              snapshot(out3) == merged(merged(snapshot(base), snapshot(more)), snapshot(third)),
+          "a three-generation archive round-trips");
+
+    // Refusals: nothing written, nothing left.
+    check_code(append_tree(g1, base, work / "gen-same.sarc", pack_options("", 1u)),
+               ErrorCode::output_conflict, "append of paths the archive holds");
+    write_all(work / "gen-case" / "A" / "x.txt", text("case ", 3));
+    check_code(append_tree(g1, work / "gen-case", work / "gen-case.sarc", pack_options("", 1u)),
+               ErrorCode::output_conflict, "append of a path differing only in case");
+    write_all(work / "gen-file-dir" / "a", text("file where a directory is ", 3));
+    check_code(append_tree(g1, work / "gen-file-dir", work / "gen-file-dir.sarc", pack_options("", 1u)),
+               ErrorCode::output_conflict, "append of a file where the archive has a directory");
+    fs::create_directories(work / "gen-empty" / "only-a-directory");
+    check_code(append_tree(g1, work / "gen-empty", work / "gen-empty.sarc", pack_options("", 1u)),
+               ErrorCode::invalid_argument, "append of no files");
+    check_code(append_tree(g1, more, work / "gen-bad.sarc", pack_options("solid/zip", 1u)),
+               ErrorCode::invalid_argument, "append with a bad recipe");
+    check_code(append_tree(g1, more, g2, pack_options("", 1u)), ErrorCode::output_conflict,
+               "append never replaces its output");
+    for (const auto *name : {"gen-same.sarc", "gen-case.sarc", "gen-file-dir.sarc", "gen-empty.sarc",
+                             "gen-bad.sarc"}) {
+        check(!fs::exists(work / name), std::string{"refused append wrote "} + name);
+    }
+    check(!leftovers(work), "refused appends leave no temporaries");
+
+    // Selective extraction: a folder (not the sibling sharing its prefix), a split file; only the
+    // frames holding them are decoded.
+    {
+        const auto some = work / "gen-some";
+        const std::vector<std::string> paths{"a", "new/big", "hollow/"};
+        const auto got = extract_archive(g2, some, paths);
+        auto want = snapshot(out2);
+        std::erase_if(want, [](const auto &kv) {
+            const auto &p = kv.first;
+            return !(p == "a/" || p.starts_with("a/") || p == "new/" || p == "new/big" ||
+                     p == "hollow/");
+        });
+        check(got && got->files == 3 && got->frames < d2->frames && snapshot(some) == want,
+              "extract of a folder, a split file and an empty directory");
+        const std::vector<std::string> unknown{"a", "a/x"};
+        check_code(extract_archive(g2, work / "gen-none", unknown), ErrorCode::invalid_argument,
+                   "a path naming nothing is refused");
+        const std::vector<std::string> empty_path{"/"};
+        check_code(extract_archive(g2, work / "gen-none", empty_path), ErrorCode::invalid_argument,
+                   "an empty path is refused");
+        check(!fs::exists(work / "gen-none") && !leftovers(work), "refused selections write nothing");
+    }
+
+    // Consolidation: the bytes of packing the same tree; one generation stays as it is.
+    const auto c2 = consolidate_archive(g2, work / "gen-2-one.sarc", pack_options("", 2u));
+    check(c2 && c2->generations_before == 2 && c2->recipe_from_last && c2->leftover.empty() &&
+              c2->packed.files == 10,
+          "consolidate two generations" + (c2 ? "" : ": " + c2.error().message));
+    check(pack_tree(out2, work / "gen-2-packed.sarc", pack_options(recipe, 1u)).has_value() &&
+              read_all(work / "gen-2-one.sarc") == read_all(work / "gen-2-packed.sarc"),
+          "consolidate equals packing the extracted tree");
+    check(consolidate_archive(g1, work / "gen-1-again.sarc", pack_options("", 1u)).has_value() &&
+              read_all(work / "gen-1-again.sarc") == read_all(g1),
+          "consolidating one generation with its recipe gives the same bytes");
+    const auto c3 = consolidate_archive(g3, work / "gen-3-one.sarc", pack_options(recipe, 1u));
+    const auto dc3 = describe_archive(work / "gen-3-one.sarc");
+    check(c3 && !c3->recipe_from_last && dc3 && dc3->generations.size() == 1 && dc3->recipe == recipe &&
+              verify_archive(work / "gen-3-one.sarc").has_value(),
+          "consolidate with a chosen recipe");
+    check_code(consolidate_archive(g2, work / "gen-2-one.sarc", pack_options("", 1u)),
+               ErrorCode::output_conflict, "consolidate never replaces its output");
+    check_code(consolidate_archive(g2, work / "gen-bad-c.sarc", pack_options("solid/zip", 1u)),
+               ErrorCode::invalid_argument, "consolidate with a bad recipe");
+    check(!fs::exists(work / "gen-bad-c.sarc") && !leftovers(work), "consolidate leaves no temporaries");
+
+    // Index damage across generations, past the trailer checksum.
+    const auto bytes = read_all(g2);
+    const auto refused = [&](const std::string &what, const std::function<void(solid::Index &)> &change) {
+        const auto image = rewritten(bytes, change);
+        check(!image.empty(), "rewrite for: " + what);
+        check(!solid::open_archive_bytes(image).has_value(), what);
+    };
+    check(solid::open_archive_bytes(rewritten(bytes, [](solid::Index &) {})).has_value(),
+          "an unchanged two-generation rewrite is accepted");
+    refused("a GEN record at another offset", [](auto &m) { m.generations[1].record_offset += 1; });
+    refused("a generation adding no files", [](auto &m) { m.generations[0].end_file = m.generations[1].end_file; });
+    refused("generations out of order", [](auto &m) { std::swap(m.generations[0], m.generations[1]); });
+    refused("a frame of the wrong generation", [](auto &m) { m.frames.back().generation = 0; });
+    refused("a frame of a generation that does not exist", [](auto &m) { m.frames.back().generation = 2; });
+    refused("an entry in another generation's frame", [](auto &m) {
+        auto &e = m.entries.back();
+        e.frame = m.entries.front().frame;
+        e.frame_offset = m.entries.front().frame_offset;
+    });
+    refused("a path in two generations", [](auto &m) { m.entries.back().path = m.entries.front().path; });
+    refused("a generation dropped", [](auto &m) {
+        m.generations.pop_back();
+        m.generations[0].end_file = static_cast<std::uint32_t>(m.entries.size());
+    });
+}
 #endif
 } // namespace
 
@@ -876,6 +1049,7 @@ int main(int argc, char **argv) {
         dedup_tests(work);
         deep_tests(work);
         split_tests(work);
+        generation_tests(work);
         if (test_fixture::reparse_free(work)) {
             if (const auto ec = test_fixture::remove_tree(work)) {
                 std::cerr << "FAIL: cleanup: " << ec.message() << '\n';

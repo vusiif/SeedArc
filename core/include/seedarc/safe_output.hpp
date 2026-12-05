@@ -9,6 +9,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -64,6 +65,10 @@ class SafeOutputDirectory {
 
     // Only for a directory from create_staging_child(); every handle below it must be closed.
     [[nodiscard]] std::expected<void, Error> commit_staged();
+
+    // The temporary basename (".seedarc-<hex>.tmp", ASCII) of a staging directory that has not
+    // been committed, so its tree can be read by path in the meantime; otherwise nullopt.
+    [[nodiscard]] std::optional<std::string> staging_name() const;
 
     [[nodiscard]] std::expected<ObjectId, Error> identity() const;
 

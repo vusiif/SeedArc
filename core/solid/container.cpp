@@ -21,7 +21,6 @@ constexpr Tag footer_magic{'S', 'A', 'R', 'C', 'E', 'N', 'D', '1'};
 constexpr Tag gen_tag{'S', 'A', 'R', 'C', 'G', 'E', 'N', '1'};
 constexpr Tag research_magic{'S', 'A', 'D', 'X', 'R', '0', '0', '4'}; // only to name it
 constexpr std::uint32_t flag_experimental = 1;
-constexpr std::uint32_t max_generations = 1024;
 // Smallest trailer records: a file (path of one byte), a frame, an empty directory.
 constexpr std::size_t min_file_record = 2 + 1 + 8 + 4 + 8 + 4 + 4 + 8;
 constexpr std::size_t min_frame_record = 8 + 8 + 8 + 4 + 1;
@@ -61,11 +60,13 @@ struct Gen {
     Grouping grouping;
 };
 
-// The GEN body of a Seed recipe generation (research parse_gen_body, revision-5 Seed branch).
-std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body) {
+// The GEN body of a Seed recipe generation (research parse_gen_body, revision-5 Seed branch):
+// its own offset, index and first file must be the ones the trailer gives.
+std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body, std::uint64_t offset,
+                                         std::uint32_t generation, std::uint32_t first_file) {
     Reader r{body, 0};
     const auto self = r.get(8), index = r.get(4), first = r.get(4), rev = r.get(2), len = r.get(2);
-    if (!len || *self != header_bytes || *index != 0 || *first != 0) {
+    if (!len || *self != offset || *index != generation || *first != first_file) {
         return std::unexpected(malformed("bad generation record"));
     }
     if (*rev != recipe_mapping_revision || *len != 4) {
@@ -113,14 +114,16 @@ std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body) {
 // gives for the recipe. Per group, files in archive order; a frame closes before a file that does
 // not fit the frame limit; an all-empty frame holds one zero byte. A file larger than the limit
 // closes the open frame and takes limit-sized frames of its own (the last one the rest).
-// Duplicates may only repeat an earlier file of the same group, and only under dedup.
-std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t groups) {
-    const auto limit = frame_limit(m.recipe.fields);
+// Duplicates may only repeat an earlier file of the same group and generation, and only under
+// dedup. One generation at a time: its entries against its frames, with its recipe.
+std::expected<void, Error> check_recipe_frames(const Index &m, const Generation &gen) {
+    const auto limit = frame_limit(gen.recipe.fields);
     const auto mismatch = [] {
         return std::unexpected(malformed("solid frames do not follow the recipe"));
     };
-    std::size_t next = 0;
-    for (std::size_t grp = 0; grp < groups; ++grp) {
+    const auto files = std::span{m.entries}.subspan(gen.first_file, gen.end_file - gen.first_file);
+    std::size_t next = gen.first_frame;
+    for (std::size_t grp = 0; grp < gen.grouping.groups(); ++grp) {
         std::uint64_t joined = 0, budget = 0;
         bool any = false;
         std::map<std::pair<std::uint32_t, std::uint64_t>, const Entry *> placed;
@@ -128,7 +131,7 @@ std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t group
             if (!any) {
                 return true;
             }
-            if (next >= m.frames.size()) {
+            if (next >= gen.end_frame) {
                 return false;
             }
             const auto &f = m.frames[next];
@@ -143,11 +146,11 @@ std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t group
         };
         const auto is_copy = [&](const Entry &e) {
             const auto first = placed.find({e.frame, e.frame_offset});
-            return m.recipe.fields.dedup && e.size > 0 && first != placed.end() &&
+            return gen.recipe.fields.dedup && e.size > 0 && first != placed.end() &&
                    first->second->size == e.size && first->second->crc == e.crc &&
                    first->second->frames == e.frames;
         };
-        for (const auto &e : m.entries) {
+        for (const auto &e : files) {
             if (e.group != grp) {
                 continue;
             }
@@ -161,7 +164,7 @@ std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t group
                     }
                     continue;
                 }
-                if (m.frames.size() - next < e.frames) {
+                if (gen.end_frame - next < e.frames) {
                     return mismatch();
                 }
                 auto left = e.size;
@@ -180,7 +183,7 @@ std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t group
             if (e.frames != 1 || (e.size > limit - budget && !flush())) {
                 return mismatch();
             }
-            if (next >= m.frames.size()) {
+            if (next >= gen.end_frame) {
                 return mismatch();
             }
             any = true;
@@ -200,7 +203,7 @@ std::expected<void, Error> check_recipe_frames(const Index &m, std::size_t group
             return mismatch();
         }
     }
-    if (next != m.frames.size()) {
+    if (next != gen.end_frame) {
         return mismatch();
     }
     return {};
@@ -258,6 +261,13 @@ Error malformed(std::string_view what) {
     return {ErrorCode::malformed_archive, "solid archive: " + std::string{what}};
 }
 
+std::expected<void, Error> check_paths(const Index &index) {
+    if (auto ok = check_empty_directories(index); !ok) {
+        return ok;
+    }
+    return check_manifest(index);
+}
+
 std::array<std::byte, header_bytes> header(std::uint32_t trailer_level) {
     std::vector<std::byte> out;
     const auto m = as_bytes(magic);
@@ -273,11 +283,13 @@ std::array<std::byte, header_bytes> header(std::uint32_t trailer_level) {
     return fixed;
 }
 
-std::vector<std::byte> gen_body(const Recipe &recipe, const Grouping &grouping) {
+std::vector<std::byte> gen_body(const Recipe &recipe, const Grouping &grouping,
+                                std::uint64_t record_offset, std::uint32_t generation,
+                                std::uint32_t first_file) {
     std::vector<std::byte> b;
-    put(b, header_bytes, 8); // the record's own offset
-    put(b, 0, 4);            // generation index
-    put(b, 0, 4);            // first file
+    put(b, record_offset, 8); // the record's own offset
+    put(b, generation, 4);
+    put(b, first_file, 4);
     put(b, recipe_mapping_revision, 2);
     put(b, 4, 2);
     put(b, encode_seed(recipe), 4);
@@ -305,19 +317,23 @@ std::vector<std::byte> gen_record(std::span<const std::byte> body) {
     return out;
 }
 
-std::expected<std::vector<std::byte>, Error> tail(const Index &index,
-                                                  std::span<const std::byte> gen) {
+std::expected<std::vector<std::byte>, Error> tail(const Index &index) {
     if (index.entries.size() > max_archive_files || index.directories.size() > max_archive_files) {
         return std::unexpected(Error{ErrorCode::resource_limit, "too many files for one archive"});
+    }
+    if (index.generations.empty() || index.generations.size() > max_generations) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "too many generations for one archive"});
     }
     std::vector<std::byte> t;
     put(t, crc32c(header(index.trailer_level)), 4); // the header has no CRC of its own
     put(t, index.entries.size(), 4);
-    put(t, 1, 4);
-    put(t, header_bytes, 8);
-    put(t, index.entries.size(), 4);
-    put(t, gen.size(), 4);
-    t.insert(t.end(), gen.begin(), gen.end());
+    put(t, index.generations.size(), 4);
+    for (const auto &g : index.generations) {
+        put(t, g.record_offset, 8);
+        put(t, g.end_file, 4);
+        put(t, g.body.size(), 4);
+        t.insert(t.end(), g.body.begin(), g.body.end());
+    }
     for (const auto &e : index.entries) {
         put_text(t, e.path);
         put(t, e.size, 8);
@@ -332,7 +348,7 @@ std::expected<std::vector<std::byte>, Error> tail(const Index &index,
         put(t, f.offset, 8);
         put(t, f.stored, 8);
         put(t, f.raw, 8);
-        put(t, 0, 4); // generation
+        put(t, f.generation, 4);
         t.push_back(static_cast<std::byte>(f.group));
     }
     put(t, index.directories.size(), 4);
@@ -423,25 +439,36 @@ std::expected<std::vector<std::byte>, Error> decode_trailer(std::span<const std:
     return out;
 }
 
-std::expected<std::size_t, Error> gen_body_length(std::span<const std::byte> raw) {
+std::expected<std::vector<RecordAt>, Error> gen_records(std::span<const std::byte> raw,
+                                                        std::uint64_t trailer_offset) {
     Reader t{raw, 0};
-    // header CRC, file count | generation count | GEN offset, files after it, body length
-    const auto skipped = t.get(8), ngens = t.get(4), off = t.get(8), after = t.get(4),
-               blen = t.get(4);
-    if (!skipped || !after || !ngens || *ngens == 0 || *ngens > max_generations) {
+    // header CRC, file count | generation count | per generation: offset, files, body length, body
+    const auto skipped = t.get(8), ngens = t.get(4);
+    if (!skipped || !ngens || *ngens == 0 || *ngens > max_generations) {
         return std::unexpected(malformed("bad counts"));
     }
-    if (*ngens != 1) {
-        return std::unexpected(unsupported("archives with appended generations are not supported"));
+    std::vector<RecordAt> out;
+    out.reserve(static_cast<std::size_t>(*ngens));
+    std::uint64_t earliest = header_bytes;
+    for (std::uint64_t g = 0; g < *ngens; ++g) {
+        const auto off = t.get(8), after = t.get(4), blen = t.get(4);
+        if (!after || !blen || *blen < 8 || *blen > max_record_body || raw.size() - t.at < *blen) {
+            return std::unexpected(malformed("bad generation entry"));
+        }
+        t.at += static_cast<std::size_t>(*blen);
+        const auto size = record_overhead + *blen;
+        if ((g == 0 ? *off != header_bytes : *off < earliest) || *off > trailer_offset ||
+            trailer_offset - *off < size) {
+            return std::unexpected(malformed("generation record outside the archive"));
+        }
+        out.push_back({*off, size});
+        earliest = *off + size;
     }
-    if (!off || !blen || *off != header_bytes || *blen < 8 || *blen > max_record_body) {
-        return std::unexpected(malformed("bad generation entry"));
-    }
-    return static_cast<std::size_t>(*blen);
+    return out;
 }
 
 std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
-                                        std::span<const std::byte> record,
+                                        std::span<const std::vector<std::byte>> records,
                                         std::span<const std::byte> raw_trailer,
                                         const Footer &footer) {
     const auto level = check_header(header_read);
@@ -455,43 +482,59 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
     m.trailer_raw_bytes = raw_trailer.size();
     Reader t{raw_trailer, 0};
     const auto hcrc = t.get(4), count = t.get(4), ngens = t.get(4);
-    if (!ngens || *hcrc != crc32c(header_read.first(header_bytes)) || *ngens != 1) {
+    if (!ngens || *hcrc != crc32c(header_read.first(header_bytes)) || *ngens == 0 ||
+        *ngens > max_generations || *ngens != records.size()) {
         return std::unexpected(malformed("bad counts"));
     }
     if (*count > max_archive_files) {
         return std::unexpected(too_many("files"));
     }
-    // The generation: its trailer copy must equal the GEN record at offset 32.
-    const auto off = t.get(8), after = t.get(4), blen = t.get(4);
-    if (!off || !blen || *off != header_bytes || *blen > max_record_body || raw_trailer.size() - t.at < *blen) {
-        return std::unexpected(malformed("bad generation entry"));
-    }
-    const auto copy = raw_trailer.subspan(t.at, static_cast<std::size_t>(*blen));
-    t.at += static_cast<std::size_t>(*blen);
-    {
-        Reader r{record, 8};
-        const auto len = record.size() >= record_overhead ? r.get(4) : std::nullopt;
-        if (!len || *len != *blen || record.size() != record_overhead + *blen ||
-            std::memcmp(record.data(), gen_tag.data(), gen_tag.size()) != 0) {
-            return std::unexpected(malformed("bad generation record"));
+    // The generations: each trailer copy must equal the GEN record read where it says.
+    std::uint32_t files_before = 0;
+    for (std::uint32_t g = 0; g < *ngens; ++g) {
+        const auto off = t.get(8), after = t.get(4), blen = t.get(4);
+        if (!blen || *blen > max_record_body || raw_trailer.size() - t.at < *blen ||
+            *off > m.trailer_offset || m.trailer_offset - *off < record_overhead + *blen) {
+            return std::unexpected(malformed("bad generation entry"));
         }
-        const auto body = record.subspan(12, static_cast<std::size_t>(*blen));
-        Reader c{record, 12 + static_cast<std::size_t>(*blen)};
-        if (c.get(4) != crc32c(body)) {
-            return std::unexpected(corrupt("generation record checksum mismatch"));
+        const auto copy = raw_trailer.subspan(t.at, static_cast<std::size_t>(*blen));
+        t.at += static_cast<std::size_t>(*blen);
+        const auto &record = records[g];
+        {
+            Reader r{record, 8};
+            const auto len = record.size() >= record_overhead ? r.get(4) : std::nullopt;
+            if (!len || *len != *blen || record.size() != record_overhead + *blen ||
+                std::memcmp(record.data(), gen_tag.data(), gen_tag.size()) != 0) {
+                return std::unexpected(malformed("bad generation record"));
+            }
+            const auto body = std::span<const std::byte>{record}.subspan(12, static_cast<std::size_t>(*blen));
+            Reader c{record, 12 + static_cast<std::size_t>(*blen)};
+            if (c.get(4) != crc32c(body)) {
+                return std::unexpected(corrupt("generation record checksum mismatch"));
+            }
+            if (!std::ranges::equal(body, copy)) {
+                return std::unexpected(malformed("generation record differs from its trailer copy"));
+            }
         }
-        if (!std::ranges::equal(body, copy)) {
-            return std::unexpected(malformed("generation record differs from its trailer copy"));
+        // Later generations add at least one file; the last one ends at the file count.
+        if (*after > *count || *after < files_before || (g > 0 && *after == files_before)) {
+            return std::unexpected(malformed("bad generation order"));
         }
+        auto gen = parse_gen_body(copy, *off, g, files_before);
+        if (!gen) {
+            return std::unexpected(gen.error());
+        }
+        Generation next;
+        next.recipe = gen->recipe;
+        next.grouping = std::move(gen->grouping);
+        next.body.assign(copy.begin(), copy.end());
+        next.record_offset = *off;
+        next.first_file = files_before;
+        next.end_file = static_cast<std::uint32_t>(*after);
+        files_before = next.end_file;
+        m.generations.push_back(std::move(next));
     }
-    auto gen = parse_gen_body(copy);
-    if (!gen) {
-        return std::unexpected(gen.error());
-    }
-    m.recipe = gen->recipe;
-    m.grouping = std::move(gen->grouping);
-    m.data_start = header_bytes + record_overhead + *blen;
-    if (*after != *count || m.data_start > m.trailer_offset) {
+    if (files_before != *count) {
         return std::unexpected(malformed("bad generation order"));
     }
     // Every count is checked against the bytes left before anything is reserved for it.
@@ -525,19 +568,41 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
     if (!nframes || *nframes > (raw_trailer.size() - t.at) / min_frame_record) {
         return std::unexpected(malformed("bad frame count"));
     }
-    auto next_offset = m.data_start;
+    // Generation by generation: its GEN record, then its frames back to back; the next GEN
+    // record starts where the last frame ends, and the trailer after the last generation.
+    std::uint32_t current = 0;
+    auto next_offset = m.generations[0].data_start();
+    const auto move_to = [&](std::uint32_t g) {
+        while (current < g) {
+            const auto here = static_cast<std::uint32_t>(m.frames.size());
+            m.generations[current].end_frame = here;
+            if (next_offset != m.generations[current + 1].record_offset) {
+                return false;
+            }
+            ++current;
+            m.generations[current].first_frame = here;
+            next_offset = m.generations[current].data_start();
+        }
+        return true;
+    };
     m.frames.reserve(static_cast<std::size_t>(*nframes));
     for (std::uint64_t i = 0; i < *nframes; ++i) {
         const auto foff = t.get(8), stored = t.get(8), raw = t.get(8), fgen = t.get(4),
                    group = t.get(1);
-        if (!group || *fgen != 0 || *group >= m.grouping.groups() || *stored == 0 || *raw == 0 ||
+        if (!group || *fgen < current || *fgen >= *ngens ||
+            !move_to(static_cast<std::uint32_t>(*fgen)) ||
+            *group >= m.generations[current].grouping.groups() || *stored == 0 || *raw == 0 ||
             *raw > max_frame_raw || *stored > max_frame_stored(*raw) || *foff != next_offset ||
-            m.trailer_offset - next_offset < *stored) {
+            next_offset > m.trailer_offset || m.trailer_offset - next_offset < *stored) {
             return std::unexpected(malformed("bad frame"));
         }
         next_offset += *stored;
-        m.frames.push_back({*foff, *stored, *raw, static_cast<std::uint8_t>(*group)});
+        m.frames.push_back({*foff, *stored, *raw, static_cast<std::uint8_t>(*group), current});
     }
+    if (!move_to(static_cast<std::uint32_t>(*ngens - 1))) {
+        return std::unexpected(malformed("generations do not follow one another"));
+    }
+    m.generations.back().end_frame = static_cast<std::uint32_t>(m.frames.size());
     if (next_offset != m.trailer_offset) {
         return std::unexpected(malformed("frames do not fill the archive up to the trailer"));
     }
@@ -562,19 +627,22 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
     if (m.entries.empty() && m.directories.empty()) {
         return std::unexpected(malformed("an archive with neither files nor directories"));
     }
-    for (auto &e : m.entries) {
-        if (e.frame >= m.frames.size() || m.frames.size() - e.frame < e.frames ||
-            (e.frames == 1 && (e.frame_offset > m.frames[e.frame].raw ||
-                               m.frames[e.frame].raw - e.frame_offset < e.size))) {
-            return std::unexpected(malformed("solid entry outside its frame"));
+    for (const auto &g : m.generations) {
+        for (auto i = g.first_file; i < g.end_file; ++i) {
+            auto &e = m.entries[i];
+            if (e.frame < g.first_frame || e.frame >= g.end_frame || g.end_frame - e.frame < e.frames ||
+                (e.frames == 1 && (e.frame_offset > m.frames[e.frame].raw ||
+                                   m.frames[e.frame].raw - e.frame_offset < e.size))) {
+                return std::unexpected(malformed("solid entry outside its frame"));
+            }
+            e.group = m.frames[e.frame].group;
+            if (e.group != g.grouping.of(g.recipe.plan.rule, e.path, e.size)) {
+                return std::unexpected(malformed("solid strategy and frame group disagree"));
+            }
         }
-        e.group = m.frames[e.frame].group;
-        if (e.group != m.grouping.of(m.recipe.plan.rule, e.path, e.size)) {
-            return std::unexpected(malformed("solid strategy and frame group disagree"));
+        if (auto ok = check_recipe_frames(m, g); !ok) {
+            return std::unexpected(ok.error());
         }
-    }
-    if (auto ok = check_recipe_frames(m, m.grouping.groups()); !ok) {
-        return std::unexpected(ok.error());
     }
     if (auto ok = check_empty_directories(m); !ok) {
         return std::unexpected(ok.error());

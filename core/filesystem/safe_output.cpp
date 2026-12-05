@@ -428,6 +428,7 @@ struct SafeOutputDirectory::Impl {
     bool created = false;
     bool discarded = false;
     std::wstring staged_name; // final name of a staging directory until commit_staged()
+    std::wstring temporary;   // its temporary name (".seedarc-<hex>.tmp") until then
 
     Impl(Handle h, std::shared_ptr<Impl> p, std::uint64_t vol, std::size_t d, std::size_t units,
          bool own)
@@ -765,10 +766,26 @@ SafeOutputDirectory::create_staging_child(std::string_view final_basename) const
     auto staged = std::make_shared<Impl>(std::move(*child), impl_, impl_->volume, impl_->depth + 1,
                                          impl_->path_units + 1 + units, true);
     staged->staged_name = std::move(*name);
+    staged->temporary = std::move(*temp_name);
     return SafeOutputDirectory{std::move(staged)};
 #else
     (void)final_basename;
     return std::unexpected(unsupported());
+#endif
+}
+
+std::optional<std::string> SafeOutputDirectory::staging_name() const {
+#ifdef _WIN32
+    if (!impl_ || impl_->discarded || impl_->staged_name.empty() || impl_->temporary.empty()) {
+        return std::nullopt;
+    }
+    std::string out; // ".seedarc-" + hex + ".tmp": ASCII by construction
+    for (const auto c : impl_->temporary) {
+        out += static_cast<char>(c);
+    }
+    return out;
+#else
+    return std::nullopt;
 #endif
 }
 
@@ -785,6 +802,7 @@ std::expected<void, Error> SafeOutputDirectory::commit_staged() {
         const auto renamed = rename_in_place_no_replace(impl_->handle.get(), impl_->staged_name);
         if (renamed) {
             impl_->staged_name.clear();
+            impl_->temporary.clear();
             return {};
         }
         if (attempt >= 30 || renamed.error().code != ErrorCode::io_error ||

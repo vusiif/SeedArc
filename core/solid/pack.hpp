@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// pack_tree with two hooks, for consolidate_archive (port plan P7). Internal to libseedarc.
+
+#include "seedarc/error.hpp"
+#include "seedarc/solid_archive.hpp"
+#include "solid/container.hpp"
+
+#include <expected>
+#include <filesystem>
+#include <functional>
+#include <stop_token>
+
+namespace seedarc::experimental::solid {
+struct PackHooks {
+    // After the input is listed (paths, sizes, times, groups set), before any file is read.
+    std::function<std::expected<void, Error>(Index &)> adjust;
+    // On the index read back from the written bytes, before the archive is published.
+    std::function<std::expected<void, Error>(const Index &)> before_commit;
+};
+
+[[nodiscard]] std::expected<PackSummary, Error>
+pack_tree_with(const std::filesystem::path &input, const std::filesystem::path &output,
+               const PackOptions &options, const PackHooks &hooks, std::stop_token stop);
+} // namespace seedarc::experimental::solid

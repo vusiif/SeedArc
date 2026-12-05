@@ -10,9 +10,11 @@
 #include "solid/decode.hpp"
 #include "solid/encode.hpp"
 #include "solid/layout.hpp"
+#include "solid/pack.hpp"
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -226,50 +228,25 @@ std::string utf8(const std::filesystem::path &p) {
     const auto u = p.u8string();
     return {reinterpret_cast<const char *>(u.data()), u.size()};
 }
-} // namespace
 
-std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
-                                            const std::filesystem::path &output,
-                                            const PackOptions &options, std::stop_token stop) {
-    const auto recipe = solid::parse_recipe(options.recipe);
-    if (!recipe) {
-        return std::unexpected(Error{ErrorCode::invalid_argument,
-                                     "not a solid recipe (canonical text or 0x Seed value)"});
-    }
-    // The output first: an exclusive temporary next to the final name, which the enumeration
-    // below leaves out by identity when the output lies inside the input.
-    std::error_code ec;
-    const auto target = std::filesystem::absolute(output, ec);
-    if (ec || !target.has_filename() || !target.has_parent_path()) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid output path"});
-    }
-    auto directory = SafeOutputDirectory::open_existing(target.parent_path());
-    if (!directory) {
-        return std::unexpected(directory.error());
-    }
-    auto out = directory->begin_file(utf8(target.filename()));
-    if (!out) {
-        return std::unexpected(out.error());
-    }
-    auto tree = InputTree::open(input);
-    if (!tree) {
-        return std::unexpected(tree.error());
-    }
-    if (options.max_files == 0 || options.max_files > max_archive_files) {
-        return std::unexpected(Error{ErrorCode::invalid_argument,
-                                     "max_files must be between 1 and " +
-                                         std::to_string(max_archive_files)});
-    }
+// The regular files and the directories below an input root: files in plain UTF-8 byte order of
+// their paths (the recipe's order, not archive_path_less), directories in byte order.
+struct Listing {
+    std::vector<InputEntry> files;
+    std::vector<std::string> directories; // every directory below the root
+};
+
+std::expected<Listing, Error> list_input(const InputTree &tree, const ObjectId *skip,
+                                         std::uint64_t max_files, std::stop_token stop) {
     ArchiveLimits limits;
     limits.max_index_bytes = std::numeric_limits<std::uint64_t>::max(); // the trailer bounds it
-    limits.max_entries = 2 * options.max_files; // directories included; files are checked below
+    limits.max_entries = 2 * max_files; // directories included; files are checked by the callers
     limits.max_total_output = std::numeric_limits<std::uint64_t>::max(); // sums are checked
-    auto listed = tree->enumerate(limits, &out->identity(), stop);
+    auto listed = tree.enumerate(limits, skip, stop);
     if (!listed) {
         return std::unexpected(listed.error());
     }
-    std::vector<InputEntry> files;
-    std::vector<std::string> directories; // every directory below the root, then the empty ones
+    Listing out;
     for (auto &entry : *listed) {
         if (entry.components.empty()) {
             if (!entry.directory) {
@@ -279,115 +256,132 @@ std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
             continue; // the root itself
         }
         if (entry.directory) {
-            directories.push_back(std::move(entry.path));
+            out.directories.push_back(std::move(entry.path));
             continue;
         }
-        files.push_back(std::move(entry));
+        out.files.push_back(std::move(entry));
     }
     listed->clear();
-    // The recipe's file order is plain UTF-8 byte order of the paths (not archive_path_less).
-    std::ranges::sort(files, {}, &InputEntry::path);
-    std::ranges::sort(directories);
-    {
-        // A directory is empty when no file or directory path continues it with '/'; in byte
-        // order such paths follow it directly, after any sibling that only extends its name.
-        std::set<std::string_view> all{directories.begin(), directories.end()};
-        for (const auto &f : files) {
-            all.insert(f.path);
-        }
-        std::vector<std::string> empty;
-        for (auto &d : directories) {
-            const auto below = d + "/";
-            const auto it = all.lower_bound(below);
-            if (it == all.end() || !it->starts_with(below)) {
-                empty.push_back(d); // a copy: `all` still views `directories`
-            }
-        }
-        all.clear();
-        directories = std::move(empty);
-    }
-    if (files.empty() && directories.empty()) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "the input is empty"});
-    }
-    if (files.size() + directories.size() > options.max_files) {
-        return std::unexpected(Error{ErrorCode::resource_limit,
-                                     "input has more than " + std::to_string(options.max_files) +
-                                         " files and empty directories"});
-    }
+    std::ranges::sort(out.files, {}, &InputEntry::path);
+    std::ranges::sort(out.directories);
+    return out;
+}
 
-    // Grouping from paths and sizes alone.
-    std::map<std::string, std::uint64_t> key_bytes;
-    std::uint64_t input_bytes = 0;
-    for (const auto &f : files) {
-        if (f.size > std::numeric_limits<std::uint64_t>::max() - input_bytes) {
-            return std::unexpected(Error{ErrorCode::resource_limit, "input too large"});
+// The directories among `candidates` with nothing below them among `files` and `candidates`, in
+// byte order, each once. In byte order the paths continuing "d/" follow "d/" directly, after any
+// sibling that only extends the name.
+std::vector<std::string> empty_directories(std::vector<std::string> candidates,
+                                           const std::vector<std::string_view> &files) {
+    std::ranges::sort(candidates);
+    candidates.erase(std::ranges::unique(candidates).begin(), candidates.end());
+    std::set<std::string_view> all{files.begin(), files.end()};
+    all.insert(candidates.begin(), candidates.end());
+    std::vector<std::string> empty;
+    for (const auto &d : candidates) {
+        const auto below = d + "/";
+        const auto it = all.lower_bound(below);
+        if (it == all.end() || !it->starts_with(below)) {
+            empty.push_back(d);
         }
-        key_bytes[solid::group_key(recipe->plan.rule, f.path, f.size)] += f.size;
-        input_bytes += f.size;
     }
-    solid::Index index;
-    index.recipe = *recipe;
-    index.trailer_level = solid::trailer_level(*recipe); // part of the recipe (strict Seed)
-    index.grouping = solid::grouping_by_bytes(recipe->plan, key_bytes);
-    index.entries.resize(files.size());
-    for (std::size_t i = 0; i < files.size(); ++i) {
-        index.entries[i].path = files[i].path;
-        index.entries[i].size = files[i].size;
-        index.entries[i].modified = internal::unix_nanoseconds(files[i]);
-        index.entries[i].group = index.grouping.of(recipe->plan.rule, files[i].path, files[i].size);
+    return empty;
+}
+
+std::expected<void, Error> check_max_files(std::uint64_t max_files) {
+    if (max_files == 0 || max_files > max_archive_files) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "max_files must be between 1 and " +
+                                         std::to_string(max_archive_files)});
     }
-    index.directories = std::move(directories);
-    const TreeFiles source{*tree, files};
+    return {};
+}
+
+// The output: an exclusive temporary next to the final name (never replacing it).
+std::expected<SafeOutputFile, Error> begin_output(const std::filesystem::path &output) {
+    std::error_code ec;
+    const auto target = std::filesystem::absolute(output, ec);
+    if (ec || !target.has_filename() || !target.has_parent_path()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid output path"});
+    }
+    auto directory = SafeOutputDirectory::open_existing(target.parent_path());
+    if (!directory) {
+        return std::unexpected(directory.error());
+    }
+    return directory->begin_file(utf8(target.filename()));
+}
+
+// One generation at the end of `out`: its GEN record, then its frames. On entry the last
+// generation of `index` has its recipe, grouping and file range, and index.entries from its first
+// file on hold path, size, time and group; `source` reads those files in that order. Fills the
+// generation's record offset, body and frame range, its frames, and its entries' frames and
+// CRC32C values.
+std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::Index &index,
+                                                  const solid::FileSource &source,
+                                                  const PackOptions &options, std::stop_token stop) {
+    auto &gen = index.generations.back();
+    const auto g = static_cast<std::uint32_t>(index.generations.size() - 1);
+    gen.record_offset = out.bytes_written();
+    gen.body = solid::gen_body(gen.recipe, gen.grouping, gen.record_offset, g, gen.first_file);
+    // The layout and the encoder work on the generation's own entries (frame numbers from 0).
+    std::vector<solid::Entry> entries(index.entries.begin() + gen.first_file, index.entries.end());
     // The reads before layout (CRC32C and dedup comparisons) use --jobs threads, or one per core
     // (at most 16, each holding one or two 1 MiB buffers); their number never changes the bytes.
     const auto read_threads = std::clamp<std::size_t>(
         options.jobs.value_or(std::max(1U, std::thread::hardware_concurrency())), 1,
         solid::max_encode_jobs);
-    auto plan = solid::plan_frames(index.entries, source, index.grouping.groups(), recipe->fields,
+    auto plan = solid::plan_frames(entries, source, gen.grouping.groups(), gen.recipe.fields,
                                    read_threads, stop);
     if (!plan) {
         return std::unexpected(plan.error());
     }
-
-    // header | GEN record | frames as they are encoded | trailer | footer
-    const auto head = solid::header(index.trailer_level);
-    const auto body = solid::gen_body(*recipe, index.grouping);
-    const auto record = solid::gen_record(body);
-    if (auto r = out->append(head); !r) {
+    const auto base = index.frames.size();
+    if (plan->size() > std::numeric_limits<std::uint32_t>::max() - base) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "too many frames for one archive"});
+    }
+    if (auto r = out.append(solid::gen_record(gen.body)); !r) {
         return std::unexpected(r.error());
     }
-    if (auto r = out->append(record); !r) {
-        return std::unexpected(r.error());
-    }
-    index.data_start = out->bytes_written();
-    index.frames.resize(plan->size());
-    std::uint64_t at = index.data_start;
+    gen.first_frame = static_cast<std::uint32_t>(base);
+    index.frames.resize(base + plan->size());
+    std::uint64_t at = out.bytes_written();
     const solid::DeliverFrame deliver = [&](std::size_t f, std::span<const std::byte> encoded)
         -> std::expected<void, Error> {
-        index.frames[f] = {at, encoded.size(), std::max<std::uint64_t>((*plan)[f].raw, 1),
-                           (*plan)[f].group};
+        index.frames[base + f] = {at, encoded.size(), std::max<std::uint64_t>((*plan)[f].raw, 1),
+                                  (*plan)[f].group, g};
         at += encoded.size();
-        return out->append(encoded);
+        return out.append(encoded);
     };
     const solid::EncodeOptions encode{options.jobs, options.memory_budget,
                                       options.memory_budget_percent};
-    auto jobs = solid::encode_frames(recipe->fields, *plan, index.entries, source, encode, deliver, stop);
+    auto jobs = solid::encode_frames(gen.recipe.fields, *plan, entries, source, encode, deliver, stop);
     if (!jobs) {
         return std::unexpected(jobs.error());
     }
-    index.trailer_offset = at;
-    auto tail = solid::tail(index, body);
+    gen.end_frame = static_cast<std::uint32_t>(index.frames.size());
+    for (auto &e : entries) {
+        e.frame += static_cast<std::uint32_t>(base);
+    }
+    std::ranges::move(entries, index.entries.begin() + gen.first_file);
+    return std::move(*jobs);
+}
+
+// Trailer and footer after the last frame; the reader's own checks over what was written (the
+// frames were checked as they were encoded or copied): footer, trailer, GEN records and the whole
+// index, which must describe exactly the generations, files and frames above; the hook; then
+// publication, the file re-read against the checksum of every byte appended. Returns the size.
+std::expected<std::uint64_t, Error>
+finish(SafeOutputFile &out, solid::Index &index,
+       const std::function<std::expected<void, Error>(const solid::Index &)> &before_commit,
+       std::stop_token stop) {
+    index.trailer_offset = out.bytes_written();
+    auto tail = solid::tail(index);
     if (!tail) {
         return std::unexpected(tail.error());
     }
-    if (auto r = out->append(*tail); !r) {
+    if (auto r = out.append(*tail); !r) {
         return std::unexpected(r.error());
     }
-    const auto archive_bytes = out->bytes_written();
-
-    // The reader's own checks over what was written (the frames were checked as they were
-    // encoded): footer, trailer, GEN record and the whole index, which must describe exactly the
-    // files and frames above.
+    const auto archive_bytes = out.bytes_written();
     const auto footer_bytes = std::span<const std::byte>{*tail}.last(solid::footer_bytes);
     const auto footer = solid::parse_footer(footer_bytes, archive_bytes);
     if (!footer) {
@@ -401,35 +395,318 @@ std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
     if (!raw) {
         return std::unexpected(raw.error());
     }
-    auto reread = solid::parse_index(head, record, *raw, *footer);
+    std::vector<std::vector<std::byte>> records;
+    records.reserve(index.generations.size());
+    for (const auto &g : index.generations) {
+        records.push_back(solid::gen_record(g.body));
+    }
+    auto reread = solid::parse_index(solid::header(index.trailer_level), records, *raw, *footer);
     if (!reread) {
         return std::unexpected(reread.error());
     }
     if (reread->entries != index.entries || reread->frames != index.frames ||
         reread->directories != index.directories || reread->trailer_level != index.trailer_level ||
-        reread->recipe != index.recipe || reread->grouping != index.grouping) {
+        reread->generations != index.generations) {
         return std::unexpected(Error{ErrorCode::integrity_error, "written index differs"});
     }
-    // Publication: the file is re-read against the checksum of every byte appended.
-    if (auto r = out->commit(archive_bytes, stop); !r) {
+    if (before_commit) {
+        if (auto r = before_commit(*reread); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    if (auto r = out.commit(archive_bytes, stop); !r) {
         return std::unexpected(r.error());
     }
-    PackSummary summary;
-    summary.recipe = solid::recipe_text(*recipe);
-    summary.recipe_seed = solid::encode_seed(*recipe);
-    summary.given_seed = solid::parse_seed_text(options.recipe);
-    summary.files = index.entries.size();
-    summary.empty_directories = index.directories.size();
-    summary.split_files = static_cast<std::uint64_t>(
-        std::ranges::count_if(index.entries, [](const solid::Entry &e) { return e.frames > 1; }));
-    summary.input_bytes = input_bytes;
-    summary.archive_bytes = archive_bytes;
-    summary.frames = index.frames.size();
-    for (const auto &f : index.frames) {
-        summary.max_frame_raw_bytes = std::max(summary.max_frame_raw_bytes, f.raw);
+    return archive_bytes;
+}
+
+// The summary of generation `gen` of a written archive.
+PackSummary summarize(const solid::Index &index, const solid::Generation &gen,
+                      std::string_view given, std::uint64_t input_bytes,
+                      std::uint64_t archive_bytes, JobsReport jobs) {
+    PackSummary s;
+    s.recipe = solid::recipe_text(gen.recipe);
+    s.recipe_seed = solid::encode_seed(gen.recipe);
+    s.given_seed = solid::parse_seed_text(given);
+    s.files = gen.end_file - gen.first_file;
+    s.empty_directories = index.directories.size();
+    for (auto i = gen.first_file; i < gen.end_file; ++i) {
+        s.split_files += index.entries[i].frames > 1 ? 1 : 0;
     }
-    summary.jobs = std::move(*jobs);
-    return summary;
+    s.input_bytes = input_bytes;
+    s.archive_bytes = archive_bytes;
+    s.frames = gen.end_frame - gen.first_frame;
+    for (auto f = gen.first_frame; f < gen.end_frame; ++f) {
+        s.max_frame_raw_bytes = std::max(s.max_frame_raw_bytes, index.frames[f].raw);
+    }
+    s.jobs = std::move(jobs);
+    return s;
+}
+
+// Entries for `files` from index.entries.size() on, grouped by `gen`; returns their total size.
+std::expected<std::uint64_t, Error> add_entries(solid::Index &index, const solid::Generation &gen,
+                                                const std::vector<InputEntry> &files) {
+    std::uint64_t total = 0;
+    for (const auto &f : files) {
+        if (f.size > std::numeric_limits<std::uint64_t>::max() - total) {
+            return std::unexpected(Error{ErrorCode::resource_limit, "input too large"});
+        }
+        total += f.size;
+        solid::Entry e;
+        e.path = f.path;
+        e.size = f.size;
+        e.modified = internal::unix_nanoseconds(f);
+        e.group = gen.grouping.of(gen.recipe.plan.rule, f.path, f.size);
+        index.entries.push_back(std::move(e));
+    }
+    return total;
+}
+
+solid::Grouping grouping_of(const solid::Recipe &recipe, const std::vector<InputEntry> &files) {
+    std::map<std::string, std::uint64_t> key_bytes; // sizes summed; add_entries checks overflow
+    for (const auto &f : files) {
+        auto &sum = key_bytes[solid::group_key(recipe.plan.rule, f.path, f.size)];
+        sum = f.size > std::numeric_limits<std::uint64_t>::max() - sum
+                  ? std::numeric_limits<std::uint64_t>::max()
+                  : sum + f.size;
+    }
+    return solid::grouping_by_bytes(recipe.plan, key_bytes);
+}
+
+std::vector<std::string_view> paths_of(const std::vector<InputEntry> &files) {
+    std::vector<std::string_view> out;
+    out.reserve(files.size());
+    for (const auto &f : files) {
+        out.emplace_back(f.path);
+    }
+    return out;
+}
+} // namespace
+
+namespace solid {
+std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &input,
+                                                 const std::filesystem::path &output,
+                                                 const PackOptions &options,
+                                                 const PackHooks &hooks, std::stop_token stop) {
+    const auto recipe = parse_recipe(options.recipe);
+    if (!recipe) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "not a solid recipe (canonical text or 0x Seed value)"});
+    }
+    // The output first, which the enumeration below leaves out by identity when it lies inside
+    // the input.
+    auto out = begin_output(output);
+    if (!out) {
+        return std::unexpected(out.error());
+    }
+    auto tree = InputTree::open(input);
+    if (!tree) {
+        return std::unexpected(tree.error());
+    }
+    if (auto ok = check_max_files(options.max_files); !ok) {
+        return std::unexpected(ok.error());
+    }
+    auto listing = list_input(*tree, &out->identity(), options.max_files, stop);
+    if (!listing) {
+        return std::unexpected(listing.error());
+    }
+    auto &files = listing->files;
+    auto directories = empty_directories(std::move(listing->directories), paths_of(files));
+    if (files.empty() && directories.empty()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "the input is empty"});
+    }
+    if (files.size() + directories.size() > options.max_files) {
+        return std::unexpected(Error{ErrorCode::resource_limit,
+                                     "input has more than " + std::to_string(options.max_files) +
+                                         " files and empty directories"});
+    }
+    // Grouping from paths and sizes alone.
+    Index index;
+    index.trailer_level = trailer_level(*recipe); // part of the recipe (strict Seed)
+    Generation gen;
+    gen.recipe = *recipe;
+    gen.grouping = grouping_of(*recipe, files);
+    gen.end_file = static_cast<std::uint32_t>(files.size());
+    index.generations.push_back(gen);
+    const auto input_bytes = add_entries(index, gen, files);
+    if (!input_bytes) {
+        return std::unexpected(input_bytes.error());
+    }
+    index.directories = std::move(directories);
+    if (hooks.adjust) {
+        if (auto r = hooks.adjust(index); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    const TreeFiles source{*tree, files};
+    // header | GEN record | frames as they are encoded | trailer | footer
+    if (auto r = out->append(header(index.trailer_level)); !r) {
+        return std::unexpected(r.error());
+    }
+    auto jobs = write_generation(*out, index, source, options, stop);
+    if (!jobs) {
+        return std::unexpected(jobs.error());
+    }
+    const auto archive_bytes = finish(*out, index, hooks.before_commit, stop);
+    if (!archive_bytes) {
+        return std::unexpected(archive_bytes.error());
+    }
+    return summarize(index, index.generations.back(), options.recipe, *input_bytes, *archive_bytes,
+                     std::move(*jobs));
+}
+} // namespace solid
+
+std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
+                                            const std::filesystem::path &output,
+                                            const PackOptions &options, std::stop_token stop) {
+    return solid::pack_tree_with(input, output, options, {}, stop);
+}
+
+std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &archive,
+                                                const std::filesystem::path &input,
+                                                const std::filesystem::path &output,
+                                                const PackOptions &options, std::stop_token stop) {
+    auto old = solid::open_archive(archive); // every index check
+    if (!old) {
+        return std::unexpected(old.error());
+    }
+    const auto &before = old->index;
+    if (before.generations.size() >= solid::max_generations) {
+        return std::unexpected(Error{ErrorCode::resource_limit,
+                                     "the archive already has " +
+                                         std::to_string(solid::max_generations) + " generations"});
+    }
+    const bool from_last = options.recipe.empty();
+    const auto chosen = from_last ? std::optional{before.generations.back().recipe}
+                                  : solid::parse_recipe(options.recipe);
+    if (!chosen) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "not a solid recipe (canonical text or 0x Seed value)"});
+    }
+    if (auto ok = check_max_files(options.max_files); !ok) {
+        return std::unexpected(ok.error());
+    }
+    auto out = begin_output(output);
+    if (!out) {
+        return std::unexpected(out.error());
+    }
+    auto tree = InputTree::open(input);
+    if (!tree) {
+        return std::unexpected(tree.error());
+    }
+    auto listing = list_input(*tree, &out->identity(), options.max_files, stop);
+    if (!listing) {
+        return std::unexpected(listing.error());
+    }
+    const auto &files = listing->files;
+    if (files.empty()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "nothing to append: the input directory holds no files"});
+    }
+    {
+        std::set<std::string_view> held;
+        for (const auto &e : before.entries) {
+            held.insert(e.path);
+        }
+        for (const auto &f : files) {
+            if (held.contains(f.path)) {
+                return std::unexpected(
+                    Error{ErrorCode::output_conflict, "already in the archive: " + f.path});
+            }
+        }
+    }
+    solid::Index index = before; // generations, entries and frames stay as they are
+    {
+        auto paths = paths_of(files);
+        for (const auto &e : before.entries) {
+            paths.emplace_back(e.path);
+        }
+        auto candidates = before.directories;
+        candidates.insert(candidates.end(), listing->directories.begin(), listing->directories.end());
+        index.directories = empty_directories(std::move(candidates), paths);
+    }
+    const auto total = before.entries.size() + files.size();
+    if (total + index.directories.size() > options.max_files) {
+        return std::unexpected(Error{ErrorCode::resource_limit,
+                                     "the archive would have more than " +
+                                         std::to_string(options.max_files) +
+                                         " files and empty directories"});
+    }
+    solid::Generation gen;
+    gen.recipe = *chosen;
+    gen.grouping = from_last ? before.generations.back().grouping : grouping_of(*chosen, files);
+    gen.first_file = static_cast<std::uint32_t>(before.entries.size());
+    gen.end_file = static_cast<std::uint32_t>(total);
+    index.generations.push_back(gen);
+    index.trailer_level = solid::trailer_level(*chosen); // the last generation's
+    const auto input_bytes = add_entries(index, gen, files);
+    if (!input_bytes) {
+        return std::unexpected(input_bytes.error());
+    }
+    // Clashes the exact-path test above cannot see (case, a file where the archive has a
+    // directory), before anything is written.
+    if (auto ok = solid::check_paths(index); !ok) {
+        return std::unexpected(Error{ErrorCode::output_conflict,
+                                     "the new files clash with the archive's paths: " + ok.error().message});
+    }
+
+    // header | the old GEN records and frames, copied once each frame decodes and its files check
+    // | the new GEN record | its frames | trailer | footer
+    if (auto r = out->append(solid::header(index.trailer_level)); !r) {
+        return std::unexpected(r.error());
+    }
+    std::size_t next_record = 0;
+    const auto records_up_to = [&](std::size_t frame) -> std::expected<void, Error> {
+        while (next_record < before.generations.size() &&
+               before.generations[next_record].first_frame <= frame) {
+            const auto &g = before.generations[next_record];
+            if (out->bytes_written() != g.record_offset) {
+                return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
+            }
+            if (auto r = out->append(solid::gen_record(g.body)); !r) {
+                return r;
+            }
+            ++next_record;
+        }
+        return {};
+    };
+    const solid::VisitStored copy = [&](std::size_t f, std::span<const std::byte> stored)
+        -> std::expected<void, Error> {
+        if (auto r = records_up_to(f); !r) {
+            return r;
+        }
+        if (out->bytes_written() != before.frames[f].offset) {
+            return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
+        }
+        return out->append(stored);
+    };
+    const solid::VisitFile nothing = [](const solid::Entry &, std::span<const std::byte>,
+                                        solid::Piece) -> std::expected<void, Error> { return {}; };
+    if (auto r = solid::visit_files(*old, nothing, stop, copy); !r) {
+        return std::unexpected(r.error());
+    }
+    if (auto r = records_up_to(std::numeric_limits<std::size_t>::max()); !r) {
+        return std::unexpected(r.error());
+    }
+    if (out->bytes_written() != before.trailer_offset) {
+        return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
+    }
+    const TreeFiles source{*tree, files};
+    auto jobs = write_generation(*out, index, source, options, stop);
+    if (!jobs) {
+        return std::unexpected(jobs.error());
+    }
+    const auto archive_bytes = finish(*out, index, {}, stop);
+    if (!archive_bytes) {
+        return std::unexpected(archive_bytes.error());
+    }
+    AppendSummary s;
+    s.generation = static_cast<std::uint32_t>(index.generations.size() - 1);
+    s.recipe_from_last = from_last;
+    s.added = summarize(index, index.generations.back(), options.recipe, *input_bytes,
+                        *archive_bytes, std::move(*jobs));
+    s.old_archive_bytes = old->size;
+    return s;
 }
 
 std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem::path &archive) {
@@ -447,8 +724,21 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     d.format_version = solid::format_version;
     d.experimental = true; // the reader accepts version 1 only with the flag set
     d.trailer_level = m.trailer_level;
-    d.recipe = solid::recipe_text(m.recipe);
-    d.recipe_seed = solid::encode_seed(m.recipe);
+    d.recipe = solid::recipe_text(m.generations.back().recipe);
+    d.recipe_seed = solid::encode_seed(m.generations.back().recipe);
+    for (std::size_t g = 0; g < m.generations.size(); ++g) {
+        const auto &gen = m.generations[g];
+        GenerationDescription gd;
+        gd.index = static_cast<std::uint32_t>(g);
+        gd.files = gen.end_file - gen.first_file;
+        gd.frames = gen.end_frame - gen.first_frame;
+        for (auto f = gen.first_frame; f < gen.end_frame; ++f) {
+            gd.raw_bytes += m.frames[f].raw;
+        }
+        gd.recipe = solid::recipe_text(gen.recipe);
+        gd.recipe_seed = solid::encode_seed(gen.recipe);
+        d.generations.push_back(std::move(gd));
+    }
     d.frames = m.frames.size();
     for (const auto &f : m.frames) {
         d.max_frame_raw_bytes = std::max(d.max_frame_raw_bytes, f.raw);

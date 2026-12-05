@@ -1,34 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// The bytes of a SeedArc solid archive, format version 1 (port plan P6, ADR-0014; experimental,
-// not frozen). It keeps the shape of the research tool's container v4 revision 5 (P2) with its
-// own magic, files larger than a frame split over frames of their own, file modification times
-// and empty directories:
+// The bytes of a SeedArc solid archive, format version 1 (port plan P6, ADR-0014; generations
+// P7, ADR-0016; experimental, not frozen). It keeps the shape of the research tool's container
+// v4 revision 5 (P2) with its own magic, files larger than a frame split over frames of their
+// own, file modification times, empty directories and appended generations:
 //
-//   header (32) | GEN record | frame 0 | frame 1 | ... | trailer | footer (24)
+//   header (32) | GEN 0 | its frames | GEN 1 | its frames | ... | trailer | footer (24)
 //
 //   header   "SEEDARC1", then u32 LE: format version 1, flags 1 (experimental; required),
 //            trailer Zstandard level, then three reserved zero u32
 //   record   "SARCGEN1" | body length (4) | body | CRC32C(body) (4); the body starts with the
 //            record's own offset (8)
-//   GEN body offset (8) | index 0 (4) | first file 0 (4) | mapping revision 4 (2) | 4 (2) |
-//            canonical Seed (4) | key count (4) | keys: text, group id (1) | group count (4) |
-//            per group 16 zero bytes (no dictionaries)
+//   GEN body offset (8) | generation index (4) | its first file (4) | mapping revision 4 (2) |
+//            4 (2) | canonical Seed (4) | key count (4) | keys: text, group id (1) | group count
+//            (4) | per group 16 zero bytes (no dictionaries)
 //   trailer  u64 raw length | one Zstandard frame of the raw trailer (ADR-0010)
-//   raw      CRC32C(header) (4) | files (4) | generations 1 (4) | GEN offset (8) | files (4) |
-//            body length (4) | GEN body | per file: text path, size (8), first frame (4), offset
-//            in frame (8), frame count (4), CRC32C (4), modified (8, signed nanoseconds since
-//            1970 UTC) | frames (4) | per frame: offset (8), stored (8), raw (8), generation 0
-//            (4), group (1) | empty directories (4) | per directory: text path
+//   raw      CRC32C(header) (4) | files (4) | generations G (4) | per generation: GEN offset
+//            (8), files up to and including it (4), body length (4), GEN body | per file: text
+//            path, size (8), first frame (4), offset in frame (8), frame count (4), CRC32C (4),
+//            modified (8, signed nanoseconds since 1970 UTC) | frames (4) | per frame: offset
+//            (8), stored (8), raw (8), generation (4), group (1) | empty directories (4) | per
+//            directory: text path
 //   footer   trailer offset (8) | trailer size (4) | CRC32C(trailer) (4) | "SARCEND1"
 //
-// Text: u16 LE length, then the bytes. Integers are little-endian. A file larger than the
-// recipe's frame limit closes the open frame of its group and fills frame-limit-sized frames of
-// its own (the last one shorter); every other file has a frame count of 1. Only directories with
-// nothing below them are listed, in byte order. The reader accepts exactly this shape: other
-// versions, flags, several generations, gaps between the frames or anything after them are
-// refused. Internal to libseedarc.
+// Text: u16 LE length, then the bytes. Integers are little-endian. Each generation has its own
+// recipe and grouping and holds the files from its first file up to the next generation's; its
+// frames follow its GEN record back to back, and the next GEN record (or the trailer) follows
+// its last frame. Generations after the first add at least one file; a path appears once in the
+// whole archive; dedup aliases stay inside one generation. A file larger than the generation's
+// frame limit closes the open frame of its group and fills frame-limit-sized frames of its own
+// (the last one shorter); every other file has a frame count of 1. Only directories with
+// nothing below them are listed, in byte order, for the whole archive. The header's trailer
+// level is the last generation's. The reader accepts exactly this shape: other versions, flags,
+// gaps between records and frames or anything after them are refused. Internal to libseedarc.
 
 #include "seedarc/error.hpp"
 #include "solid/recipe.hpp"
@@ -57,6 +62,7 @@ inline constexpr std::uint64_t max_trailer_raw = std::uint64_t{256} << 20;
 // depend on it.
 inline constexpr std::uint32_t trailer_zstd_level = default_trailer_level;
 inline constexpr std::uint32_t max_trailer_level = 22;
+inline constexpr std::uint32_t max_generations = 1024;
 
 // A frame's stored size never exceeds this for its raw size (both codecs store incompressible
 // data with little framing); the reader refuses more before it allocates anything.
@@ -105,20 +111,34 @@ struct Frame {
     std::uint64_t offset = 0;
     std::uint64_t stored = 0;
     std::uint64_t raw = 0;
-    std::uint8_t group = 0;
+    std::uint8_t group = 0;          // in its generation's grouping
+    std::uint32_t generation = 0;
     bool operator==(const Frame &) const = default;
 };
-struct Index {
+struct Generation {
     Recipe recipe;
     Grouping grouping;
-    std::vector<Entry> entries;            // archive order
-    std::vector<Frame> frames;             // by offset, back to back
+    std::vector<std::byte> body;     // the GEN record body, as in the file and in the trailer
+    std::uint64_t record_offset = header_bytes;
+    std::uint32_t first_file = 0;    // its entries: [first_file, end_file)
+    std::uint32_t end_file = 0;
+    std::uint32_t first_frame = 0;   // its frames: [first_frame, end_frame)
+    std::uint32_t end_frame = 0;
+    [[nodiscard]] std::uint64_t data_start() const noexcept {
+        return record_offset + record_overhead + body.size();
+    }
+    bool operator==(const Generation &) const = default;
+};
+struct Index {
+    std::vector<Generation> generations;   // at least one
+    std::vector<Entry> entries;            // archive order, generation by generation
+    std::vector<Frame> frames;             // by offset, generation by generation
     std::vector<std::string> directories;  // empty directories, byte order
     std::uint32_t trailer_level = trailer_zstd_level;
-    std::uint64_t data_start = 0;
     std::uint64_t trailer_offset = 0;
     std::uint64_t trailer_stored_bytes = 0;
     std::uint64_t trailer_raw_bytes = 0;
+    [[nodiscard]] const Generation &generation_of(const Frame &f) const { return generations[f.generation]; }
 };
 
 // ---- writing --------------------------------------------------------------------------------
@@ -130,13 +150,15 @@ struct Index {
 
 // The 32 header bytes.
 [[nodiscard]] std::array<std::byte, header_bytes> header(std::uint32_t trailer_level);
-// The GEN record body for the archive's only generation, and the whole record (at offset 32).
-[[nodiscard]] std::vector<std::byte> gen_body(const Recipe &recipe, const Grouping &grouping);
+// A GEN record body (defaults: the first generation, at offset 32), and the whole record.
+[[nodiscard]] std::vector<std::byte> gen_body(const Recipe &recipe, const Grouping &grouping,
+                                              std::uint64_t record_offset = header_bytes,
+                                              std::uint32_t generation = 0,
+                                              std::uint32_t first_file = 0);
 [[nodiscard]] std::vector<std::byte> gen_record(std::span<const std::byte> body);
-// Trailer and footer for `index` (frames and entries complete, frame offsets absolute);
-// `index.trailer_offset` must be where the tail starts.
-[[nodiscard]] std::expected<std::vector<std::byte>, Error> tail(const Index &index,
-                                                                std::span<const std::byte> gen);
+// Trailer and footer for `index` (generations with their bodies and file ranges, frames and
+// entries complete, frame offsets absolute); `index.trailer_offset` must be where the tail starts.
+[[nodiscard]] std::expected<std::vector<std::byte>, Error> tail(const Index &index);
 
 // ---- reading --------------------------------------------------------------------------------
 // The header's trailer level when the header is valid.
@@ -151,14 +173,25 @@ struct Footer {
 // The raw trailer from its stored bytes (whose CRC32C the caller has checked).
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
 decode_trailer(std::span<const std::byte> stored);
-// The GEN body length the raw trailer records (to read the record before parse_index).
-[[nodiscard]] std::expected<std::size_t, Error> gen_body_length(std::span<const std::byte> raw);
-// `record`: the bytes of the GEN record read at offset 32 (record_overhead + body length).
-// Checks everything the index says against itself, the GEN record and the recipe's frame rule.
+// Where the raw trailer says the GEN records are (to read them before parse_index): offsets
+// increasing from 32, each record before the next one and all before the trailer.
+struct RecordAt {
+    std::uint64_t offset = 0;
+    std::uint64_t size = 0; // record_overhead + body length
+};
+[[nodiscard]] std::expected<std::vector<RecordAt>, Error>
+gen_records(std::span<const std::byte> raw, std::uint64_t trailer_offset);
+// `records`: the bytes read at each place gen_records gave, in order. Checks everything the
+// index says against itself, the GEN records and each generation's frame rule.
 [[nodiscard]] std::expected<Index, Error> parse_index(std::span<const std::byte> header_bytes_read,
-                                                      std::span<const std::byte> record,
+                                                      std::span<const std::vector<std::byte>> records,
                                                       std::span<const std::byte> raw_trailer,
                                                       const Footer &footer);
+
+// The path checks parse_index makes over the whole archive (ADR-0005 manifest rules over files,
+// implied and empty directories; listed directories really empty), for a writer to run before it
+// writes anything.
+[[nodiscard]] std::expected<void, Error> check_paths(const Index &index);
 
 [[nodiscard]] Error malformed(std::string_view what);
 } // namespace seedarc::experimental::solid

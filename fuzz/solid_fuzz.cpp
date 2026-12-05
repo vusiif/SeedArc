@@ -30,11 +30,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     if (!archive) {
         return 0;
     }
-    // Properties of an accepted index: every entry and frame lies inside the archive's data area.
+    // Properties of an accepted index: every frame lies inside its generation's data area and
+    // every entry inside the archive's frames.
     const auto &m = archive->index;
+    require(!m.generations.empty() && m.generations.size() <= solid::max_generations);
     std::uint64_t raw_total = 0;
-    for (const auto &f : m.frames) {
-        require(f.offset >= m.data_start && f.offset <= m.trailer_offset &&
+    for (std::size_t i = 0; i < m.frames.size(); ++i) {
+        const auto &f = m.frames[i];
+        require(f.generation < m.generations.size());
+        const auto &g = m.generation_of(f);
+        require(i >= g.first_frame && i < g.end_frame);
+        require(f.offset >= g.data_start() && f.offset <= m.trailer_offset &&
                 f.stored <= m.trailer_offset - f.offset);
         if (f.raw > fuzz_frame_limit) {
             return 0;

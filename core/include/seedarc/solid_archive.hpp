@@ -3,9 +3,10 @@
 
 // Solid recipe archives (docs/core-port-plan.md). EXPERIMENTAL and not frozen: SeedArc format
 // version 1 (ADR-0014, plan step P6), with seed mapping revision 4 (ADR-0015; the recipes of
-// ADR-0006 and its amendments), one generation, compressed trailer (ADR-0010). The header carries
-// an "experimental" flag; nothing here is a compatibility promise yet. Every 32-bit Seed names a
-// recipe; archives record the canonical (smallest) Seed of theirs.
+// ADR-0006 and its amendments), appended generations (ADR-0016, P7), compressed trailer
+// (ADR-0010). The header carries an "experimental" flag; nothing here is a compatibility promise
+// yet. Every 32-bit Seed names a recipe; archives record the canonical (smallest) Seed of each
+// generation's recipe.
 
 #include "seedarc/error.hpp"
 
@@ -18,6 +19,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace seedarc::experimental {
 // File-count bounds (P6): packing refuses more files than PackOptions::max_files (by default
@@ -45,7 +47,9 @@ struct Tier {
 inline constexpr std::string_view default_tier = "medium";
 
 struct PackOptions {
-    std::string recipe; // canonical recipe text or a "0x" Seed value
+    // Canonical recipe text or a "0x" Seed value. append_tree and consolidate_archive also take
+    // it empty: the archive's last generation's recipe.
+    std::string recipe;
     // Frame encoder workers, 1-16. Unset: chosen from the memory budget (ADR-0009).
     std::optional<unsigned> jobs;
     // Budget for the automatic choice. Unset: memory_budget_percent of the physical memory.
@@ -94,6 +98,15 @@ struct PackSummary {
 pack_tree(const std::filesystem::path &input, const std::filesystem::path &output,
           const PackOptions &options, std::stop_token stop = {});
 
+struct GenerationDescription {
+    std::uint32_t index = 0;
+    std::uint64_t files = 0;
+    std::uint64_t frames = 0;
+    std::uint64_t raw_bytes = 0;  // sum of its frames' raw sizes
+    std::string recipe;           // canonical text
+    std::uint32_t recipe_seed = 0;
+};
+
 struct ArchiveDescription {
     std::uint64_t archive_bytes = 0;
     std::uint64_t files = 0;
@@ -102,8 +115,9 @@ struct ArchiveDescription {
     std::uint32_t format_version = 0;
     bool experimental = false;    // the header's flag; every version-1 archive has it
     std::uint32_t trailer_level = 0;
-    std::string recipe;           // canonical text
+    std::string recipe;           // canonical text, of the last generation (the one append continues)
     std::uint32_t recipe_seed = 0;
+    std::vector<GenerationDescription> generations; // in order; one for an archive never appended to
     std::uint64_t frames = 0;
     std::uint64_t max_frame_raw_bytes = 0;
     std::uint64_t raw_bytes = 0;  // sum of the frames' raw sizes
@@ -142,4 +156,58 @@ struct ExtractSummary {
 [[nodiscard]] std::expected<ExtractSummary, Error>
 extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,
                 std::stop_token stop = {});
+// The same for a selection (P7): each of `paths` is an archive path ('/' separated, as describe
+// and the archive spell it) naming a file, or a directory meaning everything below it. Every path
+// must name something in the archive, or nothing is written (invalid_argument). The selected
+// files keep their full archive paths below `new_directory`, with the directories above them;
+// recorded empty directories below a selected directory come too. Only the frames that hold a
+// selected file are read and decoded. An empty selection extracts everything.
+[[nodiscard]] std::expected<ExtractSummary, Error>
+extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,
+                std::span<const std::string> paths, std::stop_token stop = {});
+
+// ---- appended generations (P7, ADR-0016) ------------------------------------------------------
+struct AppendSummary {
+    std::uint32_t generation = 0;      // index of the generation added
+    bool recipe_from_last = false;     // PackOptions::recipe was empty
+    // Of the new generation: recipe, seeds, files, split_files, input_bytes, frames,
+    // max_frame_raw_bytes, jobs. Of the whole new archive: archive_bytes, empty_directories.
+    PackSummary added;
+    std::uint64_t old_archive_bytes = 0;
+};
+// Writes a new archive `output` (never replaced; `archive` is never changed): the archive's
+// generations as they are, then one more holding the regular files below `input`, with their
+// modification times. Without a recipe the new generation takes the last generation's recipe
+// and grouping; with one, its own grouping from the new files. Every old frame is decoded and its
+// files checked before its bytes are copied; the new frames are checked as pack_tree checks
+// them. A path the archive already holds is refused (output_conflict), and so is a path that
+// clashes with one (case, or a file where the archive has a directory); `input` needs at least
+// one file. Empty directories below `input` are recorded, and recorded ones that now hold a file
+// are dropped from the list. PackOptions::max_files bounds the whole new archive. The bytes
+// depend only on the archive, the files and the recipe; they are not those of packing
+// everything at once (consolidate_archive does that).
+[[nodiscard]] std::expected<AppendSummary, Error>
+append_tree(const std::filesystem::path &archive, const std::filesystem::path &input,
+            const std::filesystem::path &output, const PackOptions &options,
+            std::stop_token stop = {});
+
+struct ConsolidateSummary {
+    std::uint32_t generations_before = 0;
+    std::uint64_t archive_bytes_before = 0;
+    bool recipe_from_last = false;     // PackOptions::recipe was empty
+    PackSummary packed;                // the new archive, as pack_tree reports it
+    // Empty when the staging directory was removed; else what was left behind (the new archive
+    // is published and complete either way).
+    std::string leftover;
+};
+// Rebuilds the archive as one generation into a new archive `output` (never replaced): every
+// file is extracted (and checked) into a private staging directory next to `output`, the tree is
+// packed with the recipe (by default the last generation's), each file keeping its recorded
+// modification time, and the result must hold exactly the files, sizes, checksums, times and
+// empty directories of the archive before it is published. The bytes equal pack_tree of the
+// same tree with the same recipe. Needs free space for the whole extracted tree next to
+// `output`; the staging directory is removed afterwards, by identity.
+[[nodiscard]] std::expected<ConsolidateSummary, Error>
+consolidate_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
+                    const PackOptions &options, std::stop_token stop = {});
 } // namespace seedarc::experimental

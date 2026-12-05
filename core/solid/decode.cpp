@@ -98,19 +98,22 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
     if (!raw) {
         return std::unexpected(raw.error());
     }
-    const auto body = gen_body_length(*raw);
-    if (!body) {
-        return std::unexpected(body.error());
+    const auto places = gen_records(*raw, footer->trailer_offset);
+    if (!places) {
+        return std::unexpected(places.error());
     }
-    const auto record_size = record_overhead + *body;
-    if (footer->trailer_offset - header_bytes < record_size) {
-        return std::unexpected(malformed("generation record outside the archive"));
+    // Each record is at most record_overhead + max_record_body bytes and their bodies are also in
+    // the raw trailer, so together they stay below the trailer's own bound.
+    std::vector<std::vector<std::byte>> records;
+    records.reserve(places->size());
+    for (const auto &at : *places) {
+        auto record = read_at(a, at.offset, at.size);
+        if (!record) {
+            return std::unexpected(record.error());
+        }
+        records.push_back(std::move(*record));
     }
-    auto record = read_at(a, header_bytes, record_size);
-    if (!record) {
-        return std::unexpected(record.error());
-    }
-    auto index = parse_index(*head, *record, *raw, *footer);
+    auto index = parse_index(*head, records, *raw, *footer);
     if (!index) {
         return std::unexpected(index.error());
     }
@@ -120,8 +123,13 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
 } // namespace
 
 std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &each,
-                                       std::stop_token stop) {
+                                       std::stop_token stop, const VisitStored &on_stored,
+                                       std::span<const char> wanted) {
+    const bool keep_stored = static_cast<bool>(on_stored);
     const auto &m = archive.index;
+    if (!wanted.empty() && wanted.size() != m.frames.size()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "frame selection of the wrong size"});
+    }
     std::vector<std::vector<const Entry *>> members(m.frames.size());
     for (const auto &e : m.entries) {
         for (std::uint32_t k = 0; k < e.frames; ++k) {
@@ -133,7 +141,11 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
         if (stop.stop_requested()) {
             return std::unexpected(Error{ErrorCode::cancelled, "reading cancelled"});
         }
+        if (!wanted.empty() && wanted[f] == 0) {
+            continue;
+        }
         const auto &frame = m.frames[f];
+        const auto &fields = m.generation_of(frame).recipe.fields;
         auto stored = read_at(archive, frame.offset, frame.stored);
         if (!stored) {
             return std::unexpected(stored.error());
@@ -145,13 +157,15 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
         }
-        if (auto d = codec::decompress_solid_codec(m.recipe.fields.codec, *stored, raw); !d) {
+        if (auto d = codec::decompress_solid_codec(fields.codec, *stored, raw); !d) {
             return std::unexpected(Error{ErrorCode::integrity_error,
                                          "solid archive: frame " + std::to_string(f) +
                                              " does not decode: " + d.error().message});
         }
-        stored->clear();
-        stored->shrink_to_fit();
+        if (!keep_stored) {
+            stored->clear();
+            stored->shrink_to_fit();
+        }
         for (const auto *e : members[f]) {
             const auto mismatch = [&] {
                 return std::unexpected(Error{ErrorCode::integrity_error,
@@ -180,11 +194,19 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
                     return mismatch();
                 }
             }
-            const auto offset = static_cast<std::uint64_t>(k) * frame_limit(m.recipe.fields);
+            const auto offset = static_cast<std::uint64_t>(k) * frame_limit(fields);
             if (auto r = each(*e, raw, Piece{offset, last}); !r) {
                 return r;
             }
         }
+        if (keep_stored) {
+            if (auto r = on_stored(f, *stored); !r) {
+                return r;
+            }
+        }
+    }
+    if (!running.empty()) {
+        return std::unexpected(Error{ErrorCode::integrity_error, "solid archive: a split file ended early"});
     }
     return {};
 }

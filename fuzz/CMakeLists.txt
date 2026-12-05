@@ -6,7 +6,9 @@
 # corpus/solid holds the research tool's rev 5 samples (research/tools/fuzz-corpus/append4; since
 # format version 1 the reader refuses them at the header, so they only cover that refusal) and
 # four small version-1 archives written by seedarc compress (P6): dedup over two groups, an SDK
-# LZMA2 frame, empty directories with fixed modification times, and split files with an alias.
+# LZMA2 frame, empty directories with fixed modification times, and split files with an alias;
+# and one of three generations written by compress and two appends, the last with its own recipe
+# (P7, core-v1-generations.sarc).
 set(SEEDARC_FUZZ_TARGETS path solid)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
