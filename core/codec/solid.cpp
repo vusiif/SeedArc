@@ -267,6 +267,26 @@ std::expected<std::uint64_t, Error> solid_encoder_memory(std::uint32_t codec, st
     return state + lzma_block_buffer_bound(size);
 }
 
+std::expected<std::uint64_t, Error> solid_decoder_memory(std::uint32_t codec,
+                                                         std::uint64_t output_size) {
+    if ((codec != solid_zstd && codec != solid_lzma2) || output_size == 0 ||
+        output_size > max_solid_bytes) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid solid codec or size"});
+    }
+    const auto size = static_cast<std::size_t>(output_size);
+    if (codec == solid_zstd) {
+        return output_size + ZSTD_compressBound(size) + ZSTD_estimateDCtxSize();
+    }
+    lzma_options_lzma options{};
+    std::array<lzma_filter, 2> filters{};
+    if (auto ok = lzma2_solid_filters(size, options, filters); !ok) {
+        return std::unexpected(ok.error());
+    }
+    // The LZMA SDK encoder's output may use 1 MiB more than liblzma's bound (lzma_sdk.cpp).
+    return output_size + lzma_block_buffer_bound(size) + (std::uint64_t{1} << 20) +
+           lzma_raw_decoder_memusage(filters.data());
+}
+
 std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
                                                   std::span<const std::byte> frame,
                                                   std::span<std::byte> output) {

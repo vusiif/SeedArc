@@ -120,6 +120,48 @@ elseif(CASE STREQUAL "usage")
     expect_cli(2 "" "--max-files requires a number from 1 to 4000000" compress input -o out --max-files 0)
     expect_cli(2 "" "--max-files requires a number from 1 to 4000000"
         compress input -o out --max-files 4000001)
+    # Constraints (ADR-0013 amendment 2): a tier is needed; rules that cannot be met are usage
+    # errors before anything is read.
+    expect_cli(2 "" "--max-extract requires a number of bytes" compress input -o out --max-extract 64M)
+    expect_cli(2 "" "--max-pack-memory requires exactly one value"
+        compress input -o out --max-pack-memory 1 --max-pack-memory 2)
+    expect_cli(2 "" "--fast-decode given twice" compress input -o out --fast-decode --fast-decode)
+    expect_cli(2 "" "apply to a tier, not to a recipe"
+        compress input -o out --recipe solid/zstd-3/g1-r0/frame-whole --fast-decode)
+    expect_cli(2 "" "apply to a tier, not to a recipe" append archive input -o out --max-extract 1)
+    expect_cli(2 "" "apply only to compress" verify archive --fast-decode)
+    expect_cli(2 "" "fast-decode: tier smallest has no fast-decode version"
+        compress input -o out --tier smallest --fast-decode)
+    expect_cli(2 "" "max-extract: below the smallest frame limit"
+        compress input -o out --max-extract 1048576)
+    expect_cli(2 "" "max-decode-memory: even a 16 MiB frame"
+        compress input -o out --tier fastest --max-decode-memory 1048576)
+    expect_cli(2 "" "max-pack-memory: even a 16 MiB frame"
+        compress input -o out --tier fastest --max-pack-memory 1048576)
+elseif(CASE STREQUAL "constraints")
+    fresh_work(constraints)
+    make_tree("${work}/in")
+    # The default tier (medium) with fast decode and a 64 MiB extraction bound.
+    expect_cli(0 "recipe: solid/zstd-19/g1-r0/frame-64MiB/dedup (tier medium, constrained)" ""
+        compress "${work}/in" -o "${work}/a.sarc" --fast-decode --max-extract 67108864)
+    foreach(line IN ITEMS "constraint: fast-decode changed codec" "constraint: max-extract changed frame 128MiB -> 64MiB")
+        string(FIND "${cli_stdout}" "${line}" at)
+        if(at EQUAL -1)
+            message(FATAL_ERROR "${CASE}: missing '${line}': ${cli_stdout}")
+        endif()
+    endforeach()
+    expect_cli(0 "\"recipe\":\"solid/zstd-19/g1-r0/frame-64MiB/dedup\"" "" describe "${work}/a.sarc")
+    expect_cli(0 "verified:" "" verify "${work}/a.sarc")
+    expect_cli(0 "recipe: solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup (tier smallest, constrained)" ""
+        compress "${work}/in" -o "${work}/b.sarc" --tier smallest --max-extract 67108864)
+    string(FIND "${cli_stdout}" "constraint: max-extract changed dictionary 256MiB -> preset" at)
+    if(at EQUAL -1)
+        message(FATAL_ERROR "${CASE}: dictionary change not reported: ${cli_stdout}")
+    endif()
+    expect_cli(0 "recipe: solid/zstd-3/g1-r0/frame-32MiB/dedup (tier fastest)\n" ""
+        compress "${work}/in" -o "${work}/c.sarc" --tier fastest --fast-decode)
+    expect_no_leftovers()
+    file(REMOVE_RECURSE "${work}")
 elseif(CASE STREQUAL "missing_archive")
     fresh_work(missing-archive)
     foreach(command IN ITEMS verify describe)

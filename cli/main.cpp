@@ -41,11 +41,12 @@ using seedarc::ErrorCode;
 constexpr std::string_view help =
     "SeedArc - experimental compression project (alpha)\n"
     "Usage:\n"
-    "  seedarc compress <directory> -o <archive> [--tier <name> | --recipe <recipe>]\n"
+    "  seedarc compress <directory> -o <archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
-    "  seedarc append <archive> <directory> -o <new-archive> [--tier <name> | --recipe <recipe>]\n"
+    "  seedarc append <archive> <directory> -o <new-archive>\n"
+    "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
-    "  seedarc consolidate <archive> -o <new-archive> [--tier <name> | --recipe <recipe>]\n"
+    "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
     "  seedarc describe <archive>\n"
     "  seedarc verify <archive>\n"
@@ -55,6 +56,15 @@ constexpr std::string_view help =
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
     "recipe text or its 0x Seed value; a tier only names a recipe, and the archive records the\n"
     "recipe. --jobs and --memory-budget change how fast it runs, never the archive bytes.\n"
+    "\n"
+    "Constraints change the tier's recipe by fixed rules (the same on every machine) and print\n"
+    "what they changed; if they cannot all be met, nothing is packed:\n"
+    "  --fast-decode              Zstandard instead of LZMA2 (medium only; smallest and smaller\n"
+    "                             have no fast-decode version)\n"
+    "  --max-extract <bytes>      decode at most this much to extract one file (frame size)\n"
+    "  --max-decode-memory <bytes>  memory to decode one frame (frame size)\n"
+    "  --max-pack-memory <bytes>  memory of one packing worker (dictionary, then frame size);\n"
+    "                             also bounds the workers' memory budget\n"
     "\n"
     "The archive format is experimental and will change; do not keep data only in it. The\n"
     "regular files below <directory> are packed with their modification times, and so are\n"
@@ -210,6 +220,7 @@ struct Operands {
     std::optional<unsigned> jobs; // given but unset: auto
     std::optional<std::uint64_t> memory_budget;
     std::optional<std::uint64_t> max_files;
+    seedarc::experimental::Constraints constraints;
 };
 
 std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, std::string &error) {
@@ -265,6 +276,28 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 error = "--memory-budget requires a number of bytes";
                 return std::nullopt;
             }
+        } else if (is(a, "--max-extract") || is(a, "--max-decode-memory") ||
+                   is(a, "--max-pack-memory")) {
+            auto &c = operands.constraints;
+            auto &slot = is(a, "--max-extract")         ? c.max_extract_bytes
+                         : is(a, "--max-decode-memory") ? c.max_decode_memory
+                                                        : c.max_pack_memory;
+            const auto name = printable(a);
+            const auto *v = value(i, slot.has_value(), name);
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            slot = parse_unsigned(*v);
+            if (!slot) {
+                error = name + " requires a number of bytes";
+                return std::nullopt;
+            }
+        } else if (is(a, "--fast-decode")) {
+            if (operands.constraints.fast_decode) {
+                error = "--fast-decode given twice";
+                return std::nullopt;
+            }
+            operands.constraints.fast_decode = true;
         } else if (is(a, "--max-files")) {
             const auto *v = value(i, operands.max_files.has_value(), "--max-files");
             if (v == nullptr) {
@@ -289,12 +322,21 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
 
 // The pack options of compress, append and consolidate. Without --tier and --recipe: the default
 // tier for compress; empty (the last generation's recipe) for the others. Returns an exit code on
-// a usage error.
+// a usage error. Constraints (ADR-0013 amendment 2) change the tier's recipe and need a tier.
+struct PackChoice {
+    std::string tier_name;
+    std::vector<seedarc::experimental::ConstraintChange> changes;
+};
+
 std::optional<int> pack_options(const Operands &o, bool default_to_tier,
-                                seedarc::experimental::PackOptions &options, std::string &tier_name) {
+                                seedarc::experimental::PackOptions &options, PackChoice &choice) {
     using namespace seedarc::experimental;
     if (o.tier && o.recipe) {
         return usage_error("give either --tier or --recipe, not both");
+    }
+    if (o.constraints.any() && !o.tier && (o.recipe || !default_to_tier)) {
+        return usage_error("--max-extract, --max-decode-memory, --max-pack-memory and "
+                           "--fast-decode apply to a tier, not to a recipe; give --tier");
     }
     if (o.recipe) {
         const auto text = ascii(*o.recipe);
@@ -308,24 +350,41 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
         if (!tier) {
             return report_error(tier.error());
         }
-        tier_name = tier->name;
+        choice.tier_name = tier->name;
         options.recipe = tier->recipe;
         options.memory_budget_percent = tier->memory_budget_percent;
+        if (o.constraints.any()) {
+            auto constrained = constrain_tier(*tier, o.constraints);
+            if (!constrained) {
+                return report_error(constrained.error());
+            }
+            options.recipe = std::move(constrained->recipe);
+            choice.changes = std::move(constrained->changes);
+        }
     }
     options.jobs = o.jobs;
     options.memory_budget = o.memory_budget;
+    if (o.constraints.max_pack_memory) { // also the workers' budget (never changes the bytes)
+        options.memory_budget = std::min(o.memory_budget.value_or(*o.constraints.max_pack_memory),
+                                         *o.constraints.max_pack_memory);
+    }
     options.max_files = o.max_files.value_or(default_max_files);
     return std::nullopt;
 }
 
-// The recipe, Seed and workers lines of a pack summary.
-void print_recipe(const seedarc::experimental::PackSummary &packed, const std::string &tier_name,
+// The recipe, constraint, Seed and workers lines of a pack summary.
+void print_recipe(const seedarc::experimental::PackSummary &packed, const PackChoice &choice,
                   bool from_last) {
     std::cout << "recipe: " << packed.recipe;
-    if (!tier_name.empty()) {
-        std::cout << " (tier " << tier_name << ')';
+    if (!choice.tier_name.empty()) {
+        std::cout << " (tier " << choice.tier_name
+                  << (choice.changes.empty() ? "" : ", constrained") << ')';
     } else if (from_last) {
         std::cout << " (the last generation's)";
+    }
+    for (const auto &c : choice.changes) {
+        std::cout << "\nconstraint: " << c.constraint << " changed " << c.field << ' ' << c.from
+                  << " -> " << c.to;
     }
     std::cout << "\nseed: 0x" << std::hex << packed.recipe_seed;
     if (packed.given_seed && *packed.given_seed != packed.recipe_seed) {
@@ -340,8 +399,8 @@ void print_recipe(const seedarc::experimental::PackSummary &packed, const std::s
 int compress(const Operands &o, std::stop_token stop) {
     using namespace seedarc::experimental;
     PackOptions options;
-    std::string tier_name;
-    if (const auto bad = pack_options(o, true, options, tier_name)) {
+    PackChoice choice;
+    if (const auto bad = pack_options(o, true, options, choice)) {
         return *bad;
     }
     const auto packed = pack_tree(o.positional.front(), *o.output, options, stop);
@@ -352,15 +411,15 @@ int compress(const Operands &o, std::stop_token stop) {
               << packed->archive_bytes << " bytes, " << packed->frames << " frames\n"
               << "also: " << packed->empty_directories << " empty directories, "
               << packed->split_files << " files split over frames\n";
-    print_recipe(*packed, tier_name, false);
+    print_recipe(*packed, choice, false);
     return std::cout ? 0 : 5;
 }
 
 int append(const Operands &o, std::stop_token stop) {
     using namespace seedarc::experimental;
     PackOptions options;
-    std::string tier_name;
-    if (const auto bad = pack_options(o, false, options, tier_name)) {
+    PackChoice choice;
+    if (const auto bad = pack_options(o, false, options, choice)) {
         return *bad;
     }
     const auto r = append_tree(o.positional[0], o.positional[1], *o.output, options, stop);
@@ -372,15 +431,15 @@ int append(const Operands &o, std::stop_token stop) {
               << added.input_bytes << " bytes, " << added.frames << " frames\n"
               << "archive: " << r->old_archive_bytes << " -> " << added.archive_bytes << " bytes, "
               << added.empty_directories << " empty directories\n";
-    print_recipe(added, tier_name, r->recipe_from_last);
+    print_recipe(added, choice, r->recipe_from_last);
     return std::cout ? 0 : 5;
 }
 
 int consolidate(const Operands &o, std::stop_token stop) {
     using namespace seedarc::experimental;
     PackOptions options;
-    std::string tier_name;
-    if (const auto bad = pack_options(o, false, options, tier_name)) {
+    PackChoice choice;
+    if (const auto bad = pack_options(o, false, options, choice)) {
         return *bad;
     }
     const auto r = consolidate_archive(o.positional.front(), *o.output, options, stop);
@@ -393,7 +452,7 @@ int consolidate(const Operands &o, std::stop_token stop) {
               << "files: " << packed.files << ", " << packed.input_bytes << " bytes, "
               << packed.frames << " frames, " << packed.empty_directories
               << " empty directories\n";
-    print_recipe(packed, tier_name, r->recipe_from_last);
+    print_recipe(packed, choice, r->recipe_from_last);
     if (!r->leftover.empty()) {
         std::cerr << "seedarc: warning: the archive is complete, but " << r->leftover << '\n';
     }
@@ -504,9 +563,9 @@ int run(const std::vector<Argument> &arguments) {
                                                : printable(command) + " does not take -o");
     }
     if (!packs && (operands->tier || operands->recipe || operands->jobs_given ||
-                   operands->memory_budget || operands->max_files)) {
-        return usage_error("--tier, --recipe, --jobs, --memory-budget and --max-files apply only "
-                           "to compress, append and consolidate");
+                   operands->memory_budget || operands->max_files || operands->constraints.any())) {
+        return usage_error("--tier, --recipe, --jobs, --memory-budget, --max-files and the "
+                           "constraints apply only to compress, append and consolidate");
     }
     const auto &input = operands->positional.front();
     if (is(command, "describe")) {

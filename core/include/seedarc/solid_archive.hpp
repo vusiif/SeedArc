@@ -46,6 +46,49 @@ struct Tier {
 // The tier used when neither a tier nor a recipe is given.
 inline constexpr std::string_view default_tier = "medium";
 
+// ADR-0013 amendment 2 (preference-search r1 §3): constraints on a tier, all given explicitly
+// (never probed while packing), so a tier and its constraints give the same recipe, and the same
+// Seed, on every machine. Every estimate uses the recipe's frame limit, not the files packed.
+struct Constraints {
+    // Z: bytes decoded at most to extract one file (one frame; a file split over frames needs its
+    // own frames only). The frame becomes the largest frame limit within Z.
+    std::optional<std::uint64_t> max_extract_bytes;
+    // D: memory to decode one frame (codec::solid_decoder_memory at the frame limit). The frame
+    // is lowered until it fits.
+    std::optional<std::uint64_t> max_decode_memory;
+    // M: memory one encoder worker needs (the frame, its check buffer and the encoder state at the
+    // frame limit, as --jobs auto counts it). The LZMA2 dictionary is lowered first, then the
+    // frame. Packing also takes it as the worker budget when no other budget is given.
+    std::optional<std::uint64_t> max_pack_memory;
+    // LZMA2 tiers become the Zstandard recipe nearest in size (medium only); the others have none.
+    bool fast_decode = false;
+    [[nodiscard]] bool any() const noexcept {
+        return max_extract_bytes || max_decode_memory || max_pack_memory || fast_decode;
+    }
+};
+// Revision of the rules below; any change to what a tier and constraints give is a new revision.
+inline constexpr std::uint32_t constraint_rules_revision = 1;
+
+struct ConstraintChange {
+    std::string constraint; // fast-decode, max-extract, max-decode-memory or max-pack-memory
+    std::string field;      // codec, frame or dictionary
+    std::string from;
+    std::string to;
+};
+struct ConstrainedTier {
+    std::string recipe;                   // canonical text
+    std::vector<ConstraintChange> changes; // in the order the rules made them
+};
+// The tier's recipe changed by the rules, in order: fast-decode (codec), max-extract (frame),
+// max-decode-memory (frame), the dictionary kept within the frame, max-pack-memory (dictionary,
+// then frame). Constraints that cannot all be met fail with invalid_argument naming the one
+// that cannot; nothing is relaxed or switched to another tier silently.
+[[nodiscard]] std::expected<ConstrainedTier, Error> constrain_tier(const Tier &tier,
+                                                                   const Constraints &constraints);
+// The two estimates the rules compare, for any recipe (canonical text or Seed value).
+[[nodiscard]] std::expected<std::uint64_t, Error> recipe_decode_memory(std::string_view recipe);
+[[nodiscard]] std::expected<std::uint64_t, Error> recipe_pack_memory(std::string_view recipe);
+
 struct PackOptions {
     // Canonical recipe text or a "0x" Seed value. append_tree and consolidate_archive also take
     // it empty: the archive's last generation's recipe.

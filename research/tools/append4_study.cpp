@@ -100,6 +100,7 @@ constexpr std::string_view usage =
     "  append4_study extract-profile ARCHIVE INPUT_DIR UNIFORM_SAMPLE_COUNT EMPTY_OUT_DIR\n"
     "  append4_study recipe-pack seed|explicit RECIPE INPUT_DIR OUT   (ADR-0006, mapping rev 3)\n"
     "  append4_study recipe-pack tier smallest|smaller|medium|faster|fastest INPUT_DIR OUT\n"
+    "  append4_study recipe-estimate RECIPE...   (decode / pack memory estimates, JSON lines)\n"
     "      (ADR-0013 amendment 1, libseedarc's tier table: the tier's recipe;"
     " without --jobs, --jobs auto and the tier's memory budget)\n"
     "  append4_study recipe-append OLD NEW_DIR OUT [RECIPE]   (no RECIPE: keep the last one)\n"
@@ -412,6 +413,9 @@ int main(int argc, char *argv[]) {
     }
     if (a.size() == 4 && a[1] == "payload-fault-profile") {
         return cmd_payload_fault_profile(native(a[2]), native(a[3]));
+    }
+    if (a.size() >= 3 && a[1] == "recipe-estimate") {
+        return cmd_recipe_estimate(std::span<const std::string_view>{a}.subspan(2));
     }
     if (a.size() == 6 && a[1] == "recipe-pack" && a[2] == "tier") {
         return cmd_recipe_pack_tier(a[3], native(a[4]), native(a[5]), jobs_given);

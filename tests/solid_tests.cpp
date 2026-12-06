@@ -234,6 +234,123 @@ void tier_tests() {
     }
 }
 
+// ADR-0013 amendment 2: the constraint rules (revision 1).
+void constraint_tests() {
+    const auto tier = [](std::string_view name) { return *find_tier(name); };
+    const auto run = [&](std::string_view name, const Constraints &c) { return constrain_tier(tier(name), c); };
+    const auto mib = [](std::uint64_t n) { return n << 20; };
+    Constraints none;
+    for (const auto &t : tiers()) {
+        const auto r = constrain_tier(t, none);
+        check(r && r->recipe == t.recipe && r->changes.empty(), "no constraint keeps " + std::string{t.name});
+    }
+
+    Constraints fast;
+    fast.fast_decode = true;
+    const auto medium = run("medium", fast);
+    check(medium && medium->recipe == "solid/zstd-19/g1-r0/frame-128MiB/dedup" &&
+              medium->changes.size() == 1 && medium->changes[0].constraint == "fast-decode" &&
+              medium->changes[0].field == "codec",
+          "fast-decode turns medium into zstd-19 with 128 MiB frames");
+    for (const auto *name : {"smallest", "smaller"}) {
+        const auto r = run(name, fast);
+        check(!r && r.error().code == ErrorCode::invalid_argument &&
+                  r.error().message.starts_with("fast-decode:"),
+              std::string{"fast-decode refuses "} + name);
+    }
+    for (const auto *name : {"faster", "fastest"}) {
+        const auto r = run(name, fast);
+        check(r && r->recipe == tier(name).recipe && r->changes.empty(),
+              std::string{"fast-decode keeps the Zstandard tier "} + name);
+    }
+
+    Constraints extract;
+    extract.max_extract_bytes = mib(64);
+    const auto smallest64 = run("smallest", extract);
+    check(smallest64 && smallest64->recipe == "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup" &&
+              smallest64->changes.size() == 2 && smallest64->changes[0].field == "frame" &&
+              smallest64->changes[0].from == "whole" && smallest64->changes[0].to == "64MiB" &&
+              smallest64->changes[1].field == "dictionary" &&
+              smallest64->changes[1].from == "256MiB" && smallest64->changes[1].to == "preset",
+          "max-extract 64 MiB: smallest gets 64 MiB frames and its dictionary within them");
+    extract.max_extract_bytes = mib(200);
+    const auto smaller200 = run("smaller", extract);
+    check(smaller200 && smaller200->recipe == "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup" &&
+              smaller200->changes.size() == 1,
+          "max-extract 200 MiB: smaller gets 128 MiB frames, the 128 MiB dictionary fits");
+    extract.max_extract_bytes = mib(1024);
+    check(run("smallest", extract) && run("smallest", extract)->changes.empty(),
+          "max-extract 1 GiB keeps whole frames");
+    extract.max_extract_bytes = mib(32);
+    check(run("medium", extract) && run("medium", extract)->changes.empty(),
+          "max-extract at the frame limit keeps it");
+    extract.max_extract_bytes = mib(16) - 1;
+    const auto tiny = run("fastest", extract);
+    check(!tiny && tiny.error().message.starts_with("max-extract:"), "max-extract below 16 MiB fails");
+
+    Constraints both = fast;
+    both.max_extract_bytes = mib(64);
+    const auto medium64 = run("medium", both);
+    check(medium64 && medium64->recipe == "solid/zstd-19/g1-r0/frame-64MiB/dedup" &&
+              medium64->changes.size() == 2,
+          "fast-decode then max-extract");
+
+    // Decode memory: the frame comes down until the estimate fits; one frame larger would not.
+    const auto at256 = recipe_decode_memory("solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup");
+    const auto whole = recipe_decode_memory(tier("smallest").recipe);
+    check(at256 && whole && *at256 < *whole, "decode memory grows with the frame");
+    if (at256) {
+        Constraints decode;
+        decode.max_decode_memory = *at256;
+        const auto r = run("smallest", decode);
+        check(r && r->recipe == "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup" &&
+                  r->changes.size() == 1 && r->changes[0].constraint == "max-decode-memory",
+              "max-decode-memory lowers smallest to 256 MiB frames");
+        decode.max_decode_memory = *at256 - 1;
+        const auto r2 = run("smallest", decode);
+        const auto m = r2 ? recipe_decode_memory(r2->recipe) : std::unexpected(r2.error());
+        check(r2 && r2->recipe == "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup" && m &&
+                  *m <= *at256 - 1,
+              "one byte less: 128 MiB frames and the dictionary within them");
+    }
+    Constraints decode_tiny;
+    decode_tiny.max_decode_memory = mib(1);
+    const auto dt = run("fastest", decode_tiny);
+    check(!dt && dt.error().message.starts_with("max-decode-memory:"), "max-decode-memory too small fails");
+
+    // Pack memory: the dictionary first, then the frame.
+    const auto dict128 = recipe_pack_memory("solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-whole/dedup");
+    const auto dict256 = recipe_pack_memory(tier("smallest").recipe);
+    check(dict128 && dict256 && *dict128 < *dict256, "pack memory grows with the dictionary");
+    if (dict128) {
+        Constraints pack;
+        pack.max_pack_memory = *dict128;
+        const auto r = run("smallest", pack);
+        check(r && r->recipe == "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-whole/dedup" &&
+                  r->changes.size() == 1 && r->changes[0].field == "dictionary",
+              "max-pack-memory lowers the dictionary before the frame");
+    }
+    const auto preset_whole = recipe_pack_memory("solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup");
+    if (preset_whole) {
+        Constraints pack;
+        pack.max_pack_memory = *preset_whole - 1;
+        const auto r = run("smallest", pack);
+        const auto m = r ? recipe_pack_memory(r->recipe) : std::unexpected(r.error());
+        check(r && r->recipe == "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup" && m &&
+                  *m <= *preset_whole - 1,
+              "max-pack-memory lowers the frame once the dictionary is the preset's");
+    }
+    Constraints pack_tiny;
+    pack_tiny.max_pack_memory = mib(1);
+    const auto pt = run("fastest", pack_tiny);
+    check(!pt && pt.error().message.starts_with("max-pack-memory:"), "max-pack-memory too small fails");
+
+    for (const auto *bad : {"0x", "solid/none"}) {
+        check_code(recipe_decode_memory(bad), ErrorCode::invalid_argument, std::string{"decode memory of "} + bad);
+        check_code(recipe_pack_memory(bad), ErrorCode::invalid_argument, std::string{"pack memory of "} + bad);
+    }
+}
+
 void grouping_tests() {
     using solid::group_key;
     check(group_key(0, "a/b/c", 1) == "a" && group_key(0, "top", 1).empty(), "rule dir1");
@@ -1035,6 +1152,7 @@ int main(int argc, char **argv) {
     try {
         recipe_tests();
         tier_tests();
+        constraint_tests();
         grouping_tests();
         job_tests();
         header_tests();

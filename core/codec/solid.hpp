@@ -59,6 +59,14 @@ decompress_solid_codec(std::uint32_t codec, std::span<const std::byte> frame,
 solid_encoder_memory(std::uint32_t codec, std::uint32_t level, std::uint64_t input_size,
                      bool extreme = false, std::uint32_t dict_size = 0);
 
+// ADR-0013 amendment 2: bytes decoding one frame of `output_size` bytes holds at once, at worst:
+// the output, the frame read whole at its largest possible stored size (incompressible data), and
+// the decoder state (LZMA2: a dictionary of the output size, solid_lzma2_dictionary; Zstandard:
+// one context, decoding straight into the output). The same for every recipe of the codec: the
+// decoder needs no recorded parameters. For the decode-memory constraint; not a hard limit.
+[[nodiscard]] std::expected<std::uint64_t, Error> solid_decoder_memory(std::uint32_t codec,
+                                                                       std::uint64_t output_size);
+
 // Partial recovery (DEV-017): streams a possibly truncated frame (`prefix` is its first bytes)
 // into `output` and returns how many leading bytes were produced. Same limits as the full
 // decoders; never writes past output.size(); stops when `output` is full, the stream ends or no

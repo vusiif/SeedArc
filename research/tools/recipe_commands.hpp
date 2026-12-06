@@ -29,6 +29,24 @@ int cmd_recipe_pack(std::string_view representation, std::string_view recipe_arg
                                     input, out);
 }
 
+// ADR-0013 amendment 2 / T4: `recipe-estimate RECIPE...` prints, one JSON line per recipe, the
+// canonical text and the two estimates the constraint rules compare (libseedarc's
+// recipe_decode_memory and recipe_pack_memory, at the frame limit). Reads and writes nothing else.
+int cmd_recipe_estimate(std::span<const std::string_view> recipes) {
+    for (const auto &text : recipes) {
+        const auto recipe = parse_recipe(text);
+        const auto decode = seedarc::experimental::recipe_decode_memory(text);
+        const auto pack = seedarc::experimental::recipe_pack_memory(text);
+        if (!recipe || !decode || !pack) {
+            std::cerr << "not a solid recipe: " << text << '\n';
+            return 2;
+        }
+        std::cout << "{\"recipe\":" << json_string(recipe_text(*recipe))
+                  << ",\"decode_memory\":" << *decode << ",\"pack_memory\":" << *pack << "}\n";
+    }
+    return std::cout ? 0 : 1;
+}
+
 // ADR-0013 (amendment 1): `recipe-pack tier NAME` packs with the tier's recipe in the Seed
 // representation, the same path and bytes as `recipe-pack seed RECIPE`. The tiers are libseedarc's
 // (seedarc/solid_archive.hpp, port plan P4): smallest, smaller, medium, faster, fastest; the
