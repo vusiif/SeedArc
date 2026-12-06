@@ -1,0 +1,407 @@
+{
+ "results": [
+  {
+   "best_bytes": 73267959,
+   "best_change": "frame 128MiB -> 256MiB",
+   "best_neighbour": "solid/zstd-19/g1-r0/frame-256MiB/dedup",
+   "case": "fd-medium",
+   "gap": 0.04488,
+   "neighbours": {
+    "solid/zstd-18/g1-r0/frame-128MiB/dedup": 77309602,
+    "solid/zstd-19/g1-r0/frame-256MiB/dedup": 73267959,
+    "solid/zstd-19/g1-r0/frame-64MiB/dedup": 83266381
+   },
+   "passed": false,
+   "rule": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+   "rule_bytes": 76555988,
+   "tree": "all"
+  },
+  {
+   "best_bytes": 19533194,
+   "best_change": "frame 128MiB -> 256MiB",
+   "best_neighbour": "solid/zstd-19/g1-r0/frame-256MiB/dedup",
+   "case": "fd-medium",
+   "gap": 0.00383,
+   "neighbours": {
+    "solid/zstd-18/g1-r0/frame-128MiB/dedup": 20033414,
+    "solid/zstd-19/g1-r0/frame-256MiB/dedup": 19533194,
+    "solid/zstd-19/g1-r0/frame-64MiB/dedup": 21669117
+   },
+   "passed": true,
+   "rule": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+   "rule_bytes": 19607950,
+   "tree": "cargo"
+  },
+  {
+   "best_bytes": 51591193,
+   "best_change": "frame 128MiB -> 256MiB",
+   "best_neighbour": "solid/zstd-19/g1-r0/frame-256MiB/dedup",
+   "case": "fd-medium",
+   "gap": 0.0602,
+   "neighbours": {
+    "solid/zstd-18/g1-r0/frame-128MiB/dedup": 55024396,
+    "solid/zstd-19/g1-r0/frame-256MiB/dedup": 51591193,
+    "solid/zstd-19/g1-r0/frame-64MiB/dedup": 56687121
+   },
+   "passed": false,
+   "rule": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+   "rule_bytes": 54697074,
+   "tree": "rustup"
+  },
+  {
+   "best_bytes": 73539524,
+   "best_change": "frame 64MiB -> 32MiB",
+   "best_neighbour": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+   "case": "z64-smallest",
+   "gap": 0.02009,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup": 75257458,
+    "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup": 75715929,
+    "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup": 73539524
+   },
+   "passed": false,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+   "rule_bytes": 75016583,
+   "tree": "all"
+  },
+  {
+   "best_bytes": 20697382,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup",
+   "case": "z64-smallest",
+   "gap": -0.00203,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup": 20697382,
+    "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup": 21103202,
+    "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup": 20951870
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+   "rule_bytes": 20655300,
+   "tree": "cargo"
+  },
+  {
+   "best_bytes": 50093551,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup",
+   "case": "z64-smallest",
+   "gap": -0.00466,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup": 50093551,
+    "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup": 50121484,
+    "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup": 50920988
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+   "rule_bytes": 49860104,
+   "tree": "rustup"
+  },
+  {
+   "best_bytes": 68705215,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "case": "z128-smaller",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 68705215,
+    "solid/lzma2-9-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 69422150,
+    "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup": 70427250,
+    "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup": 75016583
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "rule_bytes": 68705215,
+   "tree": "all"
+  },
+  {
+   "best_bytes": 18633052,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "case": "z128-smaller",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 18633052,
+    "solid/lzma2-9-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 19074233,
+    "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup": 19348644,
+    "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup": 20655300
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "rule_bytes": 18633052,
+   "tree": "cargo"
+  },
+  {
+   "best_bytes": 47841615,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "case": "z128-smaller",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 47841615,
+    "solid/lzma2-9-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 48119705,
+    "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup": 48742032,
+    "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup": 49860104
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "rule_bytes": 47841615,
+   "tree": "rustup"
+  },
+  {
+   "best_bytes": 64682163,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+   "case": "d1g-smallest",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup": 64682163,
+    "solid/lzma2-9-dict256MiB-sdk/g1-r0/frame-256MiB/dedup": 65483991,
+    "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 68705215,
+    "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup": 65214705
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+   "rule_bytes": 64682186,
+   "tree": "all"
+  },
+  {
+   "best_bytes": 18481250,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+   "case": "d1g-smallest",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup": 18481250,
+    "solid/lzma2-9-dict256MiB-sdk/g1-r0/frame-256MiB/dedup": 18948131,
+    "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 18633052,
+    "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup": 18491383
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+   "rule_bytes": 18481256,
+   "tree": "cargo"
+  },
+  {
+   "best_bytes": 44053671,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+   "case": "d1g-smallest",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup": 44053671,
+    "solid/lzma2-9-dict256MiB-sdk/g1-r0/frame-256MiB/dedup": 44382143,
+    "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 47841615,
+    "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup": 44642843
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+   "rule_bytes": 44053671,
+   "tree": "rustup"
+  },
+  {
+   "best_bytes": 68705215,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "case": "d512-smallest",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 68705215,
+    "solid/lzma2-9-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 69422150,
+    "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup": 70427250,
+    "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup": 75016583
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "rule_bytes": 68705215,
+   "tree": "all"
+  },
+  {
+   "best_bytes": 18633052,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "case": "d512-smallest",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 18633052,
+    "solid/lzma2-9-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 19074233,
+    "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup": 19348644,
+    "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup": 20655300
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "rule_bytes": 18633052,
+   "tree": "cargo"
+  },
+  {
+   "best_bytes": 47841615,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "case": "d512-smallest",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 47841615,
+    "solid/lzma2-9-dict128MiB-sdk/g1-r0/frame-128MiB/dedup": 48119705,
+    "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup": 48742032,
+    "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup": 49860104
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "rule_bytes": 47841615,
+   "tree": "rustup"
+  },
+  {
+   "best_bytes": 69822291,
+   "best_change": "frame whole -> 256MiB",
+   "best_neighbour": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+   "case": "m4g-smallest",
+   "gap": -0.00692,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-whole/dedup": 71715373,
+    "solid/lzma2-9-sdk/g1-r0/frame-whole/dedup": 70065481,
+    "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup": 69822291
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+   "rule_bytes": 69339089,
+   "tree": "all"
+  },
+  {
+   "best_bytes": 19250686,
+   "best_change": "frame whole -> 256MiB",
+   "best_neighbour": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+   "case": "m4g-smallest",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-whole/dedup": 20538210,
+    "solid/lzma2-9-sdk/g1-r0/frame-whole/dedup": 19699157,
+    "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup": 19250686
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+   "rule_bytes": 19250686,
+   "tree": "cargo"
+  },
+  {
+   "best_bytes": 48481768,
+   "best_change": "frame whole -> 256MiB",
+   "best_neighbour": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+   "case": "m4g-smallest",
+   "gap": 0.0,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-whole/dedup": 49567977,
+    "solid/lzma2-9-sdk/g1-r0/frame-whole/dedup": 48762798,
+    "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup": 48481768
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+   "rule_bytes": 48481768,
+   "tree": "rustup"
+  },
+  {
+   "best_bytes": 70427250,
+   "best_change": "frame 256MiB -> 128MiB",
+   "best_neighbour": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+   "case": "m2g-smallest",
+   "gap": -0.00859,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-256MiB/dedup": 71907931,
+    "solid/lzma2-9-sdk/g1-r0/frame-256MiB/dedup": 70558939,
+    "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup": 70427250
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+   "rule_bytes": 69822291,
+   "tree": "all"
+  },
+  {
+   "best_bytes": 19348644,
+   "best_change": "frame 256MiB -> 128MiB",
+   "best_neighbour": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+   "case": "m2g-smallest",
+   "gap": -0.00506,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-256MiB/dedup": 20538199,
+    "solid/lzma2-9-sdk/g1-r0/frame-256MiB/dedup": 19699157,
+    "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup": 19348644
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+   "rule_bytes": 19250686,
+   "tree": "cargo"
+  },
+  {
+   "best_bytes": 48742032,
+   "best_change": "frame 256MiB -> 128MiB",
+   "best_neighbour": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+   "case": "m2g-smallest",
+   "gap": -0.00534,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-256MiB/dedup": 49567977,
+    "solid/lzma2-9-sdk/g1-r0/frame-256MiB/dedup": 48762798,
+    "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup": 48742032
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+   "rule_bytes": 48481768,
+   "tree": "rustup"
+  },
+  {
+   "best_bytes": 73539524,
+   "best_change": "frame 64MiB -> 32MiB",
+   "best_neighbour": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+   "case": "m1g-smaller",
+   "gap": 0.02009,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup": 75257458,
+    "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup": 75715929,
+    "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup": 73539524
+   },
+   "passed": false,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+   "rule_bytes": 75016583,
+   "tree": "all"
+  },
+  {
+   "best_bytes": 20697382,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup",
+   "case": "m1g-smaller",
+   "gap": -0.00203,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup": 20697382,
+    "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup": 21103202,
+    "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup": 20951870
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+   "rule_bytes": 20655300,
+   "tree": "cargo"
+  },
+  {
+   "best_bytes": 50093551,
+   "best_change": "level 9 -> 8",
+   "best_neighbour": "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup",
+   "case": "m1g-smaller",
+   "gap": -0.00466,
+   "neighbours": {
+    "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup": 50093551,
+    "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup": 50121484,
+    "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup": 50920988
+   },
+   "passed": true,
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+   "rule_bytes": 49860104,
+   "tree": "rustup"
+  }
+ ],
+ "verdict": {
+  "case_trees": 24,
+  "failed": [
+   "fd-medium all +4.49% (frame 128MiB -> 256MiB)",
+   "fd-medium rustup +6.02% (frame 128MiB -> 256MiB)",
+   "z64-smallest all +2.01% (frame 64MiB -> 32MiB)",
+   "m1g-smaller all +2.01% (frame 64MiB -> 32MiB)"
+  ],
+  "passed": 20
+ }
+}

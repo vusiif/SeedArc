@@ -1,0 +1,407 @@
+{
+ "cases": [
+  {
+   "case": "fd-medium",
+   "tier": "medium",
+   "args": [
+    "--fast-decode"
+   ],
+   "rule": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+   "rule_changes": [
+    "fast-decode changed codec solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup -> solid/zstd-19/g1-r0/frame-128MiB/dedup"
+   ],
+   "neighbours": [
+    {
+     "change": "frame 128MiB -> 64MiB",
+     "recipe": "solid/zstd-19/g1-r0/frame-64MiB/dedup",
+     "decode_memory": 134575856,
+     "pack_memory": 286785686,
+     "meets": true
+    },
+    {
+     "change": "frame 128MiB -> 256MiB",
+     "recipe": "solid/zstd-19/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 538015472,
+     "pack_memory": 958742678,
+     "meets": true
+    },
+    {
+     "change": "level 19 -> 18",
+     "recipe": "solid/zstd-18/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 269055728,
+     "pack_memory": 488439958,
+     "meets": true
+    }
+   ],
+   "excluded": []
+  },
+  {
+   "case": "z64-smallest",
+   "tier": "smallest",
+   "args": [
+    "--max-extract",
+    "67108864"
+   ],
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+   "rule_changes": [
+    "max-extract changed frame whole -> 64MiB",
+    "max-extract changed dictionary 256MiB -> preset"
+   ],
+   "neighbours": [
+    {
+     "change": "frame 64MiB -> 32MiB",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+     "decode_memory": 101779704,
+     "pack_memory": 488740971,
+     "meets": true
+    },
+    {
+     "change": "extreme True -> False",
+     "recipe": "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup",
+     "decode_memory": 202444536,
+     "pack_memory": 908172907,
+     "meets": true
+    },
+    {
+     "change": "level 9 -> 8",
+     "recipe": "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup",
+     "decode_memory": 202444536,
+     "pack_memory": 589405803,
+     "meets": true
+    }
+   ],
+   "excluded": [
+    {
+     "change": "frame 64MiB -> 128MiB",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1109502571,
+     "meets": false
+    }
+   ]
+  },
+  {
+   "case": "z128-smaller",
+   "tier": "smaller",
+   "args": [
+    "--max-extract",
+    "134217728"
+   ],
+   "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "rule_changes": [
+    "max-extract changed frame 256MiB -> 128MiB"
+   ],
+   "neighbours": [
+    {
+     "change": "frame 128MiB -> 64MiB",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+     "decode_memory": 202444536,
+     "pack_memory": 908172907,
+     "meets": true
+    },
+    {
+     "change": "dict 128MiB -> ",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1109502571,
+     "meets": true
+    },
+    {
+     "change": "extreme True -> False",
+     "recipe": "solid/lzma2-9-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1814145643,
+     "meets": true
+    },
+    {
+     "change": "level 9 -> 8",
+     "recipe": "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1814145643,
+     "meets": true
+    }
+   ],
+   "excluded": [
+    {
+     "change": "frame 128MiB -> 256MiB",
+     "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 806433528,
+     "pack_memory": 2216804971,
+     "meets": false
+    }
+   ]
+  },
+  {
+   "case": "d1g-smallest",
+   "tier": "smallest",
+   "args": [
+    "--max-decode-memory",
+    "1073741824"
+   ],
+   "rule": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+   "rule_changes": [
+    "max-decode-memory changed frame whole -> 256MiB"
+   ],
+   "neighbours": [
+    {
+     "change": "frame 256MiB -> 128MiB",
+     "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1814145643,
+     "meets": true
+    },
+    {
+     "change": "dict 256MiB -> 128MiB",
+     "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 806433528,
+     "pack_memory": 2216804971,
+     "meets": true
+    },
+    {
+     "change": "extreme True -> False",
+     "recipe": "solid/lzma2-9-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 806433528,
+     "pack_memory": 3626091115,
+     "meets": true
+    },
+    {
+     "change": "level 9 -> 8",
+     "recipe": "solid/lzma2-8e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 806433528,
+     "pack_memory": 3626091115,
+     "meets": true
+    }
+   ],
+   "excluded": [
+    {
+     "change": "frame 256MiB -> whole",
+     "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+     "decode_memory": 3222389496,
+     "pack_memory": 6042047083,
+     "meets": false
+    }
+   ]
+  },
+  {
+   "case": "d512-smallest",
+   "tier": "smallest",
+   "args": [
+    "--max-decode-memory",
+    "536870912"
+   ],
+   "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+   "rule_changes": [
+    "max-decode-memory changed frame whole -> 256MiB",
+    "max-decode-memory changed frame 256MiB -> 128MiB",
+    "max-decode-memory changed dictionary 256MiB -> 128MiB"
+   ],
+   "neighbours": [
+    {
+     "change": "frame 128MiB -> 64MiB",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+     "decode_memory": 202444536,
+     "pack_memory": 908172907,
+     "meets": true
+    },
+    {
+     "change": "dict 128MiB -> ",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1109502571,
+     "meets": true
+    },
+    {
+     "change": "extreme True -> False",
+     "recipe": "solid/lzma2-9-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1814145643,
+     "meets": true
+    },
+    {
+     "change": "level 9 -> 8",
+     "recipe": "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1814145643,
+     "meets": true
+    }
+   ],
+   "excluded": [
+    {
+     "change": "frame 128MiB -> 256MiB",
+     "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 806433528,
+     "pack_memory": 2216804971,
+     "meets": false
+    }
+   ]
+  },
+  {
+   "case": "m4g-smallest",
+   "tier": "smallest",
+   "args": [
+    "--max-pack-memory",
+    "4294967296"
+   ],
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+   "rule_changes": [
+    "max-pack-memory changed dictionary 256MiB -> 128MiB",
+    "max-pack-memory changed dictionary 128MiB -> preset"
+   ],
+   "neighbours": [
+    {
+     "change": "frame whole -> 256MiB",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 806433528,
+     "pack_memory": 1512161899,
+     "meets": true
+    },
+    {
+     "change": "extreme True -> False",
+     "recipe": "solid/lzma2-9-sdk/g1-r0/frame-whole/dedup",
+     "decode_memory": 3222389496,
+     "pack_memory": 3928117867,
+     "meets": true
+    },
+    {
+     "change": "level 9 -> 8",
+     "recipe": "solid/lzma2-8e-sdk/g1-r0/frame-whole/dedup",
+     "decode_memory": 3222389496,
+     "pack_memory": 3609350763,
+     "meets": true
+    }
+   ],
+   "excluded": [
+    {
+     "change": "dict  -> 128MiB",
+     "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-whole/dedup",
+     "decode_memory": 3222389496,
+     "pack_memory": 4632760939,
+     "meets": false
+    }
+   ]
+  },
+  {
+   "case": "m2g-smallest",
+   "tier": "smallest",
+   "args": [
+    "--max-pack-memory",
+    "2147483648"
+   ],
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+   "rule_changes": [
+    "max-pack-memory changed dictionary 256MiB -> 128MiB",
+    "max-pack-memory changed dictionary 128MiB -> preset",
+    "max-pack-memory changed frame whole -> 256MiB"
+   ],
+   "neighbours": [
+    {
+     "change": "frame 256MiB -> 128MiB",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1109502571,
+     "meets": true
+    },
+    {
+     "change": "extreme True -> False",
+     "recipe": "solid/lzma2-9-sdk/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 806433528,
+     "pack_memory": 1512161899,
+     "meets": true
+    },
+    {
+     "change": "level 9 -> 8",
+     "recipe": "solid/lzma2-8e-sdk/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 806433528,
+     "pack_memory": 1193394795,
+     "meets": true
+    }
+   ],
+   "excluded": [
+    {
+     "change": "frame 256MiB -> whole",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+     "decode_memory": 3222389496,
+     "pack_memory": 3928117867,
+     "meets": false
+    },
+    {
+     "change": "dict  -> 128MiB",
+     "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+     "decode_memory": 806433528,
+     "pack_memory": 2216804971,
+     "meets": false
+    }
+   ]
+  },
+  {
+   "case": "m1g-smaller",
+   "tier": "smaller",
+   "args": [
+    "--max-pack-memory",
+    "1073741824"
+   ],
+   "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+   "rule_changes": [
+    "max-pack-memory changed dictionary 128MiB -> preset",
+    "max-pack-memory changed frame 256MiB -> 128MiB",
+    "max-pack-memory changed frame 128MiB -> 64MiB"
+   ],
+   "neighbours": [
+    {
+     "change": "frame 64MiB -> 32MiB",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+     "decode_memory": 101779704,
+     "pack_memory": 488740971,
+     "meets": true
+    },
+    {
+     "change": "extreme True -> False",
+     "recipe": "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup",
+     "decode_memory": 202444536,
+     "pack_memory": 908172907,
+     "meets": true
+    },
+    {
+     "change": "level 9 -> 8",
+     "recipe": "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup",
+     "decode_memory": 202444536,
+     "pack_memory": 589405803,
+     "meets": true
+    }
+   ],
+   "excluded": [
+    {
+     "change": "frame 64MiB -> 128MiB",
+     "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+     "decode_memory": 403774200,
+     "pack_memory": 1109502571,
+     "meets": false
+    }
+   ]
+  }
+ ],
+ "recipes": [
+  "solid/lzma2-8e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+  "solid/lzma2-8e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+  "solid/lzma2-8e-sdk/g1-r0/frame-256MiB/dedup",
+  "solid/lzma2-8e-sdk/g1-r0/frame-64MiB/dedup",
+  "solid/lzma2-8e-sdk/g1-r0/frame-whole/dedup",
+  "solid/lzma2-9-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+  "solid/lzma2-9-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+  "solid/lzma2-9-sdk/g1-r0/frame-256MiB/dedup",
+  "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup",
+  "solid/lzma2-9-sdk/g1-r0/frame-whole/dedup",
+  "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+  "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+  "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+  "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+  "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+  "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+  "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+  "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+  "solid/zstd-18/g1-r0/frame-128MiB/dedup",
+  "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+  "solid/zstd-19/g1-r0/frame-256MiB/dedup",
+  "solid/zstd-19/g1-r0/frame-64MiB/dedup"
+ ]
+}

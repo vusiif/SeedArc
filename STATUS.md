@@ -1,17 +1,22 @@
 # SeedArc 当前状态与协作交接
 
-更新日期：2026-12-05。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
+更新日期：2026-12-06。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
 
-接续阅读：[HANDOFF.md](HANDOFF.md)（2026-12-04 交接快照，写于 P0.5–P4 提交并推送之后，早于 P5、P6 和 Seed 修订 4，那三项以本文件为准：搬进 core 的进度、用户决定、构建与远端做法、下一步 P5 与坑；非独立进度台账，当前状态仍以本文件为准）。
+接续阅读：[HANDOFF.md](HANDOFF.md)（2026-12-06 交接快照，写于约束规则与 T4 完成、尚未提交之时：用户决定、未提交文件清单、快解压帧（已定为保留 128 MiB）、构建与远端做法、源码 zip 打法、下一步与坑；非独立进度台账，当前状态仍以本文件为准）。
 
 用户思想统一阅读入口：[用户思想汇总](docs/user-vision.md)（2026-11-25，保留原稿及测试后方向演变，最新明确意见优先）。本次原稿两份SHA与已读快照一致；新增汇总采用联合取舍、用户选择、追加/单文件提取并列及中文支持要求，早期位宽、搜索、外置Seed和加密设想保留其候选/修正边界。仅整理文档，没有新增实验或独立审计DEV-023结果。
 
 ## 当前基线
 
+- **约束规则与 T4（2026-12-06，主Agent/Claude，用户"继续吧"，已实现、T4 已完成，未提交；快解压帧用户 2026-12-06 定为保留 128 MiB）**：用户选 "All four"、"Largest frame ≤ Z"、"New separate option"、T4 "India"。四条规则已在 core 实现（[ADR-0013 修订 2](docs/decisions/0013-preference-tiers.md)，规则修订 1）：`--fast-decode`（常规档换 zstd-19 / 128 MiB，最小、较小报错）、`--max-extract`（帧）、`--max-decode-memory`（帧；核对代码后改为降帧而非字典）、`--max-pack-memory`（先字典后帧，兼作 worker 预算）。
+  - 验证：MSVC Release 0 警告；短 CTest 27/27（新增 `constraint_tests`、`cli.constraints` 与用法用例）。未跑：长测试（`research.core_identity` 等；编码器未改，只加了估计函数）、Linux / sanitizer、CLion 诊断。未提交。
+  - T4（用户"Approve, run it"，"Yes, upload and start"）：[记录](research/experiments/20261206-t4-constraint-rules-main-001/record.md)，8 个情形、22 个配方、三棵 dev 树，判定"规则选出的不超过最好邻居 1%"。研究工具加只读命令 `recipe-estimate`。已结束：印度任务 `20261206T125653Z-679403a6`（独占，上限 12 h；上传 5 个文件 1 570 296 B，45.3 s；回执在 git 忽略的 `research/local/t4/`）。
+  - **T4 结果（2 h 6 min，退出码 0，取回 1 444 876 B / 24.2 s）**：Linux 上 8 个规则选择与 Windows 一致；66 次打包全过、规则选出的都 verify 通过。24 个"情形 × 树"20 个在 1% 内。超过的：快解压换的 zstd-19 用 128 MiB 帧比 256 MiB 大 4.5%（all）/ 6.0%（rustup），256 MiB 时 73.27 MB 与常规档相当但打包慢约 1.7 倍，且提取粒度与解压内存翻倍——**用户 2026-12-06 定为保留 128 MiB**（"保留 128 MiB"），规则修订号仍为 1，代码不变，已记入 ADR-0013 修订 2 与 T4 记录；64 MiB 帧比 32 MiB 大 2.0%（只在 all，T2 已知的帧边界现象），按"取最大帧"保留并写明原因。解压 / 压缩内存规则都是最小或持平。印度任务已清理。
+  - 同时（用户"都跑吧"）：us2 任务 `20261206T134029Z-d6ce1437`（独占，上限 4 h）跑 GCC Release 全部相关测试和 split 哈希、Clang ASan+UBSan 全部产品测试、TSan（含 `cli.constraints`）；上传 4 个文件 1 555 871 B，24.5 s。**结果（46 min，退出码 0，经用户同意取回 15 003 B，9.2 s）**：GCC 14 Release 0 警告，25/25 通过（含 `research.core_identity` 615 s、`solid_recipe` 1011 s、`cli.constraints`）；三档 split 哈希与 MSVC 修订 4 参考一致；Clang 20 ASan+UBSan 0 警告，产品测试 27/27，split fastest 一致，sanitizer 报告 0；TSan 5/5，报告 0。任务临时文件已清理。本机 `msvc-sdk` 树（含研究工具）全量构建 0 警告，全量 CTest 40/40 通过（769 s，含 `research.core_identity`、`solid_recipe`、`lzma_sdk`、`codec_probe`）。
 - **E2 打包时间能不能预测（2026-12-05，主Agent/Claude，用户"继续吧"，用户"Approve, run it"后运行，已完成，判定不通过）**：用户选定模型"字节数 + 文件数"、判定"45 个情形中至少 90% 在 ±30% 以内且没有超过 2 倍的"、范围"印度 + 本机"。方案见 [记录](research/experiments/20261205-e2-time-predict-main-001/record.md)：每台机器在三棵确定性生成的校准树上拟合 t = a·字节 + b·文件，再预测 dev 三棵树（两台机器）和三组本机个人文件（只在本机）的五档整包时间，每个情形 3 轮取中位数。T4 要等约束规则写成代码，排在 E2 之后。
   - **结果：不通过**。45 个情形只有 14 个（31%）在 ±30% 以内（印度 5/15，本机 9/30），最差本机视频 smallest 比值 6.46。fastest、faster 两档大致可用（18 个中 14 个在内）；medium、smaller、smallest 全部高估 59%–546%，连校准树都拟合不上（大文件树每字节慢 2.5–3 倍）。猜想：慢档耗时取决于数据可压性，两项模型看不到。按事先约定，r1 §3 的"打包时间上限"约束不提供。用户 2026-12-05 进一步决定**彻底放弃**（"这个估计是做不到的，bandizip显示的时间都是不准的"），不再试抽样试压等估计方法；打包时只显示已处理字节和已用时间，不显示剩余时间。已记入 r1 §3。
   - 运行：两边全部退出码 0、`verify` 全过；印度任务 `20261205T114757Z-142d01eb`（独占，2 h 46 min，构建 0 警告、短 CTest 36/36；只上传源码 zip 和脚本，5 个文件、1 556 651 B，用 7.1 s）；结果包 1 438 036 B 经用户同意取回，用 19.7 s，SHA256 核对通过，回执在 git 忽略的目录。本机测量约 2 h 10 min。
-  - 未做：印度任务的 work/tmp 清理；未提交。
+  - 印度任务的 work/tmp 已清理；已提交 `4523caf`、`d5a171c` 并推送。
 - **P7 第二批：追加、合并、选择解压（2026-12-05，主Agent/Claude，用户"开始吧"，已实现，已提交 `8ff9621` 并推送）**：用户四个问题都选推荐项：
   - 追加写成新文件（"New file"）；
   - 路径冲突拒绝（"Refuse"）；
