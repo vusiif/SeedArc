@@ -1,6 +1,6 @@
 # holdout-r2 正式评估（20261208-holdout-r2-main-001）
 
-状态：**判定脚本和测量脚本已写好，数据集已建好（2026-12-09），未运行**。
+状态：**脚本、数据集和印度任务都已备好（2026-12-09），未上传，未运行**。
 
 负责人：主 Agent（Claude）。关联：
 - [计划 holdout-r2](../../ideas/holdout-r2.md)，§7 用户 2026-12-08 选"Yes, all four"；
@@ -23,10 +23,20 @@
 - 选择脚本在 [research/scripts/holdout_r2.py](../../scripts/holdout_r2.py)，由 r1 的脚本复制而来，r1 的原件不动。改了三处：
   - 盐改为 `holdout-r2:`；
   - 跳过内存快照、转储和休眠或分页文件：`.vmem`、`.vmss`、`.vmsn`、`.dmp`、`.hdmp`、`.mdmp`，以及 `hiberfil.sys`、`pagefile.sys`、`swapfile.sys`；
-  - large 池收 1–3 GiB 的文件，池上限 3 GiB。
-- 还没写：
-  - 印度任务脚本；
-  - `cases.json`：规则选出的配方要用被测提交实际算出，tier-fix 提交后再定。
+  - large 池收 1–3 GiB 的文件，池上限 3 GiB。（这是修订 1。修订 2 把它拆成 large-file、large-unpacked、large-folder 三个池，见[数据集记录](../../datasets/holdout-r2.md)。）
+
+### 冻结提交 `9a6ef4f` 之后加的文件（2026-12-09，都在任何运行之前）
+
+- [cases.json](cases.json)：r1 的 8 个约束情形，参数不变。`rule` 是用 `322284c` 的 MSVC 构建实际算出的选择；服务器上运行前会再核对一遍，不一致就停。和 r1 相比有两处不同，都是规则修订 2 的预期变化：
+  - m4g-smallest：整帧改为 256 MiB 帧；
+  - m1g-smaller：64 MiB 帧改为 128 MiB 帧。
+- [holdout_pack.py](holdout_pack.py)：把本地副本打成每个池一个 `.tar.zst`，生成 `manifest.tsv` 和 `index.json`，只给服务器用，不进 Git。由 r1 的同名脚本复制而来，只把池改成 r2 的 7 个。
+- [holdout_india.py](holdout_india.py)、[task.sh](task.sh)：印度任务。由 r1 的任务脚本复制而来，改了这些：
+  - 数据目录改为 `~/seedarc-data/holdout-r2/`；
+  - 本次任务跑哪些池由输入里的 `pools.json` 决定，可以分几次跑，判定时合并 `raw.jsonl`；
+  - 没有外部参照，所以不带 7zz；zstd 只用来解包；
+  - **large-file 池从数据目录直接读**（用户 2026-12-09 选定）。印度任务目录的磁盘上限最多 20 GiB，这是 in-long-task 的硬限制，不放宽。测一个池时，任务目录里要同时放下解开的数据、归档和解压副本，large-file 池这三份合计约 21–22 GiB，放不下；其他池都在 12 GiB 以内。所以上传后，在任务之外手工把 `large-file.tar.zst` 解到 `~/seedarc-data/holdout-r2/unpacked/` 下。任务只读这个目录，按清单逐个核对大小和 SHA256，跑完不删。这样任务目录里只有归档和解压副本，约 14.4 GiB。测量脚本只删除自己工作目录下的归档和解压副本，不写池目录。手工解包时实际执行的命令到时记在"运行经过"里。
+- 时间估计按 r1 的每 GB 秒数推算：四个小池合计约 3 小时，三个大池约 22 小时，一共大约 25–28 小时；large-file 在最小档被退出码 5 拒绝的话会短一些。计划用一个独占任务，`--hours 48`、`--disk-gib 20`。
 
 ## 判定脚本的自检（伪造数据，不是测量）
 

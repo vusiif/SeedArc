@@ -1,0 +1,14 @@
+{
+ "note": "holdout-r2 runs (research/ideas/holdout-r2.md). tiers: --tier T --jobs auto. cases: r1's eight constraint cases; 'rule' is the pick of constraint rules revision 2 at 322284c (MSVC build, 2026-12-09), checked again on the server before any run. Changed from r1: m4g-smallest whole frame -> 256 MiB, m1g-smaller 64 MiB -> 128 MiB frame.",
+ "tiers": ["fastest", "faster", "medium", "smaller", "smallest"],
+ "cases": [
+  {"case": "fd-medium", "tier": "medium", "args": ["--fast-decode"], "rule": "solid/zstd-19/g1-r0/frame-128MiB/dedup"},
+  {"case": "z64-smallest", "tier": "smallest", "args": ["--max-extract", "67108864"], "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup"},
+  {"case": "z128-smaller", "tier": "smaller", "args": ["--max-extract", "134217728"], "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup"},
+  {"case": "d1g-smallest", "tier": "smallest", "args": ["--max-decode-memory", "1073741824"], "rule": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup"},
+  {"case": "d512-smallest", "tier": "smallest", "args": ["--max-decode-memory", "536870912"], "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup"},
+  {"case": "m4g-smallest", "tier": "smallest", "args": ["--max-pack-memory", "4294967296"], "rule": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup"},
+  {"case": "m2g-smallest", "tier": "smallest", "args": ["--max-pack-memory", "2147483648"], "rule": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup"},
+  {"case": "m1g-smaller", "tier": "smaller", "args": ["--max-pack-memory", "1073741824"], "rule": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup"}
+ ]
+}
