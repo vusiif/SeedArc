@@ -1,0 +1,398 @@
+{
+  "dataset": "holdout-r2",
+  "scope": "one-time holdout; evaluate once (research/ideas/holdout-r2.md)",
+  "rules": "holdout-r2: one-time evaluation set for the five tiers and the constraint rules after tier-fix-r1.\n\nPlan: research/ideas/holdout-r2.md. A copy of holdout_r1.py (left unchanged as r1's evidence) with\nthese changes, decided by the user on 2026-12-08: the ordering salt is \"holdout-r2\"; memory\nsnapshots and hibernation / page files are never taken. On 2026-12-09, after the first build and\nbefore any compression run, the user widened the large input (\"large need not be one file; a\nfolder or unpacked .tar.xz is fine\") and had foundry library folders excluded; so revision 2 of\nthis script replaces the single large pool with three (large-file, large-unpacked, large-folder) and\nnever takes layout files, files named after the foundry, or files marked confidential under an NDA.\nSources are the same folders as r1 (user: same sources). Their locations and the excluded folders\nare private, so they live in the ignored research/local/holdout-r2/sources.json; metadata.json\nrecords only that file's SHA256. Content of r1 is excluded through its manifests.\n\nsources.json: {\"bases\": {\"<label>\": \"<absolute dir>\", ...},\n               \"exclude\": [\"<label>/<path below the base>\", ...]}\nA root is a direct child of a base. A group is '<label>/<root>/<child>': a direct child of a root\n(directory or file); a file directly in a base is its own group. Excluded paths are pruned with\ntheir subtree, and an exclude entry that matches nothing is an error.\n\nRules (fixed before any compression run):\n  * regular files only, never following symlinks or junctions; empty files are skipped; memory\n    snapshots, dumps and hibernation / page files (SNAPSHOT suffixes and SYSTEM_FILES names) are\n    skipped before any pool is filled; so are restricted names: layout files (LAYOUT suffixes, also\n    with .gz) and any path matching FOUNDRY or PRIVATE (NearLink work, kept on this PC by the user);\n  * class of a file: MEDIA suffix -> media; FONT suffix -> redundant; otherwise the first 8 KiB are\n    read: \"confidential\" together with \"non-disclosure\" or the word \"NDA\" (any case) -> restricted,\n    never taken; no NUL byte and valid UTF-8 (a character cut at the end allowed) -> text, else\n    binary;\n  * the three large pools are filled first, in this order:\n    - large-file: single files of 1 GiB .. 8 GiB whose suffix is not MEDIA, ordered by\n      sha256(\"holdout-r2:large-file:<path>\"), taken while the pool stays <= 8 GiB;\n    - large-unpacked: .tar.xz / .txz files whose uncompressed size (xz --robot -l) is 1 GiB .. 4 GiB,\n      ordered by sha256(\"holdout-r2:large-unpacked:<path>\"), taken while the pool stays <= 4 GiB;\n      each is unpacked (regular members only, tarfile filter 'data'; links, empty and refused members\n      skipped) to unpacked-<12-hex alias>/ and its members go through the same restricted checks;\n    - large-folder: groups of 100 .. 50 000 files totalling 1 GiB .. 4 GiB (every class), ordered by\n      sha256(\"holdout-r2:large-folder:<group>\"), taken whole while the pool stays <= 4 GiB; a group\n      holding a large-file or large-unpacked source is not a candidate;\n  * pools text, binary, media, redundant: files of that class, 1 B .. 128 MiB, cap 512 MiB per pool;\n    groups ordered by sha256(\"holdout-r2:<pool>:<group>\"); a group with more than 50 000 files or\n    more than 64 GiB (before classing) is skipped unread; so is a group taken by large-folder; a\n    large-unpacked source is never taken; a group whose class bytes do not fit in what is left of\n    the cap is skipped; otherwise all its files of that class are taken;\n  * content whose SHA256 appears in any manifest under research/datasets (every dev, holdout and test\n    set) is dropped after selection; so are unreadable files;\n  * every path passes seedarc_path_check (ADR-0005) and a casefold() collision filter; the whole set\n    passes the production manifest check (--manifest).\nTree layout: <pool>/<base label>/<path below the base>. Files are copied (copy2) to the ignored\nresearch/local/holdout-r2/files/ and checked by SHA256. Committed manifests carry only an id, size,\nSHA256 and a 12-hex group alias, never paths or names.\n\n  python -I -B research/scripts/holdout_r2.py --path-check <seedarc_path_check>\n  python -I -B research/scripts/holdout_r2.py --check\n",
+  "sources_json_sha256": "ec81656f4c9a747dc084979400097f42d3afd9100d09359f49414ffb22ca37a6",
+  "base_labels": [
+    "Desktop",
+    "Downloads",
+    "E",
+    "Music"
+  ],
+  "exclude_entries": 20,
+  "pool_cap": 536870912,
+  "file_max": 134217728,
+  "large": {
+    "large-file": {
+      "min": 1073741824,
+      "max": 8589934592,
+      "cap": 8589934592
+    },
+    "large-unpacked": {
+      "min": 1073741824,
+      "max": 4294967296,
+      "cap": 4294967296
+    },
+    "large-folder": {
+      "min": 1073741824,
+      "max": 4294967296,
+      "cap": 4294967296
+    }
+  },
+  "folder_min_files": 100,
+  "layout_suffixes": [
+    ".gds",
+    ".gds2",
+    ".gdsii",
+    ".oas",
+    ".oasis"
+  ],
+  "foundry_pattern": "tsmc|tcbn\\d|tphn\\d|tpdn\\d|ts[1-9]n\\d\\d",
+  "private_pattern_count": 3,
+  "group_limits": {
+    "files": 50000,
+    "bytes": 68719476736
+  },
+  "sniff_bytes": 8192,
+  "media_suffixes": [
+    ".7z",
+    ".aac",
+    ".apk",
+    ".avi",
+    ".bz2",
+    ".cab",
+    ".crate",
+    ".docx",
+    ".flac",
+    ".gif",
+    ".gz",
+    ".heic",
+    ".jar",
+    ".jpeg",
+    ".jpg",
+    ".lz4",
+    ".m4a",
+    ".mkv",
+    ".mov",
+    ".mp3",
+    ".mp4",
+    ".nupkg",
+    ".ogg",
+    ".opus",
+    ".pack",
+    ".png",
+    ".pptx",
+    ".rar",
+    ".rmvb",
+    ".tgz",
+    ".txz",
+    ".webm",
+    ".webp",
+    ".whl",
+    ".woff",
+    ".woff2",
+    ".xlsx",
+    ".xz",
+    ".zip",
+    ".zipx",
+    ".zst"
+  ],
+  "font_suffixes": [
+    ".otf",
+    ".ttc",
+    ".ttf"
+  ],
+  "snapshot_suffixes": [
+    ".dmp",
+    ".hdmp",
+    ".mdmp",
+    ".vmem",
+    ".vmsn",
+    ".vmss"
+  ],
+  "system_files": [
+    "hiberfil.sys",
+    "pagefile.sys",
+    "swapfile.sys"
+  ],
+  "enumeration": {
+    "exclude_entries_matched": 20,
+    "snapshots_skipped": 4,
+    "restricted_names_skipped": 53,
+    "files": 342000,
+    "bytes": 991709432265
+  },
+  "selection": {
+    "large-file": {
+      "candidates": 8,
+      "files_taken": 1,
+      "restricted": 0,
+      "selected_bytes": 7731435520
+    },
+    "large-unpacked": {
+      "packs_seen": 131,
+      "candidates": 3,
+      "packs_taken": 2,
+      "members_skipped": 166,
+      "restricted": 4,
+      "selected_bytes": 3607788343
+    },
+    "large-folder": {
+      "candidates": 16,
+      "groups_taken": 2,
+      "restricted": 0,
+      "selected_bytes": 3598633152
+    },
+    "text": {
+      "groups_taken": 88,
+      "groups_skipped_too_big": 3,
+      "groups_skipped_no_fit": 366,
+      "selected_bytes": 536870903
+    },
+    "binary": {
+      "groups_taken": 57,
+      "groups_skipped_too_big": 3,
+      "groups_skipped_no_fit": 470,
+      "selected_bytes": 536870906
+    },
+    "media": {
+      "groups_taken": 34,
+      "groups_skipped_too_big": 3,
+      "groups_skipped_no_fit": 829,
+      "selected_bytes": 536869833
+    },
+    "redundant": {
+      "groups_taken": 27,
+      "groups_skipped_too_big": 3,
+      "groups_skipped_no_fit": 546,
+      "selected_bytes": 535860540
+    },
+    "restricted_content_seen": 1
+  },
+  "known_manifests": [
+    "research/datasets/append-linux-large-dev-r2/dev-linux-128.tsv",
+    "research/datasets/append-linux-large-dev-r2/dev-linux-256.tsv",
+    "research/datasets/append-linux-large-dev-r2/dev-linux-512.tsv",
+    "research/datasets/append-linux-large-dev-r2/metadata.json",
+    "research/datasets/append-r1/dev-linux-src.tsv",
+    "research/datasets/append-r1/dev-native-bin.tsv",
+    "research/datasets/append-r1/dev-silesia.tsv",
+    "research/datasets/append-r1/dev-wiki-text.tsv",
+    "research/datasets/append-r1/holdout-linux-src.tsv",
+    "research/datasets/append-r1/holdout-native-bin.tsv",
+    "research/datasets/append-r1/holdout-silesia.tsv",
+    "research/datasets/append-r1/holdout-wiki-text.tsv",
+    "research/datasets/append-r1.json",
+    "research/datasets/b2r5-corpus-r1/dev-audio-pcm.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-binary-native.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-compressed-packages.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-config-cmake.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-duplicate-licenses.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-image-jpeg.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-logs-windows.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-many-small-terminfo.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-source-headers.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-structured-inf.tsv",
+    "research/datasets/b2r5-corpus-r1/test-audio-pcm.tsv",
+    "research/datasets/b2r5-corpus-r1/test-binary-native.tsv",
+    "research/datasets/b2r5-corpus-r1/test-compressed-packages.tsv",
+    "research/datasets/b2r5-corpus-r1/test-config-cmake.tsv",
+    "research/datasets/b2r5-corpus-r1/test-duplicate-licenses.tsv",
+    "research/datasets/b2r5-corpus-r1/test-image-jpeg.tsv",
+    "research/datasets/b2r5-corpus-r1/test-logs-windows.tsv",
+    "research/datasets/b2r5-corpus-r1/test-many-small-terminfo.tsv",
+    "research/datasets/b2r5-corpus-r1/test-source-headers.tsv",
+    "research/datasets/b2r5-corpus-r1/test-structured-inf.tsv",
+    "research/datasets/b2r5-corpus-r1.json",
+    "research/datasets/b2r5-corpus-r2/dev-config-cmake-pkg.tsv",
+    "research/datasets/b2r5-corpus-r2/dev-many-small-docs.tsv",
+    "research/datasets/b2r5-corpus-r2/dev-source-python.tsv",
+    "research/datasets/b2r5-corpus-r2/test-config-cmake-pkg.tsv",
+    "research/datasets/b2r5-corpus-r2/test-many-small-docs.tsv",
+    "research/datasets/b2r5-corpus-r2/test-source-python.tsv",
+    "research/datasets/b2r5-corpus-r2.json",
+    "research/datasets/bounded-expand-dev-r1/metadata.json",
+    "research/datasets/bounded-expand-dev-r1/source.tsv",
+    "research/datasets/bounded-expand-dev-r1/text.tsv",
+    "research/datasets/dup-local-dev-r1/cargo.tsv",
+    "research/datasets/dup-local-dev-r1/metadata.json",
+    "research/datasets/dup-local-dev-r1/npm.tsv",
+    "research/datasets/dup-local-dev-r1/rustup.tsv",
+    "research/datasets/g5-holdout-r1/local-config-cmake-pkg.tsv",
+    "research/datasets/g5-holdout-r1/local-many-small-docs.tsv",
+    "research/datasets/g5-holdout-r1/local-source-python.tsv",
+    "research/datasets/g5-holdout-r1/public-config-cmake-pkg.tsv",
+    "research/datasets/g5-holdout-r1/public-many-small-docs.tsv",
+    "research/datasets/g5-holdout-r1/public-source-python.tsv",
+    "research/datasets/g5-holdout-r1.json",
+    "research/datasets/holdout-r1/binary.tsv",
+    "research/datasets/holdout-r1/large.tsv",
+    "research/datasets/holdout-r1/media.tsv",
+    "research/datasets/holdout-r1/metadata.json",
+    "research/datasets/holdout-r1/redundant.tsv",
+    "research/datasets/holdout-r1/text.tsv",
+    "research/datasets/manifest.template.json",
+    "research/datasets/solid-linux-dev-r1/dev.tsv",
+    "research/datasets/solid-linux-dev-r1/metadata.json",
+    "research/datasets/solid-mixed-version-dev-r1/metadata.json",
+    "research/datasets/solid-mixed-version-dev-r1/v0.tsv",
+    "research/datasets/solid-mixed-version-dev-r1/v1.tsv"
+  ],
+  "dropped": {
+    "binary": {
+      "known_content": 13
+    },
+    "media": {
+      "known_content": 5
+    },
+    "redundant": {
+      "known_content": 7
+    },
+    "text": {
+      "known_content": 6260
+    }
+  },
+  "casefold_dropped": 0,
+  "manifest_check": "ok\t64490",
+  "pools": {
+    "text": {
+      "files": 41408,
+      "bytes": 490987965,
+      "distinct_contents": 36279,
+      "duplicate_bytes": 21486127,
+      "largest_file": 96638806,
+      "groups": 52,
+      "top_suffixes_by_bytes": {
+        ".cpp": 128193379,
+        ".go": 100304044,
+        ".txt": 50198917,
+        "(none)": 45022999,
+        ".html": 36409533,
+        ".json": 32588733,
+        ".yaml": 12861880,
+        ".jsonl": 12195208,
+        ".sd": 6811618,
+        ".s": 6253163
+      },
+      "manifest_sha256": "00168ab3ff3fe099c76a7b69d95e48e81047955315e7ac4a6d9590ae5bcd02fb"
+    },
+    "binary": {
+      "files": 1786,
+      "bytes": 520533402,
+      "distinct_contents": 1478,
+      "duplicate_bytes": 46560382,
+      "largest_file": 81206978,
+      "groups": 46,
+      "top_suffixes_by_bytes": {
+        ".pdf": 253018712,
+        ".wav": 81206978,
+        ".exe": 65955339,
+        ".doc": 44259328,
+        ".docm": 21387709,
+        "(none)": 14761994,
+        ".atf": 12076238,
+        ".oa": 10529268,
+        ".bmp": 6447094,
+        ".vlt": 5079400
+      },
+      "manifest_sha256": "52f5185e4310b4acc2beb3281997b6b2969930da5f501561431b601c2fc66504"
+    },
+    "media": {
+      "files": 160,
+      "bytes": 498572805,
+      "distinct_contents": 146,
+      "duplicate_bytes": 80046307,
+      "largest_file": 54567815,
+      "groups": 29,
+      "top_suffixes_by_bytes": {
+        ".flac": 298413622,
+        ".zip": 132974072,
+        ".mp3": 26628243,
+        ".zipx": 14152168,
+        ".png": 8351114,
+        ".pack": 7713460,
+        ".jpg": 4558351,
+        ".pptx": 4191148,
+        ".rar": 1425227,
+        ".docx": 142521
+      },
+      "manifest_sha256": "ac22a8faea3d7a309db64a0ebfae533963f32d4e7ddb91b67b7d0022bed297e5"
+    },
+    "redundant": {
+      "files": 25,
+      "bytes": 531069596,
+      "distinct_contents": 25,
+      "duplicate_bytes": 0,
+      "largest_file": 26705948,
+      "groups": 22,
+      "top_suffixes_by_bytes": {
+        ".ttf": 531069596
+      },
+      "manifest_sha256": "b5d5fe571e7421b229bff345a3b37810a5647b73ecb9bb083aca8aa8ea8eff21"
+    },
+    "large-file": {
+      "files": 1,
+      "bytes": 7731435520,
+      "distinct_contents": 1,
+      "duplicate_bytes": 0,
+      "largest_file": 7731435520,
+      "groups": 1,
+      "top_suffixes_by_bytes": {
+        ".iso": 7731435520
+      },
+      "manifest_sha256": "5d075ec08b33c852d8054409d9ecd64165c854983b14893b03e03d39fc60ca9c"
+    },
+    "large-unpacked": {
+      "files": 6862,
+      "bytes": 3607788343,
+      "distinct_contents": 5016,
+      "duplicate_bytes": 6459682,
+      "largest_file": 357651669,
+      "groups": 2,
+      "top_suffixes_by_bytes": {
+        ".gz": 1174120228,
+        ".v": 982744592,
+        ".log": 674579957,
+        ".rpt": 483699689,
+        ".ddc": 272637952,
+        ".sv": 5444347,
+        ".json": 5129285,
+        ".txt": 4069900,
+        ".sdc": 3294133,
+        ".tcl": 857293
+      },
+      "manifest_sha256": "7a0ba03bb4becde68fefd4cd656a86ba5c70a745ccfad69906d7c3f6dcfe4fd1"
+    },
+    "large-folder": {
+      "files": 5648,
+      "bytes": 3598633152,
+      "distinct_contents": 5436,
+      "duplicate_bytes": 107248113,
+      "largest_file": 121830552,
+      "groups": 2,
+      "top_suffixes_by_bytes": {
+        ".png": 1293207778,
+        ".jpg": 1192252340,
+        ".exe": 627235696,
+        ".dll": 368248648,
+        ".pak": 74136144,
+        ".dat": 20924864,
+        ".lib": 9489852,
+        ".mp4": 5748396,
+        ".obj": 3609412,
+        "(none)": 762505
+      },
+      "manifest_sha256": "087744b9e7034ed1e72ef0d47027b897bc1ace4518cc6ab4df8b0aa167fb5b87"
+    }
+  },
+  "all": {
+    "files": 55890,
+    "bytes": 16979020783,
+    "distinct_contents": 48374,
+    "duplicate_bytes": 261814911,
+    "largest_file": 7731435520,
+    "groups": 151,
+    "top_suffixes_by_bytes": {
+      ".iso": 7731435520,
+      ".png": 1301558892,
+      ".jpg": 1196810691,
+      ".gz": 1174121778,
+      ".v": 983121671,
+      ".exe": 693191035,
+      ".log": 676461178,
+      ".ttf": 531069596,
+      ".rpt": 485306093,
+      ".dll": 370936648
+    }
+  }
+}

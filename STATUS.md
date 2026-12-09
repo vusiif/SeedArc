@@ -53,7 +53,7 @@
     - `solid-mixed-version-dev-r1/v1.tsv` 和对应实验里的副本也相同，但两者本来就共用同一个 blob，零成本。
   - us2 有系统自带的 zstd 1.5.5，7-Zip 对照可以直接解数据，不用补。us2 内存 1 949 MiB，另有 2 GiB swapfile，这说明 P8 时 smallest 能打包，很可能是靠了 swap。
 - **源文件拆分第二轮（2026-12-08，主 Agent / Claude，用户"就是代码源文件，先定个计划吧，之后肯定是要拆分的"；只有计划，未开始，未提交）**：计划写在 [源文件瘦身指导 §8](docs/source-slimming-guide.md#8-第二轮2026-12-08-定计划未开始)。门槛：超过 800 行要拆，600–800 行观察。
-  - REF-002 `tests/solid_tests.cpp`（1250 行）：拆成同一个测试程序的 4 个文件，CTest 名不变。tier-fix 提交后、holdout-r2 前做。
+  - ~~REF-002 `tests/solid_tests.cpp`（1250 行）~~ **已完成（2026-12-09，`17b910d`，用户"提交，然后继续吧"）**：拆成同一个测试程序的 4 个文件（369 / 324 / 393 行，加上 199 行的头文件），CTest 名 `solid.archive` 不变。搬家核对：892 行，多出 0 行，丢失 0 行；`check` 调用前后都是 185 个。MSVC Release 和 WSL GCC Release 都是 0 警告并通过；Clang ASan + UBSan（`detect_odr_violation=2`）通过。CLion 诊断留到 v1 冻结时统一做。
   - REF-003 `safe_output.cpp`（1245 行）和 `safe_output_posix.cpp`（1000 行）：按私有工具、Directory、File 三块切，函数体不改。这是安全边界，要全套验证，放在 v1 冻结验收之后单独做。
   - REF-004 研究片段 `append4_container.hpp`（1090 行）：可选。
   - 不动：`g5_study.cpp`（用户规定）、`check_solid_recipe.cmake`。
