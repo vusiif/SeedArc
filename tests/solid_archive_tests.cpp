@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Solid archives on real directories (REF-002, split from solid_tests.cpp): pack / describe /
+// verify / extract with round trips, refusals and damage; dedup with copies, size-only and
+// CRC32C-only matches (P5); deep trees.
+#include "solid_test_support.hpp"
+
+#if defined(_WIN32) || defined(__linux__)
+namespace solid_test {
+void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &archive,
+                   const fs::path &frame_hit) {
+    const auto out = work / "out";
+    const auto got = extract_archive(archive, out);
+    check(got.has_value(), "extract" + (got ? "" : ": " + got.error().message));
+    if (!got) {
+        return;
+    }
+    // Five files in a, b, b/中文 (the empty directory-free tree of make_tree).
+    check(got->files == 5 && got->directories == 3 && got->frames == describe_archive(archive)->frames,
+          "extract summary");
+    check_same_tree(snapshot(out), snapshot(tree), "the extracted tree equals the input");
+    check_code(extract_archive(archive, out), ErrorCode::output_conflict, "existing target refused");
+
+    // Failures publish nothing and leave no staging directory.
+    check_code(extract_archive(frame_hit, work / "damaged-out"), ErrorCode::integrity_error,
+               "a damaged frame stops the extraction");
+    std::stop_source stop;
+    stop.request_stop();
+    check_code(extract_archive(archive, work / "stopped-out", stop.get_token()), ErrorCode::cancelled,
+               "cancelled extraction");
+    check_code(extract_archive(work / "missing.sarc", work / "missing-out"), ErrorCode::io_error,
+               "missing archive");
+    fs::create_directories(work / "file-parent");
+    write_all(work / "file-parent" / "plain", text("x", 1));
+    check(!extract_archive(archive, work / "file-parent" / "plain" / "out").has_value(),
+          "a file as the parent is refused");
+    for (const auto *name : {"damaged-out", "stopped-out", "missing-out"}) {
+        check(!fs::exists(work / name), std::string{"no output: "} + name);
+    }
+    check(!leftovers(work), "no staging directory left behind");
+}
+
+void archive_tests(const fs::path &work) {
+    const auto tree = work / "tree";
+    make_tree(tree);
+    const std::string recipe = "solid/zstd-3/g3-r0/frame-16MiB/dedup";
+    PackOptions one = pack_options(recipe, 1u);
+    const auto a1 = work / "j1.sarc";
+    const auto packed = pack_tree(tree, a1, one);
+    check(packed.has_value(), "pack with one worker" + (packed ? "" : ": " + packed.error().message));
+    if (!packed) {
+        return;
+    }
+    check(packed->files == 5 && packed->recipe == recipe && packed->jobs.workers == 1,
+          "pack summary");
+    check(packed->archive_bytes == fs::file_size(a1), "summary size is the file size");
+    PackOptions two = one;
+    two.jobs = 2u;
+    PackOptions automatic = pack_options(recipe, std::nullopt);
+    check(pack_tree(tree, work / "j2.sarc", two).has_value() &&
+              pack_tree(tree, work / "ja.sarc", automatic).has_value(),
+          "pack with two and automatic workers");
+    check(read_all(a1) == read_all(work / "j2.sarc") && read_all(a1) == read_all(work / "ja.sarc"),
+          "worker count does not change the bytes");
+    const auto seed = solid::parse_recipe(recipe);
+    PackOptions by_seed = pack_options(solid::seed_text(solid::encode_seed(*seed)), 1u);
+    check(pack_tree(tree, work / "seed.sarc", by_seed).has_value() &&
+              read_all(a1) == read_all(work / "seed.sarc"),
+          "the 0x Seed form writes the same bytes");
+    // A non-canonical Seed of the same recipe: same bytes (the canonical Seed is recorded); the
+    // summary keeps the value given.
+    const auto canonical = solid::encode_seed(*seed);
+    const auto given = canonical + 7 * solid::recipe_count;
+    const auto by_alias = pack_tree(tree, work / "seed-alias.sarc", pack_options(solid::seed_text(given), 1u));
+    check(by_alias && by_alias->recipe_seed == canonical && by_alias->given_seed == given &&
+              read_all(a1) == read_all(work / "seed-alias.sarc"),
+          "a non-canonical Seed writes the canonical archive");
+    const auto by_text = pack_tree(tree, work / "seed-text.sarc", pack_options(recipe, 1u));
+    check(by_text && !by_text->given_seed, "no given Seed for a recipe text");
+
+    const auto described = describe_archive(a1);
+    check(described && described->files == 5 && described->recipe == recipe &&
+              described->alias_files == 1 && described->alias_bytes == fs::file_size(tree / "a" / "x.txt") &&
+              described->archive_bytes == fs::file_size(a1),
+          "describe");
+    const auto verified = verify_archive(a1);
+    std::uint64_t total = 0;
+    for (const auto &e : fs::recursive_directory_iterator(tree)) {
+        total += e.is_regular_file() ? e.file_size() : 0;
+    }
+    check(verified && verified->files == 5 && verified->bytes == total, "verify");
+
+    // Refusals publish nothing and touch nothing.
+    const auto before = read_all(a1);
+    check_code(pack_tree(tree, a1, one), ErrorCode::output_conflict, "existing output refused");
+    check(read_all(a1) == before, "existing output untouched");
+    PackOptions bad = one;
+    bad.recipe = "solid/zstd-9/g1-r1/frame-whole";
+    check_code(pack_tree(tree, work / "bad.sarc", bad), ErrorCode::invalid_argument, "bad recipe refused");
+    check(!fs::exists(work / "bad.sarc"), "bad recipe leaves no output");
+    PackOptions zero = one;
+    zero.jobs = 0u;
+    check_code(pack_tree(tree, work / "zero.sarc", zero), ErrorCode::invalid_argument, "zero jobs refused");
+    fs::create_directories(work / "empty-tree");
+    check_code(pack_tree(work / "empty-tree", work / "empty.sarc", one), ErrorCode::invalid_argument,
+               "an empty input is refused");
+    check_code(pack_tree(tree / "c.dat", work / "file.sarc", one), ErrorCode::invalid_argument,
+               "a single file as input is refused");
+    std::stop_source stop;
+    stop.request_stop();
+    check_code(pack_tree(tree, work / "stopped.sarc", one, stop.get_token()), ErrorCode::cancelled,
+               "cancelled before it starts");
+    for (const auto *name : {"empty.sarc", "file.sarc", "stopped.sarc", "zero.sarc"}) {
+        check(!fs::exists(work / name), std::string{"no output: "} + name);
+    }
+
+    // Frame limit: a file of exactly the limit fits one frame (split cases: split_tests).
+    const auto limit_tree = work / "limit";
+    write_all(limit_tree / "exact", std::vector<char>(16u << 20, 'z'));
+    PackOptions fast = pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u);
+    const auto exact = pack_tree(limit_tree, work / "exact.sarc", fast);
+    check(exact && exact->frames == 1 && exact->split_files == 0 &&
+              verify_archive(work / "exact.sarc").has_value(),
+          "a file of exactly the frame limit");
+
+    // An archive written inside its own input does not list itself.
+    const auto inner = tree / "inner.sarc";
+    const auto self = pack_tree(tree, inner, one);
+    check(self && self->files == 5, "the output inside the input is left out");
+    fs::remove(inner);
+
+    // Damage: frame bytes (index still fine), trailer bytes, truncation, revision, flags.
+    const auto damaged = [&](const std::string &name, auto &&change) {
+        auto bytes = before;
+        change(bytes);
+        const auto path = work / name;
+        write_all(path, bytes);
+        return path;
+    };
+    const auto frame_hit = damaged("frame.sarc", [&](std::vector<char> &b) {
+        // The first frame starts right after the GEN record: header 32 | tag 8 | length 4.
+        std::uint32_t body = 0;
+        for (int i = 0; i < 4; ++i) {
+            body |= std::uint32_t{static_cast<unsigned char>(b[40 + i])} << (8 * i);
+        }
+        b[32 + 16 + body + 4] ^= 0x40;
+    });
+    check(describe_archive(frame_hit).has_value(), "frame damage leaves the index readable");
+    check_code(verify_archive(frame_hit), ErrorCode::integrity_error, "frame damage found by verify");
+    const auto trailer_hit = damaged("trailer.sarc", [](std::vector<char> &b) { b[b.size() - 30] ^= 1; });
+    check_code(describe_archive(trailer_hit), ErrorCode::integrity_error, "trailer damage refused");
+    const auto cut = damaged("cut.sarc", [](std::vector<char> &b) { b.pop_back(); });
+    check_code(describe_archive(cut), ErrorCode::malformed_archive, "truncation refused");
+    const auto revision = damaged("rev.sarc", [](std::vector<char> &b) { b[8] = 4; });
+    check_code(verify_archive(revision), ErrorCode::unsupported_feature, "another version refused");
+    const auto flags = damaged("flags.sarc", [](std::vector<char> &b) { b[12] = 3; });
+    check_code(verify_archive(flags), ErrorCode::unsupported_feature, "unknown flags refused");
+    const auto level = damaged("level.sarc", [](std::vector<char> &b) { b[16] = 3; });
+    check_code(verify_archive(level), ErrorCode::malformed_archive,
+               "a changed header fails the trailer's header checksum");
+    const auto not_ours = damaged("magic.sarc", [](std::vector<char> &b) { b[0] = 'X'; });
+    check_code(verify_archive(not_ours), ErrorCode::malformed_archive, "other magic refused");
+    check_code(verify_archive(work / "missing.sarc"), ErrorCode::io_error, "missing archive");
+
+    // The in-memory reader (fuzz target) sees what the file reader sees.
+    const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(before.data()),
+                                       reinterpret_cast<const std::byte *>(before.data()) + before.size());
+    auto in_memory = solid::open_archive_bytes(image);
+    check(in_memory && in_memory->index.entries.size() == 5 &&
+              solid::visit_files(*in_memory, [](const solid::Entry &, std::span<const std::byte>,
+                                                solid::Piece) {
+                  return std::expected<void, seedarc::Error>{};
+              }, {}).has_value(),
+          "in-memory reader");
+    check_code(solid::open_archive_bytes(std::span{image}.first(image.size() - 1)),
+               ErrorCode::malformed_archive, "in-memory truncation refused");
+
+    extract_tests(work, tree, a1, frame_hit);
+}
+
+std::uint32_t crc_of(const std::vector<char> &bytes) {
+    return crc32c(std::as_bytes(std::span{bytes}));
+}
+
+// Other bytes of the same size and CRC32C: the first byte changed, and bits of the last four
+// bytes flipped to cancel it (a CRC over inputs of one length is affine in the input bits).
+std::vector<char> crc_twin(const std::vector<char> &p) {
+    const auto base = crc_of(p);
+    const auto delta = [&](std::size_t byte, unsigned bit) {
+        auto q = p;
+        q[byte] = static_cast<char>(q[byte] ^ (1 << bit));
+        return crc_of(q) ^ base;
+    };
+    std::uint32_t basis[32] = {}, combo[32] = {};
+    for (unsigned k = 0; k < 32; ++k) {
+        auto v = delta(p.size() - 4 + k / 8, k % 8);
+        std::uint32_t c = 1U << k;
+        for (int b = 31; b >= 0 && v != 0; --b) {
+            if (((v >> b) & 1U) == 0) {
+                continue;
+            }
+            if (basis[b] == 0) {
+                basis[b] = v;
+                combo[b] = c;
+                break;
+            }
+            v ^= basis[b];
+            c ^= combo[b];
+        }
+    }
+    auto target = delta(0, 0);
+    std::uint32_t flips = 0;
+    for (int b = 31; b >= 0; --b) {
+        if (((target >> b) & 1U) != 0 && basis[b] != 0) {
+            target ^= basis[b];
+            flips ^= combo[b];
+        }
+    }
+    auto q = p;
+    q[0] = static_cast<char>(q[0] ^ 1);
+    for (unsigned k = 0; k < 32; ++k) {
+        if (((flips >> k) & 1U) != 0) {
+            const auto at = p.size() - 4 + k / 8;
+            q[at] = static_cast<char>(q[at] ^ (1 << (k % 8)));
+        }
+    }
+    return q;
+}
+
+// ADR-0008 dedup (P5 settles it per class of equal size and CRC32C, in parallel): copies become
+// aliases of the first copy, files that only share the size or even the CRC32C do not, empty
+// files never do, and none of it depends on the number of threads.
+void dedup_tests(const fs::path &work) {
+    const auto tree = work / "dedup";
+    const auto x = text("repeated line ", 400);
+    const auto p = noise(3000, 7);
+    const auto q = crc_twin(p);
+    check(q.size() == p.size() && q != p && crc_of(q) == crc_of(p), "a CRC32C twin is built");
+    auto s2 = noise(3000, 8);
+    write_all(tree / "a" / "one.txt", x);
+    write_all(tree / "b" / "two.txt", x);
+    write_all(tree / "c" / "three.txt", x);
+    write_all(tree / "d" / "p", p);
+    write_all(tree / "d" / "q", q);
+    write_all(tree / "d" / "r", q);
+    write_all(tree / "e" / "s1", noise(3000, 9));
+    write_all(tree / "e" / "s2", s2);
+    write_all(tree / "z" / "empty1", {});
+    write_all(tree / "z" / "empty2", {});
+
+    const std::string recipe = "solid/zstd-3/g1-r0/frame-16MiB/dedup";
+    const auto a1 = work / "dedup-j1.sarc";
+    check(pack_tree(tree, a1, pack_options(recipe, 1u)).has_value(), "dedup pack, one thread");
+    check(pack_tree(tree, work / "dedup-j4.sarc", pack_options(recipe, 4u)).has_value() &&
+              pack_tree(tree, work / "dedup-ja.sarc", pack_options(recipe, std::nullopt))
+                  .has_value(),
+          "dedup pack, four and automatic threads");
+    check(read_all(a1) == read_all(work / "dedup-j4.sarc") &&
+              read_all(a1) == read_all(work / "dedup-ja.sarc"),
+          "dedup bytes do not depend on the thread count");
+
+    const auto described = describe_archive(a1);
+    check(described && described->files == 10 && described->alias_files == 3 &&
+              described->alias_bytes == 2 * x.size() + q.size(),
+          "three aliases: two copies of one.txt, one of q");
+    const auto opened = solid::open_archive(a1);
+    check(opened.has_value(), "dedup archive opens");
+    if (!opened) {
+        return;
+    }
+    std::map<std::string, const solid::Entry *> by_path;
+    for (const auto &e : opened->index.entries) {
+        by_path[e.path] = &e;
+    }
+    const auto place = [&](const std::string &path) {
+        const auto *e = by_path.at(path);
+        return std::pair{e->frame, e->frame_offset};
+    };
+    check(place("b/two.txt") == place("a/one.txt") && place("c/three.txt") == place("a/one.txt"),
+          "copies point at the first copy");
+    check(place("d/r") == place("d/q"), "a copy of the twin points at the twin");
+    check(place("d/q") != place("d/p"), "same size and CRC32C but other bytes is no alias");
+    check(place("e/s2") != place("e/s1"), "same size, other bytes is no alias");
+    check(by_path.at("d/q")->crc == crc_of(q) && by_path.at("e/s2")->crc == crc_of(s2) &&
+              by_path.at("a/one.txt")->crc == crc_of(x),
+          "entries carry their CRC32C");
+    check(verify_archive(a1).has_value(), "dedup archive verifies");
+    const auto out = work / "dedup-out";
+    check(extract_archive(a1, out).has_value() && snapshot(out) == snapshot(tree),
+          "dedup archive extracts to the input");
+
+    const auto plain = work / "dedup-off.sarc";
+    const bool off = pack_tree(tree, plain, pack_options("solid/zstd-3/g1-r0/frame-16MiB", 2u))
+                         .has_value();
+    const auto off_described = describe_archive(plain);
+    check(off && off_described && off_described->alias_files == 0 && verify_archive(plain).has_value(),
+          "without dedup every file is stored and verifies");
+}
+
+// Reads go through per-thread directory caches (P5) that hold at most 16 levels: a tree deeper
+// than that, with files at every level and directories that share only part of their path, packs
+// to the same bytes with any thread count and extracts to the input.
+void deep_tests(const fs::path &work) {
+    const auto tree = work / "deep";
+    auto dir = tree;
+    for (int level = 0; level < 20; ++level) {
+        dir /= "d" + std::to_string(level);
+        write_all(dir / "f.txt", text("level " + std::to_string(level) + " ", 20));
+        write_all(dir / ("side" + std::to_string(level)) / "g.bin", noise(500, 100 + level));
+    }
+    const std::string recipe = "solid/zstd-3/g1-r0/frame-16MiB/dedup";
+    const auto a1 = work / "deep-j1.sarc";
+    const auto packed = pack_tree(tree, a1, pack_options(recipe, 1u));
+    check(packed && packed->files == 40, "a tree 21 directories deep (40 files) packs");
+    check(pack_tree(tree, work / "deep-j4.sarc", pack_options(recipe, 4u)).has_value() &&
+              read_all(a1) == read_all(work / "deep-j4.sarc"),
+          "deep tree bytes do not depend on the thread count");
+    const auto out = work / "deep-out";
+    check(verify_archive(a1).has_value() && extract_archive(a1, out).has_value() &&
+              snapshot(out) == snapshot(tree),
+          "deep tree round trip");
+}
+} // namespace solid_test
+#endif

@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// Shared by the seedarc_solid_tests sources (REF-002): the failure count, small helpers, the
+// directory-tree helpers and the test groups that main() calls.
+#include "seedarc/archive.hpp"
+#include "seedarc/solid_archive.hpp"
+#include "solid/container.hpp"
+#include "solid/decode.hpp"
+#include "solid/encode.hpp"
+#include "solid/recipe.hpp"
+#include "test_fixture.hpp"
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <cstdint>
+#include <exception>
+#include <expected>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <iterator>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace solid_test {
+using seedarc::ErrorCode;
+using namespace seedarc::experimental;
+namespace fs = std::filesystem;
+
+inline int failures = 0;
+
+// Member by member: GCC's -Wmissing-field-initializers flags aggregate initialisation that leaves
+// out members, designated or not, and PackOptions grows.
+inline PackOptions pack_options(std::string recipe, std::optional<unsigned> jobs) {
+    PackOptions options;
+    options.recipe = std::move(recipe);
+    options.jobs = jobs;
+    return options;
+}
+
+inline void check(bool condition, const std::string &description) {
+    if (!condition) {
+        std::cerr << "FAIL: " << description << '\n';
+        ++failures;
+    }
+}
+
+template <class T>
+void check_code(const std::expected<T, seedarc::Error> &result, ErrorCode code,
+                const std::string &description) {
+    if (result || result.error().code != code) {
+        std::cerr << "FAIL: " << description << " (got "
+                  << (result ? std::string{"success"} : result.error().message) << ")\n";
+        ++failures;
+    }
+}
+
+inline fs::path u8path(std::string_view utf8) { return fs::path{std::u8string{utf8.begin(), utf8.end()}}; }
+
+// A file that cannot be opened reads as empty, so the comparison that uses it fails; the line
+// below says which file and why, instead of leaving a bare content mismatch.
+inline std::vector<char> read_all(const fs::path &path) {
+    errno = 0;
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        const int code = errno;
+        std::cerr << "NOTE: cannot open " << path.filename().string() << " (errno " << code << ": "
+                  << std::generic_category().message(code) << ")\n";
+    }
+    return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+}
+
+inline void write_all(const fs::path &path, const std::vector<char> &bytes) {
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+
+inline std::vector<char> text(std::string_view line, std::size_t times) {
+    std::vector<char> out;
+    for (std::size_t i = 0; i < times; ++i) {
+        const auto n = std::to_string(i);
+        out.insert(out.end(), line.begin(), line.end());
+        out.insert(out.end(), n.begin(), n.end());
+        out.push_back('\n');
+    }
+    return out;
+}
+
+inline std::vector<char> noise(std::size_t size, std::uint64_t seed) {
+    std::vector<char> out(size);
+    for (auto &c : out) {
+        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+        c = static_cast<char>(seed >> 56);
+    }
+    return out;
+}
+
+// `size` bytes of a repeated 4 KiB noise block, with the block index stamped into each block so
+// that no two blocks are equal: large but cheap to compress, so tests of files above the 16 MiB
+// frame limit stay fast under sanitizers.
+inline std::vector<char> blocks(std::size_t size, std::uint64_t seed) {
+    const auto unit = noise(4096, seed);
+    std::vector<char> out(size);
+    for (std::size_t at = 0; at < size; at += unit.size()) {
+        const auto n = std::min(unit.size(), size - at);
+        std::copy_n(unit.begin(), n, out.begin() + static_cast<std::ptrdiff_t>(at));
+        const auto block = at / unit.size();
+        for (std::size_t k = 0; k < 8 && k < n; ++k) {
+            out[at + k] = static_cast<char>(block >> (8 * k));
+        }
+    }
+    return out;
+}
+
+// A small tree: duplicates, an empty file, non-ASCII names, incompressible data, three groups.
+inline void make_tree(const fs::path &root) {
+    const auto line = text("alpha beta gamma ", 400);
+    write_all(root / "a" / "x.txt", line);
+    write_all(root / "a" / "dup.txt", line);
+    write_all(root / u8path("b/空.bin"), {});
+    write_all(root / u8path("b/中文/深.txt"), text("中文 数据 ", 300));
+    write_all(root / "c.dat", noise(100 * 1024, 7));
+}
+
+#if defined(_WIN32) || defined(__linux__)
+// Relative path -> contents of every regular file below root; directories listed with a '/'.
+// A name that is gone when opened is skipped: after a deletion some Windows hosts briefly list a
+// foreign "<NAME>.tmp" that can never be opened (test_fixture.hpp, STATUS DEV-011); it was seen
+// here as INNER.SARC.tmp after tree/inner.sarc was removed. A real file can always be opened.
+inline std::map<std::string, std::vector<char>> snapshot(const fs::path &root) {
+    std::map<std::string, std::vector<char>> out;
+    for (const auto &e : fs::recursive_directory_iterator(root)) {
+        if (test_fixture::vanished(e.path())) {
+            continue;
+        }
+        const auto u = fs::relative(e.path(), root).generic_u8string();
+        std::string name{reinterpret_cast<const char *>(u.data()), u.size()};
+        if (e.is_directory()) {
+            out[name + "/"];
+        } else {
+            out[name] = read_all(e.path());
+        }
+    }
+    return out;
+}
+
+// Like check(got == want), but a mismatch names each differing entry with both sizes.
+inline void check_same_tree(const std::map<std::string, std::vector<char>> &got,
+                     const std::map<std::string, std::vector<char>> &want, const std::string &description) {
+    if (got == want) {
+        return;
+    }
+    check(false, description);
+    std::set<std::string> names;
+    for (const auto *side : {&got, &want}) {
+        for (const auto &entry : *side) {
+            names.insert(entry.first);
+        }
+    }
+    for (const auto &name : names) {
+        const auto g = got.find(name);
+        const auto w = want.find(name);
+        if (g == got.end() || w == want.end() || g->second != w->second) {
+            std::cerr << "  differs: " << name << " got "
+                      << (g == got.end() ? std::string{"absent"} : std::to_string(g->second.size()) + " B")
+                      << ", want "
+                      << (w == want.end() ? std::string{"absent"} : std::to_string(w->second.size()) + " B")
+                      << '\n';
+        }
+    }
+}
+
+inline bool leftovers(const fs::path &dir) {
+    for (const auto &e : fs::directory_iterator(dir)) {
+        if (e.path().filename().string().starts_with(".seedarc-")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void archive_tests(const fs::path &work);
+void dedup_tests(const fs::path &work);
+void deep_tests(const fs::path &work);
+void split_tests(const fs::path &work);
+void generation_tests(const fs::path &work);
+#endif
+} // namespace solid_test

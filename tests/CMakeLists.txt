@@ -52,7 +52,10 @@ set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
 
 # Solid recipe archives (port plan P2): recipes, tiers, grouping, and pack / describe / verify
 # with refusals and damage on real directories (Windows and Linux; elsewhere the in-memory part).
-add_executable(seedarc_solid_tests solid_tests.cpp)
+# One program from four sources (REF-002): in-memory tests and main, archive / dedup / deep, split
+# and generations, and the shared helpers header.
+add_executable(seedarc_solid_tests solid_tests.cpp solid_archive_tests.cpp solid_format_tests.cpp
+                                   solid_test_support.hpp)
 target_link_libraries(seedarc_solid_tests PRIVATE SeedArc::core)
 target_include_directories(seedarc_solid_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
 seedarc_target_defaults(seedarc_solid_tests)
