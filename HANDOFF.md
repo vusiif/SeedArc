@@ -173,8 +173,9 @@
    - 在记录里补"运行经过"和"结果"；
    - 不通过的项要如实写，并写清原因分析；
    - 更新 STATUS、ADR-0013（"仍未验证：独立数据上的评估"那一句）。
-5. **clean 远端任务**：先问用户。数据目录 `~/seedarc-data/holdout-r2/` 是否删除，也问用户。
-6. 任务失败时：先看 `results/` 里的日志和 `progress.json` 停在哪个阶段，保留证据，再决定重跑。已记录退出码 0 的运行会被 `holdout_run.py` 跳过，所以可以续跑。
+5. **提醒用户重开自动升级**（2026-12-10 加）：用户在任务期间自己停了印度的 `apt-daily-upgrade.timer`，以免 needrestart 把任务从头重跑（hk1 双启动的原因，见 STATUS）。任务结束后提醒用户执行 `sudo systemctl start apt-daily-upgrade.timer`。
+6. **clean 远端任务**：先问用户。数据目录 `~/seedarc-data/holdout-r2/` 是否删除，也问用户。
+7. 任务失败时：先看 `results/` 里的日志和 `progress.json` 停在哪个阶段，保留证据，再决定重跑。已记录退出码 0 的运行会被 `holdout_run.py` 跳过，所以可以续跑。
 
 ### 4.5 规则选择（`cases.json`，`322284c` 上算出）
 

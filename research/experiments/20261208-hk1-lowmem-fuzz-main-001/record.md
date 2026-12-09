@@ -78,5 +78,13 @@
   - 崩溃、超时、内存超限的产物：0 个。**按预先登记的判定：通过。**
 - **一处异常，如实记录**：
   - `combined.log` 开头有两行 "mkdir: cannot create directory 'pkg' / 'art': File exists"，`lowmem.jsonl` 里也有两遍结果。说明任务脚本在同一个工作目录里启动过两次：第一次约在 05:14 提交以后，第二次在 06:03:58（status 里的 `started_at`）。
-  - 原因没有查明，可能是托管单元重启了一次。第一遍的小内存结果完整写进了 jsonl，日志被第二次覆盖。两遍结论一致，fuzz 只完整跑了一次（06:09 开始）。对判定没有影响，但托管脚本"重复启动"的问题值得另查。
+  - 第一遍的小内存结果完整写进了 jsonl，日志被第二次覆盖。两遍结论一致，fuzz 只完整跑了一次（06:09 开始）。对判定没有影响。
+  - **原因（2026-12-10 查明，只读查看 hk1 的 systemd 日志和 apt 记录）**：不是客户端重复提交。`submitted.json` 只有一次（05:14:00），托管脚本有提交锁，也没有设 `Restart=`。经过如下：
+    - 06:02:05，`apt-daily-upgrade` 开始自动升级；
+    - 06:02–06:03，依次升级了 6 批包，最后一批是 `libexpat1`，06:03:55 结束；
+    - 06:03:57，systemd 先停掉 `injob-20261208T051347Z-710cd9b5`，又立刻重新启动它；同一秒被重启的还有 ModemManager、polkit；
+    - 第一遍共用了 43 min 41 s 的 CPU 时间。
+
+    这是 needrestart 在自动升级后的典型做法：`/usr/bin/python3` 动态链接 `libexpat.so.1`，跑着 `runner.py` 的单元因此被当成"用旧库的服务"重启。transient 单元重启时，会按原来的参数再跑一次 `runner.py`，所以 `task.sh` 在同一个工作目录里从头开始，`combined.log` 和 `result.json` 的 `started_at` 也被覆盖了。
+  - **影响范围**：印度上装的 needrestart、unattended-upgrades 版本与 hk1 相同，都开着每日自动升级（`apt-daily-upgrade.timer` 每天 06:00 UTC，随机延迟最多 1 h），也都没有为 `injob-*` 加例外。所以任何跨过这个时间窗的长任务，都可能被从头重跑。补救办法（服务器系统改动，要用户同意）：在 `/etc/needrestart/conf.d/` 里把 `^injob-` 单元加进 `override_rc` 并设为不重启。安全更新照常安装，只是正在跑的任务要等结束后才会用上新库。
 - **限制**：只有一台机器、一份合成数据。fuzz 只覆盖读取端的两个目标。合并后的语料还没有放回仓库的 `fuzz/corpus/`；要不要放回，等提交 tier-fix 时再定。
