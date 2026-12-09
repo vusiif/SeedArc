@@ -1,14 +1,14 @@
 # SeedArc 当前状态与协作交接
 
-更新日期：2026-12-06。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
+更新日期：2026-12-09。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
 
-接续阅读：[HANDOFF.md](HANDOFF.md)（2026-12-06 交接快照，写于约束规则与 T4 完成、尚未提交之时：用户决定、未提交文件清单、快解压帧（已定为保留 128 MiB）、构建与远端做法、源码 zip 打法、下一步与坑；非独立进度台账，当前状态仍以本文件为准）。
+接续阅读：[HANDOFF.md](HANDOFF.md)（2026-12-09 交接快照，写于 holdout-r2 在印度启动之后：用户决定与数据规则、传输方式、holdout-r2 的布局和跑完后的步骤、五档、构建与远端做法、下一步与坑；非独立进度台账，当前状态仍以本文件为准）。
 
 用户思想统一阅读入口：[用户思想汇总](docs/user-vision.md)（2026-11-25，保留原稿及测试后方向演变，最新明确意见优先）。本次原稿两份SHA与已读快照一致；新增汇总采用联合取舍、用户选择、追加/单文件提取并列及中文支持要求，早期位宽、搜索、外置Seed和加密设想保留其候选/修正边界。仅整理文档，没有新增实验或独立审计DEV-023结果。
 
 ## 当前基线
 
-- **冻结格式 ADR-0017（2026-12-08 用户逐项决定，已接受，未实现，未提交）**：[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)。用户"先把ADR-0017的七项决定过一遍吧"，七项和时机都选了推荐项：
+- **冻结格式 ADR-0017（2026-12-08 用户逐项决定，已接受，未实现；已提交 `a88c2bd`）**：[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)。用户"先把ADR-0017的七项决定过一遍吧"，七项和时机都选了推荐项：
   1. 库版本并入映射修订：修订 4 = zstd 1.5.7 + liblzma 5.8.4 + LZMA SDK 26.06。解码永久有效，逐字节重现在绑定版本的构建上保证。
   2. 仍是版本 1，标志位 0 表示已冻结，实验包明确拒绝。
   3. 保留字段照原样冻结，新功能进 v2 及以后；确认在分卷、恢复、字典、加密之前冻结 v1。过滤器、按内容放帧这类编码端改进走新的映射修订，不需要新版本。
@@ -36,7 +36,7 @@
   - 数据仍分五个池，共约 4 GiB；抽取盐换成 `holdout-r2:`，并排除 r1 和全部已有清单里的内容。在印度跑，约 5.5 h。
   - 已定：与 r1 同源；large 池排除内存快照和休眠文件，大小放宽到 1–3 GiB；不做外部参照（交给 7-Zip 实验）；加 H6。
   - 已写：选择脚本 `research/scripts/holdout_r2.py`，测量和判定脚本在[实验目录](research/experiments/20261208-holdout-r2-main-001/record.md)（判定脚本用伪造数据自检过）。
-  - **上传与运行（2026-12-09）**：用户用 PikPak 客户端上传 12.1 GB，印度用 aria2 16 连接经 WebDAV 下载，27 min，SHA256 全部一致（aria2 经用户同意用 apt 装在印度上）。large-file 在任务之外解到只读的数据目录，任务只读它（20 GiB 任务磁盘上限）。细节见实验记录。待办：任务结束后 fetch、判定；提醒用户删印度上的 `~/.netrc`。
+  - **上传与运行（2026-12-09）**：用户用 PikPak 客户端上传 12.1 GB，印度用 aria2 16 连接经 WebDAV 下载，27 min，SHA256 全部一致（aria2 经用户同意用 apt 装在印度上）。large-file 在任务之外解到只读的数据目录，任务只读它（20 GiB 任务磁盘上限）。细节见实验记录。待办：任务结束后 fetch、判定。印度上的 `~/.netrc` 按用户意思保留。
   - **数据集已建，第 2 次**（[记录](research/datasets/holdout-r2.md)，2026-12-09）：第 1 次（3.67 GB）混进了工艺厂文件以及 tt、星闪的文件，已封存不用。
     - 用户决定：large 不限于单文件；排除工艺库目录；tt 和星闪相关的一切不离开本机。
     - 按修订 2 重建：7 个池（4 个小池，加上 large-file、large-unpacked、large-folder），55 890 个文件、17.0 GB，`--check` 通过。新的排除规则核对过，没有漏网的。
@@ -45,7 +45,7 @@
       - **最终改用 PikPak**（用户："pikpak很快…还支持webdav"）：本机 → PikPak → 印度。两头都用 rclone 的 `pikpak` 或 `webdav` 后端，外面套 `crypt`。账号由用户自己填，我不经手；用完从服务器删除配置。
       - 百度网盘 + BaiduPCS-Go 作为后备（用户是 SVIP），下面几条是当时为它记下的。
       - 届时要定：在 `~/bin` 安装第三方程序，需要用户同意，并固定版本和校验和；登录（BDUSS）由用户自己完成；用户是 SVIP，没有限速，单文件上限也高，ISO 不用切分，但跨境到印度这一段仍要实测；上传前加密，服务器上核对 SHA256；每一段都计时。
-  - 下一步：tier-fix 提交后，把计划、脚本和清单一起提交，作为冻结点；再写印度任务脚本和 `cases.json`，打包（约 2 GB）请用户同意上传。
+  - 已完成：冻结点 `9a6ef4f`；`cases.json`、打包与任务脚本 `4d66c7a`；上传与启动记录 `fce2f94`。下一步：任务结束后按 [HANDOFF §4.4](HANDOFF.md) 取回（先问）、判定、写结果。
 - **不出本机的数据（2026-12-09，用户决定，同日两次更正后的最终版）**：`Desktop/tt` 和星闪相关的一切是公司的材料，不上传到本机以外；`Desktop/EDA` 是用户自己的作业，可以上传。r1 曾把其中 580 个文件（约 71 MB）随数据传到印度；用户同意后已删除印度上的 `~/seedarc-data/holdout-r1/`（2.45 GB），核对已不存在。见 [r1 记录](research/experiments/20261206-holdout-r1-main-001/record.md)。另有两个疑似 VPS / VPN 配置文件曾在其中，建议用户考虑更换相关凭据。
 - **重复清单与 us2 的 zstd（2026-12-08，同一请求，只读检查）**：
   - `append-large-dev` 实验下的三份 `manifest.tsv` 和数据集里的 `dev-linux-512.tsv` 内容完全相同（SHA256 `8ea19a4d…`，4 354 583 B）。
@@ -58,7 +58,7 @@
   - REF-003 `safe_output.cpp`（1245 行）和 `safe_output_posix.cpp`（1000 行）：按私有工具、Directory、File 三块切，函数体不改。这是安全边界，要全套验证，放在 v1 冻结验收之后单独做。
   - REF-004 研究片段 `append4_container.hpp`（1090 行）：可选。
   - 不动：`g5_study.cpp`（用户规定）、`check_solid_recipe.cmake`。
-- **tier-fix-r1：修 H3 较快档、H5 打包内存、hk1 OOM（2026-12-08，主 Agent / Claude，用户"先修吧，然后放到服务器上测吧"，代码已改未提交，印度、us2、hk1 三台服务器验证都已完成，待用户同意后提交）**：[实验记录](research/experiments/20261208-tier-fix-main-001/record.md)，[ADR-0013 修订 3](docs/decisions/0013-preference-tiers.md)。不改格式，不动 Seed 映射修订 4。本机 MSVC：0 警告，全量 CTest 40/40（见本机待办）。
+- **tier-fix-r1：修 H3 较快档、H5 打包内存、hk1 OOM（2026-12-08，主 Agent / Claude，用户"先修吧，然后放到服务器上测吧"，印度、us2、hk1 三台服务器验证都已完成，已提交 `322284c`）**：[实验记录](research/experiments/20261208-tier-fix-main-001/record.md)，[ADR-0013 修订 3](docs/decisions/0013-preference-tiers.md)。不改格式，不动 Seed 映射修订 4。本机 MSVC：0 警告，全量 CTest 40/40（见本机待办）。
   - 印度第 1 次（`20261207T174741Z-63990f2b`，退出码 0，23:36 UTC 结束，已取回并清理）：H3 按预先登记的规则选 **zstd-15**（all 树 27.7 s / 89.44 MB，难压池 8.4 s，常规档 37.8 s，zstd-17 64.2 s）。H5：修订 1 在 1 GiB 整帧上偏低（估 3.93 GB，实测 4.30 GB），原因是漏了校验阶段 LZMA2 解码器的整帧字典；其他情形偏高 1.2–1.3 倍；小文件三行因父进程峰值被继承而无效。
   - 已改（未提交）：较快档 → `solid/zstd-15/g1-r0/frame-32MiB/dedup`（trailer 用映射默认 19，映射表未改）；约束规则修订 2（`solid::worker_pack_memory` = F + max(编码, 校验)，`--max-pack-memory` 另加 64 MiB）；可用内存取物理内存与 cgroup v2 `memory.max` 的小者，`--jobs auto` 下一个 worker 都放不下时以退出码 5 拒绝。测试与 CMake 检查脚本已同步。WSL 编译通过（GCC 15 Release、hk-cli、hk-fuzz，0 警告；GCC 先报了一处 `std::min` 类型不一致，已修）。
   - **服务器验证运行中**（用户 2026-12-08"Upload all three"，2026-12-08 05:13 UTC 起；输入都在 git 忽略的 `research/local/`，源码 zip 1 546 748 B，`a1c5a9d0…`，来自 stash 提交 `b45f487`）：
