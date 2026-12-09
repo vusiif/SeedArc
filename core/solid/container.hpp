@@ -2,14 +2,18 @@
 #pragma once
 
 // The bytes of a SeedArc solid archive, format version 1 (port plan P6, ADR-0014; generations
-// P7, ADR-0016; experimental, not frozen). It keeps the shape of the research tool's container
+// P7, ADR-0016). FROZEN with seed mapping revision 4 (ADR-0017): every frozen version-1 archive
+// must stay decodable (tests/golden/v1); changing what any byte below means, or narrowing the
+// reader limits below, needs a new format version and the owner's approval (AGENTS section 3,
+// level C). It keeps the shape of the research tool's container
 // v4 revision 5 (P2) with its own magic, files larger than a frame split over frames of their
 // own, file modification times, empty directories and appended generations:
 //
 //   header (32) | GEN 0 | its frames | GEN 1 | its frames | ... | trailer | footer (24)
 //
-//   header   "SEEDARC1", then u32 LE: format version 1, flags 1 (experimental; required),
-//            trailer Zstandard level, then three reserved zero u32
+//   header   "SEEDARC1", then u32 LE: format version 1, flags 0 (frozen; flag 1 marked the
+//            pre-freeze experimental archives, now refused), trailer Zstandard level, then three
+//            reserved zero u32
 //   record   "SARCGEN1" | body length (4) | body | CRC32C(body) (4); the body starts with the
 //            record's own offset (8)
 //   GEN body offset (8) | generation index (4) | its first file (4) | mapping revision 4 (2) |
@@ -33,7 +37,9 @@
 // (the last one shorter); every other file has a frame count of 1. Only directories with
 // nothing below them are listed, in byte order, for the whole archive. The header's trailer
 // level is the last generation's. The reader accepts exactly this shape: other versions, flags,
-// gaps between records and frames or anything after them are refused. Internal to libseedarc.
+// gaps between records and frames or anything after them are refused. The reader limits below
+// are the smallest range every later reader must accept (ADR-0017 item 4): they may grow, never
+// shrink. Internal to libseedarc.
 
 #include "seedarc/error.hpp"
 #include "solid/recipe.hpp"

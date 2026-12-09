@@ -154,6 +154,14 @@ void archive_tests(const fs::path &work) {
     check_code(verify_archive(revision), ErrorCode::unsupported_feature, "another version refused");
     const auto flags = damaged("flags.sarc", [](std::vector<char> &b) { b[12] = 3; });
     check_code(verify_archive(flags), ErrorCode::unsupported_feature, "unknown flags refused");
+    // A pre-freeze experimental archive (flag 1, ADR-0017) is refused by describe, verify and
+    // extract alike, and extract leaves no output behind.
+    const auto old = damaged("experimental.sarc", [](std::vector<char> &b) { b[12] = 1; });
+    check_code(describe_archive(old), ErrorCode::unsupported_feature, "experimental archive: describe");
+    check_code(verify_archive(old), ErrorCode::unsupported_feature, "experimental archive: verify");
+    check_code(extract_archive(old, work / "experimental-out"), ErrorCode::unsupported_feature,
+               "experimental archive: extract");
+    check(!fs::exists(work / "experimental-out"), "experimental archive: nothing extracted");
     const auto level = damaged("level.sarc", [](std::vector<char> &b) { b[16] = 3; });
     check_code(verify_archive(level), ErrorCode::malformed_archive,
                "a changed header fails the trailer's header checksum");

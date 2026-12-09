@@ -77,7 +77,7 @@ void split_tests(const fs::path &work) {
     const auto described = describe_archive(a1);
     check(described && described->split_files == 3 && described->empty_directories == 2 &&
               described->alias_files == 1 && described->alias_bytes == big.size() &&
-              described->format_version == 1 && described->experimental &&
+              described->format_version == 1 && !described->experimental &&
               described->trailer_level == solid::trailer_zstd_level,
           "split describe");
     const auto verified = verify_archive(a1);

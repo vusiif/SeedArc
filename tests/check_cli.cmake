@@ -193,7 +193,7 @@ elseif(CASE STREQUAL "round_trip")
     string(JSON version GET "${cli_stdout}" format_version)
     string(JSON experimental GET "${cli_stdout}" experimental)
     if(NOT files EQUAL 6 OR NOT aliases EQUAL 1 OR NOT hollow EQUAL 1 OR NOT version EQUAL 1
-       OR NOT experimental STREQUAL "ON")
+       OR NOT experimental STREQUAL "OFF")
         message(FATAL_ERROR "${CASE}: describe says ${cli_stdout}")
     endif()
     expect_cli(0 "verified: 6 files, 27629 bytes" "" verify "${work}/a.sarc")

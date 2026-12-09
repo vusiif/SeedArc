@@ -722,7 +722,7 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     d.split_files = static_cast<std::uint64_t>(
         std::ranges::count_if(m.entries, [](const solid::Entry &e) { return e.frames > 1; }));
     d.format_version = solid::format_version;
-    d.experimental = true; // the reader accepts version 1 only with the flag set
+    d.experimental = false; // frozen version 1 (ADR-0017): the reader refuses the experimental flag
     d.trailer_level = m.trailer_level;
     d.recipe = solid::recipe_text(m.generations.back().recipe);
     d.recipe_seed = solid::encode_seed(m.generations.back().recipe);

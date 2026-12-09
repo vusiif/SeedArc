@@ -8,7 +8,10 @@
 # four small version-1 archives written by seedarc compress (P6): dedup over two groups, an SDK
 # LZMA2 frame, empty directories with fixed modification times, and split files with an alias;
 # and one of three generations written by compress and two appends, the last with its own recipe
-# (P7, core-v1-generations.sarc).
+# (P7, core-v1-generations.sarc). The five core-v1 samples were rebuilt by the frozen writer
+# (ADR-0017: header flags 0; same trees, recipes and generations, the bytes between header and
+# trailer unchanged); pre-freeze-experimental.sarc is the old core-v1-generations.sarc, flag 1,
+# which the reader must refuse at the header.
 set(SEEDARC_FUZZ_TARGETS path solid)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)

@@ -105,3 +105,20 @@ foreach(case IN LISTS cli_cases)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake")
     set_tests_properties(cli.${case} PROPERTIES TIMEOUT 300)
 endforeach()
+
+# Golden samples of the frozen format version 1 (ADR-0017 item 6, tests/golden/golden.py):
+# decode - every committed archive keeps its hash, verifies and extracts to its manifest; this is
+#          the permanent promise and must never fail;
+# reproduce - packing the same trees again writes the same bytes, on builds with the library
+#          versions bound to mapping revision 4 (zstd 1.5.7, liblzma 5.8.4, LZMA SDK 26.06).
+foreach(mode IN ITEMS decode reproduce)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME golden.v1.${mode} COMMAND "${Python3_EXECUTABLE}" -I -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/golden/golden.py" ${mode} "$<TARGET_FILE:seedarc_cli>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/golden/v1" "${CMAKE_CURRENT_BINARY_DIR}/golden-work-$<CONFIG>")
+        set_tests_properties(golden.v1.${mode} PROPERTIES TIMEOUT 600)
+    else()
+        add_test(NAME golden.v1.${mode} COMMAND "${CMAKE_COMMAND}" -E echo "skipped: no Python 3")
+        set_tests_properties(golden.v1.${mode} PROPERTIES DISABLED TRUE)
+    endif()
+endforeach()

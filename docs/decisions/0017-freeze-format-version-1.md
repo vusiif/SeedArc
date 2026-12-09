@@ -1,6 +1,7 @@
 # ADR-0017：冻结 SeedArc 格式版本 1（已接受，未实现）
 
-- 状态：**已接受（2026-12-08，第 1–7 项和时机都按推荐），未实现**。冻结属 C 级（AGENTS §3、[archive-format](../archive-format.md) §5），每一项都由用户明确决定，见文末"授权记录"。实施要等第 0 节的条件满足。
+- 状态：**已接受（2026-12-08，第 1–7 项和时机都按推荐），实施准备中**。冻结属 C 级（AGENTS §3、[archive-format](../archive-format.md) §5），每一项都由用户明确决定，见文末"授权记录"。
+- 实施：用户 2026-12-10 让"v1 冻结的准备工作"先开始。实现写在分支 `v1-freeze-prep` 上，**在 holdout-r2 判定（第 0 节）之前不合并**；合并那一刻才算冻结。进度见文末"实施记录"。
 - 日期：2026-12-06
 - 起草：主 Agent（Claude），用户 2026-12-06 "Draft the freeze ADR"
 - 决定人：用户
@@ -161,3 +162,13 @@ ADR-0014 已经定了：只记 mtime（纳秒），不记权限；只列空目�
 | CLion 诊断 | 冻结时做，作为验收的一部分（改变 2026-12-04 "发布前"的安排） |
 
 第 0 节的偶发失败已在冻结前查明（2026-12-07）。
+
+## 实施记录（分支 `v1-freeze-prep`，未合并）
+
+按"实施与验收"的编号：
+
+1. **已做**（2026-12-10）：`container.cpp` 写入端写标志位 0；读取端只认 0，标志位 1 报"冻结前的实验包，不再读取"（`unsupported_feature`），其他标志位报 unsupported；`describe` 的 `experimental` 为 false。测试：头字节、实验包与未知标志位的拒绝、整包 describe / verify / extract 都拒绝且不留输出、CLI describe。
+2. **已做**：fuzz 语料的 5 个 `core-v1-*.sarc` 用冻结前的 CLI 解出，再用新写入端按原配方、原代数重新打包；头与 trailer 之间的字节（GEN 记录和帧）与原包逐字节相同，describe 只差 `experimental` 和 trailer 的存储大小（trailer 里有头的 CRC，压缩后可能差 1 字节）。另把原 `core-v1-generations.sarc` 留作 `pre-freeze-experimental.sarc`，覆盖拒绝路径。`research.core_identity` 的参考哈希是研究工具的包，只比较 GEN 和帧，不受影响；测试里没有别的写死的 core 包。
+3. **已做**：`tests/golden/v1/` 10 个金样本（五档的配方各一、16 MiB 帧上的切段、空文件 / 空目录 / 非 ASCII 路径 / 去重别名 / 边界时间、三代追加、合并、规范与非规范 Seed），共约 174 KB；生成规则在 `tests/golden/golden.py`（树按固定规则生成，配方写死，不用档名）。CTest `golden.v1.decode`、`golden.v1.reproduce`。**坏包样例**（solid.archive 里的索引改坏用例各固定一个文件）**还没做**。
+4. **已做**：`container.hpp` 与 `solid_archive.hpp` 的注释、archive-format.md（兼容方向、读取端上限、删掉 `.spk`）、reproducibility.md（第 1 项承诺）、ADR-0006 修订 2 的"待正式化"、CLI 帮助文字。
+5. **未做**：us2 GCC / ASan+UBSan / TSan 全量、2 h fuzz、Linux 上的 `golden.v1.reproduce`、CLion 诊断。

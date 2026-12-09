@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // seedarc: compress / describe / verify / extract on the solid recipe format (port plan P3,
 // docs/core-port-plan.md section 3.3); append, consolidate and extraction of selected paths (P7,
-// ADR-0016). The format is experimental and not frozen.
+// ADR-0016). Format version 1 is frozen (ADR-0017); the program itself is still alpha.
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "seedarc/version.hpp"
@@ -66,7 +66,8 @@ constexpr std::string_view help =
     "  --max-pack-memory <bytes>  memory of the packing process with one worker (dictionary,\n"
     "                             then frame size); also bounds the workers' memory budget\n"
     "\n"
-    "The archive format is experimental and will change; do not keep data only in it. The\n"
+    "Archive format version 1 is frozen: later versions of SeedArc keep reading it. SeedArc is\n"
+    "still alpha software; keep other copies of data you cannot lose. The\n"
     "regular files below <directory> are packed with their modification times, and so are\n"
     "empty directories; symbolic links and junctions are refused. Files larger than a frame\n"
     "are split over frames of their own. --max-files (default 2000000, at most 4000000)\n"
