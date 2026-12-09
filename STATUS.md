@@ -31,11 +31,12 @@
       - 测试里的 3 条（`none`、`preset_whole` 的作用域，`views::keys`）：纯风格。
     - INFO 级（拼写、designated initializer、形参可设为 const）一律不动。冻结时其余文件仍要查；
   - WSL 工作树 `~/SeedArc-tune`（现停在 stash 提交 `b1d9a89`，Release、hk-cli、hk-fuzz 三个构建目录）和合成数据 `~/tune-data`（2.1 GiB），服务器验证结束后删。
-- **holdout-r2 计划（2026-12-08，主 Agent / Claude，用户"先写1计划，然后34"；§7 四项用户"Yes, all four"全部采用推荐，计划已定；用户"Yes, go ahead"后脚本已写、数据集已在本机建好（2026-12-09），未运行）**：[计划](research/ideas/holdout-r2.md)。
+- **holdout-r2 计划（2026-12-08，主 Agent / Claude，用户"先写1计划，然后34"；§7 四项用户"Yes, all four"全部采用推荐，计划已定；用户"Yes, go ahead"后脚本已写、数据集已在本机建好（2026-12-09）；**数据已传到印度，任务 `20261209T153353Z-3b859500` 2026-12-09 启动，运行中，预计 25–28 h**）**：[计划](research/ideas/holdout-r2.md)。
   - 被测的是 tier-fix 提交后的 core。H1–H5 原文照抄 r1，另加 H6：默认 `--jobs auto` 下，要么成功且峰值不超过可用内存，要么以退出码 5 拒绝，不能被 OOM 杀。
   - 数据仍分五个池，共约 4 GiB；抽取盐换成 `holdout-r2:`，并排除 r1 和全部已有清单里的内容。在印度跑，约 5.5 h。
   - 已定：与 r1 同源；large 池排除内存快照和休眠文件，大小放宽到 1–3 GiB；不做外部参照（交给 7-Zip 实验）；加 H6。
   - 已写：选择脚本 `research/scripts/holdout_r2.py`，测量和判定脚本在[实验目录](research/experiments/20261208-holdout-r2-main-001/record.md)（判定脚本用伪造数据自检过）。
+  - **上传与运行（2026-12-09）**：用户用 PikPak 客户端上传 12.1 GB，印度用 aria2 16 连接经 WebDAV 下载，27 min，SHA256 全部一致（aria2 经用户同意用 apt 装在印度上）。large-file 在任务之外解到只读的数据目录，任务只读它（20 GiB 任务磁盘上限）。细节见实验记录。待办：任务结束后 fetch、判定；提醒用户删印度上的 `~/.netrc`。
   - **数据集已建，第 2 次**（[记录](research/datasets/holdout-r2.md)，2026-12-09）：第 1 次（3.67 GB）混进了工艺厂文件以及 tt、星闪的文件，已封存不用。
     - 用户决定：large 不限于单文件；排除工艺库目录；tt 和星闪相关的一切不离开本机。
     - 按修订 2 重建：7 个池（4 个小池，加上 large-file、large-unpacked、large-folder），55 890 个文件、17.0 GB，`--check` 通过。新的排除规则核对过，没有漏网的。

@@ -47,4 +47,45 @@
 
 ## 运行经过
 
-（尚未运行。）
+### 1. 本地打包（2026-12-09）
+
+`python -I -B research/experiments/20261208-holdout-r2-main-001/holdout_pack.py`，退出码 0；每个池写完后读回，逐个对照清单核对，全部一致。上传包 9 个文件，共 12 103 038 552 B：
+
+| 文件 | 字节 |
+| --- | ---: |
+| text.tar.zst | 67 800 347 |
+| binary.tar.zst | 405 805 808 |
+| media.tar.zst | 493 772 642 |
+| redundant.tar.zst | 234 551 786 |
+| large-file.tar.zst | 7 623 336 231 |
+| large-unpacked.tar.zst | 855 472 994 |
+| large-folder.tar.zst | 2 412 979 313 |
+| manifest.tsv | 9 317 824 |
+| index.json | 1 607 |
+
+### 2. 上传到印度（2026-12-09，用户同意）
+
+- 路线：用户用 PikPak 客户端把 9 个文件传到 PikPak；印度用 aria2c（16 个连接）通过 WebDAV 下载到 `~/seedarc-data/holdout-r2/`。
+  - PikPak 的 WebDAV 上传被限在约 128 KB/s，所以本机不直接经 WebDAV 上传。
+  - aria2 是为此用 apt 装到印度上的，用户同意。
+- 每个文件先下载为 `.part`，大小和 SHA256 都与本地 `index.json` 一致后才改成正式名字。9 个文件全部一致，下完后设为只读。
+- 下载共 1 624 s，平均 7.45 MB/s；单个文件的速度在 3.2–10.5 MB/s 之间。各文件的时间记在本机传输日志里。
+- 下完后印度剩余磁盘 57 GB。
+
+### 3. 解开 large-file（2026-12-09，用户"Yes, go ahead"）
+
+在任务之外、印度上手工执行：
+- 命令：`zstd -dc large-file.tar.zst | tar -x -C ~/seedarc-data/holdout-r2/unpacked --no-same-owner --no-same-permissions`；
+- 用时 21 s；
+- `unpacked/` 下只有 `large-file/`，里面 1 个普通文件，7 731 435 520 B，SHA256 与清单一致（`957f51be…`）；
+- 解完后 `unpacked/` 和数据目录都设为只读；
+- 印度剩余磁盘 49 GB。
+
+### 4. 印度任务（2026-12-09 启动）
+
+- 任务 `20261209T153353Z-3b859500`：独占模式，`--hours 48`、`--disk-gib 20`。
+- 输入（`research/local/holdout-r2-task/`，不入库）：
+  - `source.zip`：`git -c core.autocrlf=false archive 4d66c7a` 中构建要用的部分，SHA256 `0eda685a…`。只含 `.gitattributes`、顶层 CMake / vcpkg 文件、`LICENSE`、`cli`、`core`、`tests`、`fuzz`、`third_party`、`research/tools`。核对过：LZMA SDK 和 UCD 的字节与 Git 中一致，`.cpp` 里没有 CRLF。
+  - 另外 6 个文件：`holdout_india.py`、`holdout_run.py`、`cases.json`、`task.sh` 与 `4d66c7a` 一致；`index.json` 与数据目录里的一致；`pools.json` 依次为 text、binary、media、redundant、large-unpacked、large-folder、large-file。
+- 第一次 `prepare` 用了含 `research/datasets` 等目录的 14 MB `source.zip`，90 s 超时，没有建出任务（服务器上查过，没有残留）。换成上面这个 1.5 MB 的包后，`prepare` 成功。
+- 软超时按预计时间定为 28 h；硬超时是任务上限 48 h。
