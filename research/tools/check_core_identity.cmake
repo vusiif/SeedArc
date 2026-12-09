@@ -112,7 +112,7 @@ endif()
 foreach(case "smallest;solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup"
         "smaller;solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup"
         "medium;solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup"
-        "faster;solid/zstd-17/g1-r0/frame-32MiB/dedup"
+        "faster;solid/zstd-15/g1-r0/frame-32MiB/dedup"
         "fastest;solid/zstd-3/g1-r0/frame-32MiB/dedup")
     list(POP_FRONT case tier recipe)
     both("tier-${tier}" "small/all" "${recipe}" auto "tier:${tier}")

@@ -6,6 +6,8 @@
 
 **动手之前**：先读 [AGENTS.md](../AGENTS.md)，再看 [STATUS.md](../STATUS.md) 的顶部。本文只补充瘦身任务特有的规则，AGENTS 里的规则全部照常适用。
 
+> **第一轮**（§1–§7，`append4_study.cpp`）已于 2026-11-30 完成（REF-001，见 STATUS）。**第二轮计划**（2026-12-08，未开始）见文末 [§8](#8-第二轮2026-12-08-定计划未开始)。§0 和 §3.3 的原则在第二轮照样适用。
+
 ## 0. 一句话
 
 **只搬家，不装修。** 把大文件里成段的代码原样剪切到新文件里，别的一个字都不改。不改名字，不改逻辑，不改格式，不加抽象。每一步都必须能证明"程序行为完全没变"。
@@ -193,3 +195,154 @@ ctest --test-dir build/msvc-sdk -C Release --output-on-failure --parallel 4
 - 想要改名、改签名、合并重复代码，或者引入新的抽象。这些都超出了本任务的范围。
 
 遇到这些情况：先撤销这一步（`git checkout -- research/tools/append4_study.cpp`，再删掉新建的片段），然后在 STATUS 里写明现象，等协调者或用户决定。**不得使用 `git reset --hard` 或 `git clean`**（AGENTS §7）。
+
+## 8. 第二轮（2026-12-08 定计划，未开始）
+
+用户 2026-12-08："就是代码源文件，先定个计划吧，之后肯定是要拆分的"。本节是计划，还没有动任何代码。
+
+### 8.1 现状与门槛
+
+行数按换行符计（2026-12-08，工作区，含未提交的 tier-fix 改动；`research/experiments/**` 和 `third_party/**` 不计）。统计命令：
+
+```powershell
+git ls-files -- '*.cpp' '*.hpp' '*.h' '*.py' '*.cmake' | Where-Object { $_ -notlike 'third_party/*' -and $_ -notlike 'research/experiments/*' } | ForEach-Object { [pscustomobject]@{ Lines = ([IO.File]::ReadAllText((Resolve-Path $_)) -split "`n").Count - 1; File = $_ } } | Where-Object Lines -ge 500 | Sort-Object Lines -Descending
+```
+
+注意：`Measure-Object -Line` 不数空行，会少算约 5%，不要用它。
+
+门槛：
+
+- **超过 800 行**：要拆。
+- **600–800 行**：观察。下一次要往里加较多代码，会超过 800 行时，先单独提交一次拆分，再加功能。
+- **拆完的目标**：每个文件大约 600 行以内。按已有的主题和节来切，不为凑行数硬切。
+
+| 行数 | 文件 | 本轮处理 |
+| ---: | --- | --- |
+| 1250 | `tests/solid_tests.cpp` | **S1**，先做 |
+| 1245 | `core/filesystem/safe_output.cpp` | **S2**，冻结验收之后 |
+| 1000 | `core/filesystem/safe_output_posix.cpp` | **S2**，与上一个一起做 |
+| 1179 | `research/tools/g5_study.cpp` | 不动（用户规定不得修改，§1） |
+| 1090 / 857 / 840 | `research/tools/append4_{container,encode,commands}.hpp` | **S3**，可选 |
+| 786 | `research/tools/check_solid_recipe.cmake` | 不动：CMake 检查脚本，内容是一长串用例，拆开没有好处 |
+| 782 / 655 / 643 / 625 | `core/solid/{solid_archive,container,extract}.cpp`、`cli/main.cpp` | 观察 |
+| 607 / 607 / 592 / 569 / 524 | `tests/safe_output_posix_tests.cpp`、`research/tools/append4_study.cpp`、`core/filesystem/input_tree.cpp`、`research/tools/append4_plan_search.hpp`、`core/filesystem/input_tree_posix.cpp` | 观察 |
+
+### 8.2 顺序和时机
+
+1. **S1：tier-fix-r1 提交之后马上做，在 holdout-r2 之前**。`solid_tests.cpp` 里现在还有未提交的 tier-fix 改动，必须先提交，工作区干净了才能做搬家核对（§3.2 第 0 步）。这一步风险低，只动测试。
+2. **S2：v1 冻结验收（ADR-0017）之后，作为单独的任务**。这两个文件是解压的安全边界。拆它们要额外做一轮安全审查和全套验证，放在冻结之前会拖长冻结的关键路径；拆分本身不改格式，也不改行为，不影响冻结。冻结时 CLion 诊断查的是旧布局，S2 做完后只需对新文件补查一次。
+3. **S3：可选**。只有当研究工具还要继续改的时候才做，按第一轮的方法（§3、§4）。
+
+每一步登记一个任务 ID：REF-002（S1）、REF-003（S2）、REF-004（S3）。
+
+### 8.3 S1：`tests/solid_tests.cpp`
+
+现在的结构（行号是参考，以实际为准）：
+
+| 约行号 | 内容 | 约行数 |
+| --- | --- | ---: |
+| 1–127 | include、`failures` 计数、小工具（`pack_options`、`check`、`check_code`、`u8path`、`read_all`、`write_all`、`text`、`noise`、`blocks`） | 127 |
+| 128–445 | 内存里的测试：recipe、tier、constraint、grouping、job、header | 318 |
+| 446–544 | 目录树工具：`make_tree`、`snapshot`、`leftovers`（第 455 行起在 `#if defined(_WIN32) \|\| defined(__linux__)` 里） | 99 |
+| 545–734 | `archive_tests` 和 CRC 工具 | 190 |
+| 735–862 | `dedup_tests`、`deep_tests`、`file_times` | 128 |
+| 863–1046 | `split_tests`、`merged` | 184 |
+| 1047–1208 | `generation_tests` 及其后的读取端用例 | 162 |
+| 1209–1250 | `main` | 42 |
+
+拆成**同一个可执行文件 `seedarc_solid_tests` 的几个源文件**。CTest 名 `solid.archive`、它的参数和 TIMEOUT 都不变：
+
+| 新文件 | 内容 | 约行数 |
+| --- | --- | ---: |
+| `tests/solid_test_support.hpp` | 小工具和目录树工具；各组测试函数的声明 | 250 |
+| `tests/solid_tests.cpp` | 内存里的测试和 `main` | 400 |
+| `tests/solid_archive_tests.cpp` | archive、dedup、deep | 330 |
+| `tests/solid_format_tests.cpp` | split、generation 及读取端用例 | 350 |
+
+这一步**不完全是原样搬家**。为了跨文件共用，下面几处必须改，也只允许改这几处：
+
+- 共用的工具和测试函数从匿名命名空间移到具名命名空间 `solid_test`；
+- `int failures` 改成头文件里的 `inline int failures`；
+- 小工具在头文件里加 `inline`（`check_code` 本来就是模板）；
+- 新文件的许可证行、说明注释和 `#include`；
+- 平台条件：整个文件都在 `#if defined(_WIN32) || defined(__linux__)` 里，保持原来的守卫，不能放宽也不能收窄；
+- `tests/CMakeLists.txt` 的 `add_executable` 加上新文件，并更新那里的注释。
+
+分三小步做。每一步单独构建并通过，合成一个提交还是分三个提交由用户决定：
+
+- a. 抽出 support 头文件；
+- b. 搬出 split / generation；
+- c. 搬出 archive / dedup / deep。
+
+验证，全部通过才算完成：
+
+1. 搬家核对：用 §4.1 的脚本，把路径改成 `tests`，并在允许的正则里加上上面列的那几类行。结果必须是 `unexplained added: 0 | lost: 0`。
+2. 测试一个都不能少：拆分前后，`tests/solid_*` 里 `check(` 和 `check_code(` 的出现次数相同；每组测试函数在 `main` 里都只调用一次。
+3. MSVC Release 0 警告，`solid.archive` 通过，输出 `solid archive tests passed`。
+4. WSL GCC Release 0 警告，`solid.archive` 通过；Clang ASan + UBSan 跑一次 `solid.archive`。`inline` 变量和具名命名空间是新出现的链接方式，ASan 能查出 ODR 冲突。
+5. CLion 查新文件和改过的文件（`errorsOnly=false`）。
+
+### 8.4 S2：`safe_output.cpp` 和 `safe_output_posix.cpp`
+
+这两个文件是解压写出的安全边界（AGENTS §2，[memory-safety.md](memory-safety.md)），第一轮没有碰。
+
+现在的结构：
+
+| 文件 | 约行号 | 内容 |
+| --- | --- | --- |
+| `safe_output.cpp`（在 `_WIN32 \|\| !__linux__` 下编译） | 33–146 | `internal` 里的共用部分：错误转换、对象 ID、卷 GUID 根判断 |
+| | 149–420 | 匿名命名空间里的 NT 工具：`leaf`、`verify_object`、`require_absent`、`rename_in_place_no_replace`、临时名、暂存安全描述符等 |
+| | 421–535 | `SafeOutputDirectory::Impl` 和 `SafeOutputFile::Impl` |
+| | 537–1065 | `SafeOutputDirectory` 的方法。每个方法里都是 `#ifdef _WIN32` 实现，`#else` 是"不支持"的桩 |
+| | 1066–1244 | `SafeOutputFile` 的方法，含 `commit` |
+| `safe_output_posix.cpp`（只在 Linux 编译） | 31–254 | 匿名命名空间里的工具：`stat_fd`、`require_absent`、`require_kind`、`require_protected_parent`、`require_no_user_xattrs`、`list_names`、`link_temporary` 等 |
+| | 255–363 | 两个 `Impl` |
+| | 364–853 | `SafeOutputDirectory` 的方法 |
+| | 854–1000 | `SafeOutputFile` 的方法 |
+
+两个文件都沿同样的三道线切：私有工具、`Directory`、`File`。
+
+| 新文件 | 内容 | 约行数 |
+| --- | --- | ---: |
+| `core/filesystem/safe_output_nt.hpp` | NT 工具的声明，两个 `Impl` 的定义（私有头，不进 `include/`） | 200 |
+| `core/filesystem/safe_output_nt.cpp` | NT 工具的实现 | 300 |
+| `core/filesystem/safe_output.cpp` | `internal` 共用部分和 `SafeOutputDirectory` | 680 |
+| `core/filesystem/safe_output_file.cpp` | `SafeOutputFile` | 190 |
+| `core/filesystem/safe_output_posix_detail.hpp` | POSIX 工具的声明和两个 `Impl` | 150 |
+| `core/filesystem/safe_output_posix_detail.cpp` | POSIX 工具的实现 | 250 |
+| `core/filesystem/safe_output_posix.cpp` | `SafeOutputDirectory` | 500 |
+| `core/filesystem/safe_output_posix_file.cpp` | `SafeOutputFile` | 160 |
+
+`safe_output.cpp` 拆完仍有约 680 行，在观察区里。真要再拆，就把 `require_exact_children` 和 `open_owned_child` 那一段单独拿出来。到时候看实际行数再定。
+
+允许的改动，只有这几类：
+
+- 工具函数从匿名命名空间移到 `internal::nt` 或 `internal::posix`。两边有同名函数（`leaf`、`require_absent`、`temporary_name`、`staged_changed`），用不同的命名空间隔开；
+- `Impl` 的定义从 `.cpp` 挪到私有头文件；
+- 新文件的头部注释和 `#include`；
+- `core/CMakeLists.txt` 里登记新文件，各自放在原来的平台条件下面。Windows 文件放在第 5 行那一组，POSIX 文件放在第 12 行的 `target_sources`。
+
+**函数体一个字都不改**，系统调用的顺序、标志和检查都原样保留。§4.1 的搬家核对必须证明这一点：多出来的行只能是命名空间、声明和 include。
+
+验证比 S1 多，因为这里是安全边界：
+
+1. 搬家核对 0 / 0。另外由人逐个审查新加的声明，确认签名和原定义一致，没有引入默认参数或隐式转换。
+2. **Windows 本机（只有本机能跑）**：MSVC Release 0 警告，全量 CTest 通过，其中 `filesystem.safe_output` 和故障注入用例必须在列；再跑一次 MSVC ASan 下的 `filesystem.*` 和 `solid.archive`。
+3. **Linux**：GCC Release 全量 CTest；Clang ASan + UBSan 和 TSan 下跑 `filesystem.*` 和 `solid.archive`；用 path fuzz 目标重放语料，再短跑一次。本机 WSL 能跑时在本机做，不能时交给 us2。
+4. hk1 那条"非 Windows、非 Linux"的桩分支没有机器能编。用 `-U__linux__` 之类的办法硬编也不可靠，所以只做人工核对：桩的 `#else` 分支原样搬到了新文件里。
+5. CLion 查所有新文件和改过的文件。
+6. 记录里写明这是**纯布局重构**、安全行为不变的证据（上面 1–5 项），以及没覆盖到的部分（第 4 项）。
+
+### 8.5 S3（可选）：研究工具的三个大片段
+
+- `append4_container.hpp`（1090 行）可以按文件里已有的 `// ----` 节拆成两个片段：头部、记录、扫描为一个，trailer 和解析为一个。
+- `append4_encode.hpp`（857 行）和 `append4_commands.hpp`（840 行）只略超门槛，可以不动。
+- 方法完全照第一轮：原样搬进匿名命名空间里的片段，§4 的全部核对（用法文本、`sdk_cross` 哈希）。
+- 只有在研究工具还要改的时候才做。如果它已经不再更新，就不必花这份功夫。
+
+### 8.6 共同规则
+
+- §0 和 §3.3 照旧：只搬家，不装修；不跑 clang-format；不顺手修风格提示；不改名，不改签名。
+- 拆分提交里不能夹带功能改动，功能改动里也不能夹带拆分。
+- 开工前在 STATUS 登记，写明任务 ID、写入范围和验收条件。只在用户要求时提交，提交信息参照 §5。
+- 防止文件再长回去：每次阶段验收时，用 §8.1 的命令统计一次，把超过 800 行的文件记进 STATUS。不另写检查工具，因为一条命令就够了。

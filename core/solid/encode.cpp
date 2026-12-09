@@ -10,6 +10,7 @@
 #include <fstream>
 #include <mutex>
 #include <new>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -45,6 +46,40 @@ std::optional<std::uint64_t> physical_memory_bytes() {
     return std::nullopt;
 }
 
+#ifdef __linux__
+// The smallest cgroup v2 `memory.max` on the way from this process's cgroup up to the root; none
+// when there is no limit or no cgroup v2 (a limit that cannot be read is no limit). hk1 (2026-12-08):
+// a task capped at 600 MiB on a 961 MB machine sized its workers by the machine and was OOM-killed.
+std::optional<std::uint64_t> cgroup_memory_limit() {
+    std::ifstream self("/proc/self/cgroup");
+    std::string line, path;
+    while (std::getline(self, line)) {
+        if (line.starts_with("0::")) {
+            path = line.substr(3);
+        }
+    }
+    if (path.empty() || path.front() != '/' || path.find("/..") != std::string::npos) {
+        return std::nullopt;
+    }
+    std::optional<std::uint64_t> limit;
+    for (;;) {
+        std::ifstream max("/sys/fs/cgroup" + (path == "/" ? std::string{} : path) + "/memory.max");
+        std::string value;
+        if (max >> value && value != "max" && !value.empty() &&
+            value.find_first_not_of("0123456789") == std::string::npos && value.size() <= 19) {
+            const std::uint64_t v = std::stoull(value);
+            limit = limit ? std::min(*limit, v) : v;
+        }
+        if (path == "/") {
+            break;
+        }
+        const auto slash = path.rfind('/');
+        path = slash == 0 ? std::string{"/"} : path.substr(0, slash);
+    }
+    return limit;
+}
+#endif
+
 std::optional<std::uint64_t> resident_bytes() {
 #ifdef _WIN32
     PROCESS_MEMORY_COUNTERS m{};
@@ -73,6 +108,37 @@ std::expected<std::vector<std::byte>, Error> compress(const RecipeFields &f,
 
 Error cancelled() { return {ErrorCode::cancelled, "packing cancelled"}; }
 } // namespace
+
+std::expected<std::uint64_t, Error> worker_pack_memory(const RecipeFields &recipe,
+                                                       std::uint64_t frame) {
+    // tier-fix-r1, India 2026-12-08 (SDK LZMA2 9e, --jobs 1, one 2150 MiB file): measured peaks
+    // 0.75 / 1.15 / 4.30 GB for 64 MiB / 256 MiB / 1 GiB frames, 1.75 GB with a 128 MiB and 4.57 GB
+    // with a 256 MiB dictionary; this sum is 1.00-1.12x those, the 1 GiB frame 9 MB under (the
+    // process's own memory, which the callers add).
+    const auto encoder =
+        recipe.encoder == encoder_sdk
+            ? codec::lzma2_sdk_encoder_memory(recipe.level, recipe.extreme, dict_size(recipe), frame)
+            : codec::solid_encoder_memory(recipe.codec, recipe.level, frame, recipe.extreme,
+                                          dict_size(recipe));
+    if (!encoder) {
+        return std::unexpected(encoder.error());
+    }
+    const auto decoder = codec::solid_decoder_memory(recipe.codec, frame);
+    if (!decoder) {
+        return std::unexpected(decoder.error());
+    }
+    return frame + std::max(*encoder, *decoder);
+}
+
+std::optional<std::uint64_t> memory_limit_bytes() {
+    auto limit = physical_memory_bytes();
+#ifdef __linux__
+    if (const auto group = cgroup_memory_limit(); group) {
+        limit = limit ? std::min(*limit, *group) : *group;
+    }
+#endif
+    return limit;
+}
 
 JobChoice choose_jobs(std::uint64_t available, std::uint64_t per_worker, std::uint64_t cores,
                       std::uint64_t frames) noexcept {
@@ -174,22 +240,29 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
             largest = std::max(largest, f.raw);
         }
         const bool sdk = recipe.encoder == encoder_sdk;
-        const auto encoder =
-            sdk ? codec::lzma2_sdk_encoder_memory(recipe.level, recipe.extreme, dict_size(recipe),
-                                                  largest)
-                : codec::solid_encoder_memory(recipe.codec, recipe.level, largest,
-                                              recipe.extreme, dict_size(recipe));
-        const auto physical = physical_memory_bytes();
+        const auto worker = worker_pack_memory(recipe, largest);
+        const auto physical = memory_limit_bytes();
         const auto resident = resident_bytes();
-        if (!encoder || (!options.memory_budget && !physical) || !resident) {
+        if (!worker || (!options.memory_budget && !physical) || !resident) {
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "cannot read the memory budget for the workers"});
+        }
+        const auto per_worker = *worker;
+        // One worker that cannot fit in the memory there is at all would be killed part way
+        // (hk1, 2026-12-08): refuse before the first frame. --jobs N skips this check.
+        if (physical && per_worker > (*physical > *resident ? *physical - *resident : 0)) {
+            return std::unexpected(Error{
+                ErrorCode::resource_limit,
+                "one packing worker needs about " + std::to_string(per_worker >> 20) +
+                    " MiB for this recipe's largest frame, more than the " +
+                    std::to_string(*physical >> 20) +
+                    " MiB of memory here; choose a faster tier or --max-pack-memory, or give "
+                    "--jobs 1 to try anyway"});
         }
         const auto budget = options.memory_budget
                                 ? *options.memory_budget
                                 : *physical / 100 * options.memory_budget_percent;
         const auto available = budget > *resident ? budget - *resident : 0;
-        const auto per_worker = 2 * largest + *encoder;
         const std::uint64_t hardware = std::max(1U, std::thread::hardware_concurrency());
         // An SDK worker runs its match finder in a second thread and keeps about 1.5 CPUs busy
         // (DEV-060 / 061): round(cores / 1.4), at least 1; liblzma and Zstd keep every core.

@@ -56,8 +56,9 @@ struct Constraints {
     // D: memory to decode one frame (codec::solid_decoder_memory at the frame limit). The frame
     // is lowered until it fits.
     std::optional<std::uint64_t> max_decode_memory;
-    // M: memory one encoder worker needs (the frame, its check buffer and the encoder state at the
-    // frame limit, as --jobs auto counts it). The LZMA2 dictionary is lowered first, then the
+    // M: memory the packing process needs with one worker (revision 2: at the frame limit, the
+    // joined frame plus the larger of the encoder phase and the check phase, as --jobs auto counts
+    // one worker, plus 64 MiB for the process). The LZMA2 dictionary is lowered first, then the
     // frame. Packing also takes it as the worker budget when no other budget is given.
     std::optional<std::uint64_t> max_pack_memory;
     // LZMA2 tiers become the Zstandard recipe nearest in size (medium only); the others have none.
@@ -67,7 +68,8 @@ struct Constraints {
     }
 };
 // Revision of the rules below; any change to what a tier and constraints give is a new revision.
-inline constexpr std::uint32_t constraint_rules_revision = 1;
+// 2 (tier-fix-r1): the pack-memory estimate counts the check phase's decoder and the process.
+inline constexpr std::uint32_t constraint_rules_revision = 2;
 
 struct ConstraintChange {
     std::string constraint; // fast-decode, max-extract, max-decode-memory or max-pack-memory

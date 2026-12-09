@@ -1,0 +1,14 @@
+{
+ "cases": [],
+ "recipes": [
+  "solid/zstd-3/g1-r0/frame-32MiB/dedup",
+  "solid/zstd-9/g1-r0/frame-32MiB/dedup",
+  "solid/zstd-12/g1-r0/frame-32MiB/dedup",
+  "solid/zstd-13/g1-r0/frame-32MiB/dedup",
+  "solid/zstd-14/g1-r0/frame-32MiB/dedup",
+  "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+  "solid/zstd-16/g1-r0/frame-32MiB/dedup",
+  "solid/zstd-17/g1-r0/frame-32MiB/dedup",
+  "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup"
+ ]
+}

@@ -39,6 +39,18 @@ encode_frames(const RecipeFields &recipe, const std::vector<FramePlan> &plan,
               std::vector<Entry> &entries, const FileSource &files,
               const EncodeOptions &options, const DeliverFrame &deliver, std::stop_token stop);
 
+// The peak memory of one worker on a frame of `frame` bytes (constraint rules revision 2,
+// tier-fix-r1): the joined input, plus the larger of the two phases that follow it: the encoder
+// (its state and the output buffer at the codec's bound) and the check (the frame decoded again:
+// output, the encoded bytes and the decoder, whose LZMA2 dictionary covers the whole frame).
+// Revision 1 added the two phases (2 x frame + encoder) and so missed the decoder's dictionary:
+// 3.66 GiB estimated, 4.01 GiB measured for a 1 GiB frame (holdout-r1 H5).
+[[nodiscard]] std::expected<std::uint64_t, Error> worker_pack_memory(const RecipeFields &recipe,
+                                                                     std::uint64_t frame);
+
+// The memory this process may use: physical memory, or less where a Linux cgroup limits it.
+[[nodiscard]] std::optional<std::uint64_t> memory_limit_bytes();
+
 // ADR-0009: the worker count for the automatic choice.
 struct JobChoice {
     std::size_t jobs = 1;

@@ -15,6 +15,7 @@
 #include "test_fixture.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -29,6 +30,7 @@
 #include <set>
 #include <span>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -67,8 +69,16 @@ void check_code(const std::expected<T, seedarc::Error> &result, ErrorCode code,
 
 fs::path u8path(std::string_view utf8) { return fs::path{std::u8string{utf8.begin(), utf8.end()}}; }
 
+// A file that cannot be opened reads as empty, so the comparison that uses it fails; the line
+// below says which file and why, instead of leaving a bare content mismatch.
 std::vector<char> read_all(const fs::path &path) {
+    errno = 0;
     std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        const int code = errno;
+        std::cerr << "NOTE: cannot open " << path.filename().string() << " (errno " << code << ": "
+                  << std::generic_category().message(code) << ")\n";
+    }
     return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
 }
 
@@ -168,7 +178,7 @@ void recipe_tests() {
                   !canonical_seed(v) && encode_seed(decode_seed(v)) == v % recipe_count,
               "Seed " + seed_text(v) + " means its value mod recipe_count");
     }
-    check(canonical_seed(recipe_count - 1) && !canonical_seed(recipe_count), "canonical bound");
+    static_assert(canonical_seed(recipe_count - 1) && !canonical_seed(recipe_count), "canonical bound");
     check(parse_recipe("0xffffffff") == decode_seed(0xffffffffU) &&
               parse_recipe("0x0000ae0") == zstd9 && parse_seed_text("0x400000") == 0x400000U,
           "every 0x value parses");
@@ -194,7 +204,7 @@ void tier_tests() {
         {"smallest", "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup"},
         {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup"},
         {"medium", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup"},
-        {"faster", "solid/zstd-17/g1-r0/frame-32MiB/dedup"},
+        {"faster", "solid/zstd-15/g1-r0/frame-32MiB/dedup"},
         {"fastest", "solid/zstd-3/g1-r0/frame-32MiB/dedup"}};
     const auto table = tiers();
     check(table.size() == want.size(), "five tiers");
@@ -208,9 +218,10 @@ void tier_tests() {
     check(find_tier("smaller") && find_tier("smaller")->memory_budget_percent == 75,
           "smaller uses a 75% budget");
     // Trailer levels are part of the recipe (part of the seed mapping, ADR-0006 §7 / ADR-0015):
-    // smallest to fastest 19 / 19 / 9 / 9 / 3; every other recipe gets the default. The tier's
-    // Seed value gives the same level as its text.
-    const std::array<std::uint32_t, 5> levels{19, 19, 9, 9, 3};
+    // smallest to fastest 19 / 19 / 9 / 19 / 3; every other recipe gets the default. faster is
+    // zstd-15 since tier-fix-r1 and has no row in the mapping, so it gets the default 19. The
+    // tier's Seed value gives the same level as its text.
+    constexpr std::array<std::uint32_t, 5> levels{19, 19, 9, solid::default_trailer_level, 3};
     for (std::size_t i = 0; i < std::min(table.size(), levels.size()); ++i) {
         const auto r = solid::parse_recipe(table[i].recipe);
         const auto by_seed = r ? solid::parse_recipe(solid::seed_text(solid::encode_seed(*r))) : std::nullopt;
@@ -234,8 +245,25 @@ void tier_tests() {
     }
 }
 
-// ADR-0013 amendment 2: the constraint rules (revision 1).
+// ADR-0013 amendment 2: the constraint rules (revision 2 since tier-fix-r1).
 void constraint_tests() {
+    check(constraint_rules_revision == 2, "constraint rules revision 2");
+    // Revision 2's pack estimate covers the peak measured on India for a 1 GiB SDK frame
+    // (holdout-r1: 4 305 158 144 bytes, revision 1 said 3 928 117 867), and one worker's
+    // estimate covers the decoder of the check phase as well as the encoder.
+    if (const auto whole = recipe_pack_memory("solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup"); whole) {
+        check(*whole >= 4'305'158'144ULL, "pack memory covers the measured 1 GiB frame");
+    } else {
+        check(false, "pack memory of a whole frame");
+    }
+    if (const auto fields = solid::parse_recipe("solid/zstd-3/g1-r0/frame-32MiB/dedup"); fields) {
+        const auto worker = solid::worker_pack_memory(fields->fields, std::uint64_t{32} << 20);
+        const auto decode = recipe_decode_memory("solid/zstd-3/g1-r0/frame-32MiB/dedup");
+        check(worker && decode && *worker >= (std::uint64_t{32} << 20) + *decode,
+              "one worker: the frame plus at least the check phase");
+    }
+    const auto limit = solid::memory_limit_bytes();
+    check(limit && *limit > 0, "the memory limit is readable");
     const auto tier = [](std::string_view name) { return *find_tier(name); };
     const auto run = [&](std::string_view name, const Constraints &c) { return constrain_tier(tier(name), c); };
     const auto mib = [](std::uint64_t n) { return n << 20; };
@@ -426,9 +454,15 @@ void make_tree(const fs::path &root) {
 
 #if defined(_WIN32) || defined(__linux__)
 // Relative path -> contents of every regular file below root; directories listed with a '/'.
+// A name that is gone when opened is skipped: after a deletion some Windows hosts briefly list a
+// foreign "<NAME>.tmp" that can never be opened (test_fixture.hpp, STATUS DEV-011); it was seen
+// here as INNER.SARC.tmp after tree/inner.sarc was removed. A real file can always be opened.
 std::map<std::string, std::vector<char>> snapshot(const fs::path &root) {
     std::map<std::string, std::vector<char>> out;
     for (const auto &e : fs::recursive_directory_iterator(root)) {
+        if (test_fixture::vanished(e.path())) {
+            continue;
+        }
         const auto u = fs::relative(e.path(), root).generic_u8string();
         std::string name{reinterpret_cast<const char *>(u.data()), u.size()};
         if (e.is_directory()) {
@@ -438,6 +472,32 @@ std::map<std::string, std::vector<char>> snapshot(const fs::path &root) {
         }
     }
     return out;
+}
+
+// Like check(got == want), but a mismatch names each differing entry with both sizes.
+void check_same_tree(const std::map<std::string, std::vector<char>> &got,
+                     const std::map<std::string, std::vector<char>> &want, const std::string &description) {
+    if (got == want) {
+        return;
+    }
+    check(false, description);
+    std::set<std::string> names;
+    for (const auto *side : {&got, &want}) {
+        for (const auto &entry : *side) {
+            names.insert(entry.first);
+        }
+    }
+    for (const auto &name : names) {
+        const auto g = got.find(name);
+        const auto w = want.find(name);
+        if (g == got.end() || w == want.end() || g->second != w->second) {
+            std::cerr << "  differs: " << name << " got "
+                      << (g == got.end() ? std::string{"absent"} : std::to_string(g->second.size()) + " B")
+                      << ", want "
+                      << (w == want.end() ? std::string{"absent"} : std::to_string(w->second.size()) + " B")
+                      << '\n';
+        }
+    }
 }
 
 bool leftovers(const fs::path &dir) {
@@ -460,7 +520,7 @@ void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &a
     // Five files in a, b, b/中文 (the empty directory-free tree of make_tree).
     check(got->files == 5 && got->directories == 3 && got->frames == describe_archive(archive)->frames,
           "extract summary");
-    check(snapshot(out) == snapshot(tree), "the extracted tree equals the input");
+    check_same_tree(snapshot(out), snapshot(tree), "the extracted tree equals the input");
     check_code(extract_archive(archive, out), ErrorCode::output_conflict, "existing target refused");
 
     // Failures publish nothing and leave no staging directory.
@@ -767,7 +827,7 @@ void deep_tests(const fs::path &work) {
 std::map<std::string, fs::file_time_type> file_times(const fs::path &root) {
     std::map<std::string, fs::file_time_type> out;
     for (const auto &e : fs::recursive_directory_iterator(root)) {
-        if (e.is_regular_file()) {
+        if (e.is_regular_file() && !test_fixture::vanished(e.path())) {
             const auto u = fs::relative(e.path(), root).generic_u8string();
             out[std::string{reinterpret_cast<const char *>(u.data()), u.size()}] = e.last_write_time();
         }

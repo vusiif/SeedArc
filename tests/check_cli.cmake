@@ -235,7 +235,7 @@ elseif(CASE STREQUAL "tiers")
     foreach(case "smallest;solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup;19"
             "smaller;solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup;19"
             "medium;solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup;9"
-            "faster;solid/zstd-17/g1-r0/frame-32MiB/dedup;9"
+            "faster;solid/zstd-15/g1-r0/frame-32MiB/dedup;19"
             "fastest;solid/zstd-3/g1-r0/frame-32MiB/dedup;3")
         list(POP_FRONT case tier recipe level)
         expect_cli(0 "(tier ${tier})" "" compress "${work}/in" -o "${work}/${tier}.sarc" --tier ${tier})

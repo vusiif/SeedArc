@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ADR-0013 amendment 2: constraint rules on a preference tier (preference-search r1 §3,
-// constraint rules revision 1). Pure functions of the tier and the constraints: no probe of the
+// constraint rules revision 2, see solid_archive.hpp). Pure functions of the tier and the constraints: no probe of the
 // machine or of the files, so one tier and one set of constraints give one recipe everywhere.
 #include "seedarc/solid_archive.hpp"
 
-#include "codec/lzma_sdk.hpp"
 #include "codec/solid.hpp"
+#include "solid/encode.hpp"
 #include "solid/recipe.hpp"
 
 #include <array>
@@ -58,18 +58,18 @@ std::expected<std::uint64_t, Error> decode_memory(const RecipeFields &f) {
     return codec::solid_decoder_memory(f.codec, solid::frame_limit(f));
 }
 
-// As encode.cpp counts one worker for --jobs auto: the frame, the buffer it decodes into for the
-// check, and the encoder state with its output, all at the frame limit.
+// Constraint rules revision 2 (tier-fix-r1): one worker at the frame limit as encode.cpp counts it
+// (solid::worker_pack_memory), plus the process's own memory, since --max-pack-memory bounds what
+// the whole process uses. Revision 1 counted 2 x frame + encoder and was 9% under on a 1 GiB frame
+// (holdout-r1 H5).
+constexpr std::uint64_t process_allowance = std::uint64_t{64} << 20;
+
 std::expected<std::uint64_t, Error> pack_memory(const RecipeFields &f) {
-    const auto frame = solid::frame_limit(f);
-    const auto encoder =
-        f.encoder == solid::encoder_sdk
-            ? codec::lzma2_sdk_encoder_memory(f.level, f.extreme, solid::dict_size(f), frame)
-            : codec::solid_encoder_memory(f.codec, f.level, frame, f.extreme, solid::dict_size(f));
-    if (!encoder) {
-        return std::unexpected(encoder.error());
+    const auto worker = solid::worker_pack_memory(f, solid::frame_limit(f));
+    if (!worker) {
+        return std::unexpected(worker.error());
     }
-    return 2 * frame + *encoder;
+    return *worker + process_allowance;
 }
 
 class Rules {

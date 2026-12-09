@@ -8,7 +8,111 @@
 
 ## 当前基线
 
-- **留出集 holdout-r1（2026-12-06，主Agent/Claude，用户"Plan the holdout"，数据已建，未运行，未提交）**：[数据集](research/datasets/holdout-r1.md)，用户"Build the manifest"后由 `research/scripts/holdout_r1.py` 建成：五个池共 27 037 个文件、4 294 804 663 B，与 `research/datasets` 下全部 61 份清单按内容不相交（排除 0 个），路径检查和生产清单检查通过，`--check` 通过；本地副本在 git 忽略的 `research/local/holdout-r1/`。large 池取到一个 2 GiB 的 `.vmem`，用户看过隐私风险后"保留 .vmem"：[计划](research/ideas/holdout-r1.md)。评估对象是 `1397340` 的五档与约束规则，评估前不再改。预先登记 H1 正确性、H2 体积有序、H3 时间有序、H4 不可压不膨胀、H5 约束上限兑现（实测峰值内存），外加 7-Zip / zstd CLI 参照（只报告）。用户定：数据"本机三处 + E 盘"（五个池约 4 GiB，含 ≥ 1 GiB 大文件，与 dev 按内容哈希不相交，不用 Rust / Cargo 目录和人名照片目录）；在印度跑（用户："印度服务器完全是我个人的"），上传仍逐次征求同意；范围"H1–H5 + 7-Zip/zstd 参照"。下一步：提交计划、脚本和清单作为冻结点 → 印度任务脚本 → 请求上传。待定：印度上 7-Zip 的来源（下载官方 `7zz` 要用户同意，或省掉）。
+- **冻结格式 ADR-0017（2026-12-08 用户逐项决定，已接受，未实现，未提交）**：[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)。用户"先把ADR-0017的七项决定过一遍吧"，七项和时机都选了推荐项：
+  1. 库版本并入映射修订：修订 4 = zstd 1.5.7 + liblzma 5.8.4 + LZMA SDK 26.06。解码永久有效，逐字节重现在绑定版本的构建上保证。
+  2. 仍是版本 1，标志位 0 表示已冻结，实验包明确拒绝。
+  3. 保留字段照原样冻结，新功能进 v2 及以后；确认在分卷、恢复、字典、加密之前冻结 v1。过滤器、按内容放帧这类编码端改进走新的映射修订，不需要新版本。
+  4. 读取端上限作为最低接受范围。
+  5. 元数据照现状。
+  6. 金样本、坏包样例全套，冻结后 us2 fuzz 2 h。
+  7. 扩展名 `.sarc`。
+
+  另外两项：**时机**定在 tier-fix-r1 验证并提交、holdout-r2 评估之后；**CLion 诊断**改为冻结时做，要等本机测试恢复。
+  **兼容方向**（用户"自古都是新的兼容旧的……新的程序打出来的包不一定要让旧的程序能解压"）：只承诺向后兼容；旧程序对新包明确拒绝，不读错。
+- **本机测试暂停（2026-12-08 起，同日用户"现在本机暂时没什么事，可以做一些几个小时内的工作"后解除，几小时内的活可在本机跑；用户"本地就先不跑测试了，写进待办里面，然后把所有需要服务器上跑的都放到服务器上跑吧"）**：Windows / WSL 都不跑测试和测量；WSL 只编译（用户"可以 wsl 先编译"）。需要的检查改到服务器（印度测时间与内存，us2 做构建、sanitizer，hk1 做小内存与长 fuzz）。**本机待办**（解除暂停后补做）：
+  - ~~tier-fix-r1 改动后的 MSVC Release 0 警告与全量 CTest~~ **已完成（2026-12-08，用户"现在本机暂时没什么事，可以做一些几个小时内的工作"后在本机跑）**：`build/msvc-sdk`（VS 2026）`--clean-first` 全量重编 Release，0 警告；全量 CTest 40/40 通过，420 s（`--parallel 8`；最长的是 `research.solid_recipe` 420 s、`research.core_identity` 260 s）。源码是工作区，即 tier-fix 加测试表修复（与 `b1d9a89` 相同）。日志在 git 忽略的 `research/local/tier-fix/msvc/`；
+  - CLion 诊断（用户 2026-12-08 改为冻结时做，ADR-0017）。**tier-fix 部分已提前做（2026-12-08，用户"现在闲着没事，可以先做一些clion的诊断"）**：CLion 2026.3（CL-263.8311.200），MSVC Debug profile `cmake-build-debug-vcpkg`，`errorsOnly=false`，逐个打开后查询。查了 tier-fix 改过的 7 个 C++ 文件：`cli/main.cpp`、`core/include/seedarc/solid_archive.hpp`、`core/solid/{constraints,encode,tiers}.cpp`、`core/solid/encode.hpp`、`tests/solid_tests.cpp`。**0 个 ERROR**，WARN 共 12 条，警告确实返回了，所以覆盖有效。
+    - 改了 2 条，都在 `tests/solid_tests.cpp`：`canonical_seed` 是 constexpr，运行期 check 恒真，改成 `static_assert`；`levels` 改为 `constexpr`。改后 MSVC 重编 `seedarc_solid_tests` 0 警告，`solid.archive` 通过。GCC 没有重编，下次服务器运行时会编到。
+    - 不改 10 条，各有理由：
+      - `encode.cpp` 的 4 条"移到内层作用域"：这些变量是线程间共享的，或者块后还要读；
+      - `encode.cpp:344` 的 `f = 0`：每条路径都会重新赋值，保留初值是为了避免未初始化警告；
+      - `solid_archive.hpp` 的 `<cstddef>`：第 110、117 行用到 `std::size_t`，按"用什么就包含什么"保留；
+      - `main.cpp:438` 的 `std::stop_token` 按值传：这是标准写法，它本身就是轻量句柄；
+      - 测试里的 3 条（`none`、`preset_whole` 的作用域，`views::keys`）：纯风格。
+    - INFO 级（拼写、designated initializer、形参可设为 const）一律不动。冻结时其余文件仍要查；
+  - WSL 工作树 `~/SeedArc-tune`（现停在 stash 提交 `b1d9a89`，Release、hk-cli、hk-fuzz 三个构建目录）和合成数据 `~/tune-data`（2.1 GiB），服务器验证结束后删。
+- **holdout-r2 计划（2026-12-08，主 Agent / Claude，用户"先写1计划，然后34"；§7 四项用户"Yes, all four"全部采用推荐，计划已定；用户"Yes, go ahead"后脚本已写、数据集已在本机建好（2026-12-09），未运行）**：[计划](research/ideas/holdout-r2.md)。
+  - 被测的是 tier-fix 提交后的 core。H1–H5 原文照抄 r1，另加 H6：默认 `--jobs auto` 下，要么成功且峰值不超过可用内存，要么以退出码 5 拒绝，不能被 OOM 杀。
+  - 数据仍分五个池，共约 4 GiB；抽取盐换成 `holdout-r2:`，并排除 r1 和全部已有清单里的内容。在印度跑，约 5.5 h。
+  - 已定：与 r1 同源；large 池排除内存快照和休眠文件，大小放宽到 1–3 GiB；不做外部参照（交给 7-Zip 实验）；加 H6。
+  - 已写：选择脚本 `research/scripts/holdout_r2.py`，测量和判定脚本在[实验目录](research/experiments/20261208-holdout-r2-main-001/record.md)（判定脚本用伪造数据自检过）。
+  - **数据集已建，第 2 次**（[记录](research/datasets/holdout-r2.md)，2026-12-09）：第 1 次（3.67 GB）混进了工艺厂文件以及 tt、星闪的文件，已封存不用。
+    - 用户决定：large 不限于单文件；排除工艺库目录；tt 和星闪相关的一切不离开本机。
+    - 按修订 2 重建：7 个池（4 个小池，加上 large-file、large-unpacked、large-folder），55 890 个文件、17.0 GB，`--check` 通过。新的排除规则核对过，没有漏网的。
+    - NDA 问题已解决：EDA 是用户自己的作业，可以上传。上传前还要定：规模是 r1 的 4 倍，上传约 2 h，印度运行时间要重估（印度磁盘剩 65 GB）。
+    - **上传方式（用户 2026-12-09 要求届时提醒）**：直传约 2 MB/s，太慢。用户用 256 MiB 随机文件（`research/local/gdrive-test/`）自己测了 Google Drive，结果"还是不行"（没有给出数字）。
+      - **最终改用 PikPak**（用户："pikpak很快…还支持webdav"）：本机 → PikPak → 印度。两头都用 rclone 的 `pikpak` 或 `webdav` 后端，外面套 `crypt`。账号由用户自己填，我不经手；用完从服务器删除配置。
+      - 百度网盘 + BaiduPCS-Go 作为后备（用户是 SVIP），下面几条是当时为它记下的。
+      - 届时要定：在 `~/bin` 安装第三方程序，需要用户同意，并固定版本和校验和；登录（BDUSS）由用户自己完成；用户是 SVIP，没有限速，单文件上限也高，ISO 不用切分，但跨境到印度这一段仍要实测；上传前加密，服务器上核对 SHA256；每一段都计时。
+  - 下一步：tier-fix 提交后，把计划、脚本和清单一起提交，作为冻结点；再写印度任务脚本和 `cases.json`，打包（约 2 GB）请用户同意上传。
+- **不出本机的数据（2026-12-09，用户决定，同日两次更正后的最终版）**：`Desktop/tt` 和星闪相关的一切是公司的材料，不上传到本机以外；`Desktop/EDA` 是用户自己的作业，可以上传。r1 曾把其中 580 个文件（约 71 MB）随数据传到印度；用户同意后已删除印度上的 `~/seedarc-data/holdout-r1/`（2.45 GB），核对已不存在。见 [r1 记录](research/experiments/20261206-holdout-r1-main-001/record.md)。另有两个疑似 VPS / VPN 配置文件曾在其中，建议用户考虑更换相关凭据。
+- **重复清单与 us2 的 zstd（2026-12-08，同一请求，只读检查）**：
+  - `append-large-dev` 实验下的三份 `manifest.tsv` 和数据集里的 `dev-linux-512.tsv` 内容完全相同（SHA256 `8ea19a4d…`，4 354 583 B）。
+    - Git 里只存了两个对象：三份实验副本共用一个 blob（CRLF，属性 `text` 未设），数据集那份是另一个 LF blob（4 324 449 B）。所以对仓库体积的影响只是多存了一个约 4.3 MB 的对象。
+    - 实验目录是证据，按瘦身指导 §1 不动，**建议不去重**。
+    - `solid-mixed-version-dev-r1/v1.tsv` 和对应实验里的副本也相同，但两者本来就共用同一个 blob，零成本。
+  - us2 有系统自带的 zstd 1.5.5，7-Zip 对照可以直接解数据，不用补。us2 内存 1 949 MiB，另有 2 GiB swapfile，这说明 P8 时 smallest 能打包，很可能是靠了 swap。
+- **源文件拆分第二轮（2026-12-08，主 Agent / Claude，用户"就是代码源文件，先定个计划吧，之后肯定是要拆分的"；只有计划，未开始，未提交）**：计划写在 [源文件瘦身指导 §8](docs/source-slimming-guide.md#8-第二轮2026-12-08-定计划未开始)。门槛：超过 800 行要拆，600–800 行观察。
+  - REF-002 `tests/solid_tests.cpp`（1250 行）：拆成同一个测试程序的 4 个文件，CTest 名不变。tier-fix 提交后、holdout-r2 前做。
+  - REF-003 `safe_output.cpp`（1245 行）和 `safe_output_posix.cpp`（1000 行）：按私有工具、Directory、File 三块切，函数体不改。这是安全边界，要全套验证，放在 v1 冻结验收之后单独做。
+  - REF-004 研究片段 `append4_container.hpp`（1090 行）：可选。
+  - 不动：`g5_study.cpp`（用户规定）、`check_solid_recipe.cmake`。
+- **tier-fix-r1：修 H3 较快档、H5 打包内存、hk1 OOM（2026-12-08，主 Agent / Claude，用户"先修吧，然后放到服务器上测吧"，代码已改未提交，印度、us2、hk1 三台服务器验证都已完成，待用户同意后提交）**：[实验记录](research/experiments/20261208-tier-fix-main-001/record.md)，[ADR-0013 修订 3](docs/decisions/0013-preference-tiers.md)。不改格式，不动 Seed 映射修订 4。本机 MSVC：0 警告，全量 CTest 40/40（见本机待办）。
+  - 印度第 1 次（`20261207T174741Z-63990f2b`，退出码 0，23:36 UTC 结束，已取回并清理）：H3 按预先登记的规则选 **zstd-15**（all 树 27.7 s / 89.44 MB，难压池 8.4 s，常规档 37.8 s，zstd-17 64.2 s）。H5：修订 1 在 1 GiB 整帧上偏低（估 3.93 GB，实测 4.30 GB），原因是漏了校验阶段 LZMA2 解码器的整帧字典；其他情形偏高 1.2–1.3 倍；小文件三行因父进程峰值被继承而无效。
+  - 已改（未提交）：较快档 → `solid/zstd-15/g1-r0/frame-32MiB/dedup`（trailer 用映射默认 19，映射表未改）；约束规则修订 2（`solid::worker_pack_memory` = F + max(编码, 校验)，`--max-pack-memory` 另加 64 MiB）；可用内存取物理内存与 cgroup v2 `memory.max` 的小者，`--jobs auto` 下一个 worker 都放不下时以退出码 5 拒绝。测试与 CMake 检查脚本已同步。WSL 编译通过（GCC 15 Release、hk-cli、hk-fuzz，0 警告；GCC 先报了一处 `std::min` 类型不一致，已修）。
+  - **服务器验证运行中**（用户 2026-12-08"Upload all three"，2026-12-08 05:13 UTC 起；输入都在 git 忽略的 `research/local/`，源码 zip 1 546 748 B，`a1c5a9d0…`，来自 stash 提交 `b45f487`）：
+    1. 印度第 2 次 `20261208T051305Z-26b2ba49`：**失败**（05:15 UTC，退出码 1），短 CTest 里 `solid.archive` 的各档 trailer 级别表漏改（还写着较快档 9），H5 没跑到。测试已改、WSL 编译通过；重跑用 `b1d9a89` 的源码（`research/local/tier-fix/india3/`）：用户"Upload and rerun"后上传（4 个文件，含 prepare 11.4 s），任务 `20261208T052915Z-1427b604`，05:29 UTC 启动，预计约 1.5 h；**实际 10:44 UTC 结束，退出码 0，用时 5 h 15 min**。已取回（18 758 B，14.9 s），远端已清理（用户"Clean it"）。构建 0 警告，短 CTest 37/37。**H5 复核按预先登记的三条全部通过**：`--jobs 1` 的 9 行估计都不低于实测（最紧的 9e 整帧 1.013，余量约 58 MB）；最小档整帧 1.101 ≤ 1.25；三个 `--max-pack-memory` 情形的峰值都在约束内。只是同一份合成数据，独立评估要等 holdout-r2；us2 的全量 CTest 和 ASan 里 `solid.archive` 也会因这一处报失败，其余检查照常有效；
+    2. us2 `20261208T051329Z-bafeda58`（独占，上限 5 h，磁盘 4 GiB；4 个文件，7.9 s）：P8 去掉 fuzz，GCC 全量 CTest + 拆分树哈希，ASan+UBSan，TSan。**已结束**：06:01–07:28 UTC，退出码 1，已取回（15 923 B，10.2 s），远端已清理（用户"Clean it"）。
+       - GCC 40/41（2 004 s）、ASan+UBSan 27/28（报告 0）、TSan 4/5（报告 0），三处都只有已知的测试表失败，构建都是 0 警告。
+       - 拆分树 fastest、medium 哈希与 MSVC 参照相同。**新发现**：smallest 在 us2（1 949 MiB）上被新的 `--jobs auto` 规则以退出码 5 拒绝（估计 2 443 MiB），而 P8 时同一棵树能打包（112 s）。这是行为变化。按印度 H5 的比值倒推，实际峰值约 1 930–2 220 MiB；**用户决定维持拒绝，不放宽（"Keep it"）**，以后 us2 拆分树核对里 smallest 加 `--jobs 1`。详见[记录](research/experiments/20261208-tier-fix-main-001/record.md)；
+    3. hk1 第 2 次 `20261208T051347Z-710cd9b5`（共享：内存 600 MiB、swap 512 MiB、CPU 90%，上限 18 h；4 个文件，6.8 s）：小内存五档（预期较小、最小档以退出码 5 拒绝），然后 fuzz `solid` 12 h、`path` 1 h，预计约 14 h。 **已结束（2026-12-08 19:09 UTC，退出码 0），2026-12-09 已取回（190 894 B，14.4 s），通过**：前三档往返逐字节相同；较小、最小档以退出码 5 拒绝，按 cgroup 的 600 MiB 判断；fuzz 0 个产物。任务脚本被启动过两次，原因不明，不影响判定，见记录。远端已清理（2026-12-09，用户"Clean it"）。
+  - 之后：用新的留出集 holdout-r2 评估一次，才能说 H3、H5 通过。
+- **7-Zip 五档对照计划 sevenzip-levels-r1（2026-12-08，主 Agent / Claude，用户"先写7zip五档对照的实验计划吧"，计划已定，未运行）**：[计划](research/ideas/sevenzip-levels-r1.md)。目的（用户）："不是为了宣传，而是为了看看我们离一个正式的产品还有多远"。7-Zip 26.06 的 `-mx=1/3/5/7/9` 对 SeedArc 五档，比体积、打包速度、解压速度和内存。数据是 dev 树 `all`、`cargo`、`rustup` 和合成的难压池；默认线程测 3 次，单线程和 `-mf=off` 各测 1 次。印度和 us2 各跑一遍（用户"加上cargo，跑3次，us2也跑一遍"），印度估计约 5 h。等 tier-fix-r1 验证通过并提交后再跑。脚本已写好，本机 WSL 冒烟通过（[记录](research/experiments/20261208-sevenzip-levels-main-001/record.md)）。us2 没有 dev 数据，要从印度下载 `dev-trees.tar.zst`（131 MB）再上传到 us2，届时逐次征得同意。
+- **hk1 小内存五档 + 长 fuzz（2026-12-08，主 Agent / Claude，第 1 次判定缺陷，第 2 次通过）**：[实验记录](research/experiments/20261208-hk1-lowmem-fuzz-main-001/record.md)。任务 `20261207T175212Z-5dd1a231`：fastest、faster、medium 往返成功（峰值 106 / 123 / 414 MB）；**较小档被 600 MiB cgroup 的 OOM 杀掉**，fuzz 未开始。已取回并清理。修复见上一条。
+- **冻结前动态检查 P8（2026-12-07，主 Agent / Claude，已完成，退出码 0）**：us2 任务 `20261207T173433Z-0cf08855`，源码 `3420fbb` 加偶发失败修复（`c78e83a9…`）。GCC 14 Release 0 警告、全量 CTest 41/41（2 123 s），拆分树与 MSVC 修订 4 哈希一致；ASan+UBSan 28/28（2 831 s），0 报告；TSan 5/5，0 报告；fuzz `solid` 7 200 s 1 403 758 次、`path` 600 s 1 563 300 次，0 产物。结果 211 620 B 下载 10.8 s，在 `research/local/us2-task/p8/`。**不是冻结那一版的检查**：冻结会改头部字节，到时要重跑。
+- **`solid.archive` 偶发失败查明（2026-12-07，主 Agent / Claude，用户"Chase the flaky test"，已修好，未提交）**：测试本身的问题，与格式和产品代码无关。
+  - 复现：本机 Release 共跑 350 次，失败 2 次（顺序运行 150 次里 1 次；每次复制新二进制运行 100 次里 0 次；4 路并行 100 次里 1 次）。两次的断言都是"the extracted tree equals the input"。
+  - 定位：给测试加了诊断，第 155 次捕获到失败。多出来的是**输入树**一侧的 `INNER.SARC.tmp`，打开时报 errno 2。它出现在测试用 `fs::remove` 删掉 `tree/inner.sarc` 之后。这就是 DEV-011 记过的外部条目：删除后短暂列出的"原名大写 + `.tmp`"，永远打不开。产品侧的 verify、解出的文件数和目录数都正确。
+  - 修复（只改 `tests/solid_tests.cpp`）：
+    - `snapshot()` 与 `file_times()` 跳过已消失的名字（`test_fixture::vanished`，与 DEV-011 的规则相同）；
+    - `read_all` 打不开文件时打印一行说明，不再默默返回空内容；
+    - 树不一致时，逐项列出不同的条目和两边的大小。
+  - 验证：MSVC Release 0 警告；修复后连续 1 000 次（顺序与 4 路并行交替）0 失败，用时 1 557 s，按修复前的失败率预计约 6 次；CTest `solid.archive` 通过。没有跑 Linux 构建：改动只调用已在 Linux 上用过的 `vanished()`，下一次 us2 或印度构建时会一并覆盖。
+- **留出集 holdout-r1（2026-12-06，主Agent/Claude，用户"Plan the holdout"，数据已建，未运行，未提交）**：[数据集](research/datasets/holdout-r1.md)，用户"Build the manifest"后由 `research/scripts/holdout_r1.py` 建成：五个池共 27 037 个文件、4 294 804 663 B，与 `research/datasets` 下全部 61 份清单按内容不相交（排除 0 个），路径检查和生产清单检查通过，`--check` 通过；本地副本在 git 忽略的 `research/local/holdout-r1/`。large 池取到一个 2 GiB 的 `.vmem`，用户看过隐私风险后"保留 .vmem"：[计划](research/ideas/holdout-r1.md)。评估对象是 `1397340` 的五档与约束规则，评估前不再改。预先登记 H1 正确性、H2 体积有序、H3 时间有序、H4 不可压不膨胀、H5 约束上限兑现（实测峰值内存），外加 7-Zip / zstd CLI 参照（只报告）。用户定：数据"本机三处 + E 盘"（五个池约 4 GiB，含 ≥ 1 GiB 大文件，与 dev 按内容哈希不相交，不用 Rust / Cargo 目录和人名照片目录）；在印度跑（用户："印度服务器完全是我个人的"），上传仍逐次征求同意；范围"H1–H5 + 7-Zip/zstd 参照"。计划、脚本和清单已提交为冻结点 `3420fbb`。印度任务已写好（[实验记录](research/experiments/20261206-holdout-r1-main-001/record.md)，未提交）：数据已打成五个 `tar.zst`（合计 2 446 029 142 B，读回核对通过），源码 zip 231 个条目，本机合成数据试跑通过；preflight 空闲 64.7 GiB、没有运行中的任务。风险：最小档在 large 池上打包估计 5.63 GiB，而印度内存只有 5.8 GiB。
+  - **运行中**（用户 2026-12-06 "Upload, with 7zz"）：
+    - 7-Zip 26.06 官方 Linux 版已下载（SHA 记在实验记录），只取出 `7zz`。
+    - 数据用 rclone 上传到印度 `~/seedarc-data/holdout-r1/`：8 个文件 2 448 907 166 B，1 177.6 s（2.08 MB/s，走的是本机代理绕美国的路；用户已改代理，对这次不生效），哈希核对通过。
+    - 任务 `20261207T030333Z-3d658f42`（印度，独占，24 h，磁盘 10 GiB；prepare 上传 7 个文件 1 565 805 B，6.1 s；回执在 `.in-tasks/`）于 2026-12-07 03:04 UTC 启动。
+    - **第 1 次运行中断（2026-12-07 03:26 UTC，22 min）**，原因与 SeedArc 无关：
+      - 构建 0 警告，短 CTest 通过，规则选择与 Windows 一致。
+      - text 池最快、较快、常规、较小四档打包、verify、extract 都通过，逐字节一致。
+      - 最小档打包完成（单元内存峰值 4.1 GiB，没有 OOM），之后任务被中断。
+      - 根因（journalctl）：`in-long-task` 托管脚本 `remote_job.py` 的磁盘监视每 2 s 遍历任务目录，一个文件在列出与 `lstat` 之间被删除，抛出未捕获的 `FileNotFoundError`，托管进程以 1 退出，systemd 随即结束整组进程，没有写 `result.json`。
+      - 已修补用户级 skill 的托管脚本：改用 `os.walk`，逐个 `lstat`，消失的文件跳过。
+      - 经用户同意取回 4 个日志（10 054 B，每个约 8 s，记入 transfer-log），存放在忽略目录 `research/local/holdout-r1/fetch-fail1/`。
+      - 这次没有得到 H1–H5 的判定，只是工具故障；四档的结果不作为评估结果，重跑时从头再跑一遍。
+    - **第 2 次运行中**（用户 2026-12-07 "Rerun and clean"）：
+      - 任务 `20261207T055235Z-433d66cb`（独占，24 h，磁盘 10 GiB），输入与第 1 次相同，带修补后的托管脚本；
+      - prepare 上传 7 个文件 1 565 805 B，用时 5.9 s；
+      - 05:53 UTC 启动；软超时 8 h，硬超时 24 h。
+    - 第 1 次的任务目录已清理（用户 "Fetch and clean"）：
+      - 先 `fetch` 了结果包：1 439 653 B，13.3 s，SHA256 `79521cce…`，已记入 transfer-log。事前估的是约 70 KB，漏算了 `results/inputs` 里那份 1.5 MB 源码 zip 的副本。
+      - 结果包存放在忽略目录 `research/local/holdout-r1/fetch-fail1/bundle/`。
+      - `clean` 删掉了 work 和 tmp，保留 results 和 logs。
+    - **第 2 次完成**（7 h 42 min，退出码 0）：
+      - 用户同意后取回 1 452 985 B，11.2 s，已记入 transfer-log；随后 clean。
+      - 结果和判定已写进实验记录与 `results/`（未提交）。
+    - **判定：H1 通过、H2 通过、H3 不通过、H4 通过、H5 不通过。**
+      - H1：65 次全部逐字节往返通过。
+      - H2：只有 text 池"常规 < 较小"倒挂 0.24%，在容忍范围内。
+      - H3：binary 和 media 池上，较快档（zstd-17）比常规档慢 40% 和 79%，而且包更大。
+      - H5：40 个情形中 1 个超限。large 池 `--max-pack-memory 4GiB` 选出 frame-whole，处理 1 GiB 帧，实测 4.01 GiB，超出 0.24%；core 的估计是 3.66 GiB，偏低约 10%。
+      - 参照：最小档对 7-Zip `-mx=9`，text 小 0.8%，redundant 小 0.2%，large 大 0.09%，binary 大 3.4%（推测是 7-Zip 的 BCJ 过滤器）。
+    - **待用户决定**：
+      - 较快档在难压数据上是否要调整（档表不冻结）；
+      - 打包内存估计是否要加余量（约束规则要开新修订）。
+      - 按约定，改动后不能再用这份留出集声称通过。
+      - 这两项都不影响格式，H1 通过，所以留出集这一条已不阻塞冻结。
 - **约束规则与 T4（2026-12-06，主Agent/Claude，用户"继续吧"，已完成，已提交并推送：`1397340`（core）、`d86cd00`（T4 + docs）；快解压帧用户 2026-12-06 定为保留 128 MiB）**：用户选 "All four"、"Largest frame ≤ Z"、"New separate option"、T4 "India"。四条规则已在 core 实现（[ADR-0013 修订 2](docs/decisions/0013-preference-tiers.md)，规则修订 1）：`--fast-decode`（常规档换 zstd-19 / 128 MiB，最小、较小报错）、`--max-extract`（帧）、`--max-decode-memory`（帧；核对代码后改为降帧而非字典）、`--max-pack-memory`（先字典后帧，兼作 worker 预算）。
   - 验证：MSVC Release 0 警告；短 CTest 27/27（新增 `constraint_tests`、`cli.constraints` 与用法用例）。长测试与 Linux / sanitizer 后来都补跑并通过（见下面 us2 与本机全量 CTest 一条）。未跑：CLion 诊断（按约定延后到发布前）。
   - T4（用户"Approve, run it"，"Yes, upload and start"）：[记录](research/experiments/20261206-t4-constraint-rules-main-001/record.md)，8 个情形、22 个配方、三棵 dev 树，判定"规则选出的不超过最好邻居 1%"。研究工具加只读命令 `recipe-estimate`。已结束：印度任务 `20261206T125653Z-679403a6`（独占，上限 12 h；上传 5 个文件 1 570 296 B，45.3 s；回执在 git 忽略的 `research/local/t4/`）。
@@ -90,7 +194,7 @@
   - **本机全量 CTest（按档级别之后）**：38/38，687 s（`research.core_identity` 205 s，`solid.archive` 2.25 s）。
   - **教训**：本机只跑 Release，测试里的越界读不会被发现。可考虑本机加一个打开 MSVC 迭代器检查或 `/fsanitize=address` 的测试配置，待议。
   - **已补齐（2026-12-05）**：us2 sanitizer 重跑已结束（见上）；按档级别的远端复核由 us2 第 4 次运行（Seed 修订 4，见第一条）完成，三档拆分树哈希与 MSVC 相同。
-  - **未做**：本机 WSL 构建（远端已覆盖 Linux，暂不做）；CLion 诊断（按约定放到发布前）；`solid.archive` 那一次偶发失败仍未查明。
+  - **未做**：本机 WSL 构建（远端已覆盖 Linux，暂不做）；CLion 诊断（按约定放到发布前）。`solid.archive` 那次偶发失败已于 2026-12-07 查明并修好，见文件顶部的条目。
   - **下一步**：P7 第二批（追加、合并、单文件提取，搬研究工具对应测试），见[搬进 core 的计划](docs/core-port-plan.md) §8；之后 E2、T4、留出集、冻结格式。另有未排期的本机对比（WinRAR / 7-Zip / Bandizip，见上）。
 - **P5 省掉工程开销（2026-12-04，主Agent/Claude，用户"继续"，本机与远端验收都已通过，已提交 01ce8a4 / 71bef1a 并推送）**：按[搬进 core 的计划](docs/core-port-plan.md) §6.1，先在 core 上分阶段计时，再改两项，都不改字节：
   - **CRC32C 与去重**：`core/solid/layout.*` 只在排帧前读"开了去重、非空、同组里有同样大小的文件"的那些（dev 树 10 593 个、106 MB，原来全部 520 MB），并行读；逐字节比较按"同组、同大小、同 CRC32C"分类并行，结果与串行相同。其余文件的 CRC32C 由 `encode.cpp` 的 worker 在拼帧时算出、写进条目（`FileSource::append` 改为返回 CRC）。

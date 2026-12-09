@@ -79,7 +79,7 @@
 | 最小 | `smallest` | `solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup` | 单帧，1 个 worker | 小 `small` |
 | 较小 | `smaller` | `solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup` | `--jobs auto`，75% 预算 | 中 `middle` |
 | 常规 | `medium` | `solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup` | `--jobs auto`，默认 50% 预算 | 快 `fast` |
-| 较快 | `faster` | `solid/zstd-17/g1-r0/frame-32MiB/dedup` | `--jobs auto`，默认 50% 预算 | — |
+| 较快 | `faster` | `solid/zstd-17/g1-r0/frame-32MiB/dedup`（修订 3 改为 `zstd-15`） | `--jobs auto`，默认 50% 预算 | — |
 | 最快 | `fastest` | `solid/zstd-3/g1-r0/frame-32MiB/dedup` | `--jobs auto`，默认 50% 预算 | — |
 
 1. **前三档配方不变，只改名**。已有的包和种子都不受影响：包里只记配方，不记档名。
@@ -156,3 +156,28 @@
 ### 尚未验证
 
 - 估计只是估计：实际峰值内存没有逐项实测；规则用的是上限，所以对小树偏保守。
+
+## 修订 3（2026-12-08）：较快档改为 zstd-15，压缩内存估计改为规则修订 2
+
+- 状态：**已接受（用户 2026-12-08："先修吧，然后放到服务器上测吧"），已实现（未提交），印度、us2、hk1 验证都已完成**。约束规则修订号 `constraint_rules_revision = 2`。
+- 来由：holdout-r1 的 H3（较快档在难压数据上比常规档还慢）、H5（打包内存估计偏低约 9%），以及 hk1 在 600 MiB cgroup 里被 OOM 杀掉。实验见 [tier-fix-r1](../../research/experiments/20261208-tier-fix-main-001/record.md)。
+
+### 决定
+
+1. **较快档配方改为 `solid/zstd-15/g1-r0/frame-32MiB/dedup`**，由运行前写定的规则选出（每棵树：时间 ≤ 0.75 × 常规档，体积 ≤ 最快档，体积 ≥ 0.995 × 常规档；合格者里取 all 树上最小的）。印度两轮：all 树 89.4 MB / 27.7 s（zstd-17 84.5 MB / 43.1 s，常规 73.5 MB / 79.1 s）；难压池 519 MB 8.4 s（zstd-17 64.2 s，常规 37.8 s）。zstd-16、17 在难压池上超过 0.75 × 常规，9、12 比最快档还大。
+   - 代价：all 树上比 zstd-17 大约 5.8%。
+   - trailer 级别：映射表（`recipe.cpp` 的 `trailer_level`）**未改**，zstd-15 用默认 19；印度的 27.7 s 已包含这一项。改成 9 会改变映射修订 4 下 zstd-15 种子对应的字节，留给冻结前一并决定。
+2. **压缩内存估计（规则修订 2）**：一个 worker = 拼接后的输入 F + max(编码阶段 = 编码器状态 + 输出上界, 校验阶段 = 解码输出 F + 压缩数据上界 + 解码器状态)，`--max-pack-memory` 再加 64 MiB 进程本身。修订 1 算的是 2F + 编码器，漏了校验阶段 LZMA2 解码器按整帧分配的字典；1 GiB 整帧上估计 3.93 GB、实测 4.30 GB。新式子在该例给出约 4.36 GB（含进程余量），其余实测点的比值 ≤ 约 1.13。`--jobs auto` 与约束规则共用同一函数（`solid::worker_pack_memory`）。
+3. **可用内存取物理内存与 Linux cgroup v2 `memory.max`（沿路径向上取最小）中的小者**。`--jobs auto` 下若一个 worker 的估计已超过可用内存（减去常驻），直接以资源上限（退出码 5）拒绝，提示换更快的档或给 `--max-pack-memory`；显式 `--jobs N` 不做此检查（用户自负）。
+
+### 验证情况（2026-12-08）
+
+- **印度复核 H5**：任务 `20261208T052915Z-1427b604`，退出码 0，13 个情形，同一份合成数据，峰值下限约 21 MB。三条预先登记的判定都通过：
+  - `--jobs 1` 的 10 行，估计都不低于实测；
+  - 最小档整帧估计 / 实测 = 1.10，不超过 1.25；
+  - 三个 `--max-pack-memory` 情形的进程峰值都在约束值内。
+  - 最紧的一行是 `lzma2-9e-sdk` 整帧，比值 1.014，余量约 58 MB。
+- **us2**：GCC、ASan + UBSan、TSan 只有一处已知的测试表失败，已修好；拆分树 fastest、medium 的哈希与 MSVC 一致。
+- **新发现**：拆分树上，smallest 在 us2（1 949 MiB）上被第 3 条规则拒绝（估计 2 443 MiB）；tier-fix 之前，同一台机器、同一棵树能打包（112 s）。按印度的比值倒推，实际峰值约 1 930–2 220 MiB，与可用内存相当或更高。**用户 2026-12-08 决定维持第 3 条不放宽（"Keep it"）**：小内存机器上默认拒绝，提示可用 `--jobs 1` 硬跑。以后在 us2 上做拆分树哈希核对时，smallest 要显式加 `--jobs 1`。
+- hk1 低内存重跑（2026-12-09 取回）：600 MiB cgroup 下，前三档往返逐字节相同（打包峰值 106 / 140 / 414 MB），较小档和最小档以退出码 5 拒绝，错误信息给出 1730 / 2466 MiB 对 600 MiB；读取端 fuzz `solid` 12 h、`path` 1 h，0 个产物。按预先登记的判定通过，见 [hk1 记录](../../research/experiments/20261208-hk1-lowmem-fuzz-main-001/record.md)。
+- 仍未验证：独立数据上的评估（holdout-r2）。
