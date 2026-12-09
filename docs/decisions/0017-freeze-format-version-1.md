@@ -171,4 +171,4 @@ ADR-0014 已经定了：只记 mtime（纳秒），不记权限；只列空目�
 2. **已做**：fuzz 语料的 5 个 `core-v1-*.sarc` 用冻结前的 CLI 解出，再用新写入端按原配方、原代数重新打包；头与 trailer 之间的字节（GEN 记录和帧）与原包逐字节相同，describe 只差 `experimental` 和 trailer 的存储大小（trailer 里有头的 CRC，压缩后可能差 1 字节）。另把原 `core-v1-generations.sarc` 留作 `pre-freeze-experimental.sarc`，覆盖拒绝路径。`research.core_identity` 的参考哈希是研究工具的包，只比较 GEN 和帧，不受影响；测试里没有别的写死的 core 包。
 3. **已做**：`tests/golden/v1/` 10 个金样本（五档的配方各一、16 MiB 帧上的切段、空文件 / 空目录 / 非 ASCII 路径 / 去重别名 / 边界时间、三代追加、合并、规范与非规范 Seed），共约 174 KB；生成规则在 `tests/golden/golden.py`（树按固定规则生成，配方写死，不用档名）。CTest `golden.v1.decode`、`golden.v1.reproduce`。**坏包样例**（solid.archive 里的索引改坏用例各固定一个文件）**还没做**。
 4. **已做**：`container.hpp` 与 `solid_archive.hpp` 的注释、archive-format.md（兼容方向、读取端上限、删掉 `.spk`）、reproducibility.md（第 1 项承诺）、ADR-0006 修订 2 的"待正式化"、CLI 帮助文字。
-5. **未做**：us2 GCC / ASan+UBSan / TSan 全量、2 h fuzz、Linux 上的 `golden.v1.reproduce`、CLion 诊断。
+5. **部分完成**（2026-12-10，提交 `4888a0a`）：本机 MSVC Release 0 警告，全量 CTest 42/42。WSL GCC 15.2 Release 0 警告，短 CTest 39/39，其中 `golden.v1.reproduce` 通过，即 GCC 写出与 MSVC 相同的金样本字节；WSL Clang 21 ASan+UBSan 0 警告，golden、fuzz replay、solid.archive、cli 共 22 项通过。**未做**：us2 GCC / ASan+UBSan / TSan 全量、2 h fuzz、CLion 诊断。
