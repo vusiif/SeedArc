@@ -1,0 +1,17 @@
+large tier-fastest 8.024 s exit 0 roundtrip True
+large tier-faster 215.383 s exit 0 roundtrip True
+large tier-medium 314.164 s exit 0 roundtrip True
+large tier-smaller 714.395 s exit 0 roundtrip True
+large tier-smallest 1765.988 s exit 0 roundtrip True
+large case-fd-medium 387.06 s exit 0 roundtrip True
+large case-z64-smallest 388.386 s exit 0 roundtrip True
+large case-z128-smaller 610.584 s exit 0 roundtrip True
+large case-d1g-smallest 1406.157 s exit 0 roundtrip True
+large case-d512-smallest 1214.859 s exit 0 roundtrip True
+large case-m4g-smallest 1284.101 s exit 0 roundtrip True
+large case-m2g-smallest 1224.833 s exit 0 roundtrip True
+large case-m1g-smaller 1022.058 s exit 0 roundtrip True
+large zstd-19-long27 430.818 s exit 0
+large zstd-3 5.701 s exit 0
+large 7z-mx9 1107.763 s exit 0
+large 7z-mx9-md256m 1170.096 s exit 0

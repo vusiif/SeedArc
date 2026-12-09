@@ -1,0 +1,21 @@
+{
+ "affinity": [
+  0,
+  1,
+  2,
+  3
+ ],
+ "core_sha256": "4284b9d8c80a033917f801534cfc6af4cb4d8b822294354a76a0c1b0f897a019",
+ "cpu_count": 4,
+ "cpu_model": "AMD EPYC 7K62 48-Core Processor",
+ "data_index_sha256": "aff77345385c18c29666249bc4de998cfbe36d6c02dee3d533c07f1f76f944b7",
+ "mem_total": "MemTotal:        6067388 kB",
+ "platform": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+ "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+ "sevenzip_sha256": "f94066e93f9a807547a3bff1021b3ec79d5ea4f57dfead018e9698182ad283b5",
+ "source_zip_sha256": "4352286bbf86e196bb7a98171d8ba56b27792714b811a5d7f23140e79c92f0b1",
+ "tools": {
+  "7zz": "7-Zip (z) 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06",
+  "zstd": "*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***"
+ }
+}

@@ -1,0 +1,80 @@
+Internal ctest changing into directory: /home/sc/long-tasks/20261207T055235Z-433d66cb/work/release
+Test project /home/sc/long-tasks/20261207T055235Z-433d66cb/work/release
+      Start  1: research.g5_study
+ 1/37 Test  #1: research.g5_study ................   Passed    3.51 sec
+      Start  2: research.append4_study
+ 2/37 Test  #2: research.append4_study ...........   Passed    5.10 sec
+      Start  3: research.solid_seed
+ 3/37 Test  #3: research.solid_seed ..............   Passed    0.70 sec
+      Start  4: research.solid_search
+ 4/37 Test  #4: research.solid_search ............   Passed    0.28 sec
+      Start  5: research.bounded_solid
+ 5/37 Test  #5: research.bounded_solid ...........   Passed    0.54 sec
+      Start  6: research.bounded_extract
+ 6/37 Test  #6: research.bounded_extract .........   Passed    0.72 sec
+      Start  7: research.drift_probe
+ 7/37 Test  #7: research.drift_probe .............   Passed    0.35 sec
+      Start  8: research.preference_tier
+ 8/37 Test  #8: research.preference_tier .........   Passed    0.54 sec
+      Start  9: research.append4_fuzz_replay
+ 9/37 Test  #9: research.append4_fuzz_replay .....   Passed    0.01 sec
+      Start 10: core.boundaries
+10/37 Test #10: core.boundaries ..................   Passed    0.00 sec
+      Start 11: codec.dictionary_research
+11/37 Test #11: codec.dictionary_research ........   Passed    0.05 sec
+      Start 12: unicode.conformance
+12/37 Test #12: unicode.conformance ..............   Passed    0.27 sec
+      Start 13: unicode.tables_current
+13/37 Test #13: unicode.tables_current ...........   Passed    0.17 sec
+      Start 14: crc32c.boundaries
+14/37 Test #14: crc32c.boundaries ................   Passed    0.01 sec
+      Start 15: path.boundaries
+15/37 Test #15: path.boundaries ..................   Passed    0.00 sec
+      Start 16: codec.boundary
+16/37 Test #16: codec.boundary ...................   Passed    0.95 sec
+      Start 17: solid.archive
+17/37 Test #17: solid.archive ....................   Passed    4.73 sec
+      Start 18: filesystem.safe_output
+18/37 Test #18: filesystem.safe_output ...........   Passed    0.08 sec
+      Start 19: cli.help
+19/37 Test #19: cli.help .........................   Passed    0.02 sec
+      Start 20: cli.short_help
+20/37 Test #20: cli.short_help ...................   Passed    0.02 sec
+      Start 21: cli.help_command
+21/37 Test #21: cli.help_command .................   Passed    0.02 sec
+      Start 22: cli.version
+22/37 Test #22: cli.version ......................   Passed    0.02 sec
+      Start 23: cli.missing
+23/37 Test #23: cli.missing ......................   Passed    0.02 sec
+      Start 24: cli.unknown
+24/37 Test #24: cli.unknown ......................   Passed    0.02 sec
+      Start 25: cli.extra
+25/37 Test #25: cli.extra ........................   Passed    0.02 sec
+      Start 26: cli.search
+26/37 Test #26: cli.search .......................   Passed    0.02 sec
+      Start 27: cli.benchmark
+27/37 Test #27: cli.benchmark ....................   Passed    0.02 sec
+      Start 28: cli.usage
+28/37 Test #28: cli.usage ........................   Passed    0.55 sec
+      Start 29: cli.missing_archive
+29/37 Test #29: cli.missing_archive ..............   Passed    0.14 sec
+      Start 30: cli.round_trip
+30/37 Test #30: cli.round_trip ...................   Passed    1.30 sec
+      Start 31: cli.tiers
+31/37 Test #31: cli.tiers ........................   Passed    3.74 sec
+      Start 32: cli.old_tiers
+32/37 Test #32: cli.old_tiers ....................   Passed    0.03 sec
+      Start 33: cli.generations
+33/37 Test #33: cli.generations ..................   Passed    1.40 sec
+      Start 34: cli.constraints
+34/37 Test #34: cli.constraints ..................   Passed    0.44 sec
+      Start 35: cli.posix_refusals
+35/37 Test #35: cli.posix_refusals ...............   Passed    0.44 sec
+      Start 36: fuzz.replay.path
+36/37 Test #36: fuzz.replay.path .................   Passed    0.00 sec
+      Start 37: fuzz.replay.solid
+37/37 Test #37: fuzz.replay.solid ................   Passed    0.08 sec
+
+100% tests passed, 0 tests failed out of 37
+
+Total Test time (real) =  26.37 sec

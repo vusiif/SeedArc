@@ -1,0 +1,17 @@
+media tier-fastest 2.339 s exit 0 roundtrip True
+media tier-faster 57.431 s exit 0 roundtrip True
+media tier-medium 32.155 s exit 0 roundtrip True
+media tier-smaller 105.869 s exit 0 roundtrip True
+media tier-smallest 250.083 s exit 0 roundtrip True
+media case-fd-medium 105.385 s exit 0 roundtrip True
+media case-z64-smallest 48.698 s exit 0 roundtrip True
+media case-z128-smaller 65.043 s exit 0 roundtrip True
+media case-d1g-smallest 142.203 s exit 0 roundtrip True
+media case-d512-smallest 127.917 s exit 0 roundtrip True
+media case-m4g-smallest 290.901 s exit 0 roundtrip True
+media case-m2g-smallest 214.766 s exit 0 roundtrip True
+media case-m1g-smaller 118.421 s exit 0 roundtrip True
+media zstd-19-long27 126.012 s exit 0
+media zstd-3 1.111 s exit 0
+media 7z-mx9 149.544 s exit 0
+media 7z-mx9-md256m 156.718 s exit 0

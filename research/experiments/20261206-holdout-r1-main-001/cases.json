@@ -1,0 +1,24 @@
+{
+ "note": "holdout-r1 runs (research/ideas/holdout-r1.md). tiers: --tier T --jobs auto. cases: the eight T4 cases with their rule picks (constraint rules revision 1). externals: reference only.",
+ "tiers": ["fastest", "faster", "medium", "smaller", "smallest"],
+ "cases": [
+  {"case": "fd-medium", "tier": "medium", "args": ["--fast-decode"], "rule": "solid/zstd-19/g1-r0/frame-128MiB/dedup"},
+  {"case": "z64-smallest", "tier": "smallest", "args": ["--max-extract", "67108864"], "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup"},
+  {"case": "z128-smaller", "tier": "smaller", "args": ["--max-extract", "134217728"], "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup"},
+  {"case": "d1g-smallest", "tier": "smallest", "args": ["--max-decode-memory", "1073741824"], "rule": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup"},
+  {"case": "d512-smallest", "tier": "smallest", "args": ["--max-decode-memory", "536870912"], "rule": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup"},
+  {"case": "m4g-smallest", "tier": "smallest", "args": ["--max-pack-memory", "4294967296"], "rule": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup"},
+  {"case": "m2g-smallest", "tier": "smallest", "args": ["--max-pack-memory", "2147483648"], "rule": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup"},
+  {"case": "m1g-smaller", "tier": "smaller", "args": ["--max-pack-memory", "1073741824"], "rule": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup"}
+ ],
+ "externals": {
+  "zstd": [
+   {"run": "zstd-19-long27", "args": ["-19", "--long=27", "-T0"]},
+   {"run": "zstd-3", "args": ["-3", "-T0"]}
+  ],
+  "7zz": [
+   {"run": "7z-mx9", "args": ["-mx=9"]},
+   {"run": "7z-mx9-md256m", "args": ["-mx=9", "-md=256m"]}
+  ]
+ }
+}

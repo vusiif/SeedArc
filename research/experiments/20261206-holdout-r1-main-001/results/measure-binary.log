@@ -1,0 +1,17 @@
+binary tier-fastest 2.43 s exit 0 roundtrip True
+binary tier-faster 58.761 s exit 0 roundtrip True
+binary tier-medium 42.038 s exit 0 roundtrip True
+binary tier-smaller 110.104 s exit 0 roundtrip True
+binary tier-smallest 249.933 s exit 0 roundtrip True
+binary case-fd-medium 124.494 s exit 0 roundtrip True
+binary case-z64-smallest 55.187 s exit 0 roundtrip True
+binary case-z128-smaller 69.373 s exit 0 roundtrip True
+binary case-d1g-smallest 180.766 s exit 0 roundtrip True
+binary case-d512-smallest 134.261 s exit 0 roundtrip True
+binary case-m4g-smallest 239.137 s exit 0 roundtrip True
+binary case-m2g-smallest 222.65 s exit 0 roundtrip True
+binary case-m1g-smaller 135.134 s exit 0 roundtrip True
+binary zstd-19-long27 121.742 s exit 0
+binary zstd-3 1.031 s exit 0
+binary 7z-mx9 107.475 s exit 0
+binary 7z-mx9-md256m 112.003 s exit 0

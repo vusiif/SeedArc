@@ -1,0 +1,1741 @@
+{
+ "H1": {
+  "failures": [],
+  "pass_": true,
+  "runs": 65
+ },
+ "H2": {
+  "pairs": [
+   {
+    "bytes": [
+     176252434,
+     166402492
+    ],
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "text",
+    "ratio": 0.94411,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     166402492,
+     166068027
+    ],
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "text",
+    "ratio": 0.99799,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     166068027,
+     166459580
+    ],
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "text",
+    "ratio": 1.00236,
+    "verdict": "tolerated"
+   },
+   {
+    "bytes": [
+     166459580,
+     166294921
+    ],
+    "pair": [
+     "smaller",
+     "smallest"
+    ],
+    "pool": "text",
+    "ratio": 0.99901,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     474706060,
+     472543650
+    ],
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "binary",
+    "ratio": 0.99544,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     472543650,
+     467497870
+    ],
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "binary",
+    "ratio": 0.98932,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     467497870,
+     467282482
+    ],
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "binary",
+    "ratio": 0.99954,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     467282482,
+     466862125
+    ],
+    "pair": [
+     "smaller",
+     "smallest"
+    ],
+    "pool": "binary",
+    "ratio": 0.9991,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     480224654,
+     479742118
+    ],
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "media",
+    "ratio": 0.999,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     479742118,
+     479486435
+    ],
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "media",
+    "ratio": 0.99947,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     479486435,
+     479478572
+    ],
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "media",
+    "ratio": 0.99998,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     479478572,
+     479474617
+    ],
+    "pair": [
+     "smaller",
+     "smallest"
+    ],
+    "pool": "media",
+    "ratio": 0.99999,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     258284002,
+     218750053
+    ],
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "redundant",
+    "ratio": 0.84694,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     218750053,
+     201323728
+    ],
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "redundant",
+    "ratio": 0.92034,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     201323728,
+     136841181
+    ],
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "redundant",
+    "ratio": 0.67971,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     136841181,
+     99230169
+    ],
+    "pair": [
+     "smaller",
+     "smallest"
+    ],
+    "pool": "redundant",
+    "ratio": 0.72515,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     1070137080,
+     978859187
+    ],
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "large",
+    "ratio": 0.9147,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     978859187,
+     921611311
+    ],
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "large",
+    "ratio": 0.94152,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     921611311,
+     886149200
+    ],
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "large",
+    "ratio": 0.96152,
+    "verdict": "ok"
+   },
+   {
+    "bytes": [
+     886149200,
+     866866489
+    ],
+    "pair": [
+     "smaller",
+     "smallest"
+    ],
+    "pool": "large",
+    "ratio": 0.97824,
+    "verdict": "ok"
+   }
+  ],
+  "pass_": true
+ },
+ "H3": {
+  "pairs": [
+   {
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "text",
+    "verdict": "ok",
+    "wall_s": [
+     3.369,
+     69.167
+    ]
+   },
+   {
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "text",
+    "verdict": "ok",
+    "wall_s": [
+     69.167,
+     183.922
+    ]
+   },
+   {
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "text",
+    "verdict": "ok",
+    "wall_s": [
+     183.922,
+     234.602
+    ]
+   },
+   {
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "binary",
+    "verdict": "ok",
+    "wall_s": [
+     2.43,
+     58.761
+    ]
+   },
+   {
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "binary",
+    "verdict": "fail",
+    "wall_s": [
+     58.761,
+     42.038
+    ]
+   },
+   {
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "binary",
+    "verdict": "ok",
+    "wall_s": [
+     42.038,
+     110.104
+    ]
+   },
+   {
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "media",
+    "verdict": "ok",
+    "wall_s": [
+     2.339,
+     57.431
+    ]
+   },
+   {
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "media",
+    "verdict": "fail",
+    "wall_s": [
+     57.431,
+     32.155
+    ]
+   },
+   {
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "media",
+    "verdict": "ok",
+    "wall_s": [
+     32.155,
+     105.869
+    ]
+   },
+   {
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "redundant",
+    "verdict": "ok",
+    "wall_s": [
+     2.746,
+     83.078
+    ]
+   },
+   {
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "redundant",
+    "verdict": "ok",
+    "wall_s": [
+     83.078,
+     104.899
+    ]
+   },
+   {
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "redundant",
+    "verdict": "ok",
+    "wall_s": [
+     104.899,
+     205.867
+    ]
+   },
+   {
+    "pair": [
+     "fastest",
+     "faster"
+    ],
+    "pool": "large",
+    "verdict": "ok",
+    "wall_s": [
+     8.024,
+     215.383
+    ]
+   },
+   {
+    "pair": [
+     "faster",
+     "medium"
+    ],
+    "pool": "large",
+    "verdict": "ok",
+    "wall_s": [
+     215.383,
+     314.164
+    ]
+   },
+   {
+    "pair": [
+     "medium",
+     "smaller"
+    ],
+    "pool": "large",
+    "verdict": "ok",
+    "wall_s": [
+     314.164,
+     714.395
+    ]
+   }
+  ],
+  "pass_": false
+ },
+ "H4": {
+  "pass_": true,
+  "rows": [
+   {
+    "archive_bytes": 480224654,
+    "ratio": 0.89449,
+    "tier": "fastest",
+    "verdict": "ok"
+   },
+   {
+    "archive_bytes": 479742118,
+    "ratio": 0.89359,
+    "tier": "faster",
+    "verdict": "ok"
+   },
+   {
+    "archive_bytes": 479486435,
+    "ratio": 0.89312,
+    "tier": "medium",
+    "verdict": "ok"
+   },
+   {
+    "archive_bytes": 479478572,
+    "ratio": 0.8931,
+    "tier": "smaller",
+    "verdict": "ok"
+   },
+   {
+    "archive_bytes": 479474617,
+    "ratio": 0.89309,
+    "tier": "smallest",
+    "verdict": "ok"
+   }
+  ]
+ },
+ "H5": {
+  "pass_": false,
+  "rows": [
+   {
+    "checks": {
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "fast-decode changed codec solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup -> solid/zstd-19/g1-r0/frame-128MiB/dedup"
+    ],
+    "extract_rss": 253722624,
+    "max_frame_raw_bytes": 134015010,
+    "pack_rss": 1543528448,
+    "pool": "text",
+    "recipe": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+    "run": "case-fd-medium",
+    "verdict": "ok",
+    "verify_rss": 251883520
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame whole -> 64MiB",
+     "max-extract changed dictionary 256MiB -> preset"
+    ],
+    "extract_rss": 203567104,
+    "max_frame_raw_bytes": 67108864,
+    "pack_rss": 2207961088,
+    "pool": "text",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-z64-smallest",
+    "verdict": "ok",
+    "verify_rss": 201682944
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame 256MiB -> 128MiB"
+    ],
+    "extract_rss": 387809280,
+    "max_frame_raw_bytes": 134015010,
+    "pack_rss": 2749026304,
+    "pool": "text",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-z128-smaller",
+    "verdict": "ok",
+    "verify_rss": 385966080
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 703037440,
+    "max_frame_raw_bytes": 266776015,
+    "pack_rss": 2980671488,
+    "pool": "text",
+    "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-d1g-smallest",
+    "verdict": "ok",
+    "verify_rss": 701194240
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB",
+     "max-decode-memory changed frame 256MiB -> 128MiB",
+     "max-decode-memory changed dictionary 256MiB -> 128MiB"
+    ],
+    "extract_rss": 387678208,
+    "max_frame_raw_bytes": 134015010,
+    "pack_rss": 1518653440,
+    "pool": "text",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-d512-smallest",
+    "verdict": "ok",
+    "verify_rss": 385966080
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset"
+    ],
+    "extract_rss": 1193377792,
+    "max_frame_raw_bytes": 504233738,
+    "pack_rss": 2056019968,
+    "pool": "text",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+    "run": "case-m4g-smallest",
+    "verdict": "ok",
+    "verify_rss": 1191682048
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 702906368,
+    "max_frame_raw_bytes": 266776015,
+    "pack_rss": 1182191616,
+    "pool": "text",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-m2g-smallest",
+    "verdict": "ok",
+    "verify_rss": 701194240
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame 256MiB -> 128MiB",
+     "max-pack-memory changed frame 128MiB -> 64MiB"
+    ],
+    "extract_rss": 203747328,
+    "max_frame_raw_bytes": 67108864,
+    "pack_rss": 782565376,
+    "pool": "text",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-m1g-smaller",
+    "verdict": "ok",
+    "verify_rss": 201682944
+   },
+   {
+    "checks": {
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "fast-decode changed codec solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup -> solid/zstd-19/g1-r0/frame-128MiB/dedup"
+    ],
+    "extract_rss": 271224832,
+    "max_frame_raw_bytes": 133866466,
+    "pack_rss": 1585758208,
+    "pool": "binary",
+    "recipe": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+    "run": "case-fd-medium",
+    "verdict": "ok",
+    "verify_rss": 270913536
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame whole -> 64MiB",
+     "max-extract changed dictionary 256MiB -> preset"
+    ],
+    "extract_rss": 222654464,
+    "max_frame_raw_bytes": 67108864,
+    "pack_rss": 2175660032,
+    "pool": "binary",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-z64-smallest",
+    "verdict": "ok",
+    "verify_rss": 222613504
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame 256MiB -> 128MiB"
+    ],
+    "extract_rss": 405278720,
+    "max_frame_raw_bytes": 133866466,
+    "pack_rss": 2577543168,
+    "pool": "binary",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-z128-smaller",
+    "verdict": "ok",
+    "verify_rss": 404910080
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 800653312,
+    "max_frame_raw_bytes": 267943367,
+    "pack_rss": 2961928192,
+    "pool": "binary",
+    "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-d1g-smallest",
+    "verdict": "ok",
+    "verify_rss": 800354304
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB",
+     "max-decode-memory changed frame 256MiB -> 128MiB",
+     "max-decode-memory changed dictionary 256MiB -> 128MiB"
+    ],
+    "extract_rss": 405274624,
+    "max_frame_raw_bytes": 133866466,
+    "pack_rss": 1485152256,
+    "pool": "binary",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-d512-smallest",
+    "verdict": "ok",
+    "verify_rss": 404836352
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset"
+    ],
+    "extract_rss": 1537343488,
+    "max_frame_raw_bytes": 533194980,
+    "pack_rss": 2141020160,
+    "pool": "binary",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+    "run": "case-m4g-smallest",
+    "verdict": "ok",
+    "verify_rss": 1537081344
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 800571392,
+    "max_frame_raw_bytes": 267943367,
+    "pack_rss": 1153974272,
+    "pool": "binary",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-m2g-smallest",
+    "verdict": "ok",
+    "verify_rss": 800301056
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame 256MiB -> 128MiB",
+     "max-pack-memory changed frame 128MiB -> 64MiB"
+    ],
+    "extract_rss": 222584832,
+    "max_frame_raw_bytes": 67108864,
+    "pack_rss": 783732736,
+    "pool": "binary",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-m1g-smaller",
+    "verdict": "ok",
+    "verify_rss": 222441472
+   },
+   {
+    "checks": {
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "fast-decode changed codec solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup -> solid/zstd-19/g1-r0/frame-128MiB/dedup"
+    ],
+    "extract_rss": 259690496,
+    "max_frame_raw_bytes": 128487679,
+    "pack_rss": 1526112256,
+    "pool": "media",
+    "recipe": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+    "run": "case-fd-medium",
+    "verdict": "ok",
+    "verify_rss": 259420160
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame whole -> 64MiB",
+     "max-extract changed dictionary 256MiB -> preset"
+    ],
+    "extract_rss": 201465856,
+    "max_frame_raw_bytes": 66134001,
+    "pack_rss": 1985671168,
+    "pool": "media",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-z64-smallest",
+    "verdict": "ok",
+    "verify_rss": 201142272
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame 256MiB -> 128MiB"
+    ],
+    "extract_rss": 388337664,
+    "max_frame_raw_bytes": 128487679,
+    "pack_rss": 2543427584,
+    "pool": "media",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-z128-smaller",
+    "verdict": "ok",
+    "verify_rss": 387915776
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 720896000,
+    "max_frame_raw_bytes": 239886756,
+    "pack_rss": 2685337600,
+    "pool": "media",
+    "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-d1g-smallest",
+    "verdict": "ok",
+    "verify_rss": 720764928
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB",
+     "max-decode-memory changed frame 256MiB -> 128MiB",
+     "max-decode-memory changed dictionary 256MiB -> 128MiB"
+    ],
+    "extract_rss": 388505600,
+    "max_frame_raw_bytes": 128487679,
+    "pack_rss": 1438343168,
+    "pool": "media",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-d512-smallest",
+    "verdict": "ok",
+    "verify_rss": 388177920
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset"
+    ],
+    "extract_rss": 1448607744,
+    "max_frame_raw_bytes": 482489415,
+    "pack_rss": 1940582400,
+    "pool": "media",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+    "run": "case-m4g-smallest",
+    "verdict": "ok",
+    "verify_rss": 1448083456
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 720896000,
+    "max_frame_raw_bytes": 239886756,
+    "pack_rss": 1101864960,
+    "pool": "media",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-m2g-smallest",
+    "verdict": "ok",
+    "verify_rss": 720764928
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame 256MiB -> 128MiB",
+     "max-pack-memory changed frame 128MiB -> 64MiB"
+    ],
+    "extract_rss": 201302016,
+    "max_frame_raw_bytes": 66134001,
+    "pack_rss": 746594304,
+    "pool": "media",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-m1g-smaller",
+    "verdict": "ok",
+    "verify_rss": 201007104
+   },
+   {
+    "checks": {
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "fast-decode changed codec solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup -> solid/zstd-19/g1-r0/frame-128MiB/dedup"
+    ],
+    "extract_rss": 177483776,
+    "max_frame_raw_bytes": 129122824,
+    "pack_rss": 1630564352,
+    "pool": "redundant",
+    "recipe": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+    "run": "case-fd-medium",
+    "verdict": "ok",
+    "verify_rss": 177053696
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame whole -> 64MiB",
+     "max-extract changed dictionary 256MiB -> preset"
+    ],
+    "extract_rss": 156475392,
+    "max_frame_raw_bytes": 67108864,
+    "pack_rss": 1876619264,
+    "pool": "redundant",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-z64-smallest",
+    "verdict": "ok",
+    "verify_rss": 156590080
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame 256MiB -> 128MiB"
+    ],
+    "extract_rss": 302923776,
+    "max_frame_raw_bytes": 129122824,
+    "pack_rss": 2605768704,
+    "pool": "redundant",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-z128-smaller",
+    "verdict": "ok",
+    "verify_rss": 302739456
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 578002944,
+    "max_frame_raw_bytes": 255342080,
+    "pack_rss": 2832662528,
+    "pool": "redundant",
+    "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-d1g-smallest",
+    "verdict": "ok",
+    "verify_rss": 577556480
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB",
+     "max-decode-memory changed frame 256MiB -> 128MiB",
+     "max-decode-memory changed dictionary 256MiB -> 128MiB"
+    ],
+    "extract_rss": 302915584,
+    "max_frame_raw_bytes": 129122824,
+    "pack_rss": 1436205056,
+    "pool": "redundant",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-d512-smallest",
+    "verdict": "ok",
+    "verify_rss": 302604288
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset"
+    ],
+    "extract_rss": 1230635008,
+    "max_frame_raw_bytes": 536516044,
+    "pack_rss": 2152083456,
+    "pool": "redundant",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+    "run": "case-m4g-smallest",
+    "verdict": "ok",
+    "verify_rss": 1230110720
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 594288640,
+    "max_frame_raw_bytes": 255342080,
+    "pack_rss": 1125445632,
+    "pool": "redundant",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-m2g-smallest",
+    "verdict": "ok",
+    "verify_rss": 593850368
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame 256MiB -> 128MiB",
+     "max-pack-memory changed frame 128MiB -> 64MiB"
+    ],
+    "extract_rss": 156643328,
+    "max_frame_raw_bytes": 67108864,
+    "pack_rss": 748879872,
+    "pool": "redundant",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-m1g-smaller",
+    "verdict": "ok",
+    "verify_rss": 156327936
+   },
+   {
+    "checks": {
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "fast-decode changed codec solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup -> solid/zstd-19/g1-r0/frame-128MiB/dedup"
+    ],
+    "extract_rss": 223842304,
+    "max_frame_raw_bytes": 134217728,
+    "pack_rss": 1822126080,
+    "pool": "large",
+    "recipe": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+    "run": "case-fd-medium",
+    "verdict": "ok",
+    "verify_rss": 223494144
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame whole -> 64MiB",
+     "max-extract changed dictionary 256MiB -> preset"
+    ],
+    "extract_rss": 213938176,
+    "max_frame_raw_bytes": 67108864,
+    "pack_rss": 2222960640,
+    "pool": "large",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-z64-smallest",
+    "verdict": "ok",
+    "verify_rss": 213258240
+   },
+   {
+    "checks": {
+     "max_frame_within_Z": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-extract changed frame 256MiB -> 128MiB"
+    ],
+    "extract_rss": 357253120,
+    "max_frame_raw_bytes": 134217728,
+    "pack_rss": 2953052160,
+    "pool": "large",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-z128-smaller",
+    "verdict": "ok",
+    "verify_rss": 357113856
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 692670464,
+    "max_frame_raw_bytes": 268435456,
+    "pack_rss": 2963156992,
+    "pool": "large",
+    "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-d1g-smallest",
+    "verdict": "ok",
+    "verify_rss": 692191232
+   },
+   {
+    "checks": {
+     "extract_rss_within_D": true,
+     "recipe_is_rule_pick": true,
+     "verify_rss_within_D": true
+    },
+    "constraints": [
+     "max-decode-memory changed frame whole -> 256MiB",
+     "max-decode-memory changed frame 256MiB -> 128MiB",
+     "max-decode-memory changed dictionary 256MiB -> 128MiB"
+    ],
+    "extract_rss": 357388288,
+    "max_frame_raw_bytes": 134217728,
+    "pack_rss": 1486774272,
+    "pool": "large",
+    "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+    "run": "case-d512-smallest",
+    "verdict": "ok",
+    "verify_rss": 356851712
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": false,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset"
+    ],
+    "extract_rss": 2625187840,
+    "max_frame_raw_bytes": 1073741824,
+    "pack_rss": 4305158144,
+    "pool": "large",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup",
+    "run": "case-m4g-smallest",
+    "verdict": "fail",
+    "verify_rss": 2624827392
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 256MiB -> 128MiB",
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame whole -> 256MiB"
+    ],
+    "extract_rss": 693387264,
+    "max_frame_raw_bytes": 268435456,
+    "pack_rss": 1151340544,
+    "pool": "large",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+    "run": "case-m2g-smallest",
+    "verdict": "ok",
+    "verify_rss": 693215232
+   },
+   {
+    "checks": {
+     "pack_rss_within_M": true,
+     "recipe_is_rule_pick": true
+    },
+    "constraints": [
+     "max-pack-memory changed dictionary 128MiB -> preset",
+     "max-pack-memory changed frame 256MiB -> 128MiB",
+     "max-pack-memory changed frame 128MiB -> 64MiB"
+    ],
+    "extract_rss": 213602304,
+    "max_frame_raw_bytes": 67108864,
+    "pack_rss": 748695552,
+    "pool": "large",
+    "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+    "run": "case-m1g-smaller",
+    "verdict": "ok",
+    "verify_rss": 213549056
+   }
+  ]
+ },
+ "pools": {
+  "binary": {
+   "bytes": 536870895,
+   "files": 127
+  },
+  "large": {
+   "bytes": 2147483648,
+   "files": 1
+  },
+  "media": {
+   "bytes": 536869641,
+   "files": 179
+  },
+  "redundant": {
+   "bytes": 536709588,
+   "files": 26
+  },
+  "text": {
+   "bytes": 536870891,
+   "files": 26704
+  }
+ },
+ "size_time_table": [
+  {
+   "archive_bytes": 451401026,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2679844864,
+   "pack_wall_s": 107.475,
+   "pool": "binary",
+   "ratio": 0.8408,
+   "run": "7z-mx9",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 451401026,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2679709696,
+   "pack_wall_s": 112.003,
+   "pool": "binary",
+   "ratio": 0.8408,
+   "run": "7z-mx9-md256m",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 472543650,
+   "exit": 0,
+   "extract_wall_s": 4.521,
+   "pack_rss": 531185664,
+   "pack_wall_s": 58.761,
+   "pool": "binary",
+   "ratio": 0.88018,
+   "run": "tier-faster",
+   "verify_wall_s": 1.114
+  },
+  {
+   "archive_bytes": 474706060,
+   "exit": 0,
+   "extract_wall_s": 3.917,
+   "pack_rss": 394805248,
+   "pack_wall_s": 2.43,
+   "pool": "binary",
+   "ratio": 0.88421,
+   "run": "tier-fastest",
+   "verify_wall_s": 1.111
+  },
+  {
+   "archive_bytes": 467497870,
+   "exit": 0,
+   "extract_wall_s": 10.93,
+   "pack_rss": 1268465664,
+   "pack_wall_s": 42.038,
+   "pool": "binary",
+   "ratio": 0.87078,
+   "run": "tier-medium",
+   "verify_wall_s": 8.024
+  },
+  {
+   "archive_bytes": 467282482,
+   "exit": 0,
+   "extract_wall_s": 11.125,
+   "pack_rss": 3494838272,
+   "pack_wall_s": 110.104,
+   "pool": "binary",
+   "ratio": 0.87038,
+   "run": "tier-smaller",
+   "verify_wall_s": 8.521
+  },
+  {
+   "archive_bytes": 466862125,
+   "exit": 0,
+   "extract_wall_s": 11.334,
+   "pack_rss": 3496542208,
+   "pack_wall_s": 249.933,
+   "pool": "binary",
+   "ratio": 0.8696,
+   "run": "tier-smallest",
+   "verify_wall_s": 8.725
+  },
+  {
+   "archive_bytes": 470554928,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 1164574720,
+   "pack_wall_s": 121.742,
+   "pool": "binary",
+   "ratio": 0.87648,
+   "run": "zstd-19-long27",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 475829743,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 110231552,
+   "pack_wall_s": 1.031,
+   "pool": "binary",
+   "ratio": 0.8863,
+   "run": "zstd-3",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 866065954,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2832429056,
+   "pack_wall_s": 1107.763,
+   "pool": "large",
+   "ratio": 0.40329,
+   "run": "7z-mx9",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 866065954,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2832490496,
+   "pack_wall_s": 1170.096,
+   "pool": "large",
+   "ratio": 0.40329,
+   "run": "7z-mx9-md256m",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 978859187,
+   "exit": 0,
+   "extract_wall_s": 19.24,
+   "pack_rss": 509509632,
+   "pack_wall_s": 215.383,
+   "pool": "large",
+   "ratio": 0.45582,
+   "run": "tier-faster",
+   "verify_wall_s": 6.716
+  },
+  {
+   "archive_bytes": 1070137080,
+   "exit": 0,
+   "extract_wall_s": 20.856,
+   "pack_rss": 381353984,
+   "pack_wall_s": 8.024,
+   "pool": "large",
+   "ratio": 0.49832,
+   "run": "tier-fastest",
+   "verify_wall_s": 6.218
+  },
+  {
+   "archive_bytes": 921611311,
+   "exit": 0,
+   "extract_wall_s": 51.793,
+   "pack_rss": 1186160640,
+   "pack_wall_s": 314.164,
+   "pool": "large",
+   "ratio": 0.42916,
+   "run": "tier-medium",
+   "verify_wall_s": 39.881
+  },
+  {
+   "archive_bytes": 886149200,
+   "exit": 0,
+   "extract_wall_s": 50.802,
+   "pack_rss": 3507224576,
+   "pack_wall_s": 714.395,
+   "pool": "large",
+   "ratio": 0.41265,
+   "run": "tier-smaller",
+   "verify_wall_s": 41.681
+  },
+  {
+   "archive_bytes": 866866489,
+   "exit": 0,
+   "extract_wall_s": 51.102,
+   "pack_rss": 4573880320,
+   "pack_wall_s": 1765.988,
+   "pool": "large",
+   "ratio": 0.40367,
+   "run": "tier-smallest",
+   "verify_wall_s": 41.574
+  },
+  {
+   "archive_bytes": 931669037,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 1120927744,
+   "pack_wall_s": 430.818,
+   "pool": "large",
+   "ratio": 0.43384,
+   "run": "zstd-19-long27",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 1080015942,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 107610112,
+   "pack_wall_s": 5.701,
+   "pool": "large",
+   "ratio": 0.50292,
+   "run": "zstd-3",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 479487769,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2832416768,
+   "pack_wall_s": 149.544,
+   "pool": "media",
+   "ratio": 0.89312,
+   "run": "7z-mx9",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 479487769,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2832273408,
+   "pack_wall_s": 156.718,
+   "pool": "media",
+   "ratio": 0.89312,
+   "run": "7z-mx9-md256m",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 479742118,
+   "exit": 0,
+   "extract_wall_s": 3.719,
+   "pack_rss": 541188096,
+   "pack_wall_s": 57.431,
+   "pool": "media",
+   "ratio": 0.89359,
+   "run": "tier-faster",
+   "verify_wall_s": 0.911
+  },
+  {
+   "archive_bytes": 480224654,
+   "exit": 0,
+   "extract_wall_s": 3.922,
+   "pack_rss": 457355264,
+   "pack_wall_s": 2.339,
+   "pool": "media",
+   "ratio": 0.89449,
+   "run": "tier-fastest",
+   "verify_wall_s": 0.81
+  },
+  {
+   "archive_bytes": 479486435,
+   "exit": 0,
+   "extract_wall_s": 5.518,
+   "pack_rss": 1065336832,
+   "pack_wall_s": 32.155,
+   "pool": "media",
+   "ratio": 0.89312,
+   "run": "tier-medium",
+   "verify_wall_s": 2.913
+  },
+  {
+   "archive_bytes": 479478572,
+   "exit": 0,
+   "extract_wall_s": 5.914,
+   "pack_rss": 3317796864,
+   "pack_wall_s": 105.869,
+   "pool": "media",
+   "ratio": 0.8931,
+   "run": "tier-smaller",
+   "verify_wall_s": 3.311
+  },
+  {
+   "archive_bytes": 479474617,
+   "exit": 0,
+   "extract_wall_s": 6.015,
+   "pack_rss": 3399024640,
+   "pack_wall_s": 250.083,
+   "pool": "media",
+   "ratio": 0.89309,
+   "run": "tier-smallest",
+   "verify_wall_s": 2.807
+  },
+  {
+   "archive_bytes": 479558017,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 1185677312,
+   "pack_wall_s": 126.012,
+   "pool": "media",
+   "ratio": 0.89325,
+   "run": "zstd-19-long27",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 534245484,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 109707264,
+   "pack_wall_s": 1.111,
+   "pool": "media",
+   "ratio": 0.99511,
+   "run": "zstd-3",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 99402106,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2832334848,
+   "pack_wall_s": 307.744,
+   "pool": "redundant",
+   "ratio": 0.18521,
+   "run": "7z-mx9",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 99402106,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2832338944,
+   "pack_wall_s": 317.113,
+   "pool": "redundant",
+   "ratio": 0.18521,
+   "run": "7z-mx9-md256m",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 218750053,
+   "exit": 0,
+   "extract_wall_s": 4.516,
+   "pack_rss": 541224960,
+   "pack_wall_s": 83.078,
+   "pool": "redundant",
+   "ratio": 0.40758,
+   "run": "tier-faster",
+   "verify_wall_s": 2.016
+  },
+  {
+   "archive_bytes": 258284002,
+   "exit": 0,
+   "extract_wall_s": 5.122,
+   "pack_rss": 411181056,
+   "pack_wall_s": 2.746,
+   "pool": "redundant",
+   "ratio": 0.48124,
+   "run": "tier-fastest",
+   "verify_wall_s": 1.816
+  },
+  {
+   "archive_bytes": 201323728,
+   "exit": 0,
+   "extract_wall_s": 14.849,
+   "pack_rss": 983044096,
+   "pack_wall_s": 104.899,
+   "pool": "redundant",
+   "ratio": 0.37511,
+   "run": "tier-medium",
+   "verify_wall_s": 11.537
+  },
+  {
+   "archive_bytes": 136841181,
+   "exit": 0,
+   "extract_wall_s": 11.523,
+   "pack_rss": 3449344000,
+   "pack_wall_s": 205.867,
+   "pool": "redundant",
+   "ratio": 0.25496,
+   "run": "tier-smaller",
+   "verify_wall_s": 8.422
+  },
+  {
+   "archive_bytes": 99230169,
+   "exit": 0,
+   "extract_wall_s": 11.65,
+   "pack_rss": 3500457984,
+   "pack_wall_s": 504.018,
+   "pool": "redundant",
+   "ratio": 0.18489,
+   "run": "tier-smallest",
+   "verify_wall_s": 7.933
+  },
+  {
+   "archive_bytes": 138941803,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 1002438656,
+   "pack_wall_s": 123.776,
+   "pool": "redundant",
+   "ratio": 0.25888,
+   "run": "zstd-19-long27",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 264419909,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 100794368,
+   "pack_wall_s": 1.767,
+   "pool": "redundant",
+   "ratio": 0.49267,
+   "run": "zstd-3",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 167697516,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2867052544,
+   "pack_wall_s": 193.279,
+   "pool": "text",
+   "ratio": 0.31236,
+   "run": "7z-mx9",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 167697516,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 2867073024,
+   "pack_wall_s": 193.798,
+   "pool": "text",
+   "ratio": 0.31236,
+   "run": "7z-mx9-md256m",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 166402492,
+   "exit": 0,
+   "extract_wall_s": 33.762,
+   "pack_rss": 668864512,
+   "pack_wall_s": 69.167,
+   "pool": "text",
+   "ratio": 0.30995,
+   "run": "tier-faster",
+   "verify_wall_s": 1.314
+  },
+  {
+   "archive_bytes": 176252434,
+   "exit": 0,
+   "extract_wall_s": 33.166,
+   "pack_rss": 482344960,
+   "pack_wall_s": 3.369,
+   "pool": "text",
+   "ratio": 0.3283,
+   "run": "tier-fastest",
+   "verify_wall_s": 1.314
+  },
+  {
+   "archive_bytes": 166068027,
+   "exit": 0,
+   "extract_wall_s": 42.481,
+   "pack_rss": 1287016448,
+   "pack_wall_s": 183.922,
+   "pool": "text",
+   "ratio": 0.30933,
+   "run": "tier-medium",
+   "verify_wall_s": 8.829
+  },
+  {
+   "archive_bytes": 166459580,
+   "exit": 0,
+   "extract_wall_s": 46.685,
+   "pack_rss": 3474767872,
+   "pack_wall_s": 234.602,
+   "pool": "text",
+   "ratio": 0.31006,
+   "run": "tier-smaller",
+   "verify_wall_s": 10.225
+  },
+  {
+   "archive_bytes": 166294921,
+   "exit": 0,
+   "extract_wall_s": 44.487,
+   "pack_rss": 3468738560,
+   "pack_wall_s": 455.912,
+   "pool": "text",
+   "ratio": 0.30975,
+   "run": "tier-smallest",
+   "verify_wall_s": 11.025
+  },
+  {
+   "archive_bytes": 166871143,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 1046478848,
+   "pack_wall_s": 136.407,
+   "pool": "text",
+   "ratio": 0.31082,
+   "run": "zstd-19-long27",
+   "verify_wall_s": null
+  },
+  {
+   "archive_bytes": 180320003,
+   "exit": 0,
+   "extract_wall_s": null,
+   "pack_rss": 118312960,
+   "pack_wall_s": 1.469,
+   "pool": "text",
+   "ratio": 0.33587,
+   "run": "zstd-3",
+   "verify_wall_s": null
+  }
+ ]
+}

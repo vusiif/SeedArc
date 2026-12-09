@@ -1,0 +1,17 @@
+redundant tier-fastest 2.746 s exit 0 roundtrip True
+redundant tier-faster 83.078 s exit 0 roundtrip True
+redundant tier-medium 104.899 s exit 0 roundtrip True
+redundant tier-smaller 205.867 s exit 0 roundtrip True
+redundant tier-smallest 504.018 s exit 0 roundtrip True
+redundant case-fd-medium 118.558 s exit 0 roundtrip True
+redundant case-z64-smallest 115.435 s exit 0 roundtrip True
+redundant case-z128-smaller 199.832 s exit 0 roundtrip True
+redundant case-d1g-smallest 417.582 s exit 0 roundtrip True
+redundant case-d512-smallest 358.242 s exit 0 roundtrip True
+redundant case-m4g-smallest 387.013 s exit 0 roundtrip True
+redundant case-m2g-smallest 343.792 s exit 0 roundtrip True
+redundant case-m1g-smaller 276.757 s exit 0 roundtrip True
+redundant zstd-19-long27 123.776 s exit 0
+redundant zstd-3 1.767 s exit 0
+redundant 7z-mx9 307.744 s exit 0
+redundant 7z-mx9-md256m 317.113 s exit 0
