@@ -5,13 +5,16 @@
 // Not installed and not part of the public API.
 
 #include "seedarc/archive.hpp"
+#include "seedarc/archive_path.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/safe_output.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <span>
 #include <stop_token>
@@ -22,6 +25,16 @@ namespace seedarc::experimental::internal {
 // Bytes counted against ArchiveLimits::max_index_bytes per entry, on top of its path (the old M3
 // index record size; kept so the limit means what it did).
 inline constexpr std::uint64_t path_record_overhead = 32;
+
+// The manifest check after enumeration takes the walker's own entry and metadata limits (the
+// manifest charges the same 32 + path bytes per entry), saturated to size_t.
+[[nodiscard]] inline PathLimits manifest_limits(const ArchiveLimits &limits) noexcept {
+    constexpr std::uint64_t size_max = std::numeric_limits<std::size_t>::max();
+    PathLimits out;
+    out.max_entries = static_cast<std::size_t>((std::min)(limits.max_entries, size_max));
+    out.max_metadata_bytes = static_cast<std::size_t>((std::min)(limits.max_index_bytes, size_max));
+    return out;
+}
 
 struct InputEntry {
     std::string path; // canonical archive path (UTF-8, '/' separated)

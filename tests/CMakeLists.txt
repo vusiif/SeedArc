@@ -41,6 +41,9 @@ foreach(suite IN ITEMS crc32c path)
     add_test(NAME ${suite}.boundaries COMMAND seedarc_${suite}_tests)
     set_tests_properties(${suite}.boundaries PROPERTIES TIMEOUT 10)
 endforeach()
+# The 150 001-entry manifest case (REV-002 P0) takes 0.8 s in Release but 12.7 s in an MSVC Debug
+# ASan build: a hard limit with room for unoptimized sanitizer builds.
+set_tests_properties(path.boundaries PROPERTIES TIMEOUT 120)
 
 # The codec boundary (internal header): block encode / decode, limits and errors; in memory only.
 add_executable(seedarc_codec_tests codec_tests.cpp)
@@ -64,6 +67,10 @@ add_test(NAME solid.archive COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_
 # frame limit several times; unoptimized ASan + UBSan builds on a 3 vCPU server needed more than
 # 120 s (TSan 59 s), so the limit leaves room for that rather than marking a slow run as failed.
 set_tests_properties(solid.archive PROPERTIES TIMEOUT 900)
+# 101 000 empty files packed and verified: past the old 100 000-entry ceiling (REV-002 P0).
+add_test(NAME solid.many_files
+         COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-many-$<CONFIG>" many)
+set_tests_properties(solid.many_files PROPERTIES TIMEOUT 1800)
 
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # File system tests: Windows (NT safe output) and Linux (ADR-0004) run the same test names.

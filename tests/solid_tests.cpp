@@ -343,17 +343,22 @@ int main(int argc, char **argv) {
         job_tests();
         header_tests();
 #if defined(_WIN32) || defined(__linux__)
-        if (argc != 2) {
-            std::cerr << "usage: seedarc_solid_tests WORK_DIR\n";
+        const bool many = argc == 3 && std::string_view{argv[2]} == "many";
+        if (argc != 2 && !many) {
+            std::cerr << "usage: seedarc_solid_tests WORK_DIR [many]\n";
             return 2;
         }
         const auto work = fs::absolute(fs::path{argv[1]}) / ("solid-" + test_fixture::unique_suffix());
         fs::create_directories(work);
-        archive_tests(work);
-        dedup_tests(work);
-        deep_tests(work);
-        split_tests(work);
-        generation_tests(work);
+        if (many) {
+            many_files_tests(work);
+        } else {
+            archive_tests(work);
+            dedup_tests(work);
+            deep_tests(work);
+            split_tests(work);
+            generation_tests(work);
+        }
         if (test_fixture::reparse_free(work)) {
             if (const auto ec = test_fixture::remove_tree(work)) {
                 std::cerr << "FAIL: cleanup: " << ec.message() << '\n';

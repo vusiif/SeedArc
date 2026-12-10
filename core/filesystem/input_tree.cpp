@@ -364,7 +364,7 @@ std::expected<std::vector<InputEntry>, Error> InputTree::enumerate(const Archive
         }
         manifest.push_back({entry.path, entry.directory});
     }
-    if (auto valid = validate_manifest_paths(manifest); !valid) {
+    if (auto valid = validate_manifest_paths(manifest, manifest_limits(limits)); !valid) {
         return std::unexpected(valid.error());
     }
     return std::move(entries);

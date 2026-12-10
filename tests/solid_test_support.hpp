@@ -194,5 +194,6 @@ void dedup_tests(const fs::path &work);
 void deep_tests(const fs::path &work);
 void split_tests(const fs::path &work);
 void generation_tests(const fs::path &work);
+void many_files_tests(const fs::path &work);
 #endif
 } // namespace solid_test

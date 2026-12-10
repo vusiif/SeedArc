@@ -214,7 +214,7 @@ std::expected<std::vector<std::wstring>, Error> validate_archive_path(std::strin
 
 std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> entries,
                                                    const PathLimits &limits) {
-    if (entries.size() > limits.max_entries || entries.size() > 100000) {
+    if (entries.size() > limits.max_entries) {
         return std::unexpected(Error{ErrorCode::resource_limit, "manifest entry limit"});
     }
     // Keyed by the simple case folding of every code point (ADR-0005), so that names differing
@@ -222,7 +222,7 @@ std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> en
     // ancestor lookups by view, without substring copies.
     std::map<std::string, bool, std::less<>> names;
     std::size_t used = 0;
-    const auto budget = (std::min)(limits.max_metadata_bytes, std::size_t{16 * 1024 * 1024});
+    const auto budget = limits.max_metadata_bytes;
     for (const auto &entry : entries) {
         if (used > budget || budget - used < 32 || entry.path.size() > budget - used - 32) {
             return std::unexpected(Error{ErrorCode::resource_limit, "manifest metadata limit"});

@@ -4,6 +4,7 @@
 #include <array>
 #include <iostream>
 #include <string>
+#include <vector>
 
 using namespace seedarc::experimental;
 
@@ -155,5 +156,24 @@ int main() {
     limits = {};
     limits.max_metadata_bytes = 33;
     check(!validate_manifest_paths(valid, limits), "aggregate metadata limit");
+    // The caller's limits are the only ones: no fixed 100 000-entry or 16 MiB ceiling inside
+    // (v1 readers accept 4 000 000 files and as many empty directories, ADR-0017 item 4).
+    std::vector<PathEntry> many;
+    many.reserve(150'001);
+    many.push_back({"d", true});
+    for (int i = 0; i < 150'000; ++i) {
+        auto name = std::to_string(1'000'000 + i);
+        many.push_back({"d/" + name + std::string(100, 'x'), false}); // 141 B each, ~20 MiB
+    }
+    limits = {};
+    limits.max_entries = many.size();
+    limits.max_metadata_bytes = std::size_t{64} << 20;
+    check(validate_manifest_paths(many, limits).has_value(),
+          "150 001 entries and 20 MiB of paths within the caller's limits");
+    limits.max_entries = many.size() - 1;
+    check(!validate_manifest_paths(many, limits), "one entry above the caller's entry limit");
+    limits.max_entries = many.size();
+    limits.max_metadata_bytes = std::size_t{16} << 20;
+    check(!validate_manifest_paths(many, limits), "above the caller's metadata limit");
     return failures == 0 ? 0 : 1;
 }

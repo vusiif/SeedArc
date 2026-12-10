@@ -257,6 +257,20 @@ void split_tests(const fs::path &work) {
     refused("a repeated directory", [&](auto &m) { m.directories = {"e1", "e1"}; });
     refused("a directory named like a file", [&](auto &m) { m.directories = {"a.txt", "e1"}; }, std::nullopt);
     refused("a bad directory path", [&](auto &m) { m.directories = {"../e1"}; }, std::nullopt);
+    // More than the old M3 limit of 100 000 manifest entries: v1 readers accept 4 000 000 empty
+    // directories (ADR-0017 item 4), so the path checks must not stop at 100 000.
+    {
+        const auto many = rewritten(bytes, [](solid::Index &m) {
+            m.directories.clear();
+            for (int i = 0; i < 150'000; ++i) {
+                m.directories.push_back("many/" + std::to_string(1'000'000 + i));
+            }
+        });
+        const auto opened = solid::open_archive_bytes(many);
+        check(!many.empty() && opened && opened->index.directories.size() == 150'000,
+              "150 000 empty directories are read" +
+                  (opened ? std::string{} : " (" + opened.error().message + ")"));
+    }
     // A non-canonical Seed of the same recipe (value + recipe_count) in both copies of the GEN
     // body, every checksum right: refused, so one recipe has one archive (ADR-0015 decision 8).
     {
@@ -505,6 +519,31 @@ void generation_tests(const fs::path &work) {
         m.generations.pop_back();
         m.generations[0].end_file = static_cast<std::uint32_t>(m.entries.size());
     });
+}
+
+// More files than the old M3 limit of 100 000 manifest entries, from a real directory: packing
+// (default max_files 2 000 000) and reading must both go past it. Its own CTest case
+// (solid.many_files), since creating 101 000 files takes a while on some file systems.
+void many_files_tests(const fs::path &work) {
+    const auto tree = work / "many";
+    constexpr int dirs = 101;
+    constexpr int per_dir = 1000;
+    for (int d = 0; d < dirs; ++d) {
+        const auto dir = tree / std::to_string(1000 + d);
+        fs::create_directories(dir);
+        for (int f = 0; f < per_dir; ++f) {
+            std::ofstream{dir / std::to_string(10000 + f), std::ios::binary};
+        }
+    }
+    const auto archive = work / "many.sarc";
+    const auto packed = pack_tree(tree, archive, pack_options("solid/zstd-3/g1-r0/frame-16MiB", 4u));
+    check(packed.has_value(),
+          "101 000 files packed" + (packed ? std::string{} : " (" + packed.error().message + ")"));
+    const auto described = describe_archive(archive);
+    check(described && described->files == std::uint64_t{dirs} * per_dir, "101 000 files described");
+    const auto verified = verify_archive(archive);
+    check(verified.has_value(),
+          "101 000 files verified" + (verified ? std::string{} : " (" + verified.error().message + ")"));
 }
 } // namespace solid_test
 #endif
