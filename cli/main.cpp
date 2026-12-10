@@ -194,6 +194,9 @@ BOOL WINAPI on_console_event(DWORD) {
 // 4), as Ctrl+C does on Windows. The signals are blocked and received by a dedicated thread with
 // sigtimedwait, so no work happens in a signal handler (request_stop is not async-signal-safe).
 // The signals are blocked before any worker thread starts, so the workers inherit the mask.
+// SIGUSR2 is blocked too and only wakes the waiter when the command ends: without it the waiter
+// noticed the end only after its sigtimedwait timed out, and every command waited up to that
+// timeout (100 ms) before exiting (perceived-speed-r1 smoke test, 2026-12-10).
 class CancelOnSignal {
   public:
     CancelOnSignal() {
@@ -201,13 +204,15 @@ class CancelOnSignal {
         sigaddset(&signals_, SIGINT);
         sigaddset(&signals_, SIGTERM);
         sigaddset(&signals_, SIGHUP);
+        sigaddset(&signals_, wake_signal);
         if (pthread_sigmask(SIG_BLOCK, &signals_, nullptr) != 0) {
             return; // signals keep their default action
         }
         waiter_ = std::jthread{[this](std::stop_token done) {
-            const timespec interval{0, 100'000'000};
+            const timespec interval{1, 0}; // a fallback only; the destructor wakes the waiter
             while (!done.stop_requested()) {
-                if (sigtimedwait(&signals_, nullptr, &interval) > 0) {
+                const int got = sigtimedwait(&signals_, nullptr, &interval);
+                if (got > 0 && got != wake_signal) {
                     cancellation().request_stop();
                 }
             }
@@ -215,9 +220,17 @@ class CancelOnSignal {
     }
     CancelOnSignal(const CancelOnSignal &) = delete;
     CancelOnSignal &operator=(const CancelOnSignal &) = delete;
-    ~CancelOnSignal() = default; // joins the waiter; the process exits right after
+    ~CancelOnSignal() {
+        if (waiter_.joinable()) {
+            waiter_.request_stop();
+            // A blocked signal stays pending, so the wake-up is not lost even if the waiter is
+            // not inside sigtimedwait yet. The jthread joins after this body.
+            pthread_kill(waiter_.native_handle(), wake_signal);
+        }
+    }
 
   private:
+    static constexpr int wake_signal = SIGUSR2;
     sigset_t signals_{};
     std::jthread waiter_;
 };
