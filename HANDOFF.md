@@ -268,6 +268,7 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
    4. 把 hk1 合并后的 fuzz 语料并进 `fuzz/corpus/`（solid 47、path 782）；
    5. ~~修改时间精度~~：已定（默认 100 ns，`--exact-times`）并实现；剩 us2 复跑（solid / cli / golden 全量 + ASan）和 CLion 诊断，合并前做。
 1. **等 holdout-r2 跑完**，按 §4.4 取回、判定、写结果（取回、clean 都要先问），然后问要不要合并冻结分支。
+   - 之后在印度跑 **perceived-speed-r1**（[计划](research/ideas/perceived-speed-r1.md)，用户 2026-12-10 "都按推荐"）：列清单、单文件预览、全量解压的用时，对照 7-Zip，只量不改。
 2. **推送 main**：要等用户说。
 3. **7-Zip 五档对照**（[计划](research/ideas/sevenzip-levels-r1.md)，脚本已写，WSL 冒烟通过）：
    - 印度、us2 各跑一遍，印度约 5 h；
