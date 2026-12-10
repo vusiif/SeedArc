@@ -104,4 +104,4 @@
 - 金样本和坏包样例的字节没有变（它们的时间本来就是 100 ns 的整数倍）：`golden.v1.reproduce` 和 `golden.v1.bad_reproduce` 在 MSVC 和 WSL GCC 上都通过。
 - 已验证：MSVC Release、WSL GCC 15 Release、WSL Clang 21 ASan+UBSan，0 警告；`solid.archive`、`cli.*`、`golden.*` 都通过（MSVC 21 项，WSL 各 22 项）。
 - 测试里踩到的坑：MSVC 的文件时钟从 1601 年算起，把它换成纳秒会溢出 int64，`last_write_time` 报"参数错误"。测试改成先把纳秒取整到文件时钟的单位，再加上去。
-- **还没做**：us2 上的全量和 ASan 复跑；本阶段的 CLion 诊断。
+- us2 复跑通过（任务 `20261210T052258Z-f6ab372a`，见 [v1-freeze-check 记录](../experiments/20261210-v1-freeze-check-main-001/record.md)）。CLion 诊断已做，0 个 error，没有要改的（见 ADR-0017 实施记录）。

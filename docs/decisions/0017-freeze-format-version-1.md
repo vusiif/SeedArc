@@ -197,4 +197,4 @@ ADR-0014 已经定了：只记 mtime（纳秒），不记权限；只列空目�
    - 写入端默认把修改时间往下截到 100 ns；`--exact-times`（`PackOptions::time_resolution_ns = 1`）保留全部纳秒。
    - **这不改格式**：字段仍是 1970 年起的有符号纳秒数，读取端不变。它只改了写入端的默认值，所以必须在冻结之前定下；冻结以后再改默认，就会让同样的文件写出不同的字节。
    - 金样本和坏包样例的字节没变。详见 [mtime-precision](../../research/ideas/mtime-precision.md)。
-   - us2 的复跑和这一阶段的 CLion 诊断还没做。
+   - us2 复跑通过（2026-12-10，任务 `20261210T052258Z-f6ab372a`：GCC 14 全量 45/45、Clang 20 ASan+UBSan 31/31、TSan 5/5，0 警告、0 报告，金样本字节不变）。**CLion 诊断**（2026-12-10 第二次，时间精度和 `list` 两次改动之后）：重新加载 CMake，配置仍是 MSVC 14.51、`-std:c++latest`、`/W4`；`errorsOnly=false` 查了 `core/solid/solid_archive.cpp`、`core/solid/extract.cpp`、`core/include/seedarc/solid_archive.hpp`、`cli/main.cpp`、`tests/solid_format_tests.cpp`。0 个 error；WARN 只有先前就决定不改的两类（`std::stop_token` 按值传递、`<cstddef>` "可能未使用"），新代码只有 INFO 级的风格提示，没有改动。`tests/solid_format_tests.cpp` 的"冗余模板参数"只在 MSVC 上成立（它的文件时钟本来就是 100 ns），在 Linux 上不冗余，保留。`tests/check_cli.cmake` 是 CMake 脚本，不在 C++ 诊断范围内，靠 `cli.*` 测试覆盖。

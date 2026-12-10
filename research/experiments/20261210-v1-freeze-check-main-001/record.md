@@ -108,3 +108,11 @@
 - 源码 zip 从提交 `9ccf7fd` 打（含参照目录和并入的新 fuzz 语料），1 989 136 B，SHA256 前缀 `0e003d814ee2`；脚本 4 704 B。
 - 预先登记的判定：三个构建 0 警告；Release 全量、ASan 产品测试、TSan 5 项都通过；0 个 sanitizer 报告；`golden.v1.reproduce` 在两个构建上通过（说明默认截断之后金样本字节仍不变）。
 - 运行经过：用户同意（"同意上传并启动"）。上传 2 个文件，共 1 993 840 B，用时 24.7 s。任务 `20261210T052258Z-f6ab372a`（独占，上限 6 h，磁盘 4 GiB）。任务会跨过 06:00 UTC 的自动升级窗口，所以启动前请用户先停了 us2 的 `apt-daily-upgrade.timer`（"已停，启动"）。05:24 UTC 启动，启动时状态为 running，预计 07:30 UTC 前后结束。跑完要提醒用户重开定时器。
+- 实际 05:24:52–06:10:55 UTC，**退出码 0**。比预计快：ASan 不再跑 `core_identity`（上次它一项就占 2 337 s）。用户同意取回（"同意取回"）：14 360 B，用时 13.3 s，客户端核对过 SHA256。服务器收到的 `source.zip` 的 SHA256 与本地相同（`0e003d814ee2…`）。机器仍是 Sandy Bridge，没有 AVX2，3 核，约 1.9 GiB 内存。
+- **结果：按预先登记的判定，通过。**
+  - GCC 14.2 Release：0 警告，全量 CTest 45/45 通过，用时 1 934 s；其中 `research.core_identity` 577 s，`golden.v1.decode`、`golden.v1.reproduce`、`golden.v1.bad`、`golden.v1.bad_reproduce` 都通过。
+  - Clang 20.1.2 ASan+UBSan：0 警告，产品测试 31/31 通过，用时 394 s（`solid.archive` 272 s），0 个 sanitizer 报告。金样本四项都通过。
+  - Clang 20.1.2 TSan：0 警告，5/5 通过，0 个报告。
+  - 结论：默认把修改时间截到 100 ns 之后，金样本和坏包样例在 GCC 14 和 Clang 20 上仍写出与 MSVC 相同的字节；新增的时间测试在 Linux 上（能存纳秒）通过。
+  - 这次不含 `list` 命令（提交 `905a2c4`，在本次被测提交之后）；`list` 只在本机 MSVC、WSL GCC 和 WSL ASan 上验证过。
+- 用户同意清理（"清理"）：clean 删掉了工作目录，按客户端的规矩留下结果、日志和清单（cleaned: true）。
