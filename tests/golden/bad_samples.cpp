@@ -149,7 +149,7 @@ struct Case {
     std::vector<char> bytes;
 };
 
-const std::array<std::pair<ErrorCode, std::string_view>, 5> code_names{{
+constexpr std::array<std::pair<ErrorCode, std::string_view>, 5> code_names{{
     {ErrorCode::malformed_archive, "malformed_archive"},
     {ErrorCode::unsupported_feature, "unsupported_feature"},
     {ErrorCode::integrity_error, "integrity_error"},
@@ -171,7 +171,7 @@ std::vector<Case> make_cases(const std::vector<char> &base) {
     const auto entry = [](solid::Index &m, std::string_view path) -> solid::Entry & {
         return *std::ranges::find(m.entries, path, &solid::Entry::path);
     };
-    const auto index_case = [&](std::string name, std::string what, std::function<void(solid::Index &)> change,
+    const auto index_case = [&](std::string name, std::string what, const std::function<void(solid::Index &)> &change,
                                 ErrorCode code = ErrorCode::malformed_archive) {
         cases.push_back({std::move(name), "open", code, std::move(what), rewritten(base, change)});
     };
@@ -298,7 +298,8 @@ std::optional<ErrorCode> code_named(std::string_view name) {
 void check_mode(const fs::path &dir, const fs::path &work) {
     check(describe_archive(dir / "base.sarc").has_value() && verify_archive(dir / "base.sarc").has_value(),
           "base.sarc is accepted");
-    std::istringstream lines{std::string{read_all(dir / "cases.tsv").data(), read_all(dir / "cases.tsv").size()}};
+    const auto listing = read_all(dir / "cases.tsv");
+    std::istringstream lines{std::string{listing.data(), listing.size()}};
     std::set<std::string> listed;
     std::string line;
     while (std::getline(lines, line)) {

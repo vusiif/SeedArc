@@ -176,4 +176,19 @@ ADR-0014 已经定了：只记 mtime（纳秒），不记权限；只列空目�
    **服务器部分已通过**（2026-12-10）：
    - us2（Intel，没有 AVX2）：GCC 14 Release 和 Clang 20 ASan+UBSan 全量测试都通过，TSan 5/5 通过，三个构建都是 0 警告，0 个 sanitizer 报告。`golden.v1.reproduce` 在这两个构建上都写出与 MSVC 相同的字节。`research.core_identity` 第一次因为源码包漏了参照文件没跑成，补包重跑后通过。
    - hk1：读取端 fuzz，solid 7 200 s、path 600 s，产物为 0。
-   - 第 5 项只剩 CLion 诊断（MCP 未连上），第 6 项完成。
+   - 第 6 项完成。
+   - **CLion 诊断**（2026-12-10，用户把 CLion 放到前台后做的）：
+     - 先重新加载 CMake，确认配置是 MSVC 14.51、`-std:c++latest`、`/W4`，新目标已经载入。
+     - 然后用 `errorsOnly=false` 逐个查了冻结阶段改过的 9 个文件：`core/solid/container.cpp`、`container.hpp`、`solid_archive.cpp`、`core/include/seedarc/solid_archive.hpp`、`cli/main.cpp`、`tests/solid_tests.cpp`、`solid_archive_tests.cpp`、`solid_format_tests.cpp`、`tests/golden/bad_samples.cpp`。
+     - **0 个 error**。
+     - **已修**：
+       - `bad_samples.cpp`：`code_names` 改成 `constexpr`；`change` 改成按常量引用传递；`cases.tsv` 原来读了两次，改成只读一次。
+       - 三个测试源文件里只在本文件用到的辅助函数和测试组，移进匿名命名空间。
+     - **有意不改**：
+       - `std::stop_token` 按值传递：它本身就是廉价的共享句柄，而且是公共 API 的签名；
+       - 32 位与 64 位之间的 `static_cast<std::size_t>`：为了可移植；
+       - `!(a < b)` 写成"可以简化"：它表达的是严格递增；
+       - `<cstddef>` 被报"可能未使用"：头文件里用了 `std::size_t`；
+       - 其余都是 INFO 级别的风格建议或拼写提示。
+     - 改完以后：MSVC Release、WSL GCC 15 Release、WSL Clang 21 ASan+UBSan 三个构建都是 0 警告，`solid.archive`、`golden.v1.bad`、`golden.v1.bad_reproduce` 都通过。复查 `bad_samples.cpp`，不再有 WARN。
+     - 第 5 项完成；剩下的只有合并，要等 holdout-r2 的结论。

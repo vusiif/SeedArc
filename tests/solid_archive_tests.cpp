@@ -6,6 +6,7 @@
 
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
+namespace {
 void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &archive,
                    const fs::path &frame_hit) {
     const auto out = work / "out";
@@ -38,6 +39,7 @@ void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &a
     }
     check(!leftovers(work), "no staging directory left behind");
 }
+} // namespace
 
 void archive_tests(const fs::path &work) {
     const auto tree = work / "tree";
@@ -185,6 +187,7 @@ void archive_tests(const fs::path &work) {
     extract_tests(work, tree, a1, frame_hit);
 }
 
+namespace {
 std::uint32_t crc_of(const std::vector<char> &bytes) {
     return crc32c(std::as_bytes(std::span{bytes}));
 }
@@ -233,6 +236,7 @@ std::vector<char> crc_twin(const std::vector<char> &p) {
     }
     return q;
 }
+} // namespace
 
 // ADR-0008 dedup (P5 settles it per class of equal size and CRC32C, in parallel): copies become
 // aliases of the first copy, files that only share the size or even the CRC32C do not, empty

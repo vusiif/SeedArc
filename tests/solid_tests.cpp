@@ -7,6 +7,7 @@
 #include "solid_test_support.hpp"
 
 namespace solid_test {
+namespace {
 void recipe_tests() {
     using namespace seedarc::experimental::solid;
     for (const auto *t : {"solid/zstd-9/g1-r0/frame-whole", "solid/zstd-19/g8-r3/frame-256MiB/dedup",
@@ -329,6 +330,7 @@ void header_tests() {
     check_code(solid::check_header(bad), ErrorCode::unsupported_feature,
                "a research-tool archive is named, not misread");
 }
+} // namespace
 } // namespace solid_test
 
 int main(int argc, char **argv) {

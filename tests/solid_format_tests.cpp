@@ -6,6 +6,7 @@
 
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
+namespace {
 // Relative path -> last-write time of every regular file below root.
 std::map<std::string, fs::file_time_type> file_times(const fs::path &root) {
     std::map<std::string, fs::file_time_type> out;
@@ -40,6 +41,7 @@ std::vector<std::byte> rewritten(const std::vector<char> &archive,
     out.insert(out.end(), tail->begin(), tail->end());
     return out;
 }
+} // namespace
 
 // P6 (ADR-0014): files larger than the frame limit are split over limit-sized frames of their
 // own; copies of them are aliases; empty directories and file modification times survive.
@@ -220,12 +222,14 @@ void split_tests(const fs::path &work) {
     check(!fs::exists(work / "crc-bad-out") && !leftovers(work), "and publishes nothing");
 }
 
+namespace {
 // Union of two snapshots (the trees share no file paths).
 std::map<std::string, std::vector<char>> merged(std::map<std::string, std::vector<char>> a,
                                                 const std::map<std::string, std::vector<char>> &b) {
     a.insert(b.begin(), b.end());
     return a;
 }
+} // namespace
 
 // P7 (ADR-0016): appended generations, selective extraction and consolidation.
 void generation_tests(const fs::path &work) {
