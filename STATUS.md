@@ -30,7 +30,7 @@
       - `main.cpp:438` 的 `std::stop_token` 按值传：这是标准写法，它本身就是轻量句柄；
       - 测试里的 3 条（`none`、`preset_whole` 的作用域，`views::keys`）：纯风格。
     - INFO 级（拼写、designated initializer、形参可设为 const）一律不动。冻结时其余文件仍要查；
-  - WSL 工作树 `~/SeedArc-tune`（现停在 stash 提交 `b1d9a89`，Release、hk-cli、hk-fuzz 三个构建目录）和合成数据 `~/tune-data`（2.1 GiB），服务器验证结束后删。
+  - WSL 工作树 `~/SeedArc-tune`（现停在 stash 提交 `b1d9a89`，Release、hk-cli、hk-fuzz 三个构建目录）和合成数据 `~/tune-data`（2.1 GiB），服务器验证结束后删。2026-12-11 用户同意，`~/tune-data`（实占 2.7 GiB，tier-fix 用的合成文件）已删；`~/SeedArc-tune` 仍在用（WSL 构建与测试），保留，现停在 `origin/main` 加本地改动。
 - **holdout-r2 计划（2026-12-08，主 Agent / Claude，用户"先写1计划，然后34"；§7 四项用户"Yes, all four"全部采用推荐，计划已定；用户"Yes, go ahead"后脚本已写、数据集已在本机建好（2026-12-09）；**印度任务 `20261209T153353Z-3b859500` 已完成（12-09 15:34 – 12-10 10:04 UTC，退出码 0），结果已取回，H1–H6 全部通过**；远端任务已清理，数据目录按用户要求保留）**：[计划](research/ideas/holdout-r2.md)。
   - 被测的是 tier-fix 提交后的 core。H1–H5 原文照抄 r1，另加 H6：默认 `--jobs auto` 下，要么成功且峰值不超过可用内存，要么以退出码 5 拒绝，不能被 OOM 杀。
   - 数据仍分五个池，共约 4 GiB；抽取盐换成 `holdout-r2:`，并排除 r1 和全部已有清单里的内容。在印度跑，约 5.5 h。
