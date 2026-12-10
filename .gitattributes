@@ -8,3 +8,4 @@
 /tests/golden/v1/** -text
 # Pinned LZMA SDK subset: UPSTREAM.md records the SHA256 of these exact bytes (upstream CRLF).
 /third_party/lzma-sdk/** -text
+/tests/golden/v1-bad/** -text

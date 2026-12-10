@@ -1,0 +1,26 @@
+# file	stage	error	what
+header-magic.sarc	open	malformed_archive	the first magic byte changed
+header-version-2.sarc	open	unsupported_feature	format version 2
+header-flag-experimental.sarc	open	unsupported_feature	flag 1: an experimental archive from before the freeze
+header-flag-unknown.sarc	open	unsupported_feature	unknown flag 2
+header-trailer-level.sarc	open	malformed_archive	trailer level changed, so the header no longer matches its checksum in the trailer
+frame-byte.sarc	data	integrity_error	a byte inside the first frame flipped; the index is still fine
+trailer-byte.sarc	open	integrity_error	a trailer byte flipped
+truncated.sarc	open	malformed_archive	the last byte cut off
+split-frames-too-many.sarc	open	malformed_archive	a split file claims one frame too many
+split-frames-too-few.sarc	open	malformed_archive	a split file claims one frame too few
+split-alias-frame-count.sarc	open	malformed_archive	the alias of a split file claims another frame count
+split-alias-offset.sarc	open	malformed_archive	the alias of a split file starts at an offset
+split-first-frame.sarc	open	malformed_archive	a split file starts at the wrong frame
+small-two-frames.sarc	open	malformed_archive	a small file claims two frames
+frame-count-zero.sarc	open	malformed_archive	a file of zero frames
+split-piece-size.sarc	open	malformed_archive	a piece of a split file one byte short
+split-piece-group.sarc	open	malformed_archive	a piece of a split file in a group the recipe does not have
+dir-above-file.sarc	open	malformed_archive	a listed empty directory with a file below it
+dir-above-dir.sarc	open	malformed_archive	a listed empty directory with a directory below it
+dirs-out-of-order.sarc	open	malformed_archive	directories out of order
+dir-repeated.sarc	open	malformed_archive	a directory listed twice
+dir-named-like-file.sarc	open	unsafe_path	a directory with the name of a file
+dir-bad-path.sarc	open	unsafe_path	a directory path that leaves the output
+seed-non-canonical.sarc	open	malformed_archive	the recipe under a non-canonical Seed, every checksum right
+split-crc.sarc	data	integrity_error	a split file and its alias with the wrong CRC32C (checked at the last piece)

@@ -122,3 +122,24 @@ foreach(mode IN ITEMS decode reproduce)
         set_tests_properties(golden.v1.${mode} PROPERTIES DISABLED TRUE)
     endif()
 endforeach()
+
+# Bad-archive samples of version 1 (ADR-0017 item 6, tests/golden/bad_samples.cpp):
+# bad - every committed sample is refused as cases.tsv says (describe, verify, extract; extract
+#       leaves nothing) and base.sarc is accepted; permanent, like golden.v1.decode;
+# bad_reproduce - writing the samples again gives the same bytes (like golden.v1.reproduce).
+# The samples also seed the solid fuzz target (fuzz.replay.solid reads the directory too).
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(seedarc_bad_samples golden/bad_samples.cpp)
+    target_link_libraries(seedarc_bad_samples PRIVATE SeedArc::core)
+    target_include_directories(seedarc_bad_samples PRIVATE "${PROJECT_SOURCE_DIR}/core")
+    seedarc_target_defaults(seedarc_bad_samples)
+    foreach(mode IN ITEMS check reproduce)
+        set(name golden.v1.bad)
+        if(mode STREQUAL "reproduce")
+            set(name golden.v1.bad_reproduce)
+        endif()
+        add_test(NAME ${name} COMMAND seedarc_bad_samples ${mode} "${CMAKE_CURRENT_SOURCE_DIR}/golden/v1-bad"
+            "${CMAKE_CURRENT_BINARY_DIR}/bad-work-${mode}-$<CONFIG>")
+        set_tests_properties(${name} PROPERTIES TIMEOUT 300)
+    endforeach()
+endif()
