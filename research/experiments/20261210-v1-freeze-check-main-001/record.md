@@ -79,7 +79,9 @@
 - `path`（18:56–19:06，600 s）：退出码 0，执行 1 757 384 次，峰值 RSS 424 MB；语料从 7 个长到 974 个，合并后 782 个。
 - 崩溃、超时、内存超限的产物共 0 个。
 - 和 P8（us2，冻结前）比：solid 执行次数相近（1 403 758），峰值 RSS 相近（353 MB）。
-- 合并后的语料存在本地 `research/local/frz-check/hk1/fetched/`，没有提交。要不要并进 `fuzz/corpus/`，留待以后再定。
+- 合并后的语料（2026-12-10 之后）：并进了 `fuzz/corpus/`，用户说"一个一个来"。
+  - 只加原来没有的：solid 新增 42 个，共 19 453 B；path 新增 779 个，共 181 408 B。文件名是 libFuzzer 给的 SHA-1。
+  - 加进去以后，MSVC 的 `fuzz.replay.solid` 和 `fuzz.replay.path` 都通过；WSL Clang 21 ASan+UBSan 的重放也都通过：solid 89 个输入（含坏包样例），path 786 个。
 
 ### us2 第 2 次（重跑 `research.core_identity`）
 

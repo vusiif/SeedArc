@@ -1,8 +1,8 @@
 # SeedArc 交接快照
 
-更新：2026-12-09，写于 holdout-r2 正式评估在印度启动之后。新会话的 Agent 从这里开始读。
+更新：2026-12-10，写于 v1 冻结准备全部完成之后、holdout-r2 仍在印度运行的时候。新会话的 Agent 从这里开始读。
 
-**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS。上一版快照写于 2026-12-06（约束规则与 T4 之后），可用 `git show fce2f94:HANDOFF.md` 查看；其中仍然有效的长期规则，本文 §2 已经收进来。
+**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS。上一版快照写于 2026-12-09（holdout-r2 启动时），可用 `git show 8f5eea5:HANDOFF.md` 查看。
 
 ## 0. 一句话现状
 
@@ -10,21 +10,21 @@
   - 独占模式，`--hours 48`、`--disk-gib 20`。
   - 2026-12-09 15:34 UTC 启动，预计 25–28 h，也就是约 12-10 17:00–20:00 UTC 结束。
   - 硬上限 48 h，即 12-11 15:34 UTC。
-  - 交接时它在构建阶段（`progress.json` 显示 `phase: build`）。
-- **它跑完以后**：取回结果、判定 H1–H6、写结果，然后按顺序做 7-Zip 对照和 v1 冻结（§7）。
-- **本会话完成并提交的**（都只在本地，**没有推送**；origin/main 停在 `3420fbb`）：
+  - 12-10 02:10 UTC 查看时仍在运行。
+  - 用户在任务期间停了印度的自动升级定时器；任务结束后**一定要提醒用户重新打开**（§4.4 第 5 步）。
+- **v1 冻结准备已全部完成**，在分支 `v1-freeze-prep` 上，**已推送**到 origin（只作备份）。**没有合并到 main：合并就是冻结，要等 holdout-r2 的结论**（ADR-0017 的时机决定）。
 
-  | 提交 | 内容 |
+  | 提交（`v1-freeze-prep`） | 内容 |
   | --- | --- |
-  | `0da4b26` | holdout-r1 结果（H1、H2、H4 通过；H3、H5 不通过） |
-  | `322284c` | tier-fix-r1（ADR-0013 修订 3）：较快档改 zstd-15，约束规则修订 2，内存不够时退出码 5 拒绝 |
-  | `a88c2bd` | ADR-0017（v1 冻结，已接受、未实现）和 7-Zip 对照计划 |
-  | `17b910d` | REF-002：`tests/solid_tests.cpp` 拆成 4 个文件 |
-  | `9a6ef4f` | holdout-r2 冻结点：计划、选择 / 测量 / 判定脚本、7 个池的清单 |
-  | `4d66c7a` | holdout-r2 的 `cases.json`、打包脚本、印度任务脚本 |
-  | `fce2f94` | holdout-r2 数据上传与任务启动的记录 |
+  | `4443271` | hk1 任务为什么跑了两次（needrestart 加自动升级），以及暂停自动升级的做法 |
+  | `4888a0a` | 冻结格式版本 1（ADR-0017 第 1–4 步）：头部标志位改为 0，拒绝标志位 1 的实验包，10 个金样本 |
+  | `c0ce437` | WSL 上的核对记录 |
+  | `4a7a6eb` | us2 全量验收和 hk1 fuzz 通过 |
+  | `c910c9f` | 25 个坏包样例 |
+  | `f8c2236` | CLion 诊断 |
 
-- 推送要等用户说。用户通常说 "Commit and push"；本会话里用户只说过"提交，然后继续吧"，没有说推送。
+- `main` = origin/main = `8f5eea5`（上一版交接快照）。
+- 2026-12-10 用户又暂停了本机的长任务（"暂时先不在本机运行需要长时间的任务"）；短检查可以照做，长的放 us2 / hk1。
 
 ## 1. 接手先读
 
@@ -35,7 +35,7 @@
    - [数据集记录](research/datasets/holdout-r2.md)：7 个池、两次建库、排除规则；
    - [实验记录](research/experiments/20261208-holdout-r2-main-001/record.md)："运行经过"一节写到任务启动为止。
 4. tier-fix-r1：[实验记录](research/experiments/20261208-tier-fix-main-001/record.md)，[ADR-0013](docs/decisions/0013-preference-tiers.md) 修订 3（文件末尾）。
-5. 冻结：[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)。7-Zip：[计划](research/ideas/sevenzip-levels-r1.md)，[记录](research/experiments/20261208-sevenzip-levels-main-001/record.md)。
+5. 冻结：[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)，末尾"实施记录"写着每一步的证据；服务器验收见 [v1-freeze-check 记录](research/experiments/20261210-v1-freeze-check-main-001/record.md)。7-Zip：[计划](research/ideas/sevenzip-levels-r1.md)，[记录](research/experiments/20261208-sevenzip-levels-main-001/record.md)。
 6. 做任何研究前先读 [research/README.md](research/README.md)。
 7. `docs/users_idea/` 两份原稿：2026-12-09 交接时复核，SHA256 仍是 `368ad5b9…`（结构化种子草案）和 `550dd2ba…`（v2 构想），没有变化。原稿不许改。
 
@@ -51,7 +51,7 @@
 - **不得**执行 `git reset --hard`、`git clean -fdx`、强制推送。
 - **本机运行**：几小时以内的活可以在本机和 WSL 跑；用户在用电脑时停下。多小时的任务和正式计时放服务器，时间结论只认印度。
 - **超时**按 `soft-timeout` skill：软超时只提醒；硬超时 max(3 × 软, 软 + 30 min)；被截停时报"被硬超时截停"。安全阀（fuzz 单输入超时、内存 / 磁盘上限、远端任务时长与磁盘预算）不放宽。
-- **CLion 诊断**放到 v1 冻结时统一做，传 `errorsOnly=false`，逐个打开文件后查询。要 IDE 在前台，先提醒用户。本会话末尾 CLion MCP 连不上（ECONNREFUSED）。
+- **CLion 诊断**在较大的阶段结束时统一做，传 `errorsOnly=false`，逐个打开文件后查询。要 IDE 在前台，先提醒用户。查询超时的话，先 `open_file_in_editor` 再查。v1 冻结阶段的诊断 2026-12-10 已做完。
 - 项目在 alpha 阶段，没有真实用户和真实归档；被取代的格式和实验可以早删。只承诺**向后兼容**：新程序读旧包；旧程序对新包明确拒绝，不读错。
 - 用户回答问题常选推荐项，问之前把推荐项想清楚、放第一位。
 - `g5_study.cpp` 不许改；r1 的脚本和实验目录是证据，不改。
@@ -96,16 +96,17 @@
   - 排除工艺库目录和版图文件；
   - large-file 池从只读数据目录直接读（用户 "Read it from the data dir"），原因见 §4。
 - **tier-fix-r1**：smallest 在 us2（约 1.9 GiB 内存）上被 `--jobs auto` 以退出码 5 拒绝，用户 "Keep it"，不放宽；以后 us2 上的拆分树核对，smallest 加 `--jobs 1`。
-- **ADR-0017**：七项都选推荐项（见 STATUS 第一条）。时机：holdout-r2 评估之后。
+- **ADR-0017**：七项都选推荐项（见 STATUS 第一条）。时机：holdout-r2 评估之后。准备工作在分支上先做（用户 "v1 冻结的准备工作 开始吧"）。分工上用户定的是 "us2 验收，hk1 fuzz"：原定在 us2 上跑的 fuzz 改到了 hk1。坏包样例按用户说的"等跑完再写"，在验收之后写的。
+- **自动升级**：needrestart 会把跑着的 transient 任务重启。用户的做法是，长任务期间自己停掉 `apt-daily-upgrade.timer`，跑完由 Agent 提醒用户重开（记忆 `pause-auto-upgrade-long-runs`）。
+- **逐字节可复现**：用户 2026-12-10 认定这是 SeedArc 最大的特色（"我们承诺逐字节相同"）。正在写进用户愿景；修改时间精度造成的问题，处理方向还没定（§7）。
 - **7-Zip 对照**的目的（用户）："不是为了宣传，而是为了看看我们离一个正式的产品还有多远"。报告写差距清单，不写胜负。
 - **Evihcra**：一个生成膨胀归档的工具，用户已移到仓库外 `Music/Third_Party/Evihcra`。可以作为合成压力数据或 LZMA2 解码上限测试的来源，不是留出数据；未排期。
 
 ## 3. 仓库与工作区状态
 
-- 分支 `main`，HEAD = `fce2f94`，比 origin/main（`3420fbb`）超前 7 个提交（§0 表格），未推送。
-- **未提交的改动**：
-  - `STATUS.md`：一处小改，把"提醒用户删 `~/.netrc`"改成"按用户意思保留"；
-  - 本交接文件（若本次提交了，就以 git 为准）。
+- 当前分支 `v1-freeze-prep`（`f8c2236`），跟踪 origin/v1-freeze-prep，已推送。`main` 和 origin/main 都在 `8f5eea5`。
+- 未提交的改动：以 `git status` 为准（本交接文件若未提交，也在其中）。
+- **git 忽略的本地物品**还有 `research/local/frz-check/`：冻结检查的输入和取回的结果。其中 `hk1/fetched/x/results/corpus-min-*.tar.gz` 是合并后的 fuzz 语料。
 - 永远不提交的：`.in-tasks/`、`.sandbox-test/`、`docs/debug.log`、`research/scripts/__pycache__/`、`research/experiments/20261208-holdout-r2-main-001/__pycache__/`。
 - 工作区是 CRLF（`core.autocrlf=true`），`git add` 时的 LF/CRLF 警告是正常的。
 - **git 忽略的本地物品**（`research/local/`）：
@@ -176,6 +177,9 @@
 5. **提醒用户重开自动升级**（2026-12-10 加）：用户在任务期间自己停了印度的 `apt-daily-upgrade.timer`，以免 needrestart 把任务从头重跑（hk1 双启动的原因，见 STATUS）。任务结束后提醒用户执行 `sudo systemctl start apt-daily-upgrade.timer`。
 6. **clean 远端任务**：先问用户。数据目录 `~/seedarc-data/holdout-r2/` 是否删除，也问用户。
 7. 任务失败时：先看 `results/` 里的日志和 `progress.json` 停在哪个阶段，保留证据，再决定重跑。已记录退出码 0 的运行会被 `holdout_run.py` 跳过，所以可以续跑。
+8. **结论出来以后，问用户要不要合并 `v1-freeze-prep`**：合并就是冻结（C 级），要用户明确同意。
+   - holdout-r2 测的是 `322284c`，那个版本的格式还没冻结，但档位和写入端的逻辑与冻结分支相同。冻结只改了头部的标志位。
+   - 如果 r2 的结论要求改档位或格式，先改，再重做冻结检查。
 
 ### 4.5 规则选择（`cases.json`，`322284c` 上算出）
 
@@ -203,7 +207,10 @@
 - 约束规则修订 2：每个 worker 的打包内存 = 帧 + max(编码, 校验)；`--max-pack-memory` 另加 64 MiB 余量。
 - 可用内存 = min(物理内存, cgroup v2 `memory.max`)；`--jobs auto` 下一个 worker 都放不下时，以退出码 5 拒绝。
 - 退出码：0 成功；1 坏归档；2 用法错误；3 未实现；4 取消；5 I/O、冲突、超限、不支持、路径错误或内存不够。
-- 格式仍是版本 1 的实验格式，Seed 映射修订 4（N = 74 472），**未冻结**。冻结见 ADR-0017。
+- Seed 映射修订 4（N = 74 472）。
+  - `main` 上的格式仍是版本 1 的实验格式（头部标志位 1）。
+  - `v1-freeze-prep` 上已经冻结：标志位 0，标志位 1 被拒绝，库版本绑定在映射修订上（zstd 1.5.7、liblzma 5.8.4、LZMA SDK 26.06）。
+  - 合并后才算正式冻结。
 
 ## 6. 构建、测试与环境
 
@@ -220,7 +227,7 @@ ctest --test-dir build/msvc-sdk -C Release -E 'research\.(solid_recipe|codec_pro
 
 ### 6.2 WSL
 
-- 原生克隆在 `~/SeedArc*`。本会话用 `~/SeedArc-tune`，通过 `git fetch /mnt/c/.../SeedArc main` 同步，现在 detached 在 `17b910d`。
+- 原生克隆在 `~/SeedArc*`。本会话用 `~/SeedArc-tune`，通过 `git fetch /mnt/c/.../SeedArc <分支>` 同步，现在 detached 在 `f8c2236`，没有未提交的改动。
   - 构建目录有 `build/rel`（GCC Release）、`build/asan`（Clang ASan+UBSan，RelWithDebInfo + Ninja）、`build/hk-cli`、`build/hk-fuzz`。
   - 编译器：`g++-15`、`clang++-21`，vcpkg 在 `~/vcpkg`。
 - 待办：`~/SeedArc-tune` 和合成数据 `~/tune-data`（2.1 GiB）在服务器验证结束后删。STATUS 有记录，删之前先问。
@@ -240,34 +247,36 @@ ctest --test-dir build/msvc-sdk -C Release -E 'research\.(solid_recipe|codec_pro
 不需要临时索引的话，直接从提交打包：
 
 ```powershell
-git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> -- .gitattributes CMakeLists.txt CMakePresets.json vcpkg.json vcpkg-configuration.json LICENSE cli core tests fuzz third_party research/tools
+git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> -- .gitattributes CMakeLists.txt CMakePresets.json vcpkg.json vcpkg-configuration.json LICENSE cli core tests fuzz third_party research/tools research/experiments/20261204-seed-r4-reference-main-001
 ```
 
 - 一定要带 `.gitattributes`，并且关掉 autocrlf。打完核对：
   - `third_party/lzma-sdk`、`third_party/unicode-ucd` 的字节与 `git cat-file blob` 一致（SDK 本来就是 CRLF）；
   - `.cpp` 里没有 CRLF；
   - 大小约 1.5 MB、500 多个条目。
-- 不要带 `research/datasets`、`research/experiments`：本次就是这样打出 14 MB，prepare 超时。
+- 不要带整个 `research/datasets`、`research/experiments`：上次就是这样打出 14 MB，prepare 超时。
+- **但 `research.core_identity` 要读 `research/experiments/20261204-seed-r4-reference-main-001/msvc-reference.json`**。跑全量测试时，上面的路径列表后面要加上这个目录。2026-12-10 漏了它，us2 白跑了一次。
+- 冻结分支以后的源码包，还会带上 `tests/golden/v1` 和 `tests/golden/v1-bad`（都在 `tests` 下，不用另加），大约 1.7 MB。
 - 要打包工作区里未提交的改动时，用临时索引的做法，见旧快照 §6.4。
 
 ## 7. 下一步（建议顺序）
 
-1. **等 holdout-r2 跑完**，按 §4.4 取回、判定、写结果（取回、clean 都要先问）。
-2. **推送**：要等用户说。
+0. **等待期间正在做的**（用户 2026-12-10 "从简单到复杂，一个一个来吧"）：
+   1. 推送 `v1-freeze-prep` 作备份（已做）；
+   2. 更新本交接文件（本次）；
+   3. 把"逐字节可复现"的承诺和边界写进 [user-vision](docs/user-vision.md)；
+   4. 把 hk1 合并后的 fuzz 语料并进 `fuzz/corpus/`（solid 47、path 782）；
+   5. 修改时间精度的三条路（只写文档 / 选项把时间截到统一精度 / 不记时间的模式），整理代价后给用户挑。
+1. **等 holdout-r2 跑完**，按 §4.4 取回、判定、写结果（取回、clean 都要先问），然后问要不要合并冻结分支。
+2. **推送 main**：要等用户说。
 3. **7-Zip 五档对照**（[计划](research/ideas/sevenzip-levels-r1.md)，脚本已写，WSL 冒烟通过）：
    - 印度、us2 各跑一遍，印度约 5 h；
    - us2 没有 dev 数据，要从印度下 `dev-trees.tar.zst`（131 MB）再传上去，每次都要问；
    - 也可以考虑走 PikPak；
    - 被测 SeedArc 用 `322284c` 或更新的已提交版本。
-4. **v1 冻结**（ADR-0017，C 级，已获用户逐项决定）：
-   - 实现标志位清零、拒绝实验包、金样本和坏包样例；
-   - 冻结后 us2 fuzz 2 h；
-   - 在冻结版上重跑动态检查（P8 那次检查的不是冻结版）；
-   - CLion 诊断，覆盖本阶段改过的全部文件，包括 REF-002 的 4 个新文件。
+4. **v1 冻结**：准备工作和全部检查都已完成（§0），只差合并。
 5. **源文件拆分**：REF-003（`safe_output.cpp` 1245 行、`safe_output_posix.cpp` 1000 行）放在 v1 冻结验收之后，是安全边界，要全套验证；REF-004 可选。见[瘦身指导 §8](docs/source-slimming-guide.md)。
 6. 未排期：
-   - hk1 合并后的 fuzz 语料（solid 47、path 836 个）要不要放进 `fuzz/corpus/`；
-   - hk1 那次任务脚本为什么被启动了两次；
    - Evihcra 实验；
    - 删 WSL 的 `~/SeedArc-tune`、`~/tune-data`（先问）；
    - 向上游 `ip7z/7zip` 报两个 SDK 问题（对外发布，要用户同意）；
@@ -276,6 +285,11 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
 
 ## 8. 坑与经验（新增的在前）
 
+- **裁剪源码包前，先查测试会读哪些仓库路径**（`grep` 测试脚本里的 `experiments/` 之类）。漏了参照文件，测试会在 1 秒内失败，看起来像代码出了问题。
+- **金样本的修改时间要取 100 ns 的整数倍**：NTFS 只存到 100 ns，Linux 存到 1 ns，否则两边写出的包不一样。C++ 里设置时间时，MSVC 的 `clock_cast<file_clock>` 会报"参数错误"，要按 1601 年起的 100 ns 刻度自己换算（见 `tests/golden/bad_samples.cpp` 的 `set_time`）。
+- **给 fuzz 用的样本要小于 16 KiB**（`-max_len=16384`）。大块数据如果每块都打了编号，zstd 就压不小；换成不带编号的重复块就行。
+- **服务器任务客户端的 `clean` 要带 `--receipt`**，参数是 fetch 时生成的 `.receipt.json`。
+- **needrestart**：每天 06:00 UTC 前后的自动升级会重启 transient 任务单元，任务就会从头重跑。长任务要么避开这个时间窗，要么请用户先停定时器。
 - **prepare 输入太大会超时**：in_task 的 prepare 把输入塞进一次 SSH 调用，14 MB 就会在 90 s 超时。源码 zip 只放构建要用的目录。超时后先上服务器查有没有残留的任务目录，本次没有。
 - **PikPak WebDAV**：上传被限到约 128 KB/s；下载按连接限速，要用多连接。WebDAV 列目录偶尔对刚出现的目录报"不存在"（`Test_Files` 那次），列不到时换个新文件夹或稍等。
 - **PowerShell**：
@@ -295,11 +309,11 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
 
 ## 9. 本次交接时的核对
 
-- 写于 2026-12-09。HEAD `fce2f94`，origin/main `3420fbb`（未推送）。工作区只有 `STATUS.md` 一处小改，以及本文件。
+- 写于 2026-12-10。HEAD `f8c2236`（`v1-freeze-prep`，已推送）；`main` = origin/main = `8f5eea5`。
 - 远端：
-  - 印度任务 `20261209T153353Z-3b859500` 运行中，交接时在构建阶段；
-  - 印度没有别的运行中任务；固定工具链任务保留未动；
-  - hk1、us2 本轮的任务都已取回并 clean。
-- 本机没有挂着的后台进程：打包、上传测试、下载等待都已结束。
+  - 印度任务 `20261209T153353Z-3b859500` 运行中（02:10 UTC 查看）；印度的自动升级定时器被用户停着；
+  - 固定工具链任务保留未动；
+  - us2 的两个冻结检查任务、hk1 的 fuzz 任务都已取回并 clean。
+- 本机没有挂着的后台进程。
 - `docs/users_idea/` 两份原稿复核，没有变化（`368ad5b9…`、`550dd2ba…`）。
-- REF-002 已在 MSVC、WSL GCC、Clang ASan+UBSan 上验证；CLion 没有查，留到冻结时，而且本会话末尾 MCP 连不上。
+- 冻结分支已在 MSVC、WSL GCC 15、Clang 21 ASan+UBSan、us2 GCC 14 / Clang 20（ASan+UBSan、TSan）上验证，hk1 fuzz 2 h 10 min，CLion 诊断也已做完。

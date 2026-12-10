@@ -11,7 +11,10 @@
 # (P7, core-v1-generations.sarc). The five core-v1 samples were rebuilt by the frozen writer
 # (ADR-0017: header flags 0; same trees, recipes and generations, the bytes between header and
 # trailer unchanged); pre-freeze-experimental.sarc is the old core-v1-generations.sarc, flag 1,
-# which the reader must refuse at the header.
+# which the reader must refuse at the header. The files named by a 40-digit SHA-1 are inputs that
+# libFuzzer kept for new coverage in the freeze check on hk1 (2026-12-10, solid 7200 s and path
+# 600 s, then -merge=1; research/experiments/20261210-v1-freeze-check-main-001): 42 solid and 779
+# path inputs not already here.
 set(SEEDARC_FUZZ_TARGETS path solid)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
