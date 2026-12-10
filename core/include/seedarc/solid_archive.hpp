@@ -187,6 +187,25 @@ struct ArchiveDescription {
 [[nodiscard]] std::expected<ArchiveDescription, Error>
 describe_archive(const std::filesystem::path &archive);
 
+struct ListedFile {
+    std::string path;             // archive path, '/' separated, as extract takes it
+    std::uint64_t size = 0;
+    std::int64_t modified = 0;    // nanoseconds since 1970-01-01 UTC, as recorded
+    std::uint32_t generation = 0;
+    std::uint32_t first_frame = 0;
+    std::uint32_t frames = 0;     // above 1: a split file
+    // Raw bytes decoded to extract this file alone: the whole of every frame holding it.
+    std::uint64_t decode_bytes = 0;
+    bool alias = false;           // ADR-0008: stored once, under an earlier file of the same bytes
+};
+struct ArchiveListing {
+    std::vector<ListedFile> files;               // archive order
+    std::vector<std::string> empty_directories;  // byte order
+};
+// The archive's files and recorded empty directories. Like describe_archive it reads only the
+// header, the generation records and the index (every index check applies); no frame is decoded.
+[[nodiscard]] std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive);
+
 struct VerifySummary {
     std::uint64_t files = 0;
     std::uint64_t bytes = 0;

@@ -100,3 +100,11 @@
 - `golden.v1.reproduce` 在没有 AVX2 的 Intel CPU 上，GCC 14 和 Clang 20 ASan 两个构建都通过：写出的金样本与 MSVC（本机）、GCC 15（WSL）逐字节相同。
 - 读取端 fuzz 在 hk1 上跑了 2 h 10 min，产物为 0。
 - 第 1 次的失败是我打包漏了文件，与被测代码无关。教训：裁剪源码 zip 时，要先查测试会读哪些仓库路径，再决定删哪些目录。
+
+## us2 第 3 次：修改时间改动之后的复跑
+
+- 来由：用户 2026-12-10 定修改时间默认截到 100 ns、`--exact-times` 保留纳秒，提交 `9ccf7fd`。这次改的是写入端，合并冻结分支前要在 us2 上再验一遍。用户说"us2可以复跑"。
+- 脚本 [us2_mtime_task.sh](us2_mtime_task.sh)：与第 1 次的步骤相同（GCC 14 Release 全量 CTest，Clang 20 ASan+UBSan 产品测试和金样本，TSan 5 项）。只有一处不同：ASan 这次不跑 `research.core_identity`。它只比较 GEN 记录和帧，时间改动碰不到；Release 的全量里照样有它。
+- 源码 zip 从提交 `9ccf7fd` 打（含参照目录和并入的新 fuzz 语料），1 989 136 B，SHA256 前缀 `0e003d814ee2`；脚本 4 704 B。
+- 预先登记的判定：三个构建 0 警告；Release 全量、ASan 产品测试、TSan 5 项都通过；0 个 sanitizer 报告；`golden.v1.reproduce` 在两个构建上通过（说明默认截断之后金样本字节仍不变）。
+- 运行经过：用户同意（"同意上传并启动"）。上传 2 个文件，共 1 993 840 B，用时 24.7 s。任务 `20261210T052258Z-f6ab372a`（独占，上限 6 h，磁盘 4 GiB）。任务会跨过 06:00 UTC 的自动升级窗口，所以启动前请用户先停了 us2 的 `apt-daily-upgrade.timer`（"已停，启动"）。05:24 UTC 启动，启动时状态为 running，预计 07:30 UTC 前后结束。跑完要提醒用户重开定时器。

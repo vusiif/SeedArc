@@ -784,6 +784,43 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     return d;
 }
 
+std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive) {
+    auto a = solid::open_archive(archive);
+    if (!a) {
+        return std::unexpected(a.error());
+    }
+    const auto &m = a->index;
+    ArchiveListing out;
+    try {
+        out.files.reserve(m.entries.size());
+        std::set<std::pair<std::uint32_t, std::uint64_t>> seen; // as describe_archive counts aliases
+        std::uint32_t gen = 0;
+        for (std::size_t i = 0; i < m.entries.size(); ++i) {
+            const auto &e = m.entries[i];
+            while (gen + 1 < m.generations.size() && i >= m.generations[gen].end_file) {
+                ++gen;
+            }
+            ListedFile f;
+            f.path = e.path;
+            f.size = e.size;
+            f.modified = e.modified;
+            f.first_frame = e.frame;
+            f.frames = e.frames;
+            // parse_index checked every frame range, so the sums below stay within the frames.
+            for (std::uint32_t k = 0; k < e.frames; ++k) {
+                f.decode_bytes += m.frames[e.frame + k].raw;
+            }
+            f.generation = gen;
+            f.alias = e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second;
+            out.files.push_back(std::move(f));
+        }
+        out.empty_directories = m.directories;
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory listing the archive"});
+    }
+    return out;
+}
+
 std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &archive,
                                                    std::stop_token stop) {
     auto a = solid::open_archive(archive);

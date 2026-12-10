@@ -88,6 +88,44 @@ void split_tests(const fs::path &work) {
               described->format_version == 1 && !described->experimental &&
               described->trailer_level == solid::trailer_zstd_level,
           "split describe");
+    // list: every file with its frames and what extracting it alone decodes; no frame decoded.
+    {
+        const auto listed = list_archive(a1);
+        check(listed && listed->files.size() == 5 &&
+                  listed->empty_directories == std::vector<std::string>{"e1", "e2/sub"},
+              "list: 5 files and the 2 empty directories");
+        if (listed && listed->files.size() == 5) {
+            const auto &f = listed->files;
+            const auto named = [&](std::string_view p) {
+                return std::ranges::find(f, p, &ListedFile::path);
+            };
+            const auto big_e = named("big");
+            const auto copy_e = named("big-copy");
+            const auto exact_e = named("exact2");
+            const auto a_e = named("a.txt");
+            check(big_e != f.end() && big_e->frames == 3 && big_e->decode_bytes == big.size() &&
+                      !big_e->alias,
+                  "list: a split file decodes its own frames");
+            check(copy_e != f.end() && big_e != f.end() && copy_e->alias &&
+                      copy_e->first_frame == big_e->first_frame && copy_e->frames == 3,
+                  "list: the copy is an alias of the first");
+            check(exact_e != f.end() && exact_e->frames == 2 && exact_e->decode_bytes == 2 * limit,
+                  "list: a file of exactly two frames");
+            check(a_e != f.end() && a_e->frames == 1 && a_e->decode_bytes >= a_e->size &&
+                      a_e->decode_bytes <= limit,
+                  "list: a small file decodes one shared frame");
+            check(std::ranges::all_of(f, [](const ListedFile &x) { return x.generation == 0; }),
+                  "list: one generation");
+            const auto opened = solid::open_archive(a1);
+            bool same = opened.has_value() && opened->index.entries.size() == f.size();
+            for (std::size_t i = 0; same && i < f.size(); ++i) {
+                const auto &e = opened->index.entries[i];
+                same = e.path == f[i].path && e.size == f[i].size && e.modified == f[i].modified;
+            }
+            check(same, "list: paths, sizes and times as the index records them, in archive order");
+        }
+        check_code(list_archive(work / "no-such.sarc"), ErrorCode::io_error, "list: a missing archive");
+    }
     const auto verified = verify_archive(a1);
     check(verified && verified->files == 5 && verified->frames == 7 &&
               verified->bytes == 2 * big.size() + 2 * limit + text("before ", 50).size() +
@@ -354,6 +392,23 @@ void generation_tests(const fs::path &work) {
               d3->generations[2].recipe == fastest && d3->recipe == fastest &&
               d3->generations[0].recipe == recipe && d3->trailer_level == 3,
           "a generation with its own recipe");
+    {
+        // list: each file's generation; the copy of a first-generation file is stored again.
+        const auto l3 = list_archive(g3);
+        std::vector<std::uint32_t> per(3, 0);
+        bool x_copy_alias = true;
+        if (l3) {
+            for (const auto &f : l3->files) {
+                per[std::min<std::size_t>(f.generation, 2)] += 1;
+                if (f.path == "new/x-copy.txt") {
+                    x_copy_alias = f.alias;
+                }
+            }
+        }
+        check(l3 && l3->files.size() == 11 && per == std::vector<std::uint32_t>{5, 5, 1} && !x_copy_alias &&
+                  std::ranges::count_if(l3->files, &ListedFile::alias) == 2,
+              "list: files by generation, aliases only within one");
+    }
     const auto out3 = work / "gen-3-out";
     check(extract_archive(g3, out3).has_value() &&
               snapshot(out3) == merged(merged(snapshot(base), snapshot(more)), snapshot(third)),

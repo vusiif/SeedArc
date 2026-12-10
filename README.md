@@ -20,11 +20,12 @@ ctest --preset msvc-vs2026-debug
 ```text
 seedarc compress <目录> -o out.sarc [--tier smallest|smaller|medium|faster|fastest | --recipe <配方>]
 seedarc describe out.sarc
+seedarc list out.sarc
 seedarc verify out.sarc
 seedarc extract out.sarc -o <新目录>
 ```
 
-不写 `--tier` / `--recipe` 时用 `medium`。输出不覆盖已有文件或目录，失败不留半成品；空目录不记录，符号链接 / 重解析点拒绝。
+不写 `--tier` / `--recipe` 时用 `medium`。`list` 只读索引，列出每个文件的大小、修改时间、所在的代和帧，以及单独取出它要解压多少字节。输出不覆盖已有文件或目录，失败不留半成品；空目录会记录，符号链接 / 重解析点拒绝。
 
 Release 将上述 preset 名替换为 `msvc-vs2026-release`，可执行文件位于对应目录的 `cli/Release/`。GCC / Clang 用法及检查命令见[开发环境](docs/development.md)，各里程碑验证记录由 STATUS 链接。
 
