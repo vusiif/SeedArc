@@ -6,7 +6,7 @@ Seed-Driven Adaptive Compression：使用 C++23 开发的实验性文件与目�
 
 ## 状态与文档
 
-**当前进度以 [STATUS.md](STATUS.md) 为准**，本节只做简述。项目处于 Alpha。早期的分块归档容器（M1–M3）已于 2026-12-02 删除；种子驱动的固实配方格式已按[搬进 core 的计划](docs/core-port-plan.md)移入 `libseedarc`（P2），CLI 的 `compress`、`describe`、`verify`、`extract` 在这个格式上可用（P3）。格式为实验性且未冻结，P6 还会改字节，**不要把数据只存在 `.sarc` 里**。
+**当前进度以 [STATUS.md](STATUS.md) 为准**，本节只做简述。项目处于 Alpha。早期的分块归档容器（M1–M3）已于 2026-12-02 删除；种子驱动的固实配方格式已按[搬进 core 的计划](docs/core-port-plan.md)移入 `libseedarc`（P2），CLI 的 `compress`、`describe`、`verify`、`extract` 在这个格式上可用（P3）。格式版本 1 已于 2026-12-10 冻结（[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)）：v1 包承诺永远能解，以后改格式只出新版本。项目仍是 Alpha，没有对外发布，C++ 接口和 CLI 输出还会变，**重要数据请另留备份**。
 
 在项目根目录使用 MSVC / VS 2026 构建：
 

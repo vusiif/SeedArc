@@ -1,7 +1,7 @@
-# ADR-0017：冻结 SeedArc 格式版本 1（已接受，未实现）
+# ADR-0017：冻结 SeedArc 格式版本 1（已接受，已实施）
 
-- 状态：**已接受（2026-12-08，第 1–7 项和时机都按推荐），实施准备中**。冻结属 C 级（AGENTS §3、[archive-format](../archive-format.md) §5），每一项都由用户明确决定，见文末"授权记录"。
-- 实施：用户 2026-12-10 让"v1 冻结的准备工作"先开始。实现写在分支 `v1-freeze-prep` 上，**在 holdout-r2 判定（第 0 节）之前不合并**；合并那一刻才算冻结。进度见文末"实施记录"。
+- 状态：**已接受（2026-12-08，第 1–7 项和时机都按推荐），已实施：2026-12-10 用户"合并冻结"，`v1-freeze-prep` 合进 `main`，格式版本 1 自此冻结**。冻结属 C 级（AGENTS §3、[archive-format](../archive-format.md) §5），每一项都由用户明确决定，见文末"授权记录"。
+- 实施：用户 2026-12-10 让"v1 冻结的准备工作"先开始。实现写在分支 `v1-freeze-prep` 上，**在 holdout-r2 判定（第 0 节）之前不合并**；合并那一刻才算冻结。holdout-r2 于 2026-12-10 H1–H6 全部通过，用户随即同意合并。进度见文末"实施记录"。
 - 日期：2026-12-06
 - 起草：主 Agent（Claude），用户 2026-12-06 "Draft the freeze ADR"
 - 决定人：用户
@@ -27,8 +27,8 @@
 | 留出集评估一次 | **已完成**（2026-12-07，第 2 次运行）：H1 通过，65 次全部逐字节往返；H3（较快档在难压数据上比常规档慢）和 H5（一个打包内存情形超出 0.24%）不通过，都不涉及格式，[实验记录](../../research/experiments/20261206-holdout-r1-main-001/record.md)。第 1 次被任务托管脚本的故障中断。H1（正确性）不通过时阻塞冻结；H2–H5 不通过时影响档位和约束规则，不影响格式本身，由用户判断要不要先改再冻结 |
 | 偶发失败查明 | **已查明，与格式无关**（2026-12-07）。原因是测试快照读到了外部组件在删除后短暂列出的 `INNER.SARC.tmp`（DEV-011 同一现象）。只修了测试；修复后连续 1 000 次 0 失败（STATUS） |
 | 动态检查 | 冻结那一版要在 us2 上通过 GCC、ASan+UBSan、TSan 全量测试；fuzz 读取端在新金样本上跑一段有记录的时长（时长见第 6 项） |
-| tier-fix-r1 与 holdout-r2 | **用户 2026-12-08 定为冻结前提**：H3、H5 的修复（[tier-fix-r1](../../research/experiments/20261208-tier-fix-main-001/record.md)，ADR-0013 修订 3）先在服务器上验证并提交，再在新建的留出集 holdout-r2 上评估一次 |
-| CLion 诊断 | 原定"发布前做"（2026-12-04）；**用户 2026-12-08 改为冻结时做**，作为冻结验收的一部分。本机测试暂停期间做不了，要等恢复 |
+| tier-fix-r1 与 holdout-r2 | **用户 2026-12-08 定为冻结前提**：H3、H5 的修复（[tier-fix-r1](../../research/experiments/20261208-tier-fix-main-001/record.md)，ADR-0013 修订 3）先在服务器上验证并提交，再在新建的留出集 holdout-r2 上评估一次。**已完成**：tier-fix-r1 已提交；holdout-r2（2026-12-10）H1–H6 全部通过，[实验记录](../../research/experiments/20261208-holdout-r2-main-001/record.md) |
+| CLion 诊断 | 原定"发布前做"（2026-12-04）；**用户 2026-12-08 改为冻结时做**，作为冻结验收的一部分。**已完成**（2026-12-10，两次，见"实施记录"第 5 项） |
 
 ## 待定事项
 
@@ -163,7 +163,7 @@ ADR-0014 已经定了：只记 mtime（纳秒），不记权限；只列空目�
 
 第 0 节的偶发失败已在冻结前查明（2026-12-07）。
 
-## 实施记录（分支 `v1-freeze-prep`，未合并）
+## 实施记录（分支 `v1-freeze-prep`，2026-12-10 已合并）
 
 按"实施与验收"的编号：
 
@@ -198,3 +198,5 @@ ADR-0014 已经定了：只记 mtime（纳秒），不记权限；只列空目�
    - **这不改格式**：字段仍是 1970 年起的有符号纳秒数，读取端不变。它只改了写入端的默认值，所以必须在冻结之前定下；冻结以后再改默认，就会让同样的文件写出不同的字节。
    - 金样本和坏包样例的字节没变。详见 [mtime-precision](../../research/ideas/mtime-precision.md)。
    - us2 复跑通过（2026-12-10，任务 `20261210T052258Z-f6ab372a`：GCC 14 全量 45/45、Clang 20 ASan+UBSan 31/31、TSan 5/5，0 警告、0 报告，金样本字节不变）。**CLion 诊断**（2026-12-10 第二次，时间精度和 `list` 两次改动之后）：重新加载 CMake，配置仍是 MSVC 14.51、`-std:c++latest`、`/W4`；`errorsOnly=false` 查了 `core/solid/solid_archive.cpp`、`core/solid/extract.cpp`、`core/include/seedarc/solid_archive.hpp`、`cli/main.cpp`、`tests/solid_format_tests.cpp`。0 个 error；WARN 只有先前就决定不改的两类（`std::stop_token` 按值传递、`<cstddef>` "可能未使用"），新代码只有 INFO 级的风格提示，没有改动。`tests/solid_format_tests.cpp` 的"冗余模板参数"只在 MSVC 上成立（它的文件时钟本来就是 100 ns），在 Linux 上不冗余，保留。`tests/check_cli.cmake` 是 CMake 脚本，不在 C++ 诊断范围内，靠 `cli.*` 测试覆盖。
+
+6. **合并即冻结**（2026-12-10）：holdout-r2 判定 H1–H6 全部通过（提交 `23d591d`），用户说"合并冻结"。`v1-freeze-prep` 用非快进合并并入 `main`，合并提交就是冻结点。合并后在 `main` 上复跑本机 MSVC 的 solid / cli / golden 测试。此后 v1 字节格式和 Seed 映射修订 4 按 C 级管理：只能出新版本或新修订，不能回退或改动。
