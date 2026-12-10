@@ -8,7 +8,13 @@
 # four small version-1 archives written by seedarc compress (P6): dedup over two groups, an SDK
 # LZMA2 frame, empty directories with fixed modification times, and split files with an alias;
 # and one of three generations written by compress and two appends, the last with its own recipe
-# (P7, core-v1-generations.sarc).
+# (P7, core-v1-generations.sarc). The five core-v1 samples were rebuilt by the frozen writer
+# (ADR-0017: header flags 0; same trees, recipes and generations, the bytes between header and
+# trailer unchanged); pre-freeze-experimental.sarc is the old core-v1-generations.sarc, flag 1,
+# which the reader must refuse at the header. The files named by a 40-digit SHA-1 are inputs that
+# libFuzzer kept for new coverage in the freeze check on hk1 (2026-12-10, solid 7200 s and path
+# 600 s, then -merge=1; research/experiments/20261210-v1-freeze-check-main-001): 42 solid and 779
+# path inputs not already here.
 set(SEEDARC_FUZZ_TARGETS path solid)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
@@ -17,8 +23,13 @@ if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
         target_link_libraries(seedarc_fuzz_replay_${target} PRIVATE SeedArc::core)
         target_include_directories(seedarc_fuzz_replay_${target} PRIVATE "${PROJECT_SOURCE_DIR}/core")
         seedarc_target_defaults(seedarc_fuzz_replay_${target})
+        set(extra_seeds)
+        if(target STREQUAL "solid")
+            # The bad-archive samples of version 1 (ADR-0017) are seeds of this target too.
+            set(extra_seeds "${PROJECT_SOURCE_DIR}/tests/golden/v1-bad")
+        endif()
         add_test(NAME fuzz.replay.${target}
-            COMMAND seedarc_fuzz_replay_${target} "${CMAKE_CURRENT_SOURCE_DIR}/corpus/${target}")
+            COMMAND seedarc_fuzz_replay_${target} "${CMAKE_CURRENT_SOURCE_DIR}/corpus/${target}" ${extra_seeds})
         set_tests_properties(fuzz.replay.${target} PROPERTIES TIMEOUT 30)
     endforeach()
 endif()

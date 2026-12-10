@@ -89,3 +89,75 @@
   - 另外 6 个文件：`holdout_india.py`、`holdout_run.py`、`cases.json`、`task.sh` 与 `4d66c7a` 一致；`index.json` 与数据目录里的一致；`pools.json` 依次为 text、binary、media、redundant、large-unpacked、large-folder、large-file。
 - 第一次 `prepare` 用了含 `research/datasets` 等目录的 14 MB `source.zip`，90 s 超时，没有建出任务（服务器上查过，没有残留）。换成上面这个 1.5 MB 的包后，`prepare` 成功。
 - 软超时按预计时间定为 28 h；硬超时是任务上限 48 h。
+
+### 5. 跑完与取回（2026-12-10）
+
+- 任务 2026-12-09 15:34 UTC 开始，2026-12-10 10:04 UTC 结束，用时约 18.5 h（测量部分 66 621 s），退出码 0。没有碰到 48 h 硬上限，也没有因为自动升级被重跑（用户事先停了 `apt-daily-upgrade.timer`）。
+- 用户"同意取回"后取回结果包：1 460 346 B，20.1 s，SHA256 `6d74d7b3…`，与回执一致。解开的全部文件放在忽略目录，不提交。
+- 用户"清任务，留数据"：远端任务已 clean（保留 results、logs、manifest / result / status、task.sh、runner.py）；数据目录 `~/seedarc-data/holdout-r2/` 保留，供 perceived-speed-r1 等后续测量使用，量完再问是否删除。
+- 构建：固定工具链 gcc-14 Release，0 warning；短 CTest 37/37 通过（排除了 4 个长研究测试，同 r1）。
+- 环境：AMD EPYC 7K62，4 核，物理内存 6 067 388 kB；被测 `seedarc` SHA256 `7d2dbd75…`，源码 zip `0eda685a…`，数据索引 `241b3c40…`。
+
+## 结果（判定脚本 `holdout_analyze.py`，规则在运行前冻结，未改）
+
+**H1–H6 全部通过。** 公开文件在 [results/](results/)：`raw.jsonl`、`picks.json`、`environment.json`、`analysis.json`。它们不含文件名和路径（只有池名、哈希、大小和指标），复制前查过服务器地址和本机路径。
+
+| 判定 | 结果 |
+| --- | --- |
+| H1 正确性 | 91 次运行，全部 `verify` 通过，全量解压后逐文件 SHA256 相同；0 失败，0 次拒绝 |
+| H2 体积有序 | 7 个池 × 4 对相邻档，全部按序。最接近的是 media 池较小→最小（402 619 359 → 402 619 051 B，几乎相等，没有逆序） |
+| H3 时间有序 | 7 个池 × 3 对，全部按序，没有一对落在"计时漂移"里 |
+| H4 不可压不膨胀 | media 池五档的包都比原文小（0.808–0.820） |
+| H5 约束兑现 | 56 次约束运行全部满足；选出的配方都与规则修订 2 的选择一致（`picks.json`） |
+| H6 内存行为 | 35 次默认运行全部退出码 0，没有一次被拒绝或被杀；最大打包峰值 4.59 GB（large-folder 最小档），可用内存 6.21 GB |
+
+各池各档（压缩比 = 包 / 原文；时间是印度 `--jobs auto` 一次运行的墙钟秒数，只看量级；内存是打包峰值 RSS，GiB）：
+
+| 池 | 档 | 压缩比 | 打包 s | 全量解压 s | 打包内存 |
+| --- | --- | --- | --- | --- | --- |
+| text | fastest | 0.1584 | 3.1 | 59.5 | 0.46 |
+| text | faster | 0.1187 | 45.7 | 51.9 | 0.63 |
+| text | medium | 0.1010 | 168.6 | 63.1 | 1.19 |
+| text | smaller | 0.0969 | 221.4 | 62.1 | 3.19 |
+| text | smallest | 0.0961 | 439.3 | 59.3 | 3.18 |
+| binary | fastest | 0.7354 | 2.5 | 6.1 | 0.41 |
+| binary | faster | 0.7190 | 24.1 | 6.2 | 0.64 |
+| binary | medium | 0.7067 | 58.7 | 15.4 | 1.04 |
+| binary | smaller | 0.6035 | 110.6 | 14.6 | 3.16 |
+| binary | smallest | 0.5893 | 241.1 | 15.6 | 3.15 |
+| media | fastest | 0.8202 | 2.7 | 4.0 | 0.32 |
+| media | faster | 0.8190 | 12.2 | 3.8 | 0.61 |
+| media | medium | 0.8174 | 31.8 | 5.8 | 1.06 |
+| media | smaller | 0.8075 | 130.1 | 6.0 | 3.05 |
+| media | smallest | 0.8075 | 213.7 | 6.1 | 3.04 |
+| redundant | fastest | 0.4890 | 2.7 | 4.4 | 0.39 |
+| redundant | faster | 0.4241 | 59.8 | 4.0 | 0.57 |
+| redundant | medium | 0.3850 | 101.6 | 13.8 | 0.98 |
+| redundant | smaller | 0.2811 | 225.6 | 11.3 | 3.21 |
+| redundant | smallest | 0.2000 | 492.8 | 10.1 | 3.25 |
+| large-unpacked | fastest | 0.2740 | 13.7 | 55.9 | 0.53 |
+| large-unpacked | faster | 0.2098 | 136.6 | 45.2 | 0.72 |
+| large-unpacked | medium | 0.1869 | 791.8 | 76.6 | 1.29 |
+| large-unpacked | smaller | 0.1390 | 1,621.3 | 60.3 | 3.50 |
+| large-unpacked | smallest | 0.1304 | 2,908.9 | 61.6 | 4.00 |
+| large-folder | fastest | 0.6683 | 13.2 | 38.4 | 0.50 |
+| large-folder | faster | 0.6306 | 169.2 | 36.2 | 0.88 |
+| large-folder | medium | 0.6096 | 332.2 | 90.1 | 1.29 |
+| large-folder | smaller | 0.5727 | 739.5 | 88.9 | 3.27 |
+| large-folder | smallest | 0.5644 | 1,720.9 | 84.5 | 4.27 |
+| large-file | fastest | 0.9839 | 33.4 | 71.2 | 0.38 |
+| large-file | faster | 0.9780 | 172.4 | 70.1 | 0.63 |
+| large-file | medium | 0.9735 | 524.7 | 136.1 | 1.14 |
+| large-file | smaller | 0.9650 | 1,493.4 | 140.0 | 3.27 |
+| large-file | smallest | 0.9598 | 3,881.2 | 140.9 | 4.26 |
+
+**几点观察（不是判定项）**：
+
+- text 池（41 408 个文件，491 MB）全量解压 52–63 s，比打包最快档还慢得多，各档几乎一样。时间主要花在逐个建文件上，不在解码。这正是 [perceived-speed-r1](../../ideas/perceived-speed-r1.md) 要量的。
+- large-file（单个 7.7 GB 文件）各档只差 2.5%，打包时间却从 33 s 到 3 881 s。对这类数据，较快档已经够用。
+- 最小档比较小档省得最多的是 redundant 池（−28.8%）；media 和 large-file 几乎不省。
+
+## 结论
+
+- 这是在没有参与调参的独立数据上的一次性评估，五档和约束在 7 个池上都按预先登记的规则通过。可以作为 v1 冻结的依据。
+- 限制：每个运行只做一次，时间只看量级；只在一台机器（印度，4 核 6 GB）上跑；数据来自用户本机的几个目录，不代表所有用户。

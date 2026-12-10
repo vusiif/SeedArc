@@ -105,3 +105,41 @@ foreach(case IN LISTS cli_cases)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake")
     set_tests_properties(cli.${case} PROPERTIES TIMEOUT 300)
 endforeach()
+
+# Golden samples of the frozen format version 1 (ADR-0017 item 6, tests/golden/golden.py):
+# decode - every committed archive keeps its hash, verifies and extracts to its manifest; this is
+#          the permanent promise and must never fail;
+# reproduce - packing the same trees again writes the same bytes, on builds with the library
+#          versions bound to mapping revision 4 (zstd 1.5.7, liblzma 5.8.4, LZMA SDK 26.06).
+foreach(mode IN ITEMS decode reproduce)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME golden.v1.${mode} COMMAND "${Python3_EXECUTABLE}" -I -B
+            "${CMAKE_CURRENT_SOURCE_DIR}/golden/golden.py" ${mode} "$<TARGET_FILE:seedarc_cli>"
+            "${CMAKE_CURRENT_SOURCE_DIR}/golden/v1" "${CMAKE_CURRENT_BINARY_DIR}/golden-work-$<CONFIG>")
+        set_tests_properties(golden.v1.${mode} PROPERTIES TIMEOUT 600)
+    else()
+        add_test(NAME golden.v1.${mode} COMMAND "${CMAKE_COMMAND}" -E echo "skipped: no Python 3")
+        set_tests_properties(golden.v1.${mode} PROPERTIES DISABLED TRUE)
+    endif()
+endforeach()
+
+# Bad-archive samples of version 1 (ADR-0017 item 6, tests/golden/bad_samples.cpp):
+# bad - every committed sample is refused as cases.tsv says (describe, verify, extract; extract
+#       leaves nothing) and base.sarc is accepted; permanent, like golden.v1.decode;
+# bad_reproduce - writing the samples again gives the same bytes (like golden.v1.reproduce).
+# The samples also seed the solid fuzz target (fuzz.replay.solid reads the directory too).
+if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(seedarc_bad_samples golden/bad_samples.cpp)
+    target_link_libraries(seedarc_bad_samples PRIVATE SeedArc::core)
+    target_include_directories(seedarc_bad_samples PRIVATE "${PROJECT_SOURCE_DIR}/core")
+    seedarc_target_defaults(seedarc_bad_samples)
+    foreach(mode IN ITEMS check reproduce)
+        set(name golden.v1.bad)
+        if(mode STREQUAL "reproduce")
+            set(name golden.v1.bad_reproduce)
+        endif()
+        add_test(NAME ${name} COMMAND seedarc_bad_samples ${mode} "${CMAKE_CURRENT_SOURCE_DIR}/golden/v1-bad"
+            "${CMAKE_CURRENT_BINARY_DIR}/bad-work-${mode}-$<CONFIG>")
+        set_tests_properties(${name} PROPERTIES TIMEOUT 300)
+    endforeach()
+endif()

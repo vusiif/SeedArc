@@ -177,7 +177,7 @@ us2 和 hk1 上没有 SeedArc 的数据集，上传数据需要用户另行同�
 - **全部位置**：再用"报错后继续运行"的模式，让探针在合成数据上跑 mf1 / mf2 / 分块 ×3，再加一次 level 1 参数（探针固定用 BT4），汇总所有报告（[ubsan-sites.sh](sdk-patch/ubsan-sites.sh)，结果见 [wsl/ubsan-sites-before.txt](sdk-patch/wsl/ubsan-sites-before.txt)），共 3 个位置：
   - `LzFindMt.c:402`：不对齐的读。来源是 `CpuArch.h` 在 `MY_CPU_LE_UNALIGN`（x86 / arm64）下的 `GetUi16` / `GetUi32`，它们直接做指针强转。
   - `LzmaEnc.c:3077`：不对齐的写，来源同上（`SetUi32`）。
-  - `LzFindOpt.c:338`：对负的 `ptrdiff_t` 左移（`(diff + …) << 1`）。同样的写法在 `:512` 还有一处。
+  - `LzFindOpt.c:338`：对负的 `ptrdiff_t` 左移（`(diff + …) << 1`）。同样的写法在 `:512` 还有一处（2026-12-10 更正：这一处在 404–578 行的 `/* */` 注释里，即 `GetMatchesSpecN_3`，不编译；补丁顺手改了它，无影响）。
   - 源码里另有 3 处 `UInt64` 强转，都在 `#if 0` 里，不编译。
 - **补丁**：[sdk-patch/apply_ub_fixes.py](sdk-patch/apply_ub_fixes.py)，生成的 diff 见 [sdk-patch/ub-fixes.diff](sdk-patch/ub-fixes.diff)：
   - `CpuArch.h`：`MY_CPU_LE_UNALIGN` 分支下的 `GetUi16/32/64` 和 `SetUi16/32/64` 改为通过 `memcpy` 读写的强制内联函数；

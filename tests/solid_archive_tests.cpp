@@ -6,6 +6,7 @@
 
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
+namespace {
 void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &archive,
                    const fs::path &frame_hit) {
     const auto out = work / "out";
@@ -38,6 +39,7 @@ void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &a
     }
     check(!leftovers(work), "no staging directory left behind");
 }
+} // namespace
 
 void archive_tests(const fs::path &work) {
     const auto tree = work / "tree";
@@ -154,6 +156,14 @@ void archive_tests(const fs::path &work) {
     check_code(verify_archive(revision), ErrorCode::unsupported_feature, "another version refused");
     const auto flags = damaged("flags.sarc", [](std::vector<char> &b) { b[12] = 3; });
     check_code(verify_archive(flags), ErrorCode::unsupported_feature, "unknown flags refused");
+    // A pre-freeze experimental archive (flag 1, ADR-0017) is refused by describe, verify and
+    // extract alike, and extract leaves no output behind.
+    const auto old = damaged("experimental.sarc", [](std::vector<char> &b) { b[12] = 1; });
+    check_code(describe_archive(old), ErrorCode::unsupported_feature, "experimental archive: describe");
+    check_code(verify_archive(old), ErrorCode::unsupported_feature, "experimental archive: verify");
+    check_code(extract_archive(old, work / "experimental-out"), ErrorCode::unsupported_feature,
+               "experimental archive: extract");
+    check(!fs::exists(work / "experimental-out"), "experimental archive: nothing extracted");
     const auto level = damaged("level.sarc", [](std::vector<char> &b) { b[16] = 3; });
     check_code(verify_archive(level), ErrorCode::malformed_archive,
                "a changed header fails the trailer's header checksum");
@@ -177,6 +187,7 @@ void archive_tests(const fs::path &work) {
     extract_tests(work, tree, a1, frame_hit);
 }
 
+namespace {
 std::uint32_t crc_of(const std::vector<char> &bytes) {
     return crc32c(std::as_bytes(std::span{bytes}));
 }
@@ -225,6 +236,7 @@ std::vector<char> crc_twin(const std::vector<char> &p) {
     }
     return q;
 }
+} // namespace
 
 // ADR-0008 dedup (P5 settles it per class of equal size and CRC32C, in parallel): copies become
 // aliases of the first copy, files that only share the size or even the CRC32C do not, empty

@@ -1,6 +1,7 @@
-# ADR-0017：冻结 SeedArc 格式版本 1（已接受，未实现）
+# ADR-0017：冻结 SeedArc 格式版本 1（已接受，已实施）
 
-- 状态：**已接受（2026-12-08，第 1–7 项和时机都按推荐），未实现**。冻结属 C 级（AGENTS §3、[archive-format](../archive-format.md) §5），每一项都由用户明确决定，见文末"授权记录"。实施要等第 0 节的条件满足。
+- 状态：**已接受（2026-12-08，第 1–7 项和时机都按推荐），已实施：2026-12-10 用户"合并冻结"，`v1-freeze-prep` 合进 `main`，格式版本 1 自此冻结**。冻结属 C 级（AGENTS §3、[archive-format](../archive-format.md) §5），每一项都由用户明确决定，见文末"授权记录"。
+- 实施：用户 2026-12-10 让"v1 冻结的准备工作"先开始。实现写在分支 `v1-freeze-prep` 上，**在 holdout-r2 判定（第 0 节）之前不合并**；合并那一刻才算冻结。holdout-r2 于 2026-12-10 H1–H6 全部通过，用户随即同意合并。进度见文末"实施记录"。
 - 日期：2026-12-06
 - 起草：主 Agent（Claude），用户 2026-12-06 "Draft the freeze ADR"
 - 决定人：用户
@@ -26,8 +27,8 @@
 | 留出集评估一次 | **已完成**（2026-12-07，第 2 次运行）：H1 通过，65 次全部逐字节往返；H3（较快档在难压数据上比常规档慢）和 H5（一个打包内存情形超出 0.24%）不通过，都不涉及格式，[实验记录](../../research/experiments/20261206-holdout-r1-main-001/record.md)。第 1 次被任务托管脚本的故障中断。H1（正确性）不通过时阻塞冻结；H2–H5 不通过时影响档位和约束规则，不影响格式本身，由用户判断要不要先改再冻结 |
 | 偶发失败查明 | **已查明，与格式无关**（2026-12-07）。原因是测试快照读到了外部组件在删除后短暂列出的 `INNER.SARC.tmp`（DEV-011 同一现象）。只修了测试；修复后连续 1 000 次 0 失败（STATUS） |
 | 动态检查 | 冻结那一版要在 us2 上通过 GCC、ASan+UBSan、TSan 全量测试；fuzz 读取端在新金样本上跑一段有记录的时长（时长见第 6 项） |
-| tier-fix-r1 与 holdout-r2 | **用户 2026-12-08 定为冻结前提**：H3、H5 的修复（[tier-fix-r1](../../research/experiments/20261208-tier-fix-main-001/record.md)，ADR-0013 修订 3）先在服务器上验证并提交，再在新建的留出集 holdout-r2 上评估一次 |
-| CLion 诊断 | 原定"发布前做"（2026-12-04）；**用户 2026-12-08 改为冻结时做**，作为冻结验收的一部分。本机测试暂停期间做不了，要等恢复 |
+| tier-fix-r1 与 holdout-r2 | **用户 2026-12-08 定为冻结前提**：H3、H5 的修复（[tier-fix-r1](../../research/experiments/20261208-tier-fix-main-001/record.md)，ADR-0013 修订 3）先在服务器上验证并提交，再在新建的留出集 holdout-r2 上评估一次。**已完成**：tier-fix-r1 已提交；holdout-r2（2026-12-10）H1–H6 全部通过，[实验记录](../../research/experiments/20261208-holdout-r2-main-001/record.md) |
+| CLion 诊断 | 原定"发布前做"（2026-12-04）；**用户 2026-12-08 改为冻结时做**，作为冻结验收的一部分。**已完成**（2026-12-10，两次，见"实施记录"第 5 项） |
 
 ## 待定事项
 
@@ -161,3 +162,41 @@ ADR-0014 已经定了：只记 mtime（纳秒），不记权限；只列空目�
 | CLion 诊断 | 冻结时做，作为验收的一部分（改变 2026-12-04 "发布前"的安排） |
 
 第 0 节的偶发失败已在冻结前查明（2026-12-07）。
+
+## 实施记录（分支 `v1-freeze-prep`，2026-12-10 已合并）
+
+按"实施与验收"的编号：
+
+1. **已做**（2026-12-10）：`container.cpp` 写入端写标志位 0；读取端只认 0，标志位 1 报"冻结前的实验包，不再读取"（`unsupported_feature`），其他标志位报 unsupported；`describe` 的 `experimental` 为 false。测试：头字节、实验包与未知标志位的拒绝、整包 describe / verify / extract 都拒绝且不留输出、CLI describe。
+2. **已做**：fuzz 语料的 5 个 `core-v1-*.sarc` 用冻结前的 CLI 解出，再用新写入端按原配方、原代数重新打包；头与 trailer 之间的字节（GEN 记录和帧）与原包逐字节相同，describe 只差 `experimental` 和 trailer 的存储大小（trailer 里有头的 CRC，压缩后可能差 1 字节）。另把原 `core-v1-generations.sarc` 留作 `pre-freeze-experimental.sarc`，覆盖拒绝路径。`research.core_identity` 的参考哈希是研究工具的包，只比较 GEN 和帧，不受影响；测试里没有别的写死的 core 包。
+3. **已做**：`tests/golden/v1/` 10 个金样本（五档的配方各一、16 MiB 帧上的切段、空文件 / 空目录 / 非 ASCII 路径 / 去重别名 / 边界时间、三代追加、合并、规范与非规范 Seed），共约 174 KB；生成规则在 `tests/golden/golden.py`（树按固定规则生成，配方写死，不用档名）。CTest `golden.v1.decode`、`golden.v1.reproduce`。**坏包样例**（2026-12-10）：`tests/golden/v1-bad/`，25 个，由 `tests/golden/bad_samples.cpp` 从一个小的有效包 `base.sarc` 改坏得来。其中 8 个改头、帧和 trailer 的字节（来自 solid.archive），17 个改索引后重写 trailer、绕过校验和（来自 solid_format_tests 的 15 种，加上非规范 Seed 和切段文件的 CRC32C）。`cases.tsv` 写明每个样例在哪一步被拒、错误类别是什么。每个样例最大 3 930 B，在 fuzz 16 KiB 的输入上限之内，共约 104 KB。CTest `golden.v1.bad` 检查 describe、verify、extract 都拒绝，extract 不留任何输出；`golden.v1.bad_reproduce` 检查重写后逐字节相同。`fuzz.replay.solid` 也读这个目录。已验证：MSVC Release、WSL GCC 15 Release、WSL Clang 21 ASan+UBSan 都通过。另外做了反向检查：把一个坏样例换成有效包、多放一个没登记的文件，check 都会报错。
+4. **已做**：`container.hpp` 与 `solid_archive.hpp` 的注释、archive-format.md（兼容方向、读取端上限、删掉 `.spk`）、reproducibility.md（第 1 项承诺）、ADR-0006 修订 2 的"待正式化"、CLI 帮助文字。
+5. **部分完成**（2026-12-10，提交 `4888a0a`）：本机 MSVC Release 0 警告，全量 CTest 42/42。WSL GCC 15.2 Release 0 警告，短 CTest 39/39，其中 `golden.v1.reproduce` 通过，即 GCC 写出与 MSVC 相同的金样本字节；WSL Clang 21 ASan+UBSan 0 警告，golden、fuzz replay、solid.archive、cli 共 22 项通过。**未做**：us2 GCC / ASan+UBSan / TSan 全量、2 h fuzz、CLion 诊断。用户 2026-12-10 定分工"us2 验收，hk1 fuzz"：第 6 项原定在 us2 上跑的读取端 fuzz 改到 hk1（solid 7 200 s、path 600 s），与 us2 验收同时跑，见 [v1-freeze-check 记录](../../research/experiments/20261210-v1-freeze-check-main-001/record.md)。
+
+   **服务器部分已通过**（2026-12-10）：
+   - us2（Intel，没有 AVX2）：GCC 14 Release 和 Clang 20 ASan+UBSan 全量测试都通过，TSan 5/5 通过，三个构建都是 0 警告，0 个 sanitizer 报告。`golden.v1.reproduce` 在这两个构建上都写出与 MSVC 相同的字节。`research.core_identity` 第一次因为源码包漏了参照文件没跑成，补包重跑后通过。
+   - hk1：读取端 fuzz，solid 7 200 s、path 600 s，产物为 0。
+   - 第 6 项完成。
+   - **CLion 诊断**（2026-12-10，用户把 CLion 放到前台后做的）：
+     - 先重新加载 CMake，确认配置是 MSVC 14.51、`-std:c++latest`、`/W4`，新目标已经载入。
+     - 然后用 `errorsOnly=false` 逐个查了冻结阶段改过的 9 个文件：`core/solid/container.cpp`、`container.hpp`、`solid_archive.cpp`、`core/include/seedarc/solid_archive.hpp`、`cli/main.cpp`、`tests/solid_tests.cpp`、`solid_archive_tests.cpp`、`solid_format_tests.cpp`、`tests/golden/bad_samples.cpp`。
+     - **0 个 error**。
+     - **已修**：
+       - `bad_samples.cpp`：`code_names` 改成 `constexpr`；`change` 改成按常量引用传递；`cases.tsv` 原来读了两次，改成只读一次。
+       - 三个测试源文件里只在本文件用到的辅助函数和测试组，移进匿名命名空间。
+     - **有意不改**：
+       - `std::stop_token` 按值传递：它本身就是廉价的共享句柄，而且是公共 API 的签名；
+       - 32 位与 64 位之间的 `static_cast<std::size_t>`：为了可移植；
+       - `!(a < b)` 写成"可以简化"：它表达的是严格递增；
+       - `<cstddef>` 被报"可能未使用"：头文件里用了 `std::size_t`；
+       - 其余都是 INFO 级别的风格建议或拼写提示。
+     - 改完以后：MSVC Release、WSL GCC 15 Release、WSL Clang 21 ASan+UBSan 三个构建都是 0 警告，`solid.archive`、`golden.v1.bad`、`golden.v1.bad_reproduce` 都通过。复查 `bad_samples.cpp`，不再有 WARN。
+     - 第 5 项完成；剩下的只有合并，要等 holdout-r2 的结论。
+
+   **修改时间的默认精度**（2026-12-10，合并之前）：用户把逐字节相同定为 SeedArc 最大的特色，之后定了"默认该用B，几乎没人会用到A，A就做一个非默认的选项"。
+   - 写入端默认把修改时间往下截到 100 ns；`--exact-times`（`PackOptions::time_resolution_ns = 1`）保留全部纳秒。
+   - **这不改格式**：字段仍是 1970 年起的有符号纳秒数，读取端不变。它只改了写入端的默认值，所以必须在冻结之前定下；冻结以后再改默认，就会让同样的文件写出不同的字节。
+   - 金样本和坏包样例的字节没变。详见 [mtime-precision](../../research/ideas/mtime-precision.md)。
+   - us2 复跑通过（2026-12-10，任务 `20261210T052258Z-f6ab372a`：GCC 14 全量 45/45、Clang 20 ASan+UBSan 31/31、TSan 5/5，0 警告、0 报告，金样本字节不变）。**CLion 诊断**（2026-12-10 第二次，时间精度和 `list` 两次改动之后）：重新加载 CMake，配置仍是 MSVC 14.51、`-std:c++latest`、`/W4`；`errorsOnly=false` 查了 `core/solid/solid_archive.cpp`、`core/solid/extract.cpp`、`core/include/seedarc/solid_archive.hpp`、`cli/main.cpp`、`tests/solid_format_tests.cpp`。0 个 error；WARN 只有先前就决定不改的两类（`std::stop_token` 按值传递、`<cstddef>` "可能未使用"），新代码只有 INFO 级的风格提示，没有改动。`tests/solid_format_tests.cpp` 的"冗余模板参数"只在 MSVC 上成立（它的文件时钟本来就是 100 ns），在 Linux 上不冗余，保留。`tests/check_cli.cmake` 是 CMake 脚本，不在 C++ 诊断范围内，靠 `cli.*` 测试覆盖。
+
+6. **合并即冻结**（2026-12-10）：holdout-r2 判定 H1–H6 全部通过（提交 `23d591d`），用户说"合并冻结"。`v1-freeze-prep` 用非快进合并并入 `main`，合并提交就是冻结点。合并后在 `main` 上复跑本机 MSVC 的 solid / cli / golden 测试。此后 v1 字节格式和 Seed 映射修订 4 按 C 级管理：只能出新版本或新修订，不能回退或改动。

@@ -1,0 +1,42 @@
+[
+ {
+  "case": "fd-medium",
+  "linux": "solid/zstd-19/g1-r0/frame-128MiB/dedup",
+  "plan": "solid/zstd-19/g1-r0/frame-128MiB/dedup"
+ },
+ {
+  "case": "z64-smallest",
+  "linux": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup",
+  "plan": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup"
+ },
+ {
+  "case": "z128-smaller",
+  "linux": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+  "plan": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup"
+ },
+ {
+  "case": "d1g-smallest",
+  "linux": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup",
+  "plan": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup"
+ },
+ {
+  "case": "d512-smallest",
+  "linux": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup",
+  "plan": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup"
+ },
+ {
+  "case": "m4g-smallest",
+  "linux": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+  "plan": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup"
+ },
+ {
+  "case": "m2g-smallest",
+  "linux": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup",
+  "plan": "solid/lzma2-9e-sdk/g1-r0/frame-256MiB/dedup"
+ },
+ {
+  "case": "m1g-smaller",
+  "linux": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup",
+  "plan": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup"
+ }
+]

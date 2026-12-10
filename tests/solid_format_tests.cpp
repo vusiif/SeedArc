@@ -6,13 +6,20 @@
 
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
-// Relative path -> last-write time of every regular file below root.
-std::map<std::string, fs::file_time_type> file_times(const fs::path &root) {
-    std::map<std::string, fs::file_time_type> out;
+namespace {
+// The 100 ns steps of the default PackOptions::time_resolution_ns.
+using ticks = std::chrono::duration<std::int64_t, std::ratio<1, 10'000'000>>;
+
+// Relative path -> last-write time of every regular file below root, rounded down to 100 ns as
+// the default packing records it (both file clocks have epochs on a whole 100 ns).
+std::map<std::string, std::chrono::time_point<fs::file_time_type::clock, ticks>>
+file_times(const fs::path &root) {
+    std::map<std::string, std::chrono::time_point<fs::file_time_type::clock, ticks>> out;
     for (const auto &e : fs::recursive_directory_iterator(root)) {
         if (e.is_regular_file() && !test_fixture::vanished(e.path())) {
             const auto u = fs::relative(e.path(), root).generic_u8string();
-            out[std::string{reinterpret_cast<const char *>(u.data()), u.size()}] = e.last_write_time();
+            out[std::string{reinterpret_cast<const char *>(u.data()), u.size()}] =
+                std::chrono::floor<ticks>(e.last_write_time());
         }
     }
     return out;
@@ -40,6 +47,7 @@ std::vector<std::byte> rewritten(const std::vector<char> &archive,
     out.insert(out.end(), tail->begin(), tail->end());
     return out;
 }
+} // namespace
 
 // P6 (ADR-0014): files larger than the frame limit are split over limit-sized frames of their
 // own; copies of them are aliases; empty directories and file modification times survive.
@@ -77,9 +85,47 @@ void split_tests(const fs::path &work) {
     const auto described = describe_archive(a1);
     check(described && described->split_files == 3 && described->empty_directories == 2 &&
               described->alias_files == 1 && described->alias_bytes == big.size() &&
-              described->format_version == 1 && described->experimental &&
+              described->format_version == 1 && !described->experimental &&
               described->trailer_level == solid::trailer_zstd_level,
           "split describe");
+    // list: every file with its frames and what extracting it alone decodes; no frame decoded.
+    {
+        const auto listed = list_archive(a1);
+        check(listed && listed->files.size() == 5 &&
+                  listed->empty_directories == std::vector<std::string>{"e1", "e2/sub"},
+              "list: 5 files and the 2 empty directories");
+        if (listed && listed->files.size() == 5) {
+            const auto &f = listed->files;
+            const auto named = [&](std::string_view p) {
+                return std::ranges::find(f, p, &ListedFile::path);
+            };
+            const auto big_e = named("big");
+            const auto copy_e = named("big-copy");
+            const auto exact_e = named("exact2");
+            const auto a_e = named("a.txt");
+            check(big_e != f.end() && big_e->frames == 3 && big_e->decode_bytes == big.size() &&
+                      !big_e->alias,
+                  "list: a split file decodes its own frames");
+            check(copy_e != f.end() && big_e != f.end() && copy_e->alias &&
+                      copy_e->first_frame == big_e->first_frame && copy_e->frames == 3,
+                  "list: the copy is an alias of the first");
+            check(exact_e != f.end() && exact_e->frames == 2 && exact_e->decode_bytes == 2 * limit,
+                  "list: a file of exactly two frames");
+            check(a_e != f.end() && a_e->frames == 1 && a_e->decode_bytes >= a_e->size &&
+                      a_e->decode_bytes <= limit,
+                  "list: a small file decodes one shared frame");
+            check(std::ranges::all_of(f, [](const ListedFile &x) { return x.generation == 0; }),
+                  "list: one generation");
+            const auto opened = solid::open_archive(a1);
+            bool same = opened.has_value() && opened->index.entries.size() == f.size();
+            for (std::size_t i = 0; same && i < f.size(); ++i) {
+                const auto &e = opened->index.entries[i];
+                same = e.path == f[i].path && e.size == f[i].size && e.modified == f[i].modified;
+            }
+            check(same, "list: paths, sizes and times as the index records them, in archive order");
+        }
+        check_code(list_archive(work / "no-such.sarc"), ErrorCode::io_error, "list: a missing archive");
+    }
     const auto verified = verify_archive(a1);
     check(verified && verified->files == 5 && verified->frames == 7 &&
               verified->bytes == 2 * big.size() + 2 * limit + text("before ", 50).size() +
@@ -123,6 +169,59 @@ void split_tests(const fs::path &work) {
     const auto four = pack_tree(counted, work / "four.sarc", few);
     check(four && four->files == 2 && four->empty_directories == 2, "max_files at the count");
     check(!fs::exists(work / "few.sarc") && !fs::exists(work / "zero-files.sarc"), "refusals write nothing");
+
+    // Modification times (user decision 2026-12-10): rounded down to 100 ns by default, so times
+    // that differ only below 100 ns pack to the same bytes; time_resolution_ns 1 keeps them.
+    {
+        const auto timed = work / "timed";
+        write_all(timed / "f", text("t ", 5));
+        const auto base = std::chrono::floor<ticks>(fs::last_write_time(timed / "f")) - std::chrono::hours(1);
+        const auto set = [&](std::chrono::nanoseconds below) {
+            // Not base + below in nanoseconds: counted from 1601 (MSVC's file clock) they overflow.
+            const fs::file_time_type t = base + std::chrono::floor<fs::file_time_type::duration>(below);
+            fs::last_write_time(timed / "f", t);
+        };
+        const auto stored = [](const fs::path &archive) -> std::optional<std::int64_t> {
+            const auto opened = solid::open_archive(archive);
+            return opened && opened->index.entries.size() == 1
+                       ? std::optional{opened->index.entries.front().modified}
+                       : std::nullopt;
+        };
+        set(std::chrono::nanoseconds{10});
+        const auto t10 = pack_tree(timed, work / "t10.sarc", pack_options(recipe, 1u));
+        auto exact = pack_options(recipe, 1u);
+        exact.time_resolution_ns = exact_time_resolution_ns;
+        const auto e10 = pack_tree(timed, work / "e10.sarc", exact);
+        // What this file system keeps of the 10 ns: Linux file systems keep it, NTFS does not.
+        const auto kept = fs::last_write_time(timed / "f") - std::chrono::floor<fs::file_time_type::duration>(base);
+        set(std::chrono::nanoseconds{70});
+        const auto t70 = pack_tree(timed, work / "t70.sarc", pack_options(recipe, 1u));
+        const auto e70 = pack_tree(timed, work / "e70.sarc", exact);
+        check(t10 && t70 && e10 && e70, "packs with both time resolutions");
+        const auto s10 = stored(work / "t10.sarc");
+        const auto x10 = stored(work / "e10.sarc");
+        check(s10 && *s10 % 100 == 0, "the default records a multiple of 100 ns");
+        check(read_all(work / "t10.sarc") == read_all(work / "t70.sarc"),
+              "times within one 100 ns step pack to the same bytes");
+        check(x10 && s10 && *x10 - *s10 == std::chrono::duration_cast<std::chrono::nanoseconds>(kept).count(),
+              "exact times keep what the file system gives");
+        if (kept != kept.zero()) {
+            check(read_all(work / "e10.sarc") != read_all(work / "e70.sarc"), "exact times differ below 100 ns");
+        }
+        // Before 1970 (a negative count): rounded towards the past, still a multiple of 100.
+        fs::last_write_time(timed / "f", fs::last_write_time(timed / "f") - std::chrono::hours(24 * 365 * 60));
+        const auto old_default = pack_tree(timed, work / "t-old.sarc", pack_options(recipe, 1u));
+        const auto old_exact = pack_tree(timed, work / "e-old.sarc", exact);
+        const auto so = stored(work / "t-old.sarc");
+        const auto xo = stored(work / "e-old.sarc");
+        check(old_default && old_exact && so && xo && *so < 0 && *so % 100 == 0 && *so <= *xo &&
+                  *xo - *so < 100,
+              "a time before 1970 rounds down to a multiple of 100 ns");
+        auto odd = pack_options(recipe, 1u);
+        odd.time_resolution_ns = 1000;
+        check_code(pack_tree(timed, work / "t-odd.sarc", odd), ErrorCode::invalid_argument,
+                   "time_resolution_ns other than 100 or 1 refused");
+    }
 
     // Index damage past the trailer checksum: the reader's own checks.
     const auto bytes = read_all(a1);
@@ -220,12 +319,14 @@ void split_tests(const fs::path &work) {
     check(!fs::exists(work / "crc-bad-out") && !leftovers(work), "and publishes nothing");
 }
 
+namespace {
 // Union of two snapshots (the trees share no file paths).
 std::map<std::string, std::vector<char>> merged(std::map<std::string, std::vector<char>> a,
                                                 const std::map<std::string, std::vector<char>> &b) {
     a.insert(b.begin(), b.end());
     return a;
 }
+} // namespace
 
 // P7 (ADR-0016): appended generations, selective extraction and consolidation.
 void generation_tests(const fs::path &work) {
@@ -291,6 +392,23 @@ void generation_tests(const fs::path &work) {
               d3->generations[2].recipe == fastest && d3->recipe == fastest &&
               d3->generations[0].recipe == recipe && d3->trailer_level == 3,
           "a generation with its own recipe");
+    {
+        // list: each file's generation; the copy of a first-generation file is stored again.
+        const auto l3 = list_archive(g3);
+        std::vector<std::uint32_t> per(3, 0);
+        bool x_copy_alias = true;
+        if (l3) {
+            for (const auto &f : l3->files) {
+                per[std::min<std::size_t>(f.generation, 2)] += 1;
+                if (f.path == "new/x-copy.txt") {
+                    x_copy_alias = f.alias;
+                }
+            }
+        }
+        check(l3 && l3->files.size() == 11 && per == std::vector<std::uint32_t>{5, 5, 1} && !x_copy_alias &&
+                  std::ranges::count_if(l3->files, &ListedFile::alias) == 2,
+              "list: files by generation, aliases only within one");
+    }
     const auto out3 = work / "gen-3-out";
     check(extract_archive(g3, out3).has_value() &&
               snapshot(out3) == merged(merged(snapshot(base), snapshot(more)), snapshot(third)),

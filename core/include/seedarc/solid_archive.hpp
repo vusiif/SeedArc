@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// Solid recipe archives (docs/core-port-plan.md). EXPERIMENTAL and not frozen: SeedArc format
-// version 1 (ADR-0014, plan step P6), with seed mapping revision 4 (ADR-0015; the recipes of
-// ADR-0006 and its amendments), appended generations (ADR-0016, P7), compressed trailer
-// (ADR-0010). The header carries an "experimental" flag; nothing here is a compatibility promise
-// yet. Every 32-bit Seed names a recipe; archives record the canonical (smallest) Seed of each
-// generation's recipe.
+// Solid recipe archives (docs/core-port-plan.md): SeedArc format version 1 (ADR-0014, plan step
+// P6), with seed mapping revision 4 (ADR-0015; the recipes of ADR-0006 and its amendments),
+// appended generations (ADR-0016, P7), compressed trailer (ADR-0010). The byte format and mapping
+// revision 4 are frozen (ADR-0017): every frozen version-1 archive stays decodable; archives with
+// the pre-freeze experimental header flag are refused. The C++ API below is not frozen (it stays
+// in seedarc::experimental). Every 32-bit Seed names a recipe; archives record the canonical
+// (smallest) Seed of each generation's recipe.
 
 #include "seedarc/error.hpp"
 
@@ -27,6 +28,9 @@ namespace seedarc::experimental {
 // max_archive_files files or empty directories. The total size has no bound of its own: files
 // go through one frame at a time and every sum is checked against overflow.
 inline constexpr std::uint64_t default_max_files = 2'000'000;
+// PackOptions::time_resolution_ns: the default, and the only other value accepted.
+inline constexpr std::uint32_t default_time_resolution_ns = 100;
+inline constexpr std::uint32_t exact_time_resolution_ns = 1;
 inline constexpr std::uint64_t max_archive_files = 4'000'000;
 
 // ADR-0013 amendment 1: a preference tier names a recipe (recorded in the archive) and a run
@@ -103,6 +107,13 @@ struct PackOptions {
     // Files (empty directories counted too) above this fail with resource_limit before anything
     // is read; 1 to max_archive_files.
     std::uint64_t max_files = default_max_files;
+    // Modification times of the files read from the input directory are recorded rounded down to
+    // a multiple of this many nanoseconds (user decision 2026-12-10, research/ideas/
+    // mtime-precision.md): 100 by default, the resolution of NTFS, so the same files copied
+    // between Windows and Linux pack to the same bytes; 1 keeps every nanosecond the file system
+    // gives. Other values fail with invalid_argument. consolidate_archive ignores this: it keeps
+    // the times its archive records.
+    std::uint32_t time_resolution_ns = default_time_resolution_ns;
 };
 
 struct JobsReport {
@@ -158,7 +169,7 @@ struct ArchiveDescription {
     std::uint64_t empty_directories = 0;
     std::uint64_t split_files = 0;
     std::uint32_t format_version = 0;
-    bool experimental = false;    // the header's flag; every version-1 archive has it
+    bool experimental = false;    // the header's pre-freeze flag; false for every archive read (ADR-0017)
     std::uint32_t trailer_level = 0;
     std::string recipe;           // canonical text, of the last generation (the one append continues)
     std::uint32_t recipe_seed = 0;
@@ -175,6 +186,25 @@ struct ArchiveDescription {
 // frames are not decoded.
 [[nodiscard]] std::expected<ArchiveDescription, Error>
 describe_archive(const std::filesystem::path &archive);
+
+struct ListedFile {
+    std::string path;             // archive path, '/' separated, as extract takes it
+    std::uint64_t size = 0;
+    std::int64_t modified = 0;    // nanoseconds since 1970-01-01 UTC, as recorded
+    std::uint32_t generation = 0;
+    std::uint32_t first_frame = 0;
+    std::uint32_t frames = 0;     // above 1: a split file
+    // Raw bytes decoded to extract this file alone: the whole of every frame holding it.
+    std::uint64_t decode_bytes = 0;
+    bool alias = false;           // ADR-0008: stored once, under an earlier file of the same bytes
+};
+struct ArchiveListing {
+    std::vector<ListedFile> files;               // archive order
+    std::vector<std::string> empty_directories;  // byte order
+};
+// The archive's files and recorded empty directories. Like describe_archive it reads only the
+// header, the generation records and the index (every index check applies); no frame is decoded.
+[[nodiscard]] std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive);
 
 struct VerifySummary {
     std::uint64_t files = 0;

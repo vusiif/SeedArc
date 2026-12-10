@@ -20,6 +20,9 @@ constexpr Tag magic{'S', 'E', 'E', 'D', 'A', 'R', 'C', '1'};
 constexpr Tag footer_magic{'S', 'A', 'R', 'C', 'E', 'N', 'D', '1'};
 constexpr Tag gen_tag{'S', 'A', 'R', 'C', 'G', 'E', 'N', '1'};
 constexpr Tag research_magic{'S', 'A', 'D', 'X', 'R', '0', '0', '4'}; // only to name it
+// Header flags (ADR-0017 item 2): a frozen version-1 archive has none. Bit 0 marked the
+// experimental archives written before the freeze; they are refused by name, not read.
+constexpr std::uint32_t flags_frozen = 0;
 constexpr std::uint32_t flag_experimental = 1;
 // Smallest trailer records: a file (path of one byte), a frame, an empty directory.
 constexpr std::size_t min_file_record = 2 + 1 + 8 + 4 + 8 + 4 + 4 + 8;
@@ -273,7 +276,7 @@ std::array<std::byte, header_bytes> header(std::uint32_t trailer_level) {
     const auto m = as_bytes(magic);
     out.insert(out.end(), m.begin(), m.end());
     put(out, format_version, 4);
-    put(out, flag_experimental, 4);
+    put(out, flags_frozen, 4);
     put(out, trailer_level, 4);
     put(out, 0, 4); // reserved
     put(out, 0, 4);
@@ -398,7 +401,12 @@ std::expected<std::uint32_t, Error> check_header(std::span<const std::byte> byte
     if (*version != format_version) {
         return std::unexpected(unsupported("unsupported format version " + std::to_string(*version)));
     }
-    if (*flags != flag_experimental) {
+    if (*flags == flag_experimental) {
+        return std::unexpected(unsupported(
+            "an experimental archive from before format version 1 was frozen; this version no "
+            "longer reads it"));
+    }
+    if (*flags != flags_frozen) {
         return std::unexpected(unsupported("unsupported header flags"));
     }
     if (*level == 0 || *level > max_trailer_level || *a != 0 || *b != 0 || *c != 0) {

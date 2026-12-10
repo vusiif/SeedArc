@@ -296,6 +296,25 @@ std::expected<void, Error> check_max_files(std::uint64_t max_files) {
     return {};
 }
 
+std::expected<void, Error> check_time_resolution(std::uint32_t ns) {
+    if (ns != default_time_resolution_ns && ns != exact_time_resolution_ns) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "time_resolution_ns must be 100 (the default) or 1"});
+    }
+    return {};
+}
+
+// `t` rounded down (towards the past, also before 1970) to a multiple of `step`. The few values
+// within `step` of the int64 minimum, which have no multiple below them, round up instead.
+std::int64_t round_time(std::int64_t t, std::uint32_t step) {
+    const std::int64_t s = step;
+    const auto below = ((t % s) + s) % s; // 0 .. s-1 whatever the sign of t
+    if (t < std::numeric_limits<std::int64_t>::min() + below) {
+        return t + (s - below);
+    }
+    return t - below;
+}
+
 // The output: an exclusive temporary next to the final name (never replacing it).
 std::expected<SafeOutputFile, Error> begin_output(const std::filesystem::path &output) {
     std::error_code ec;
@@ -443,9 +462,11 @@ PackSummary summarize(const solid::Index &index, const solid::Generation &gen,
     return s;
 }
 
-// Entries for `files` from index.entries.size() on, grouped by `gen`; returns their total size.
+// Entries for `files` from index.entries.size() on, grouped by `gen`, their times rounded to
+// `time_step` nanoseconds; returns their total size.
 std::expected<std::uint64_t, Error> add_entries(solid::Index &index, const solid::Generation &gen,
-                                                const std::vector<InputEntry> &files) {
+                                                const std::vector<InputEntry> &files,
+                                                std::uint32_t time_step) {
     std::uint64_t total = 0;
     for (const auto &f : files) {
         if (f.size > std::numeric_limits<std::uint64_t>::max() - total) {
@@ -455,7 +476,7 @@ std::expected<std::uint64_t, Error> add_entries(solid::Index &index, const solid
         solid::Entry e;
         e.path = f.path;
         e.size = f.size;
-        e.modified = internal::unix_nanoseconds(f);
+        e.modified = round_time(internal::unix_nanoseconds(f), time_step);
         e.group = gen.grouping.of(gen.recipe.plan.rule, f.path, f.size);
         index.entries.push_back(std::move(e));
     }
@@ -506,6 +527,9 @@ std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &in
     if (auto ok = check_max_files(options.max_files); !ok) {
         return std::unexpected(ok.error());
     }
+    if (auto ok = check_time_resolution(options.time_resolution_ns); !ok) {
+        return std::unexpected(ok.error());
+    }
     auto listing = list_input(*tree, &out->identity(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
@@ -528,7 +552,7 @@ std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &in
     gen.grouping = grouping_of(*recipe, files);
     gen.end_file = static_cast<std::uint32_t>(files.size());
     index.generations.push_back(gen);
-    const auto input_bytes = add_entries(index, gen, files);
+    const auto input_bytes = add_entries(index, gen, files, options.time_resolution_ns);
     if (!input_bytes) {
         return std::unexpected(input_bytes.error());
     }
@@ -586,6 +610,9 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (auto ok = check_max_files(options.max_files); !ok) {
         return std::unexpected(ok.error());
     }
+    if (auto ok = check_time_resolution(options.time_resolution_ns); !ok) {
+        return std::unexpected(ok.error());
+    }
     auto out = begin_output(output);
     if (!out) {
         return std::unexpected(out.error());
@@ -639,7 +666,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     gen.end_file = static_cast<std::uint32_t>(total);
     index.generations.push_back(gen);
     index.trailer_level = solid::trailer_level(*chosen); // the last generation's
-    const auto input_bytes = add_entries(index, gen, files);
+    const auto input_bytes = add_entries(index, gen, files, options.time_resolution_ns);
     if (!input_bytes) {
         return std::unexpected(input_bytes.error());
     }
@@ -722,7 +749,7 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     d.split_files = static_cast<std::uint64_t>(
         std::ranges::count_if(m.entries, [](const solid::Entry &e) { return e.frames > 1; }));
     d.format_version = solid::format_version;
-    d.experimental = true; // the reader accepts version 1 only with the flag set
+    d.experimental = false; // frozen version 1 (ADR-0017): the reader refuses the experimental flag
     d.trailer_level = m.trailer_level;
     d.recipe = solid::recipe_text(m.generations.back().recipe);
     d.recipe_seed = solid::encode_seed(m.generations.back().recipe);
@@ -755,6 +782,43 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     d.trailer_stored_bytes = m.trailer_stored_bytes;
     d.trailer_raw_bytes = m.trailer_raw_bytes;
     return d;
+}
+
+std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive) {
+    auto a = solid::open_archive(archive);
+    if (!a) {
+        return std::unexpected(a.error());
+    }
+    const auto &m = a->index;
+    ArchiveListing out;
+    try {
+        out.files.reserve(m.entries.size());
+        std::set<std::pair<std::uint32_t, std::uint64_t>> seen; // as describe_archive counts aliases
+        std::uint32_t gen = 0;
+        for (std::size_t i = 0; i < m.entries.size(); ++i) {
+            const auto &e = m.entries[i];
+            while (gen + 1 < m.generations.size() && i >= m.generations[gen].end_file) {
+                ++gen;
+            }
+            ListedFile f;
+            f.path = e.path;
+            f.size = e.size;
+            f.modified = e.modified;
+            f.first_frame = e.frame;
+            f.frames = e.frames;
+            // parse_index checked every frame range, so the sums below stay within the frames.
+            for (std::uint32_t k = 0; k < e.frames; ++k) {
+                f.decode_bytes += m.frames[e.frame + k].raw;
+            }
+            f.generation = gen;
+            f.alias = e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second;
+            out.files.push_back(std::move(f));
+        }
+        out.empty_directories = m.directories;
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory listing the archive"});
+    }
+    return out;
 }
 
 std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &archive,

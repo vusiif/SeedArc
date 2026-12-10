@@ -14,8 +14,8 @@
 - **许可**：公有领域，见 `DOC/lzma-sdk.txt`（"LZMA SDK is written and placed in the public domain by Igor Pavlov"），未改标为项目的 GPL。
 - **本地修改**：按顺序应用，补丁见 `patches/`，原因和验证见 [DEV-054 收尾](../../research/experiments/20261129-lzma-sdk-spike-main-001/record.md)。
   1. `0001-stopwriting-atomic.diff`（`C/LzFindMt.c`）：`stopWriting` 标志的读写改成原子访问。TSan 报出的数据竞争。生成脚本：`research/experiments/20261129-lzma-sdk-spike-main-001/sdk-patch/apply_stopwriting_atomic.py`。
-  2. `0002-ub-fixes.diff`（`C/CpuArch.h`、`C/LzFindOpt.c`）：`MY_CPU_LE_UNALIGN` 下的 `GetUi*` / `SetUi*` 改用 `memcpy`；两处负数左移改为乘 2。这些是 UBSan 报出的问题。生成脚本：同目录下的 `apply_ub_fixes.py`。
-  - 两处修改都不改变输出字节；补丁 2 不改变 x86 上的机器码。上游状态：**尚未报告**。
+  2. `0002-ub-fixes.diff`（`C/CpuArch.h`、`C/LzFindOpt.c`）：`MY_CPU_LE_UNALIGN` 下的 `GetUi*` / `SetUi*` 改用 `memcpy`；负数左移改为乘 2（编译的只有第 338 行一处，第 512 行在注释掉的 `GetMatchesSpecN_3` 里）。这些是 UBSan 报出的问题。生成脚本：同目录下的 `apply_ub_fixes.py`。
+  - 两处修改都不改变输出字节；补丁 2 不改变 x86 上的机器码。上游状态：**已报告**（2026-12-10，SourceForge 7-Zip Bugs [#2748](https://sourceforge.net/p/sevenzip/bugs/2748/)，用户提交）。报告前核对过上游 main（最新发布仍是 26.06，之后无提交），三处都还在。上游修好之前，本地补丁保留。
 - **构建集成**：`core/CMakeLists.txt` 中的 `seedarc_lzma_sdk_c` 是静态 C 库，适配层 `seedarc_codec_lzma_sdk` 私有链接它。
   - 非 Windows 上定义 `_REENTRANT` 和 `_FILE_OFFSET_BITS=64`。
   - GCC / Clang 下加 `-fno-strict-aliasing`，让 SDK 其余地方的类型双关有明确定义。它改变了 5 个文件的机器码，但不改变字节；对速度的影响还没有在印度上测。

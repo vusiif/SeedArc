@@ -7,6 +7,7 @@
 #include "solid_test_support.hpp"
 
 namespace solid_test {
+namespace {
 void recipe_tests() {
     using namespace seedarc::experimental::solid;
     for (const auto *t : {"solid/zstd-9/g1-r0/frame-whole", "solid/zstd-19/g8-r3/frame-256MiB/dedup",
@@ -296,16 +297,22 @@ void job_tests() {
 }
 
 void header_tests() {
-    // Format version 1 (ADR-0014): magic, version 1, flags 1 (experimental), trailer level 19.
+    // Frozen format version 1 (ADR-0014, ADR-0017): magic, version 1, flags 0, trailer level 19.
     const auto h = solid::header(19);
-    const std::vector<unsigned char> want{'S', 'E', 'E', 'D', 'A', 'R', 'C', '1', 1, 0, 0, 0, 1, 0, 0, 0,
+    const std::vector<unsigned char> want{'S', 'E', 'E', 'D', 'A', 'R', 'C', '1', 1, 0, 0, 0, 0, 0, 0, 0,
                                           19,  0,   0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0};
     check(std::ranges::equal(h, want, [](std::byte a, unsigned char b) { return std::to_integer<unsigned char>(a) == b; }),
           "header bytes");
     check(solid::check_header(h) == 19U, "the header gives its trailer level");
     auto bad = h;
-    bad[12] = std::byte{0}; // experimental flag cleared
-    check_code(solid::check_header(bad), ErrorCode::unsupported_feature, "a header without the flag");
+    bad[12] = std::byte{1}; // the pre-freeze experimental flag
+    const auto experimental = solid::check_header(bad);
+    check_code(experimental, ErrorCode::unsupported_feature, "a pre-freeze experimental header");
+    check(!experimental && experimental.error().message.find("experimental archive") != std::string::npos,
+          "the pre-freeze archive is named, not called corrupt");
+    bad = h;
+    bad[12] = std::byte{2}; // a flag no version defines
+    check_code(solid::check_header(bad), ErrorCode::unsupported_feature, "an unknown header flag");
     bad = h;
     bad[16] = std::byte{0}; // trailer level 0
     check_code(solid::check_header(bad), ErrorCode::malformed_archive, "trailer level 0");
@@ -323,6 +330,7 @@ void header_tests() {
     check_code(solid::check_header(bad), ErrorCode::unsupported_feature,
                "a research-tool archive is named, not misread");
 }
+} // namespace
 } // namespace solid_test
 
 int main(int argc, char **argv) {

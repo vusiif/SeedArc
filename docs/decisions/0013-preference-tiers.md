@@ -180,4 +180,4 @@
 - **us2**：GCC、ASan + UBSan、TSan 只有一处已知的测试表失败，已修好；拆分树 fastest、medium 的哈希与 MSVC 一致。
 - **新发现**：拆分树上，smallest 在 us2（1 949 MiB）上被第 3 条规则拒绝（估计 2 443 MiB）；tier-fix 之前，同一台机器、同一棵树能打包（112 s）。按印度的比值倒推，实际峰值约 1 930–2 220 MiB，与可用内存相当或更高。**用户 2026-12-08 决定维持第 3 条不放宽（"Keep it"）**：小内存机器上默认拒绝，提示可用 `--jobs 1` 硬跑。以后在 us2 上做拆分树哈希核对时，smallest 要显式加 `--jobs 1`。
 - hk1 低内存重跑（2026-12-09 取回）：600 MiB cgroup 下，前三档往返逐字节相同（打包峰值 106 / 140 / 414 MB），较小档和最小档以退出码 5 拒绝，错误信息给出 1730 / 2466 MiB 对 600 MiB；读取端 fuzz `solid` 12 h、`path` 1 h，0 个产物。按预先登记的判定通过，见 [hk1 记录](../../research/experiments/20261208-hk1-lowmem-fuzz-main-001/record.md)。
-- 仍未验证：独立数据上的评估（holdout-r2）。
+- 独立数据上的评估：holdout-r2（2026-12-10）在 7 个池上 H1–H6 全部通过，见[实验记录](../../research/experiments/20261208-holdout-r2-main-001/record.md)。限制：一台机器，每个运行一次。

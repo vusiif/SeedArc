@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // seedarc: compress / describe / verify / extract on the solid recipe format (port plan P3,
 // docs/core-port-plan.md section 3.3); append, consolidate and extraction of selected paths (P7,
-// ADR-0016). The format is experimental and not frozen.
+// ADR-0016). Format version 1 is frozen (ADR-0017); the program itself is still alpha.
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "seedarc/version.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <iostream>
@@ -42,13 +43,14 @@ constexpr std::string_view help =
     "SeedArc - experimental compression project (alpha)\n"
     "Usage:\n"
     "  seedarc compress <directory> -o <archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
-    "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
+    "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc append <archive> <directory> -o <new-archive>\n"
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
-    "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
+    "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
     "  seedarc describe <archive>\n"
+    "  seedarc list <archive>\n"
     "  seedarc verify <archive>\n"
     "  seedarc extract <archive> -o <new-directory> [<path>...]\n"
     "  seedarc --help | --version\n"
@@ -66,12 +68,17 @@ constexpr std::string_view help =
     "  --max-pack-memory <bytes>  memory of the packing process with one worker (dictionary,\n"
     "                             then frame size); also bounds the workers' memory budget\n"
     "\n"
-    "The archive format is experimental and will change; do not keep data only in it. The\n"
+    "Archive format version 1 is frozen: later versions of SeedArc keep reading it. SeedArc is\n"
+    "still alpha software; keep other copies of data you cannot lose. The\n"
     "regular files below <directory> are packed with their modification times, and so are\n"
     "empty directories; symbolic links and junctions are refused. Files larger than a frame\n"
     "are split over frames of their own. --max-files (default 2000000, at most 4000000)\n"
-    "bounds the files and empty directories packed. Every frame is decoded and checked while the\n"
-    "archive is written. describe prints the recipe and sizes as JSON; verify decodes the\n"
+    "bounds the files and empty directories packed. Modification times are recorded rounded down\n"
+    "to 100 ns, as NTFS keeps them, so the same files copied between Windows and Linux pack to the\n"
+    "same bytes; --exact-times keeps every nanosecond the file system gives instead (consolidate\n"
+    "always keeps the times the archive records). Every frame is decoded and checked while the\n"
+    "archive is written. describe prints the recipe and sizes as JSON; list prints every file\n"
+    "and empty directory (see below); verify decodes the\n"
     "whole archive and needs no source directory. Outputs are never overwritten: the archive\n"
     "and the extraction directory must not exist yet. Work happens in a temporary named\n"
     ".seedarc-<hex>.tmp next to the output; one may remain only if the process is killed.\n"
@@ -82,7 +89,12 @@ constexpr std::string_view help =
     "repacks every generation into one (by default with the last generation's recipe); it\n"
     "extracts into a temporary directory next to the new archive first, so it needs free space\n"
     "for the whole tree there. extract with paths writes only those files and folders (archive\n"
-    "paths, as describe lists them; a folder means everything below it).\n"
+    "paths, as list prints them; a folder means everything below it).\n"
+    "\n"
+    "list reads only the index, never the compressed data. One line per file, tab separated:\n"
+    "size, modification time (UTC), generation, frames, the bytes decoded to extract that file\n"
+    "alone, alias (stored once under an earlier file with the same bytes) and the path; then one\n"
+    "line per recorded empty directory, its path ending in /.\n"
     "\n"
     "Exit codes: 0 success, 1 damaged or invalid archive, 2 usage error, 3 not implemented,\n"
     "4 cancelled, 5 I/O, conflict, limit, unsupported or path error.\n"
@@ -220,6 +232,7 @@ struct Operands {
     std::optional<unsigned> jobs; // given but unset: auto
     std::optional<std::uint64_t> memory_budget;
     std::optional<std::uint64_t> max_files;
+    bool exact_times = false;
     seedarc::experimental::Constraints constraints;
 };
 
@@ -298,6 +311,12 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.constraints.fast_decode = true;
+        } else if (is(a, "--exact-times")) {
+            if (operands.exact_times) {
+                error = "--exact-times given twice";
+                return std::nullopt;
+            }
+            operands.exact_times = true;
         } else if (is(a, "--max-files")) {
             const auto *v = value(i, operands.max_files.has_value(), "--max-files");
             if (v == nullptr) {
@@ -369,6 +388,9 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
                                          *o.constraints.max_pack_memory);
     }
     options.max_files = o.max_files.value_or(default_max_files);
+    if (o.exact_times) {
+        options.time_resolution_ns = exact_time_resolution_ns;
+    }
     return std::nullopt;
 }
 
@@ -516,6 +538,51 @@ int describe(const fs::path &archive) {
     return std::cout ? 0 : 5;
 }
 
+// Nanoseconds since 1970 as 2020-01-02T03:04:05.123456789Z (also before 1970).
+std::string utc_text(std::int64_t ns) {
+    using namespace std::chrono;
+    constexpr std::int64_t per_day = 86'400'000'000'000;
+    auto days_since = ns / per_day;
+    auto in_day = ns % per_day;
+    if (in_day < 0) {
+        --days_since;
+        in_day += per_day;
+    }
+    const year_month_day ymd{sys_days{days{days_since}}};
+    const auto two = [](std::int64_t v) { return std::string(v < 10 ? "0" : "") + std::to_string(v); };
+    auto fraction = std::to_string(in_day % 1'000'000'000);
+    fraction.insert(0, 9 - fraction.size(), '0');
+    const auto seconds = in_day / 1'000'000'000;
+    return std::to_string(static_cast<int>(ymd.year())) + "-" + two(static_cast<unsigned>(ymd.month())) +
+           "-" + two(static_cast<unsigned>(ymd.day())) + "T" + two(seconds / 3600) + ":" +
+           two(seconds / 60 % 60) + ":" + two(seconds % 60) + "." + fraction + "Z";
+}
+
+int list(const fs::path &archive) {
+    const auto l = seedarc::experimental::list_archive(archive);
+    if (!l) {
+        return report_error(l.error());
+    }
+    std::uint64_t bytes = 0;
+    std::cout << "size\tmodified (UTC)\tgeneration\tframes\tdecode bytes\talias\tpath\n";
+    for (const auto &f : l->files) {
+        bytes += f.size;
+        std::cout << f.size << '\t' << utc_text(f.modified) << '\t' << f.generation << '\t'
+                  << f.first_frame;
+        if (f.frames > 1) {
+            std::cout << '-' << f.first_frame + f.frames - 1;
+        }
+        std::cout << '\t' << f.decode_bytes << '\t' << (f.alias ? "alias" : "-") << '\t' << f.path
+                  << '\n';
+    }
+    for (const auto &d : l->empty_directories) {
+        std::cout << "-\t-\t-\t-\t-\t-\t" << d << "/\n";
+    }
+    std::cout << l->files.size() << " files, " << bytes << " bytes, " << l->empty_directories.size()
+              << " empty directories\n";
+    return std::cout ? 0 : 5;
+}
+
 int run(const std::vector<Argument> &arguments) {
     using namespace seedarc::experimental;
     if (arguments.size() < 2) {
@@ -544,7 +611,8 @@ int run(const std::vector<Argument> &arguments) {
     const bool is_consolidate = is(command, "consolidate");
     const bool is_extract = is(command, "extract");
     const bool packs = is_compress || is_append || is_consolidate;
-    if (!packs && !is_extract && !is(command, "verify") && !is(command, "describe")) {
+    if (!packs && !is_extract && !is(command, "verify") && !is(command, "describe") &&
+        !is(command, "list")) {
         return usage_error("unknown command or option: " + printable(command));
     }
     std::string problem;
@@ -563,13 +631,21 @@ int run(const std::vector<Argument> &arguments) {
                                                : printable(command) + " does not take -o");
     }
     if (!packs && (operands->tier || operands->recipe || operands->jobs_given ||
-                   operands->memory_budget || operands->max_files || operands->constraints.any())) {
-        return usage_error("--tier, --recipe, --jobs, --memory-budget, --max-files and the "
-                           "constraints apply only to compress, append and consolidate");
+                   operands->memory_budget || operands->max_files || operands->constraints.any() ||
+                   operands->exact_times)) {
+        return usage_error("--tier, --recipe, --jobs, --memory-budget, --max-files, --exact-times "
+                           "and the constraints apply only to compress, append and consolidate");
+    }
+    if (is_consolidate && operands->exact_times) {
+        return usage_error("consolidate keeps the times the archive records; --exact-times "
+                           "applies to compress and append");
     }
     const auto &input = operands->positional.front();
     if (is(command, "describe")) {
         return describe(input);
+    }
+    if (is(command, "list")) {
+        return list(input);
     }
 #ifdef _WIN32
     SetConsoleCtrlHandler(on_console_event, TRUE);
