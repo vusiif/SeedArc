@@ -280,7 +280,7 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
 6. 未排期：
    - Evihcra 实验；
    - 删 WSL 的 `~/SeedArc-tune`、`~/tune-data`（先问）；
-   - 向上游 `ip7z/7zip` 报两个 SDK 问题（对外发布，要用户同意）；
+   - 两个 SDK 问题已由用户在 2026-12-10 报到 SourceForge 7-Zip Bugs [#2748](https://sourceforge.net/p/sevenzip/bugs/2748/)。作者回复后：用户贴回原文，翻译并拟回复，用户看过再发；上游修好后，按 `third_party/lzma-sdk/UPSTREAM.md` 评估能否去掉本地补丁（换 SDK 版本属于新的编码器取值）；
    - 与 WinRAR、Bandizip 在本机对比；
    - 按内容放帧边界的研究。
 

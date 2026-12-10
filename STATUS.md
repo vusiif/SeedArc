@@ -350,7 +350,7 @@
   - **还没做**：
     - `--jobs auto` 把 mf2 多用的 CPU 算进去；
     - 在印度上测 `-fno-strict-aliasing` 对速度的影响；
-    - 向上游报告两个 SDK 问题；
+    - ~~向上游报告两个 SDK 问题~~：2026-12-10 已报，SourceForge 7-Zip Bugs [#2748](https://sourceforge.net/p/sevenzip/bugs/2748/)，等作者回复；
     - 现有配方的默认编码器要不要改为 SDK（ADR-0012 未决项）。
 - DEV-059 完成（2026-11-29，主Agent/Claude，执行者报告、未经审计）：在 DEV-058 的代码（`4627f6b`）上补验证（用户"先补验证"，同意这次上传和下载；[记录](research/experiments/20261129-dev058-verify-main-001/record.md)）。
   - 本机 MSVC（`build/msvc-sdk`，增量构建）用新脚本 `sdk_cross.py` 生成 11 个固定包的参考哈希：SDK 配方 8 个，liblzma 对照 2 个，另有 `recipe-append` 1 个，全部 `verify` 通过。`check_bounded_solid` 的写包哈希和 DEV-051 一致。
