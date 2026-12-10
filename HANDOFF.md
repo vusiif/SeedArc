@@ -98,7 +98,7 @@
 - **tier-fix-r1**：smallest 在 us2（约 1.9 GiB 内存）上被 `--jobs auto` 以退出码 5 拒绝，用户 "Keep it"，不放宽；以后 us2 上的拆分树核对，smallest 加 `--jobs 1`。
 - **ADR-0017**：七项都选推荐项（见 STATUS 第一条）。时机：holdout-r2 评估之后。准备工作在分支上先做（用户 "v1 冻结的准备工作 开始吧"）。分工上用户定的是 "us2 验收，hk1 fuzz"：原定在 us2 上跑的 fuzz 改到了 hk1。坏包样例按用户说的"等跑完再写"，在验收之后写的。
 - **自动升级**：needrestart 会把跑着的 transient 任务重启。用户的做法是，长任务期间自己停掉 `apt-daily-upgrade.timer`，跑完由 Agent 提醒用户重开（记忆 `pause-auto-upgrade-long-runs`）。
-- **逐字节可复现**：用户 2026-12-10 认定这是 SeedArc 最大的特色（"我们承诺逐字节相同"）。正在写进用户愿景；修改时间精度造成的问题，处理方向还没定（§7）。
+- **逐字节可复现**：用户 2026-12-10 认定这是 SeedArc 最大的特色（"我们承诺逐字节相同"）。已写进用户愿景 §1.1。修改时间精度：用户当天定写入端默认截到 100 ns，`--exact-times` 保留纳秒，已在冻结分支实现（[mtime-precision](research/ideas/mtime-precision.md)）；us2 复跑和 CLion 诊断未做。
 - **7-Zip 对照**的目的（用户）："不是为了宣传，而是为了看看我们离一个正式的产品还有多远"。报告写差距清单，不写胜负。
 - **Evihcra**：一个生成膨胀归档的工具，用户已移到仓库外 `Music/Third_Party/Evihcra`。可以作为合成压力数据或 LZMA2 解码上限测试的来源，不是留出数据；未排期。
 
@@ -266,7 +266,7 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
    2. 更新本交接文件（本次）；
    3. 把"逐字节可复现"的承诺和边界写进 [user-vision](docs/user-vision.md)；
    4. 把 hk1 合并后的 fuzz 语料并进 `fuzz/corpus/`（solid 47、path 782）；
-   5. 修改时间精度的三条路（只写文档 / 选项把时间截到统一精度 / 不记时间的模式），整理代价后给用户挑。
+   5. ~~修改时间精度~~：已定（默认 100 ns，`--exact-times`）并实现；剩 us2 复跑（solid / cli / golden 全量 + ASan）和 CLion 诊断，合并前做。
 1. **等 holdout-r2 跑完**，按 §4.4 取回、判定、写结果（取回、clean 都要先问），然后问要不要合并冻结分支。
 2. **推送 main**：要等用户说。
 3. **7-Zip 五档对照**（[计划](research/ideas/sevenzip-levels-r1.md)，脚本已写，WSL 冒烟通过）：

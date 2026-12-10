@@ -117,6 +117,10 @@ elseif(CASE STREQUAL "usage")
     expect_cli(2 "" "apply only to compress" extract archive -o out --jobs 2)
     expect_cli(2 "" "apply only to compress" describe archive --recipe x)
     expect_cli(2 "" "apply only to compress" verify archive --max-files 5)
+    expect_cli(2 "" "apply only to compress" extract archive -o out --exact-times)
+    expect_cli(2 "" "--exact-times given twice" compress input -o out --exact-times --exact-times)
+    expect_cli(2 "" "consolidate keeps the times the archive records"
+        consolidate archive -o out --exact-times)
     expect_cli(2 "" "--max-files requires a number from 1 to 4000000" compress input -o out --max-files 0)
     expect_cli(2 "" "--max-files requires a number from 1 to 4000000"
         compress input -o out --max-files 4000001)

@@ -28,6 +28,9 @@ namespace seedarc::experimental {
 // max_archive_files files or empty directories. The total size has no bound of its own: files
 // go through one frame at a time and every sum is checked against overflow.
 inline constexpr std::uint64_t default_max_files = 2'000'000;
+// PackOptions::time_resolution_ns: the default, and the only other value accepted.
+inline constexpr std::uint32_t default_time_resolution_ns = 100;
+inline constexpr std::uint32_t exact_time_resolution_ns = 1;
 inline constexpr std::uint64_t max_archive_files = 4'000'000;
 
 // ADR-0013 amendment 1: a preference tier names a recipe (recorded in the archive) and a run
@@ -104,6 +107,13 @@ struct PackOptions {
     // Files (empty directories counted too) above this fail with resource_limit before anything
     // is read; 1 to max_archive_files.
     std::uint64_t max_files = default_max_files;
+    // Modification times of the files read from the input directory are recorded rounded down to
+    // a multiple of this many nanoseconds (user decision 2026-12-10, research/ideas/
+    // mtime-precision.md): 100 by default, the resolution of NTFS, so the same files copied
+    // between Windows and Linux pack to the same bytes; 1 keeps every nanosecond the file system
+    // gives. Other values fail with invalid_argument. consolidate_archive ignores this: it keeps
+    // the times its archive records.
+    std::uint32_t time_resolution_ns = default_time_resolution_ns;
 };
 
 struct JobsReport {

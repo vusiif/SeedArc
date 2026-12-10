@@ -296,6 +296,25 @@ std::expected<void, Error> check_max_files(std::uint64_t max_files) {
     return {};
 }
 
+std::expected<void, Error> check_time_resolution(std::uint32_t ns) {
+    if (ns != default_time_resolution_ns && ns != exact_time_resolution_ns) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "time_resolution_ns must be 100 (the default) or 1"});
+    }
+    return {};
+}
+
+// `t` rounded down (towards the past, also before 1970) to a multiple of `step`. The few values
+// within `step` of the int64 minimum, which have no multiple below them, round up instead.
+std::int64_t round_time(std::int64_t t, std::uint32_t step) {
+    const std::int64_t s = step;
+    const auto below = ((t % s) + s) % s; // 0 .. s-1 whatever the sign of t
+    if (t < std::numeric_limits<std::int64_t>::min() + below) {
+        return t + (s - below);
+    }
+    return t - below;
+}
+
 // The output: an exclusive temporary next to the final name (never replacing it).
 std::expected<SafeOutputFile, Error> begin_output(const std::filesystem::path &output) {
     std::error_code ec;
@@ -443,9 +462,11 @@ PackSummary summarize(const solid::Index &index, const solid::Generation &gen,
     return s;
 }
 
-// Entries for `files` from index.entries.size() on, grouped by `gen`; returns their total size.
+// Entries for `files` from index.entries.size() on, grouped by `gen`, their times rounded to
+// `time_step` nanoseconds; returns their total size.
 std::expected<std::uint64_t, Error> add_entries(solid::Index &index, const solid::Generation &gen,
-                                                const std::vector<InputEntry> &files) {
+                                                const std::vector<InputEntry> &files,
+                                                std::uint32_t time_step) {
     std::uint64_t total = 0;
     for (const auto &f : files) {
         if (f.size > std::numeric_limits<std::uint64_t>::max() - total) {
@@ -455,7 +476,7 @@ std::expected<std::uint64_t, Error> add_entries(solid::Index &index, const solid
         solid::Entry e;
         e.path = f.path;
         e.size = f.size;
-        e.modified = internal::unix_nanoseconds(f);
+        e.modified = round_time(internal::unix_nanoseconds(f), time_step);
         e.group = gen.grouping.of(gen.recipe.plan.rule, f.path, f.size);
         index.entries.push_back(std::move(e));
     }
@@ -506,6 +527,9 @@ std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &in
     if (auto ok = check_max_files(options.max_files); !ok) {
         return std::unexpected(ok.error());
     }
+    if (auto ok = check_time_resolution(options.time_resolution_ns); !ok) {
+        return std::unexpected(ok.error());
+    }
     auto listing = list_input(*tree, &out->identity(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
@@ -528,7 +552,7 @@ std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &in
     gen.grouping = grouping_of(*recipe, files);
     gen.end_file = static_cast<std::uint32_t>(files.size());
     index.generations.push_back(gen);
-    const auto input_bytes = add_entries(index, gen, files);
+    const auto input_bytes = add_entries(index, gen, files, options.time_resolution_ns);
     if (!input_bytes) {
         return std::unexpected(input_bytes.error());
     }
@@ -586,6 +610,9 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (auto ok = check_max_files(options.max_files); !ok) {
         return std::unexpected(ok.error());
     }
+    if (auto ok = check_time_resolution(options.time_resolution_ns); !ok) {
+        return std::unexpected(ok.error());
+    }
     auto out = begin_output(output);
     if (!out) {
         return std::unexpected(out.error());
@@ -639,7 +666,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     gen.end_file = static_cast<std::uint32_t>(total);
     index.generations.push_back(gen);
     index.trailer_level = solid::trailer_level(*chosen); // the last generation's
-    const auto input_bytes = add_entries(index, gen, files);
+    const auto input_bytes = add_entries(index, gen, files, options.time_resolution_ns);
     if (!input_bytes) {
         return std::unexpected(input_bytes.error());
     }

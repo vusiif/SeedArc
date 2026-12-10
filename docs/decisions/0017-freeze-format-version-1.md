@@ -192,3 +192,9 @@ ADR-0014 已经定了：只记 mtime（纳秒），不记权限；只列空目�
        - 其余都是 INFO 级别的风格建议或拼写提示。
      - 改完以后：MSVC Release、WSL GCC 15 Release、WSL Clang 21 ASan+UBSan 三个构建都是 0 警告，`solid.archive`、`golden.v1.bad`、`golden.v1.bad_reproduce` 都通过。复查 `bad_samples.cpp`，不再有 WARN。
      - 第 5 项完成；剩下的只有合并，要等 holdout-r2 的结论。
+
+   **修改时间的默认精度**（2026-12-10，合并之前）：用户把逐字节相同定为 SeedArc 最大的特色，之后定了"默认该用B，几乎没人会用到A，A就做一个非默认的选项"。
+   - 写入端默认把修改时间往下截到 100 ns；`--exact-times`（`PackOptions::time_resolution_ns = 1`）保留全部纳秒。
+   - **这不改格式**：字段仍是 1970 年起的有符号纳秒数，读取端不变。它只改了写入端的默认值，所以必须在冻结之前定下；冻结以后再改默认，就会让同样的文件写出不同的字节。
+   - 金样本和坏包样例的字节没变。详见 [mtime-precision](../../research/ideas/mtime-precision.md)。
+   - us2 的复跑和这一阶段的 CLion 诊断还没做。

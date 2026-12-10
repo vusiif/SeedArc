@@ -42,10 +42,10 @@ constexpr std::string_view help =
     "SeedArc - experimental compression project (alpha)\n"
     "Usage:\n"
     "  seedarc compress <directory> -o <archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
-    "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
+    "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc append <archive> <directory> -o <new-archive>\n"
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
-    "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
+    "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
     "  seedarc describe <archive>\n"
@@ -71,7 +71,10 @@ constexpr std::string_view help =
     "regular files below <directory> are packed with their modification times, and so are\n"
     "empty directories; symbolic links and junctions are refused. Files larger than a frame\n"
     "are split over frames of their own. --max-files (default 2000000, at most 4000000)\n"
-    "bounds the files and empty directories packed. Every frame is decoded and checked while the\n"
+    "bounds the files and empty directories packed. Modification times are recorded rounded down\n"
+    "to 100 ns, as NTFS keeps them, so the same files copied between Windows and Linux pack to the\n"
+    "same bytes; --exact-times keeps every nanosecond the file system gives instead (consolidate\n"
+    "always keeps the times the archive records). Every frame is decoded and checked while the\n"
     "archive is written. describe prints the recipe and sizes as JSON; verify decodes the\n"
     "whole archive and needs no source directory. Outputs are never overwritten: the archive\n"
     "and the extraction directory must not exist yet. Work happens in a temporary named\n"
@@ -221,6 +224,7 @@ struct Operands {
     std::optional<unsigned> jobs; // given but unset: auto
     std::optional<std::uint64_t> memory_budget;
     std::optional<std::uint64_t> max_files;
+    bool exact_times = false;
     seedarc::experimental::Constraints constraints;
 };
 
@@ -299,6 +303,12 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.constraints.fast_decode = true;
+        } else if (is(a, "--exact-times")) {
+            if (operands.exact_times) {
+                error = "--exact-times given twice";
+                return std::nullopt;
+            }
+            operands.exact_times = true;
         } else if (is(a, "--max-files")) {
             const auto *v = value(i, operands.max_files.has_value(), "--max-files");
             if (v == nullptr) {
@@ -370,6 +380,9 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
                                          *o.constraints.max_pack_memory);
     }
     options.max_files = o.max_files.value_or(default_max_files);
+    if (o.exact_times) {
+        options.time_resolution_ns = exact_time_resolution_ns;
+    }
     return std::nullopt;
 }
 
@@ -564,9 +577,14 @@ int run(const std::vector<Argument> &arguments) {
                                                : printable(command) + " does not take -o");
     }
     if (!packs && (operands->tier || operands->recipe || operands->jobs_given ||
-                   operands->memory_budget || operands->max_files || operands->constraints.any())) {
-        return usage_error("--tier, --recipe, --jobs, --memory-budget, --max-files and the "
-                           "constraints apply only to compress, append and consolidate");
+                   operands->memory_budget || operands->max_files || operands->constraints.any() ||
+                   operands->exact_times)) {
+        return usage_error("--tier, --recipe, --jobs, --memory-budget, --max-files, --exact-times "
+                           "and the constraints apply only to compress, append and consolidate");
+    }
+    if (is_consolidate && operands->exact_times) {
+        return usage_error("consolidate keeps the times the archive records; --exact-times "
+                           "applies to compress and append");
     }
     const auto &input = operands->positional.front();
     if (is(command, "describe")) {

@@ -47,6 +47,7 @@ A = Encode(F, P, codec_versions, archive_format, metadata_policy)
   - **逐字节重现**：只在使用该修订绑定库版本的构建上保证，与编译器无关（MSVC 与 GCC 已多次核对，见 DEV-031 等）。
 - **验证**：`tests/golden/v1/` 的 `golden.v1.reproduce` 用绑定版本重新打包金样本的树，核对 SHA256；`golden.v1.decode` 核对永久解码。两者在 MSVC 和 Linux GCC 上都要跑。
 - 线程数（`--jobs`）、内存预算和档位名都不改变字节：包里只记配方。
+- **修改时间**（用户 2026-12-10 定）："同样的文件"包括修改时间。写入端默认把时间往下截到 100 ns，所以在 NTFS 和 Linux 文件系统之间拷贝过的同一批文件，默认写出相同的字节。`--exact-times`（`PackOptions::time_resolution_ns = 1`）保留文件系统给的全部纳秒；用了它，复现时也要用它。exFAT（10 ms）、FAT32（2 s）这类更粗的文件系统不在默认覆盖之内。截到 100 ns 是写入端规则，以后改默认就要开新的映射修订。见 [mtime-precision](../research/ideas/mtime-precision.md)。
 
 ## 4. 测试与诊断
 

@@ -1,6 +1,14 @@
 # 修改时间精度与逐字节承诺（候选方案，待用户决定）
 
-状态：**待决定**（2026-12-10）。起草：主 Agent（Claude）。这里只列选项和代价，没有改任何代码。
+状态：**已决定**（2026-12-10）。起草：主 Agent（Claude）。
+
+**用户的决定**："关于时间精度问题，的确，默认该用B，几乎没人会用到A，A就做一个非默认的选项"。
+- 默认用 B：截到 100 ns。
+- A（保留全部纳秒）做成非默认的选项：CLI `--exact-times`，库里 `PackOptions::time_resolution_ns = 1`。
+- C、D 不做。
+- 实现在冻结分支 `v1-freeze-prep` 上，合并之前完成；见文末"实施记录"。
+
+下面是决定之前写的选项和代价，原样保留。
 
 ## 问题
 
@@ -79,3 +87,21 @@
 - 加一个测试：同一棵树，时间分别是 `…123` ns 和 `…100` ns，两次打包的字节相同；负的时间向下取整。
 - 重新生成金样本和坏包样例，核对字节有没有变（预期不变）；更新 `docs/archive-format.md`、`docs/reproducibility.md`、ADR-0017 的实施记录。
 - 在 us2 上重跑 `solid.archive`、`golden.*` 和 ASan（约 1 小时）。
+
+## 实施记录（2026-12-10，分支 `v1-freeze-prep`）
+
+- `PackOptions::time_resolution_ns`：默认 100，另一个可接受的值是 1，其他值报 `invalid_argument`。`compress` 和 `append` 读文件时间时往下取整（向过去取整，1970 年以前的负值也一样）。
+- `consolidate` 不受这个选项影响：它照旧沿用旧包索引里的时间。CLI 对 `consolidate --exact-times` 报用法错误。
+- CLI 加 `--exact-times`，帮助文字说明了默认行为。
+- 测试（`solid_format_tests.cpp`）：
+  - 只差 100 ns 以内的两个时间，默认打出相同的字节；
+  - 默认记下的是 100 的整数倍；
+  - `--exact-times` 记下文件系统给的值；在 Linux 上（能存纳秒）两个时间会打出不同的字节；
+  - 1970 年以前的时间往过去取整；
+  - 其他精度值被拒绝；
+  - 原来的"修改时间往返"检查改成与截到 100 ns 之后的值比较。
+  - CLI：`--exact-times` 重复、用在 `extract` 或 `consolidate` 上都报用法错误。
+- 金样本和坏包样例的字节没有变（它们的时间本来就是 100 ns 的整数倍）：`golden.v1.reproduce` 和 `golden.v1.bad_reproduce` 在 MSVC 和 WSL GCC 上都通过。
+- 已验证：MSVC Release、WSL GCC 15 Release、WSL Clang 21 ASan+UBSan，0 警告；`solid.archive`、`cli.*`、`golden.*` 都通过（MSVC 21 项，WSL 各 22 项）。
+- 测试里踩到的坑：MSVC 的文件时钟从 1601 年算起，把它换成纳秒会溢出 int64，`last_write_time` 报"参数错误"。测试改成先把纳秒取整到文件时钟的单位，再加上去。
+- **还没做**：us2 上的全量和 ASan 复跑；本阶段的 CLion 诊断。

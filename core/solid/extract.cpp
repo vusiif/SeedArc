@@ -553,6 +553,8 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     s.archive_bytes_before = a->size;
     s.recipe_from_last = options.recipe.empty();
     PackOptions pack = options;
+    // The times come from the index (hooks.adjust below), not from the extracted files.
+    pack.time_resolution_ns = exact_time_resolution_ns;
     if (s.recipe_from_last) {
         pack.recipe = solid::recipe_text(before.generations.back().recipe);
     } else if (!solid::parse_recipe(options.recipe)) { // before the extraction, not after it
