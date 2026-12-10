@@ -286,6 +286,23 @@ git ls-files -- '*.cpp' '*.hpp' '*.h' '*.py' '*.cmake' | Where-Object { $_ -notl
 
 ### 8.4 S2：`safe_output.cpp` 和 `safe_output_posix.cpp`
 
+**实际做法（REF-003，2026-12-11）与下面的原计划不同**：没有拆成独立编译的 `.cpp` 和私有头，而是用 §3 的片段法，原样剪成 6 个 `.inc` 片段，在原位置 `#include`：
+
+| 片段 | 内容 | 行数 |
+| --- | --- | ---: |
+| `safe_output_nt_tools.inc` | NT 工具（匿名命名空间内，`using` 声明之后） | 263 |
+| `safe_output_directory.inc` | `SafeOutputDirectory` 的方法（含非 Windows 的桩） | 515 |
+| `safe_output_file.inc` | `SafeOutputFile` 的方法（含桩） | 186 |
+| `safe_output_posix_tools.inc` | POSIX 工具 | 220 |
+| `safe_output_posix_directory.inc` | `SafeOutputDirectory` 的方法 | 486 |
+| `safe_output_posix_file.inc` | `SafeOutputFile` 的方法 | 155 |
+
+主文件 `safe_output.cpp` 1 245 → 290 行，`safe_output_posix.cpp` 1 000 → 148 行。
+
+改用片段法的理由：原计划要把匿名命名空间里的工具改成 `internal::nt` / `internal::posix` 下的外部链接函数，再在私有头里另写一份声明（`relative_open` 还有默认参数要挪进声明）。这些都不是"原样搬"，在安全边界上多了一层要人工审查的东西。片段法不改链接、不改任何标识符，并且可以机械地证明没有改动：把每个 `#include` 换回片段正文（去掉两行头注释），得到的文件与拆分前**逐字节相同**。代价是片段不能单独编译，IDE 对它们的检查弱一些。若以后真要独立编译单元，可以在此基础上再做。
+
+下文是原计划，保留作记录。
+
 这两个文件是解压写出的安全边界（AGENTS §2，[memory-safety.md](memory-safety.md)），第一轮没有碰。
 
 现在的结构：

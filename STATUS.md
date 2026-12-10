@@ -55,7 +55,7 @@
   - us2 有系统自带的 zstd 1.5.5，7-Zip 对照可以直接解数据，不用补。us2 内存 1 949 MiB，另有 2 GiB swapfile，这说明 P8 时 smallest 能打包，很可能是靠了 swap。
 - **源文件拆分第二轮（2026-12-08，主 Agent / Claude，用户"就是代码源文件，先定个计划吧，之后肯定是要拆分的"；只有计划，未开始，未提交）**：计划写在 [源文件瘦身指导 §8](docs/source-slimming-guide.md#8-第二轮2026-12-08-定计划未开始)。门槛：超过 800 行要拆，600–800 行观察。
   - ~~REF-002 `tests/solid_tests.cpp`（1250 行）~~ **已完成（2026-12-09，`17b910d`，用户"提交，然后继续吧"）**：拆成同一个测试程序的 4 个文件（369 / 324 / 393 行，加上 199 行的头文件），CTest 名 `solid.archive` 不变。搬家核对：892 行，多出 0 行，丢失 0 行；`check` 调用前后都是 185 个。MSVC Release 和 WSL GCC Release 都是 0 警告并通过；Clang ASan + UBSan（`detect_odr_violation=2`）通过。CLion 诊断留到 v1 冻结时统一做。
-  - REF-003 `safe_output.cpp`（1245 行）和 `safe_output_posix.cpp`（1000 行）：按私有工具、Directory、File 三块切，函数体不改。这是安全边界，要全套验证，放在 v1 冻结验收之后单独做。
+  - REF-003 `safe_output.cpp`（1245 行）和 `safe_output_posix.cpp`（1000 行）：**已做，未提交**（2026-12-11，主 Agent / Claude，用户"123都可以"）。改用片段法：原样剪成 6 个 `.inc`，主文件 1245 → 290、1000 → 148 行；做法与原计划不同的理由见[瘦身指导 §8.4](docs/source-slimming-guide.md)。证据：把片段放回原位后与拆分前逐字节相同；搬家核对 1813 行、0 / 0；MSVC Release 0 警告、全量 CTest 44/44；MSVC ASan `filesystem.safe_output`、`solid.archive` 2/2；WSL GCC Release、Clang ASan+UBSan 0 警告，GCC 全量 CTest 45/45，ASan 下 `filesystem.safe_output`、`solid.archive`、`fuzz.replay.path`、`fuzz.replay.solid` 4/4。**未做**：TSan（WSL 没有 TSan 构建）、fuzz 短跑（WSL 的 `build/hk-fuzz` 是旧的坏目录，链接失败，与本改动无关）、CLion 诊断（连接不可用）。
   - REF-004 研究片段 `append4_container.hpp`（1090 行）：可选。
   - 不动：`g5_study.cpp`（用户规定）、`check_solid_recipe.cmake`。
 - **tier-fix-r1：修 H3 较快档、H5 打包内存、hk1 OOM（2026-12-08，主 Agent / Claude，用户"先修吧，然后放到服务器上测吧"，印度、us2、hk1 三台服务器验证都已完成，已提交 `322284c`）**：[实验记录](research/experiments/20261208-tier-fix-main-001/record.md)，[ADR-0013 修订 3](docs/decisions/0013-preference-tiers.md)。不改格式，不动 Seed 映射修订 4。本机 MSVC：0 警告，全量 CTest 40/40（见本机待办）。
