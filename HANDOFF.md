@@ -226,7 +226,7 @@ ctest --test-dir build/msvc-sdk -C Release -E 'research\.(solid_recipe|codec_pro
 - 原生克隆在 `~/SeedArc*`。本会话用 `~/SeedArc-tune`，通过 `git fetch /mnt/c/.../SeedArc <分支>` 同步，现在 detached 在 `origin/main`（`6ba9d32`），工作区里另有从 Windows 复制过去的后续改动（`cli/main.cpp` 信号修复、REF-003 片段、REV-002 P0 修复与测试），与本机工作区内容相同，未提交。
   - 构建目录有 `build/rel`（GCC Release）、`build/asan`（Clang ASan+UBSan，RelWithDebInfo + Ninja）、`build/hk-cli`、`build/hk-fuzz`。
   - 编译器：`g++-15`、`clang++-21`，vcpkg 在 `~/vcpkg`。
-- 合成数据 `~/tune-data`（2.7 GiB）已于 2026-12-10 经用户同意删除；`~/SeedArc-tune` 保留作 WSL 构建用。`build/hk-fuzz` 是旧目录，链接失败（GCC 目标文件混入 clang sanitizer 构建），要用时重建。
+- 合成数据 `~/tune-data`（2.7 GiB）已于 2026-12-10 经用户同意删除；`~/SeedArc-tune` 保留作 WSL 构建用。fuzz 构建目录（`build/hk-fuzz`、`build/clang-linux-fuzz`）只能用 `cmake --build --preset clang-linux-fuzz` 编 fuzz 目标；直接 `cmake --build <目录>` 会去链 CLI，报一串 `undefined reference to __asan_*`，这不是目录坏了（2026-12-11 核实）。
 - 从 PowerShell 调用：`wsl -e bash -lc '…'`。
 
 ### 6.3 服务器

@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <memory>
-#include <numeric>
 #include <string>
 #include <utility>
 
@@ -79,7 +78,16 @@ std::expected<std::vector<std::byte>, Error> train_dictionary(std::span<const st
     if (samples.size() > max_training_bytes || sizes.size() > max_training_samples) {
         return std::unexpected(Error{ErrorCode::resource_limit, "training input too large"});
     }
-    if (std::accumulate(sizes.begin(), sizes.end(), std::size_t{0}) != samples.size()) {
+    // Checked sum: wrapped sizes that happen to add up to samples.size() would let the trainer
+    // read past the buffer.
+    std::size_t total = 0;
+    for (const auto size : sizes) {
+        if (size > samples.size() - total) {
+            return std::unexpected(Error{ErrorCode::invalid_argument, "sample sizes do not add up"});
+        }
+        total += size;
+    }
+    if (total != samples.size()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "sample sizes do not add up"});
     }
     std::vector<std::byte> dictionary(capacity);

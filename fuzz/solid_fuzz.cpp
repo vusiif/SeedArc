@@ -68,6 +68,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     for (const auto &e : m.entries) {
         expected_bytes += e.size;
     }
+    // Aliases may point many entries at one large frame, and each is checked against its CRC32C:
+    // a small input could ask for far more hashing than the frames hold and time out (REV-002).
+    // Bound the bytes visited like the bytes decoded. (Sizes are bounded by their frames, which
+    // are bounded above, so the sum cannot wrap before this check.)
+    if (expected_bytes > 4 * fuzz_frame_limit) {
+        return 0;
+    }
     const auto visited = solid::visit_files(
         *archive,
         [&](const solid::Entry &, std::span<const std::byte> piece,

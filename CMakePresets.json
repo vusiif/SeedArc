@@ -231,9 +231,8 @@
       "configurePreset": "msvc-fuzz",
       "configuration": "Release",
       "targets": [
-        "seedarc_fuzz_header",
         "seedarc_fuzz_path",
-        "seedarc_fuzz_archive"
+        "seedarc_fuzz_solid"
       ]
     },
     {
@@ -305,9 +304,8 @@
       "inherits": "linux-build",
       "configurePreset": "clang-linux-fuzz",
       "targets": [
-        "seedarc_fuzz_header",
         "seedarc_fuzz_path",
-        "seedarc_fuzz_archive"
+        "seedarc_fuzz_solid"
       ]
     }
   ],
