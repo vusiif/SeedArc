@@ -218,6 +218,16 @@ struct VerifySummary {
 // no source directory.
 [[nodiscard]] std::expected<VerifySummary, Error>
 verify_archive(const std::filesystem::path &archive, std::stop_token stop = {});
+// DES-003: how verify_archive decodes; only the speed changes, never the result or the error.
+struct VerifyOptions {
+    std::size_t jobs = 1; // decoding threads, 1..16 (other values are clamped)
+    // Bounds the frames held at once. Unset with jobs above 1: half of the memory this process
+    // may use (physical memory, or a Linux cgroup's limit).
+    std::optional<std::uint64_t> memory_budget;
+};
+[[nodiscard]] std::expected<VerifySummary, Error>
+verify_archive(const std::filesystem::path &archive, const VerifyOptions &options,
+               std::stop_token stop = {});
 
 struct ExtractSummary {
     std::uint64_t files = 0;
@@ -266,7 +276,9 @@ struct ExtractOptions {
     // DES-003: threads that decode frames and threads that write files, each 1..16 (other values
     // are clamped; 1 and 1 work as before). Only the speed changes: the files written, and the
     // error reported for a damaged archive, are the same for every count. `memory_budget` bounds
-    // the frames being decoded; the writers hold at most two decoded frames besides.
+    // the frames being decoded (unset with decode_jobs above 1: half of the memory this process may
+    // use); the writers hold at most two decoded frames besides. The check before publication
+    // uses write_jobs threads.
     std::size_t decode_jobs = 1;
     std::size_t write_jobs = 1;
     std::optional<std::uint64_t> memory_budget;

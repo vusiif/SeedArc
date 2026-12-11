@@ -1,0 +1,18 @@
+{
+ "affinity": [
+  0,
+  1,
+  2
+ ],
+ "compiler": "g++-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+ "core_sha256": "0ccc35174b97fe0c2f9969b7ca9a1fb9fa6f004f71dcc0574bdfefa8d502baf1",
+ "cpu_count": 3,
+ "cpu_model": "Intel Xeon E312xx (Sandy Bridge, IBRS update)",
+ "host": "us2",
+ "mem_total": "MemTotal:        1996320 kB",
+ "platform": "Linux-6.8.0-155-generic-x86_64-with-glibc2.39",
+ "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+ "source_zip_sha256": "1953351cbfb5a9b8f4776b57136e76bbb093770dc35174ce1e427ad7ea2c104f",
+ "zstd": "system",
+ "zstd_version": "*** Zstandard CLI (64-bit) v1.5.5, by Yann Collet ***"
+}

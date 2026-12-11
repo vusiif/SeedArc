@@ -152,6 +152,8 @@
 - `extract` 和 `verify` 接受 `--jobs N|auto` 和 `--memory-budget`，含义与 `compress` 相同：只影响速度，不影响结果。
 - 更新帮助文本和 `check_cli` 用例。
 
+- 进度（2026-12-12）：已实现。`--jobs auto` 暂定为处理器线程数、至多 8；不给 `--jobs` 时仍是 1 线程，等 P5 定默认值。
+
 **P5：收尾**
 
 - 按测量定各平台的默认值；写 ADR 记录并发策略和默认值；更新 STATUS。

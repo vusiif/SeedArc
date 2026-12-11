@@ -830,6 +830,12 @@ std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &a
 
 std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &archive,
                                                    std::stop_token stop) {
+    return verify_archive(archive, VerifyOptions{}, std::move(stop));
+}
+
+std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &archive,
+                                                   const VerifyOptions &options,
+                                                   std::stop_token stop) {
     auto a = solid::open_archive(archive);
     if (!a) {
         return std::unexpected(a.error());
@@ -844,7 +850,7 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
             s.files += piece.last ? 1 : 0;
             return {};
         },
-        stop);
+        stop, {}, {}, solid::decode_options(options.jobs, options.memory_budget));
     if (!r) {
         return std::unexpected(r.error());
     }

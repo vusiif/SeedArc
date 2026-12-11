@@ -772,9 +772,7 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
             return std::unexpected(Error{ErrorCode::resource_limit, "cannot start writing threads"});
         }
     }
-    solid::DecodeOptions decode;
-    decode.jobs = options.decode_jobs;
-    decode.memory_budget = options.memory_budget;
+    const auto decode = solid::decode_options(options.decode_jobs, options.memory_budget);
     const auto *first = a.index.entries.data();
     auto visited = solid::visit_files(
         a,

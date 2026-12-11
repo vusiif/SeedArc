@@ -2,6 +2,7 @@
 #include "solid/decode.hpp"
 
 #include "codec/solid.hpp"
+#include "solid/encode.hpp"
 #include "seedarc/archive.hpp"
 
 #include <algorithm>
@@ -406,6 +407,18 @@ std::expected<void, Error> visit_parallel(ArchiveFile &archive, const std::vecto
     return {};
 }
 } // namespace
+
+DecodeOptions decode_options(std::size_t jobs, std::optional<std::uint64_t> budget) {
+    DecodeOptions out;
+    out.jobs = jobs;
+    out.memory_budget = budget;
+    if (jobs > 1 && !budget) {
+        if (const auto limit = memory_limit_bytes()) {
+            out.memory_budget = *limit / 2;
+        }
+    }
+    return out;
+}
 
 std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &each,
                                        std::stop_token stop, const VisitStored &on_stored,

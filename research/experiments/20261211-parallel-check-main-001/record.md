@@ -50,6 +50,18 @@ Linux (WSL):
   next to writing: the files were still cached, and on Windows the scanner had probably already
   seen them. This is a guess, not measured.
 
+## End to end through the CLI (P4, 2026-12-12)
+
+- `seedarc extract` on the cargo fastest archive, timed from Python (`subprocess.run`), as the
+  7-Zip numbers of the flush study were: `--jobs 8` 5.09 s and 5.28 s, default (1 thread)
+  22.86 s. These agree with the bench tool's own times above.
+- Timed from Git Bash (`date` around the command), the same runs took 8.6–9.9 s with threads, but
+  only about 0.7 s more than the bench with one thread. From Python the process exits as soon as
+  it prints its line (4.98 s). The extra time is in how Git Bash runs and waits for Windows
+  programs, not in SeedArc. Windows timings should be taken from Python or from inside the
+  program, not with Git Bash `date`.
+- `seedarc verify`: 0.45 s default, 0.22 s with `--jobs auto` (one run each, Git Bash timing).
+
 ## Checks run
 
 - WSL: GCC Release 0 warnings, CTest 46/46; ASan `solid.*` 2/2; Clang TSan `solid.archive` 1/1, 0

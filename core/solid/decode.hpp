@@ -66,6 +66,9 @@ struct DecodeOptions {
     std::size_t jobs = 1; // 1..max_decode_jobs; other values are clamped
     std::optional<std::uint64_t> memory_budget;
 };
+// `jobs` and `budget` as the public options give them: an unset budget with more than one job
+// becomes half of the memory this process may use (none when that is unknown).
+[[nodiscard]] DecodeOptions decode_options(std::size_t jobs, std::optional<std::uint64_t> budget);
 // `wanted`, when not empty, has one flag per frame: frames whose flag is 0 are neither read nor
 // decoded (a split file's frames must be all wanted or all not).
 [[nodiscard]] std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &each,

@@ -1,0 +1,20 @@
+Traceback (most recent call last):
+  File "<home>/long-tasks/20261211T065049Z-e4ecaa44/work/sz_task.py", line 224, in <module>
+    run([sys.executable, '-I', '-B', work / 'run.py', '--seedarc', core, '--sevenzip', work / '7zz',
+  File "<home>/long-tasks/20261211T065049Z-e4ecaa44/work/sz_task.py", line 81, in run
+    proc = subprocess.run(list(map(str, argv)), env=env, stdout=stream, stderr=subprocess.STDOUT,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 550, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2141, in _communicate
+    self.wait(timeout=self._remaining_time(endtime))
+  File "/usr/lib/python3.12/subprocess.py", line 1264, in wait
+    return self._wait(timeout=timeout)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/subprocess.py", line 2045, in _wait
+    raise TimeoutExpired(self.args, timeout)
+subprocess.TimeoutExpired: Command '['/usr/bin/python3', '-I', '-B', '<home>/long-tasks/20261211T065049Z-e4ecaa44/work/run.py', '--seedarc', '<home>/long-tasks/20261211T065049Z-e4ecaa44/work/bin/seedarc', '--sevenzip', '<home>/long-tasks/20261211T065049Z-e4ecaa44/work/7zz', '--work', '<home>/long-tasks/20261211T065049Z-e4ecaa44/work/out', '--out', '<home>/long-tasks/20261211T065049Z-e4ecaa44/results/raw.jsonl', '--reps', '3', '--groups', 'A,B,C', '--progress', '<home>/long-tasks/20261211T065049Z-e4ecaa44/results/run-progress.json', 'all=<home>/long-tasks/20261211T065049Z-e4ecaa44/work/data/dup-local-dev-r1', 'cargo=<home>/long-tasks/20261211T065049Z-e4ecaa44/work/data/dup-local-dev-r1/cargo', 'rustup=<home>/long-tasks/20261211T065049Z-e4ecaa44/work/data/dup-local-dev-r1/rustup', 'hard=<home>/long-tasks/20261211T065049Z-e4ecaa44/work/hard']' timed out after 32399.999913790998 seconds

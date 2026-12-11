@@ -17,6 +17,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -29,7 +30,6 @@
 #else
 #include <csignal>
 #include <ctime>
-#include <thread>
 
 #include <signal.h>
 #endif
@@ -51,8 +51,9 @@ constexpr std::string_view help =
     "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
     "  seedarc describe <archive>\n"
     "  seedarc list <archive>\n"
-    "  seedarc verify <archive>\n"
-    "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [<path>...]\n"
+    "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>]\n"
+    "                  [--jobs N|auto] [--memory-budget <bytes>] [<path>...]\n"
     "  seedarc --help | --version\n"
     "\n"
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
@@ -93,6 +94,10 @@ constexpr std::string_view help =
     "extracting everything writes (expanded_bytes; copies of the same file count each time).\n"
     "extract warns when it would write at least 1 GiB and more than 1000 times the archive's\n"
     "size; --max-output refuses, before anything is written, when the selection is larger.\n"
+    "extract and verify decode frames on --jobs threads (default 1; auto: the processor's\n"
+    "threads, at most 8), and extract also writes and checks files on that many; the files and\n"
+    "any error reported do not depend on it. --memory-budget bounds the frames decoded at once\n"
+    "(default with more than one thread: half of the memory).\n"
     "\n"
     "list reads only the index, never the compressed data. One line per file, tab separated:\n"
     "size, modification time (UTC), generation, frames, the bytes decoded to extract that file\n"
@@ -657,11 +662,24 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error(packs || is_extract ? printable(command) + " requires -o <path>"
                                                : printable(command) + " does not take -o");
     }
-    if (!packs && (operands->tier || operands->recipe || operands->jobs_given ||
-                   operands->memory_budget || operands->max_files || operands->constraints.any() ||
-                   operands->exact_times)) {
-        return usage_error("--tier, --recipe, --jobs, --memory-budget, --max-files, --exact-times "
-                           "and the constraints apply only to compress, append and consolidate");
+    const bool decodes = is_extract || is(command, "verify");
+    if (!packs && (operands->tier || operands->recipe || operands->max_files ||
+                   operands->constraints.any() || operands->exact_times)) {
+        return usage_error("--tier, --recipe, --max-files, --exact-times and the constraints "
+                           "apply only to compress, append and consolidate");
+    }
+    if (!packs && !decodes && (operands->jobs_given || operands->memory_budget)) {
+        return usage_error("--jobs and --memory-budget apply to compress, append, consolidate, "
+                           "extract and verify");
+    }
+    // DES-003 P4: threads to decode (and for extract, to write and check) with; 1 unless given.
+    std::size_t threads = 1;
+    if (decodes && operands->jobs && (*operands->jobs < 1 || *operands->jobs > 16)) {
+        return usage_error("--jobs must be 1 to 16, or auto");
+    }
+    if (operands->jobs_given) {
+        threads = operands->jobs ? *operands->jobs
+                                 : std::min<std::size_t>(std::max(1U, std::thread::hardware_concurrency()), 8);
     }
     if (!is_extract && operands->max_output) {
         return usage_error("--max-output applies only to extract");
@@ -696,6 +714,9 @@ int run(const std::vector<Argument> &arguments) {
         const auto selected = archive_paths(std::span{operands->positional}.subspan(1));
         seedarc::experimental::ExtractOptions options;
         options.max_output_bytes = operands->max_output;
+        options.decode_jobs = threads;
+        options.write_jobs = threads;
+        options.memory_budget = operands->memory_budget;
         // The user's choice (expansion-limits.md): warn about a suspicious expansion, then go on;
         // only --max-output refuses.
         options.on_plan = [](std::uint64_t output, std::uint64_t archive_bytes) {
@@ -714,7 +735,10 @@ int run(const std::vector<Argument> &arguments) {
                   << r->directories << " directories, " << r->frames << " frames\n";
         return std::cout ? 0 : 5;
     }
-    const auto r = verify_archive(input, stop);
+    seedarc::experimental::VerifyOptions verify;
+    verify.jobs = threads;
+    verify.memory_budget = operands->memory_budget;
+    const auto r = verify_archive(input, verify, stop);
     if (!r) {
         return report_error(r.error());
     }
