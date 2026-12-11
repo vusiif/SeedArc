@@ -35,6 +35,8 @@
 namespace seedarc::experimental {
 namespace {
 constexpr auto root = static_cast<std::size_t>(-1);
+// The most threads extraction writes or checks files with (DES-003).
+constexpr std::size_t max_write_jobs = 16;
 
 Error cancelled() { return {ErrorCode::cancelled, "extraction cancelled"}; }
 
@@ -258,8 +260,10 @@ class Staging {
     }
 
     // Every staged directory holds exactly the planned names; every file keeps its identity, one
-    // link, its size and its CRC32C.
-    std::expected<void, Error> check() {
+    // link, its size and its CRC32C. With jobs > 1 (DES-003 P3) the directories are checked first,
+    // on this thread in pre-order, then the files on `jobs` threads; the error reported is that of
+    // the earliest directory in pre-order, else of the earliest file.
+    std::expected<void, Error> check(std::size_t jobs = 1) {
         main_.chain.clear();
         if (!main_.writing.empty()) {
             return std::unexpected(Error{ErrorCode::integrity_error,
@@ -276,17 +280,27 @@ class Staging {
         if (auto r = staging_.require_exact_children(names(top_)); !r) {
             return r;
         }
+        const bool parallel = jobs > 1;
+        std::vector<std::size_t> files; // parallel: checked after the directories
         for (const auto k : preorder()) {
             if (stop_.stop_requested()) {
                 return std::unexpected(cancelled());
             }
             const auto &n = nodes_[k];
+            if (!n.directory && parallel) {
+                try {
+                    files.push_back(k);
+                } catch (const std::bad_alloc &) {
+                    return std::unexpected(Error{ErrorCode::resource_limit, "out of memory checking files"});
+                }
+                continue;
+            }
             auto parent = open(n.parent, main_);
             if (!parent) {
                 return std::unexpected(parent.error());
             }
             if (!n.directory) {
-                if (auto r = parent->get().verify_owned_file(n.name, n.id, n.size, n.crc, stop_); !r) {
+                if (auto r = verify_file(k, main_); !r) {
                     return r;
                 }
                 continue;
@@ -301,6 +315,11 @@ class Staging {
             main_.chain.emplace_back(k, std::move(*child));
         }
         main_.chain.clear();
+        if (parallel) {
+            if (auto r = check_files(files, jobs); !r) {
+                return r;
+            }
+        }
         if (stop_.stop_requested()) {
             return std::unexpected(cancelled());
         }
@@ -308,8 +327,8 @@ class Staging {
     }
 
     // check(), then the rename to the final name.
-    std::expected<void, Error> publish() {
-        if (auto r = check(); !r) {
+    std::expected<void, Error> publish(std::size_t jobs = 1) {
+        if (auto r = check(jobs); !r) {
             return r;
         }
         return staging_.commit_staged();
@@ -365,6 +384,73 @@ class Staging {
     Lane &main_lane() noexcept { return main_; }
 
   private:
+    // File node `k` re-read below its parent through `lane`.
+    std::expected<void, Error> verify_file(std::size_t k, Lane &lane) {
+        const auto &n = nodes_[k];
+        auto parent = open(n.parent, lane);
+        if (!parent) {
+            return std::unexpected(parent.error());
+        }
+        return parent->get().verify_owned_file(n.name, n.id, n.size, n.crc, stop_);
+    }
+
+    // DES-003 P3: `files` (in pre-order) re-read by `jobs` threads, the calling one included, each
+    // with its own lane, taking runs of consecutive files: the files of one directory mostly sit
+    // together, so a lane keeps reusing its chain. A failure at position i stops the runs after
+    // it, while everything before i is still checked: the error kept is the earliest one.
+    std::expected<void, Error> check_files(const std::vector<std::size_t> &files, std::size_t jobs) {
+        constexpr std::size_t run = 64;
+        const auto *faults = internal::active_write_faults();
+        std::atomic<std::size_t> next{0};
+        std::atomic<std::size_t> failed{files.size()};
+        std::mutex mutex;
+        Error error;
+        const auto work = [&] {
+            std::optional<internal::ScopedWriteFaults> scoped;
+            if (faults != nullptr) {
+                scoped.emplace(*faults); // test faults are per thread: take the caller's
+            }
+            Lane lane;
+            for (;;) {
+                const auto start = next.fetch_add(run);
+                if (start >= files.size()) {
+                    return;
+                }
+                const auto end = std::min(files.size() - start, run) + start;
+                for (auto i = start; i < end && i < failed.load(); ++i) {
+                    auto r = stop_.stop_requested()
+                                 ? std::expected<void, Error>{std::unexpected(cancelled())}
+                                 : verify_file(files[i], lane);
+                    if (!r) {
+                        const std::lock_guard lock(mutex);
+                        if (i < failed.load()) {
+                            failed.store(i);
+                            error = r.error();
+                        }
+                        break;
+                    }
+                }
+            }
+        };
+        {
+            std::vector<std::jthread> pool;
+            try {
+                jobs = std::min(jobs, max_write_jobs);
+                pool.reserve(jobs - 1);
+                for (std::size_t t = 1; t < jobs; ++t) {
+                    pool.emplace_back(work);
+                }
+            } catch (const std::system_error &) { // fewer threads: the work still gets done
+            } catch (const std::bad_alloc &) {
+            }
+            work();
+        } // joins
+        if (failed.load() < files.size()) {
+            return std::unexpected(std::move(error));
+        }
+        return {};
+    }
+
     // The open handle of directory `k` (root: the staging directory). Keeps the lane's chain of
     // open handles from the top down to it, reusing the common part of its previous chain.
     std::expected<std::reference_wrapper<const SafeOutputDirectory>, Error> open(std::size_t k,
@@ -435,8 +521,6 @@ class ParallelWrite {
     ParallelWrite(const ParallelWrite &) = delete;
     ParallelWrite &operator=(const ParallelWrite &) = delete;
     ~ParallelWrite() { (void)finish(); }
-
-    static constexpr std::size_t max_write_jobs = 16;
 
     [[nodiscard]] bool started() const noexcept { return started_; }
 
@@ -667,8 +751,8 @@ std::expected<SafeOutputDirectory, Error> staging_for(const std::filesystem::pat
     return parent->create_staging_child(utf8(target.filename()));
 }
 
-// Plans, creates and writes the picked part of `a` below the staging directory and checks the
-// staged tree; publishes nothing.
+// Plans, creates and writes the picked part of `a` below the staging directory; checks and
+// publishes nothing (Staging::check / publish do, once).
 std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const Pick &p,
                                  const ExtractOptions &options, ExtractSummary &s,
                                  std::stop_token stop) {
@@ -728,7 +812,7 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
         return std::unexpected(Error{ErrorCode::integrity_error,
                                      "solid archive: not every file was in a frame"});
     }
-    return staging.check();
+    return {};
 }
 std::expected<void, Error> with_cleanup(std::expected<void, Error> r, Staging &staging) {
     if (r) {
@@ -801,7 +885,7 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     ExtractSummary s;
     auto r = stage(staging, *a, *picked, options, s, stop);
     if (r) {
-        r = staging.publish();
+        r = staging.publish(options.write_jobs);
     }
     if (auto done = with_cleanup(std::move(r), staging); !done) {
         return std::unexpected(done.error());
@@ -891,6 +975,9 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     const auto everything = pick(before, {});
     auto r = everything ? stage(staging, *a, *everything, ExtractOptions{}, extracted, stop)
                         : std::expected<void, Error>{std::unexpected(everything.error())};
+    if (r) {
+        r = staging.check(); // the tree is packed from where it stands, so checked first
+    }
     if (r) {
         const auto name = staging.staging_name();
         if (!name) {

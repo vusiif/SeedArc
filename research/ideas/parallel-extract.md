@@ -145,6 +145,8 @@
 
 - 目录核对仍在主线程按先序做；文件核对按父目录分组，分给 N 个线程，每个线程有自己的目录链。
 
+- 进度（2026-12-11）：已实现，见 [实测记录](../experiments/20261211-parallel-check-main-001/record.md)。另外发现解压时整棵树被核对了两遍，去掉了前一遍，只留发布前那遍。
+
 **P4：CLI**
 
 - `extract` 和 `verify` 接受 `--jobs N|auto` 和 `--memory-budget`，含义与 `compress` 相同：只影响速度，不影响结果。

@@ -37,6 +37,8 @@ struct WriteFaults {
     // Linux only: make the single flush of a staging tree in commit_staged() fail.
     bool fail_tree_sync = false;
     bool corrupt_read_back = false;
+    // verify_owned_file reports every file as changed (the check before publication).
+    bool corrupt_verify = false;
     bool fail_commit = false;
     // Make the explicit cleanup in the failure path report an error; close-time cleanup still runs.
     bool fail_explicit_cleanup = false;

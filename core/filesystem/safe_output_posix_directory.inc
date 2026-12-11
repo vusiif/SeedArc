@@ -399,7 +399,8 @@ std::expected<void, Error> SafeOutputDirectory::verify_owned_file(std::string_vi
         crc.update(std::span{buffer}.first(static_cast<std::size_t>(got)));
         position += static_cast<std::uint64_t>(got);
     }
-    if (crc.value() != crc32c) {
+    const auto *faults = internal::active_write_faults();
+    if (crc.value() != crc32c || (faults != nullptr && faults->corrupt_verify)) {
         return std::unexpected(staged_changed("file content"));
     }
     return {};

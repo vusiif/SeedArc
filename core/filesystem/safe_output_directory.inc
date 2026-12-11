@@ -407,7 +407,8 @@ std::expected<void, Error> SafeOutputDirectory::verify_owned_file(std::string_vi
         crc.update(std::span{buffer}.first(read));
         remaining -= read;
     }
-    if (crc.value() != crc32c) {
+    const auto *faults = internal::active_write_faults();
+    if (crc.value() != crc32c || (faults != nullptr && faults->corrupt_verify)) {
         return std::unexpected(staged_changed("file content: " + ascii_for_message(*name)));
     }
     return {};

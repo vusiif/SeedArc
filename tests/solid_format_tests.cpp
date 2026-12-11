@@ -229,6 +229,12 @@ void parallel_decode_tests(const fs::path &work) {
         faulty("pfault-readback", faults);
     }
     {
+        // P3: the check before publication fails for every file; the earliest one is reported.
+        seedarc::experimental::internal::WriteFaults faults;
+        faults.corrupt_verify = true;
+        faulty("pfault-verify", faults);
+    }
+    {
         std::stop_source stop;
         stop.request_stop();
         check_code(extract_archive(archive, work / "pextract-stopped", {}, extract_jobs(4, 8), stop.get_token()),
