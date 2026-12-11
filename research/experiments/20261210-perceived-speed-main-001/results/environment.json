@@ -1,0 +1,18 @@
+{
+ "affinity": [
+  0,
+  1,
+  2,
+  3
+ ],
+ "compiler": "g++-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0",
+ "core_sha256": "adb2280c9732ca698d39cee6add3c244f169f03ac9e618c4c0d25e1fecc70c3f",
+ "cpu_count": 4,
+ "cpu_model": "AMD EPYC 7K62 48-Core Processor",
+ "host": "india",
+ "mem_total": "MemTotal:        6067396 kB",
+ "platform": "Linux-6.8.0-155-generic-x86_64-with-glibc2.39",
+ "python": "3.12.3 (main, Nov 25 2026, 18:13:16) [GCC 13.3.0]",
+ "source_zip_sha256": "1953351cbfb5a9b8f4776b57136e76bbb093770dc35174ce1e427ad7ea2c104f",
+ "zstd": "system"
+}

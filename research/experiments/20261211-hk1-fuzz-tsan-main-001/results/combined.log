@@ -1,0 +1,20 @@
+== tsan safe_output from 07:22:27
+tsan safe_output exit 0, reports 0
+== tsan solid_archive from 07:22:27
+tsan solid_archive exit 0, reports 0
+== tsan solid_many_files from 07:23:29
+tsan solid_many_files exit 0, reports 0
+== fuzz solid 7200 s from 07:23:57
+seeds solid: 88
+fuzz solid exit 0
+stat::number_of_executed_units: 1949469
+stat::peak_rss_mb:              345
+corpus solid 98, minimized 65
+== fuzz path 1800 s from 09:24:09
+seeds path: 786
+fuzz path exit 0
+stat::number_of_executed_units: 1235576
+stat::peak_rss_mb:              422
+corpus path 1912, minimized 837
+fuzz artifacts: 0
+== done 09:54:19 final=0
