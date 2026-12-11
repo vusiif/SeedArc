@@ -1,0 +1,90 @@
+pack cargo fastest bytes 30517038 frames 9
+verify cargo fastest rep1 wall 0.29 user 0.26 sys 0.03 maxrss_kb 48232
+verify cargo fastest rep2 wall 0.26 user 0.23 sys 0.03 maxrss_kb 48284
+verify cargo fastest rep3 wall 0.28 user 0.25 sys 0.03 maxrss_kb 48252
+verify cargo fastest rep4 wall 0.27 user 0.24 sys 0.03 maxrss_kb 48236
+verify cargo fastest rep5 wall 0.29 user 0.25 sys 0.03 maxrss_kb 48244
+extract cargo fastest rep1 wall 2.84 user 0.81 sys 1.66 maxrss_kb 50304
+extract cargo fastest rep2 wall 2.75 user 0.81 sys 1.56 maxrss_kb 50436
+extract cargo fastest rep3 wall 2.81 user 0.75 sys 1.71 maxrss_kb 50580
+pack cargo faster bytes 24303675 frames 9
+verify cargo faster rep1 wall 0.26 user 0.23 sys 0.02 maxrss_kb 47348
+verify cargo faster rep2 wall 0.23 user 0.19 sys 0.04 maxrss_kb 47348
+verify cargo faster rep3 wall 0.23 user 0.18 sys 0.04 maxrss_kb 47384
+verify cargo faster rep4 wall 0.22 user 0.19 sys 0.03 maxrss_kb 47540
+verify cargo faster rep5 wall 0.22 user 0.19 sys 0.03 maxrss_kb 47400
+extract cargo faster rep1 wall 2.74 user 0.71 sys 1.71 maxrss_kb 49544
+extract cargo faster rep2 wall 2.68 user 0.73 sys 1.64 maxrss_kb 49548
+extract cargo faster rep3 wall 2.69 user 0.73 sys 1.64 maxrss_kb 49628
+pack cargo medium bytes 20951870 frames 9
+verify cargo medium rep1 wall 0.79 user 0.73 sys 0.05 maxrss_kb 79468
+verify cargo medium rep2 wall 0.78 user 0.72 sys 0.05 maxrss_kb 79512
+verify cargo medium rep3 wall 0.82 user 0.74 sys 0.08 maxrss_kb 79500
+verify cargo medium rep4 wall 0.78 user 0.70 sys 0.07 maxrss_kb 79472
+verify cargo medium rep5 wall 0.80 user 0.75 sys 0.05 maxrss_kb 79460
+extract cargo medium rep1 wall 3.20 user 1.28 sys 1.58 maxrss_kb 81812
+extract cargo medium rep2 wall 3.25 user 1.28 sys 1.65 maxrss_kb 81820
+extract cargo medium rep3 wall 3.19 user 1.29 sys 1.57 maxrss_kb 81736
+pack cargo smaller bytes 18491383 frames 1
+verify cargo smaller rep1 wall 0.83 user 0.64 sys 0.19 maxrss_kb 483828
+verify cargo smaller rep2 wall 0.85 user 0.66 sys 0.18 maxrss_kb 483848
+verify cargo smaller rep3 wall 0.91 user 0.70 sys 0.20 maxrss_kb 484024
+verify cargo smaller rep4 wall 0.85 user 0.70 sys 0.15 maxrss_kb 484148
+verify cargo smaller rep5 wall 0.80 user 0.62 sys 0.17 maxrss_kb 483836
+extract cargo smaller rep1 wall 3.26 user 1.19 sys 1.75 maxrss_kb 486288
+extract cargo smaller rep2 wall 3.39 user 1.16 sys 1.85 maxrss_kb 486268
+extract cargo smaller rep3 wall 3.31 user 1.16 sys 1.81 maxrss_kb 486172
+pack cargo smallest bytes 18481257 frames 1
+verify cargo smallest rep1 wall 0.81 user 0.64 sys 0.16 maxrss_kb 483928
+verify cargo smallest rep2 wall 0.82 user 0.65 sys 0.16 maxrss_kb 484048
+verify cargo smallest rep3 wall 0.98 user 0.73 sys 0.24 maxrss_kb 483788
+verify cargo smallest rep4 wall 0.91 user 0.71 sys 0.20 maxrss_kb 483952
+verify cargo smallest rep5 wall 0.88 user 0.65 sys 0.22 maxrss_kb 483956
+extract cargo smallest rep1 wall 3.45 user 1.29 sys 1.79 maxrss_kb 486148
+extract cargo smallest rep2 wall 3.32 user 1.15 sys 1.82 maxrss_kb 486160
+extract cargo smallest rep3 wall 3.34 user 1.22 sys 1.77 maxrss_kb 486180
+pack rustup fastest bytes 73452096 frames 9
+verify rustup fastest rep1 wall 0.34 user 0.26 sys 0.07 maxrss_kb 75504
+verify rustup fastest rep2 wall 0.35 user 0.28 sys 0.06 maxrss_kb 75480
+verify rustup fastest rep3 wall 0.35 user 0.29 sys 0.06 maxrss_kb 75380
+verify rustup fastest rep4 wall 0.34 user 0.28 sys 0.06 maxrss_kb 75396
+verify rustup fastest rep5 wall 0.37 user 0.29 sys 0.07 maxrss_kb 75688
+extract rustup fastest rep1 wall 0.98 user 0.64 sys 0.27 maxrss_kb 76076
+extract rustup fastest rep2 wall 0.95 user 0.64 sys 0.24 maxrss_kb 76048
+extract rustup fastest rep3 wall 0.95 user 0.69 sys 0.20 maxrss_kb 76208
+pack rustup faster bytes 63237536 frames 9
+verify rustup faster rep1 wall 0.37 user 0.31 sys 0.05 maxrss_kb 74644
+verify rustup faster rep2 wall 0.39 user 0.34 sys 0.05 maxrss_kb 74720
+verify rustup faster rep3 wall 0.42 user 0.36 sys 0.06 maxrss_kb 74708
+verify rustup faster rep4 wall 0.36 user 0.30 sys 0.06 maxrss_kb 74608
+verify rustup faster rep5 wall 0.32 user 0.25 sys 0.06 maxrss_kb 74740
+extract rustup faster rep1 wall 1.02 user 0.73 sys 0.22 maxrss_kb 75268
+extract rustup faster rep2 wall 1.16 user 0.81 sys 0.27 maxrss_kb 75200
+extract rustup faster rep3 wall 0.99 user 0.69 sys 0.23 maxrss_kb 75148
+pack rustup medium bytes 50920986 frames 9
+verify rustup medium rep1 wall 1.89 user 1.65 sys 0.23 maxrss_kb 77092
+verify rustup medium rep2 wall 1.80 user 1.60 sys 0.19 maxrss_kb 77272
+verify rustup medium rep3 wall 1.84 user 1.57 sys 0.25 maxrss_kb 77132
+verify rustup medium rep4 wall 1.94 user 1.70 sys 0.23 maxrss_kb 77140
+verify rustup medium rep5 wall 1.80 user 1.61 sys 0.18 maxrss_kb 77060
+extract rustup medium rep1 wall 2.44 user 2.01 sys 0.36 maxrss_kb 77492
+extract rustup medium rep2 wall 2.56 user 2.06 sys 0.43 maxrss_kb 77600
+extract rustup medium rep3 wall 2.41 user 1.97 sys 0.37 maxrss_kb 77636
+pack rustup smaller bytes 44642842 frames 1
+verify rustup smaller rep1 wall 1.64 user 1.46 sys 0.17 maxrss_kb 520000
+verify rustup smaller rep2 wall 1.63 user 1.39 sys 0.24 maxrss_kb 520064
+verify rustup smaller rep3 wall 1.61 user 1.39 sys 0.22 maxrss_kb 520164
+verify rustup smaller rep4 wall 1.62 user 1.41 sys 0.21 maxrss_kb 520148
+verify rustup smaller rep5 wall 1.64 user 1.41 sys 0.22 maxrss_kb 520148
+extract rustup smaller rep1 wall 2.19 user 1.78 sys 0.34 maxrss_kb 520400
+extract rustup smaller rep2 wall 2.26 user 1.77 sys 0.43 maxrss_kb 520436
+extract rustup smaller rep3 wall 2.23 user 1.82 sys 0.35 maxrss_kb 520320
+pack rustup smallest bytes 44053671 frames 1
+verify rustup smallest rep1 wall 1.68 user 1.50 sys 0.18 maxrss_kb 519512
+verify rustup smallest rep2 wall 1.64 user 1.40 sys 0.23 maxrss_kb 519404
+verify rustup smallest rep3 wall 1.68 user 1.41 sys 0.26 maxrss_kb 519464
+verify rustup smallest rep4 wall 1.63 user 1.37 sys 0.26 maxrss_kb 519488
+verify rustup smallest rep5 wall 1.65 user 1.42 sys 0.23 maxrss_kb 519548
+extract rustup smallest rep1 wall 2.26 user 1.83 sys 0.35 maxrss_kb 520012
+extract rustup smallest rep2 wall 2.30 user 1.78 sys 0.46 maxrss_kb 520028
+extract rustup smallest rep3 wall 2.22 user 1.74 sys 0.42 maxrss_kb 520052
