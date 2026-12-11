@@ -4,6 +4,8 @@
 // appended generations, selective extraction and consolidation (P7).
 #include "solid_test_support.hpp"
 
+#include "filesystem/safe_output_internal.hpp"
+
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
 namespace {
@@ -47,8 +49,15 @@ std::vector<std::byte> rewritten(const std::vector<char> &archive,
     out.insert(out.end(), tail->begin(), tail->end());
     return out;
 }
-} // namespace
 
+// DES-003 P2: extraction options with the given decoding and writing threads.
+ExtractOptions extract_jobs(std::size_t decode, std::size_t write) {
+    ExtractOptions options;
+    options.decode_jobs = decode;
+    options.write_jobs = write;
+    return options;
+}
+} // namespace
 // DES-003 P1: frames decoded by several threads reach the caller exactly as with one thread; the
 // stream path (archive on disk) is used, so the one-reader rule is exercised too.
 void parallel_decode_tests(const fs::path &work) {
@@ -60,7 +69,8 @@ void parallel_decode_tests(const fs::path &work) {
     write_all(tree / "big-copy", big); // an alias of a split file
     write_all(tree / "exact2", blocks(2 * limit, 32));
     for (int i = 0; i < 24; ++i) {
-        write_all(tree / ("n" + std::to_string(i)), noise(900'000 + static_cast<std::size_t>(i), 40u + static_cast<std::uint64_t>(i)));
+        // Nested directories: several lanes open the same directories (Windows sharing rules).
+        write_all(tree / ("d" + std::to_string(i % 3)) / ("s" + std::to_string(i % 4)) / ("n" + std::to_string(i)), noise(900'000 + static_cast<std::size_t>(i), 40u + static_cast<std::uint64_t>(i)));
     }
     const auto archive = work / "pdecode.sarc";
     const auto packed = pack_tree(tree, archive, pack_options("solid/zstd-1/g1-r0/frame-16MiB/dedup", 2u));
@@ -161,8 +171,70 @@ void parallel_decode_tests(const fs::path &work) {
             }
             check(!one.result && one.result.error().code == ErrorCode::integrity_error,
                   "parallel decode: damage detected");
+
+            // P2: extraction with writing threads reports the same error for the same damage.
+            const auto bad1 = extract_archive(damaged, work / "pdecode-bad1", {}, extract_jobs(1, 1));
+            const auto bad8 = extract_archive(damaged, work / "pdecode-bad8", {}, extract_jobs(4, 8));
+            check(!bad1 && !bad8 && bad1.error().code == bad8.error().code &&
+                      bad1.error().message == bad8.error().message,
+                  "parallel extract: damage reported as with one thread");
         }
     }
+
+    // DES-003 P2: the same tree, whatever the decoding and writing threads.
+    const auto reference = snapshot(tree);
+    const auto times = file_times(tree);
+    for (const auto &[decode, write] : std::vector<std::pair<std::size_t, std::size_t>>{
+             {1, 1}, {4, 1}, {1, 4}, {4, 8}, {16, 16}, {2, 64}}) {
+        const auto out = work / ("pextract-" + std::to_string(decode) + "-" + std::to_string(write));
+        const auto got = extract_archive(archive, out, {}, extract_jobs(decode, write));
+        check(got && got->files == 28 && snapshot(out) == reference && file_times(out) == times,
+              "parallel extract: " + std::to_string(decode) + " decoding, " + std::to_string(write) +
+                  " writing threads give the same tree" + (got ? "" : ": " + got.error().message));
+    }
+    {
+        // A memory budget too small for two frames still extracts (one decoding thread).
+        auto options = extract_jobs(8, 8);
+        options.memory_budget = 1;
+        const auto got = extract_archive(archive, work / "pextract-budget", {}, options);
+        check(got && snapshot(work / "pextract-budget") == reference,
+              "parallel extract: a tiny memory budget only lowers the threads");
+    }
+    // Write faults reach the writing threads; the error is the one a single thread meets first,
+    // nothing is published and no staging directory remains.
+    const auto faulty = [&](const char *name, const seedarc::experimental::internal::WriteFaults &faults) {
+        const seedarc::experimental::internal::ScopedWriteFaults scope{faults};
+        const auto one = extract_archive(archive, work / (std::string{name} + "-1"), {}, extract_jobs(1, 1));
+        const auto many = extract_archive(archive, work / (std::string{name} + "-8"), {}, extract_jobs(4, 8));
+        check(!one && !many && one.error().code == many.error().code &&
+                  one.error().message == many.error().message,
+              std::string{"parallel extract: "} + name + " fails as with one thread" +
+                  (many ? "" : " (" + many.error().message + ")"));
+        check(!fs::exists(work / (std::string{name} + "-1")) && !fs::exists(work / (std::string{name} + "-8")),
+              std::string{"parallel extract: "} + name + " publishes nothing");
+    };
+    {
+        seedarc::experimental::internal::WriteFaults faults;
+        faults.fail_write_at = 0; // every file with bytes: each lane fails, the earliest is kept
+        faulty("pfault-write", faults);
+    }
+    {
+        seedarc::experimental::internal::WriteFaults faults;
+        faults.fail_commit = true;
+        faulty("pfault-commit", faults);
+    }
+    {
+        seedarc::experimental::internal::WriteFaults faults;
+        faults.corrupt_read_back = true;
+        faulty("pfault-readback", faults);
+    }
+    {
+        std::stop_source stop;
+        stop.request_stop();
+        check_code(extract_archive(archive, work / "pextract-stopped", {}, extract_jobs(4, 8), stop.get_token()),
+                   ErrorCode::cancelled, "parallel extract: cancelled");
+    }
+    check(!leftovers(work), "parallel extract: no staging directory left behind");
 }
 // P6 (ADR-0014): files larger than the frame limit are split over limit-sized frames of their
 // own; copies of them are aliases; empty directories and file modification times survive.

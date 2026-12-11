@@ -7,20 +7,28 @@
 // its frame is decoded (the handles of the current directory chain stay open and are reopened by
 // recorded identity when the chain changes). Before publication the staged tree is checked again
 // as a whole; on failure everything this run created is removed by identity, newest first.
+#include "filesystem/safe_output_internal.hpp"
 #include "seedarc/safe_output.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/decode.hpp"
 #include "solid/pack.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <new>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -38,6 +46,21 @@ struct Node {
     ObjectId id;
     std::uint64_t size = 0; // files
     std::uint32_t crc = 0;  // files
+};
+
+// What one writing thread keeps: its chain of open directory handles (top down) and its split
+// files between pieces (entry -> session).
+// Move-only, so that containers of lanes never try to copy the sessions.
+struct Lane {
+    Lane() = default;
+    Lane(Lane &&) = default;
+    Lane &operator=(Lane &&) = default;
+    Lane(const Lane &) = delete;
+    Lane &operator=(const Lane &) = delete;
+    ~Lane() = default;
+
+    std::vector<std::pair<std::size_t, SafeOutputDirectory>> chain;
+    std::map<std::size_t, SafeOutputFile> writing;
 };
 
 class Staging {
@@ -155,7 +178,7 @@ class Staging {
             if (!nodes_[k].directory) {
                 continue;
             }
-            auto parent = open(nodes_[k].parent);
+            auto parent = open(nodes_[k].parent, main_);
             if (!parent) {
                 return std::unexpected(parent.error());
             }
@@ -171,26 +194,36 @@ class Staging {
             nodes_[k].id = *id;
             nodes_[k].made = true;
             ++made;
-            chain_.emplace_back(k, std::move(*child)); // its children come next in pre-order
+            main_.chain.emplace_back(k, std::move(*child)); // its children come next in pre-order
         }
+        // The chain holds the new directories by their creating handles, which have DELETE access;
+        // on Windows another lane could not open those directories while they stay open (the
+        // pinned directories never share deletion). Every lane, this one too, opens its own.
+        main_.chain.clear();
         return made;
     }
 
     // One piece of file `entry`; a split file's session stays open from its first piece to its
     // last (decode checks the file's CRC32C before handing over the last piece). The commit sets
     // the recorded modification time after the last write.
+    //
+    // Several lanes may write at once (DES-003 P2), each on its own thread with its own files:
+    // a lane touches only its own chain and sessions and the nodes of its own files; the shared
+    // nodes are only read.
     std::expected<void, Error> write(const solid::Entry &e, std::size_t entry,
-                                     std::span<const std::byte> bytes, solid::Piece piece) {
+                                     std::span<const std::byte> bytes, const solid::Piece &piece,
+                                     Lane &lane) {
         if (file_node_[entry] == root) {
             return std::unexpected(Error{ErrorCode::integrity_error, "unpicked file written"});
         }
         auto &n = nodes_[file_node_[entry]];
-        auto open_file = writing_.find(entry);
+        auto &writing = lane.writing;
+        auto open_file = writing.find(entry);
         if (piece.offset == 0) {
-            if (open_file != writing_.end()) {
+            if (open_file != writing.end()) {
                 return std::unexpected(Error{ErrorCode::integrity_error, "file written twice"});
             }
-            auto parent = open(n.parent);
+            auto parent = open(n.parent, lane);
             if (!parent) {
                 return std::unexpected(parent.error());
             }
@@ -198,13 +231,13 @@ class Staging {
             if (!file) {
                 return std::unexpected(file.error());
             }
-            open_file = writing_.emplace(entry, std::move(*file)).first;
-        } else if (open_file == writing_.end() || open_file->second.bytes_written() != piece.offset) {
+            open_file = writing.emplace(entry, std::move(*file)).first;
+        } else if (open_file == writing.end() || open_file->second.bytes_written() != piece.offset) {
             return std::unexpected(Error{ErrorCode::integrity_error, "file pieces out of order"});
         }
         auto &file = open_file->second;
         if (auto r = file.append(bytes); !r) {
-            writing_.erase(open_file); // the session removes its own temporary
+            writing.erase(open_file); // the session removes its own temporary
             return r;
         }
         if (!piece.last) {
@@ -215,7 +248,7 @@ class Staging {
         if (r) {
             r = file.commit(e.size, stop_);
         }
-        writing_.erase(open_file);
+        writing.erase(open_file);
         if (!r) {
             return r; // the session removed its own temporary
         }
@@ -227,8 +260,8 @@ class Staging {
     // Every staged directory holds exactly the planned names; every file keeps its identity, one
     // link, its size and its CRC32C.
     std::expected<void, Error> check() {
-        chain_.clear();
-        if (!writing_.empty()) {
+        main_.chain.clear();
+        if (!main_.writing.empty()) {
             return std::unexpected(Error{ErrorCode::integrity_error,
                                          "solid archive: a split file ended early"});
         }
@@ -248,7 +281,7 @@ class Staging {
                 return std::unexpected(cancelled());
             }
             const auto &n = nodes_[k];
-            auto parent = open(n.parent);
+            auto parent = open(n.parent, main_);
             if (!parent) {
                 return std::unexpected(parent.error());
             }
@@ -265,9 +298,9 @@ class Staging {
             if (auto r = child->require_exact_children(names(children_[k])); !r) {
                 return r;
             }
-            chain_.emplace_back(k, std::move(*child));
+            main_.chain.emplace_back(k, std::move(*child));
         }
-        chain_.clear();
+        main_.chain.clear();
         if (stop_.stop_requested()) {
             return std::unexpected(cancelled());
         }
@@ -289,9 +322,10 @@ class Staging {
 
     // Removes what this run created, children before parents, each only by its recorded
     // identity; then the staging directory. Returns a description of anything left behind.
+    // Every other lane must be gone (its writing thread joined) before this runs.
     std::string rollback() {
-        writing_.clear(); // unfinished sessions remove their own temporaries
-        chain_.clear();
+        main_.writing.clear(); // unfinished sessions remove their own temporaries
+        main_.chain.clear();
         std::size_t failures = 0;
         std::string first;
         const auto note = [&](const Error &e) {
@@ -305,7 +339,7 @@ class Staging {
             if (!n.made) {
                 continue;
             }
-            auto parent = open(n.parent);
+            auto parent = open(n.parent, main_);
             if (!parent) {
                 note(parent.error());
                 continue;
@@ -314,7 +348,7 @@ class Staging {
                 note(r.error());
             }
         }
-        chain_.clear();
+        main_.chain.clear();
         if (auto r = staging_.discard_empty(); !r) {
             note(r.error());
         }
@@ -327,12 +361,17 @@ class Staging {
 
     std::size_t entries() const noexcept { return picked_; }
 
+    // The calling thread's lane.
+    Lane &main_lane() noexcept { return main_; }
+
   private:
-    // The open handle of directory `k` (root: the staging directory). Keeps the chain of open
-    // handles from the top down to it, reusing the common part of the previous chain.
-    std::expected<std::reference_wrapper<const SafeOutputDirectory>, Error> open(std::size_t k) {
+    // The open handle of directory `k` (root: the staging directory). Keeps the lane's chain of
+    // open handles from the top down to it, reusing the common part of its previous chain.
+    std::expected<std::reference_wrapper<const SafeOutputDirectory>, Error> open(std::size_t k,
+                                                                                Lane &lane) {
+        auto &chain = lane.chain;
         if (k == root) {
-            chain_.clear();
+            chain.clear();
             return std::cref(staging_);
         }
         std::vector<std::size_t> path;
@@ -341,19 +380,19 @@ class Staging {
         }
         std::ranges::reverse(path);
         std::size_t keep = 0;
-        while (keep < chain_.size() && keep < path.size() && chain_[keep].first == path[keep]) {
+        while (keep < chain.size() && keep < path.size() && chain[keep].first == path[keep]) {
             ++keep;
         }
-        chain_.erase(chain_.begin() + static_cast<std::ptrdiff_t>(keep), chain_.end());
+        chain.erase(chain.begin() + static_cast<std::ptrdiff_t>(keep), chain.end());
         for (auto i = keep; i < path.size(); ++i) {
-            const auto &above = i == 0 ? staging_ : chain_.back().second;
+            const auto &above = i == 0 ? staging_ : chain.back().second;
             auto child = above.open_owned_child(nodes_[path[i]].name, nodes_[path[i]].id);
             if (!child) {
                 return std::unexpected(child.error());
             }
-            chain_.emplace_back(path[i], std::move(*child));
+            chain.emplace_back(path[i], std::move(*child));
         }
-        return std::cref(chain_.back().second);
+        return std::cref(chain.back().second);
     }
 
     SafeOutputDirectory staging_;
@@ -365,12 +404,199 @@ class Staging {
     std::size_t picked_ = 0;
     bool nested_ = false;
     std::size_t base_ = root; // the node the archive's top level goes below
-    std::vector<std::pair<std::size_t, SafeOutputDirectory>> chain_;
-    std::map<std::size_t, SafeOutputFile> writing_; // entry -> split file between pieces
+    Lane main_; // the calling thread's: directories, sequential writing, the checks
 };
 
-std::string utf8(const std::filesystem::path &p) {
-    const auto u = p.u8string();
+// DES-003 P2: the pieces of each frame written by `jobs` threads, one lane each. A file always
+// goes to lane (entry mod jobs), so a split file's pieces reach one lane in order. The calling
+// thread (inside visit_files' `each`) only queues pieces; each piece keeps its decoded frame alive
+// until written, and at most `max_frames` frames are held by queued pieces at once.
+//
+// Errors: every piece has a sequence number in the order visit_files handed it over. After a
+// failure at number s, pieces after s are dropped and pieces before s are still written, so the
+// error kept (the lowest number) is the one a single thread would have met first.
+class ParallelWrite {
+  public:
+    ParallelWrite(Staging &staging, std::size_t jobs, std::size_t max_frames, std::stop_token stop)
+        : staging_(staging), max_frames_(std::max<std::size_t>(max_frames, 1)), stop_(std::move(stop)),
+          faults_(internal::active_write_faults()) {
+        jobs = std::clamp<std::size_t>(jobs, 1, max_write_jobs);
+        lanes_.resize(jobs);
+        queues_.resize(jobs);
+        threads_.reserve(jobs);
+        try {
+            for (std::size_t i = 0; i < jobs; ++i) {
+                threads_.emplace_back([this, i] { run(i); });
+            }
+        } catch (const std::system_error &) {
+            started_ = false;
+        }
+    }
+    ParallelWrite(const ParallelWrite &) = delete;
+    ParallelWrite &operator=(const ParallelWrite &) = delete;
+    ~ParallelWrite() { (void)finish(); }
+
+    static constexpr std::size_t max_write_jobs = 16;
+
+    [[nodiscard]] bool started() const noexcept { return started_; }
+
+    // On the calling thread. Fails (with a stand-in error that finish() replaces) once a piece
+    // has failed, so that visit_files stops handing over frames.
+    std::expected<void, Error> push(const solid::Entry &e, std::size_t entry,
+                                    std::span<const std::byte> bytes, const solid::Piece &piece) {
+        if (failed_.load(std::memory_order_acquire) != none) {
+            return std::unexpected(Error{ErrorCode::io_error, "a file could not be written"});
+        }
+        if (!piece.frame) {
+            return std::unexpected(Error{ErrorCode::integrity_error, "piece without its frame"});
+        }
+        if (piece.frame.get() != frame_) {
+            ticket_.reset(); // the previous frame: freed once its last piece is written
+            std::unique_lock lock(mutex_);
+            if (!changed_.wait(lock, stop_, [&] { return held_ < max_frames_ || failed_ != none; })) {
+                return std::unexpected(cancelled());
+            }
+            if (failed_ != none) {
+                return std::unexpected(Error{ErrorCode::io_error, "a file could not be written"});
+            }
+            ++held_;
+            lock.unlock();
+            ticket_ = std::make_shared<Ticket>(*this, piece.frame);
+            frame_ = piece.frame.get();
+        }
+        Task t{&e, entry, bytes, piece.offset, piece.last, ticket_, next_++};
+        {
+            const std::lock_guard lock(mutex_);
+            queues_[entry % queues_.size()].push_back(std::move(t));
+        }
+        changed_.notify_all();
+        return {};
+    }
+
+    // Joins the threads; then the error of the earliest piece that failed, or a split file left
+    // without its last piece.
+    std::expected<void, Error> finish() {
+        ticket_.reset();
+        frame_ = nullptr;
+        {
+            const std::lock_guard lock(mutex_);
+            closed_ = true;
+        }
+        changed_.notify_all();
+        threads_.clear(); // joins
+        if (failed_ != none) {
+            return std::unexpected(error_);
+        }
+        for (auto &lane : lanes_) {
+            if (!lane.writing.empty()) {
+                lane.writing.clear(); // the sessions remove their temporaries
+                return std::unexpected(Error{ErrorCode::integrity_error,
+                                             "solid archive: a split file ended early"});
+            }
+        }
+        return {};
+    }
+
+  private:
+    static constexpr auto none = std::numeric_limits<std::uint64_t>::max();
+
+    // Keeps one decoded frame alive while pieces of it wait; counts it against max_frames.
+    struct Ticket {
+        Ticket(ParallelWrite &owner, std::shared_ptr<const std::vector<std::byte>> frame)
+            : owner_(owner), frame_(std::move(frame)) {}
+        Ticket(const Ticket &) = delete;
+        Ticket &operator=(const Ticket &) = delete;
+        ~Ticket() {
+            {
+                const std::lock_guard lock(owner_.mutex_);
+                --owner_.held_;
+            }
+            owner_.changed_.notify_all();
+        }
+
+      private:
+        ParallelWrite &owner_;
+        std::shared_ptr<const std::vector<std::byte>> frame_;
+    };
+
+    struct Task {
+        const solid::Entry *entry_record = nullptr;
+        std::size_t entry = 0;
+        std::span<const std::byte> bytes;
+        std::uint64_t offset = 0;
+        bool last = true;
+        std::shared_ptr<Ticket> ticket; // released outside the lock (~Ticket takes it)
+        std::uint64_t sequence = 0;
+    };
+
+    void fail(std::uint64_t sequence, Error e) {
+        {
+            const std::lock_guard lock(mutex_);
+            if (sequence < failed_.load(std::memory_order_relaxed)) {
+                failed_.store(sequence, std::memory_order_release);
+                error_ = std::move(e);
+            }
+        }
+        changed_.notify_all();
+    }
+
+    void run(std::size_t i) {
+        // Test faults are installed per thread: the writers take the caller's.
+        std::optional<internal::ScopedWriteFaults> faults;
+        if (faults_ != nullptr) {
+            faults.emplace(*faults_);
+        }
+        auto &lane = lanes_[i];
+        for (;;) {
+            Task t;
+            {
+                std::unique_lock lock(mutex_);
+                changed_.wait(lock, [&] { return closed_ || !queues_[i].empty(); });
+                if (queues_[i].empty()) {
+                    break; // closed and drained
+                }
+                t = std::move(queues_[i].front());
+                queues_[i].pop_front();
+            }
+            if (t.sequence > failed_.load(std::memory_order_acquire)) {
+                continue; // after the first failure: dropped
+            }
+            if (stop_.stop_requested()) {
+                fail(t.sequence, cancelled());
+                continue;
+            }
+            solid::Piece piece;
+            piece.offset = t.offset;
+            piece.last = t.last;
+            if (auto r = staging_.write(*t.entry_record, t.entry, t.bytes, piece, lane); !r) {
+                fail(t.sequence, r.error());
+            }
+        }
+        lane.chain.clear();
+    }
+
+    Staging &staging_;
+    std::size_t max_frames_;
+    std::stop_token stop_;
+    const internal::WriteFaults *faults_;
+    std::mutex mutex_;
+    std::condition_variable_any changed_;
+    std::vector<std::deque<Task>> queues_;
+    std::vector<Lane> lanes_;
+    std::size_t held_ = 0;
+    bool closed_ = false;
+    std::atomic<std::uint64_t> failed_{none}; // sequence of the earliest failure
+    Error error_;
+    // Calling thread only.
+    std::shared_ptr<Ticket> ticket_;
+    const std::vector<std::byte> *frame_ = nullptr;
+    std::uint64_t next_ = 0;
+    bool started_ = true;
+    // Last: joined first on destruction, while everything above still exists.
+    std::vector<std::jthread> threads_;
+};
+
+std::string utf8(const std::filesystem::path &p) {    const auto u = p.u8string();
     return {reinterpret_cast<const char *>(u.data()), u.size()};
 }
 
@@ -444,7 +670,8 @@ std::expected<SafeOutputDirectory, Error> staging_for(const std::filesystem::pat
 // Plans, creates and writes the picked part of `a` below the staging directory and checks the
 // staged tree; publishes nothing.
 std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const Pick &p,
-                                 ExtractSummary &s, std::stop_token stop) {
+                                 const ExtractOptions &options, ExtractSummary &s,
+                                 std::stop_token stop) {
     if (auto r = staging.plan(a.index, p.files, p.directories); !r) {
         return r;
     }
@@ -454,28 +681,48 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
     }
     s.directories = *made;
     s.frames = static_cast<std::uint64_t>(std::ranges::count(p.frames, char{1}));
+    std::optional<ParallelWrite> writers;
+    if (options.write_jobs > 1) {
+        writers.emplace(staging, options.write_jobs, 2, stop);
+        if (!writers->started()) {
+            return std::unexpected(Error{ErrorCode::resource_limit, "cannot start writing threads"});
+        }
+    }
+    solid::DecodeOptions decode;
+    decode.jobs = options.decode_jobs;
+    decode.memory_budget = options.memory_budget;
     const auto *first = a.index.entries.data();
-    if (auto r = solid::visit_files(
-            a,
-            [&](const solid::Entry &e, std::span<const std::byte> bytes,
-                solid::Piece piece) -> std::expected<void, Error> {
-                if (stop.stop_requested()) {
-                    return std::unexpected(cancelled());
-                }
-                const auto entry = static_cast<std::size_t>(&e - first);
-                if (!staging.picked(entry)) {
-                    return {}; // shares a frame with a picked file
-                }
-                if (auto w = staging.write(e, entry, bytes, piece); !w) {
-                    return w;
-                }
-                s.bytes += bytes.size();
-                s.files += piece.last ? 1 : 0;
-                return {};
-            },
-            stop, {}, p.frames);
-        !r) {
-        return r;
+    auto visited = solid::visit_files(
+        a,
+        [&](const solid::Entry &e, std::span<const std::byte> bytes,
+            solid::Piece piece) -> std::expected<void, Error> {
+            if (stop.stop_requested()) {
+                return std::unexpected(cancelled());
+            }
+            const auto entry = static_cast<std::size_t>(&e - first);
+            if (!staging.picked(entry)) {
+                return {}; // shares a frame with a picked file
+            }
+            if (auto w = writers ? writers->push(e, entry, bytes, piece)
+                                 : staging.write(e, entry, bytes, piece, staging.main_lane());
+                !w) {
+                return w;
+            }
+            s.bytes += bytes.size();
+            s.files += piece.last ? 1 : 0;
+            return {};
+        },
+        stop, {}, p.frames, decode);
+    // A write failure comes before any later decoding error: its piece was handed over first.
+    if (writers) {
+        auto written = writers->finish();
+        writers.reset();
+        if (!written) {
+            return written;
+        }
+    }
+    if (!visited) {
+        return visited;
     }
     if (s.files != staging.entries()) {
         return std::unexpected(Error{ErrorCode::integrity_error,
@@ -483,7 +730,6 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
     }
     return staging.check();
 }
-
 std::expected<void, Error> with_cleanup(std::expected<void, Error> r, Staging &staging) {
     if (r) {
         return r;
@@ -553,7 +799,7 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     }
     Staging staging{std::move(*staging_dir), stop};
     ExtractSummary s;
-    auto r = stage(staging, *a, *picked, s, stop);
+    auto r = stage(staging, *a, *picked, options, s, stop);
     if (r) {
         r = staging.publish();
     }
@@ -643,7 +889,7 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     std::expected<PackSummary, Error> packed =
         std::unexpected(Error{ErrorCode::integrity_error, "not packed"});
     const auto everything = pick(before, {});
-    auto r = everything ? stage(staging, *a, *everything, extracted, stop)
+    auto r = everything ? stage(staging, *a, *everything, ExtractOptions{}, extracted, stop)
                         : std::expected<void, Error>{std::unexpected(everything.error())};
     if (r) {
         const auto name = staging.staging_name();

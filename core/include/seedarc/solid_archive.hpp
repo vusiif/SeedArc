@@ -263,6 +263,13 @@ struct ExtractOptions {
     // Called once the selection is known and before anything is created, with the bytes the
     // selected files will write and the archive's size.
     std::function<void(std::uint64_t output_bytes, std::uint64_t archive_bytes)> on_plan;
+    // DES-003: threads that decode frames and threads that write files, each 1..16 (other values
+    // are clamped; 1 and 1 work as before). Only the speed changes: the files written, and the
+    // error reported for a damaged archive, are the same for every count. `memory_budget` bounds
+    // the frames being decoded; the writers hold at most two decoded frames besides.
+    std::size_t decode_jobs = 1;
+    std::size_t write_jobs = 1;
+    std::optional<std::uint64_t> memory_budget;
 };
 [[nodiscard]] std::expected<ExtractSummary, Error>
 extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,

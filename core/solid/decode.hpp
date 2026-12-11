@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -38,6 +39,9 @@ struct ArchiveFile {
 struct Piece {
     std::uint64_t offset = 0;
     bool last = true;
+    // The decoded frame the bytes lie in. A caller may keep it to use the bytes after `each`
+    // returns (parallel extraction writes them on other threads, DES-003 P2).
+    std::shared_ptr<const std::vector<std::byte>> frame;
 };
 // Every frame in order, decoded; every file in it checked. `each` sees each entry with its bytes
 // (aliases included, in archive order within the frame). A split file's earlier pieces reach

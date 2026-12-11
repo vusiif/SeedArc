@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <ios>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <optional>
@@ -142,7 +143,7 @@ Error cancelled() { return {ErrorCode::cancelled, "reading cancelled"}; }
 // many entries name it (expansion-limits.md D1).
 struct DecodedFrame {
     std::vector<std::byte> stored;
-    std::vector<std::byte> raw;
+    std::shared_ptr<std::vector<std::byte>> raw;
     std::map<FileRange, std::uint32_t> hashed;
 };
 
@@ -154,12 +155,12 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
     const auto &frame = m.frames[f];
     DecodedFrame out;
     try {
-        out.raw.resize(static_cast<std::size_t>(frame.raw));
+        out.raw = std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(frame.raw));
     } catch (const std::bad_alloc &) {
         return std::unexpected(Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
     }
     const auto &fields = m.generation_of(frame).recipe.fields;
-    if (auto d = codec::decompress_solid_codec(fields.codec, stored, out.raw); !d) {
+    if (auto d = codec::decompress_solid_codec(fields.codec, stored, *out.raw); !d) {
         return std::unexpected(Error{ErrorCode::integrity_error,
                                      "solid archive: frame " + std::to_string(f) +
                                          " does not decode: " + d.error().message});
@@ -171,7 +172,7 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
         for (const auto *e : members) {
             const FileRange range{e->frame_offset, e->size};
             if (e->frames == 1 && !out.hashed.contains(range)) {
-                out.hashed.emplace(range, crc32c(std::span<const std::byte>{out.raw}.subspan(
+                out.hashed.emplace(range, crc32c(std::span<const std::byte>{*out.raw}.subspan(
                                               static_cast<std::size_t>(e->frame_offset),
                                               static_cast<std::size_t>(e->size))));
             }
@@ -205,9 +206,9 @@ class Delivery {
                 if (it == d.hashed.end() || it->second != e->crc) {
                     return mismatch();
                 }
-                const auto view = std::span<const std::byte>{d.raw}.subspan(
+                const auto view = std::span<const std::byte>{*d.raw}.subspan(
                     static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
-                if (auto r = each_(*e, view, Piece{0, true}); !r) {
+                if (auto r = each_(*e, view, piece(0, true, d)); !r) {
                     return r;
                 }
                 continue;
@@ -219,7 +220,7 @@ class Delivery {
             auto done = fed.find(range);
             if (done == fed.end()) {
                 auto &crc = running_[range];
-                crc.update(d.raw);
+                crc.update(*d.raw);
                 std::optional<std::uint32_t> value;
                 if (last) {
                     value = crc.value();
@@ -231,7 +232,7 @@ class Delivery {
                 return mismatch();
             }
             const auto offset = static_cast<std::uint64_t>(k) * frame_limit(fields);
-            if (auto r = each_(*e, d.raw, Piece{offset, last}); !r) {
+            if (auto r = each_(*e, *d.raw, piece(offset, last, d)); !r) {
                 return r;
             }
         }
@@ -239,6 +240,14 @@ class Delivery {
             return on_stored_(f, d.stored);
         }
         return {};
+    }
+
+    static Piece piece(std::uint64_t offset, bool last, const DecodedFrame &d) {
+        Piece p;
+        p.offset = offset;
+        p.last = last;
+        p.frame = d.raw;
+        return p;
     }
 
     // A split range still waiting for pieces: its file ended early.
