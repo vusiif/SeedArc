@@ -4,6 +4,8 @@
 // CRC32C-only matches (P5); deep trees.
 #include "solid_test_support.hpp"
 
+#include "filesystem/safe_output_internal.hpp"
+
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
 namespace {
@@ -34,7 +36,17 @@ void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &a
     write_all(work / "file-parent" / "plain", text("x", 1));
     check(!extract_archive(archive, work / "file-parent" / "plain" / "out").has_value(),
           "a file as the parent is refused");
-    for (const auto *name : {"damaged-out", "stopped-out", "missing-out"}) {
+#ifdef __linux__
+    {
+        // The one flush of the staged tree before publication (DES-002) fails: nothing appears.
+        seedarc::experimental::internal::WriteFaults faults;
+        faults.fail_tree_sync = true;
+        const seedarc::experimental::internal::ScopedWriteFaults scope{faults};
+        check_code(extract_archive(archive, work / "unsynced-out"), ErrorCode::io_error,
+                   "a failed tree flush stops the extraction");
+    }
+#endif
+    for (const auto *name : {"damaged-out", "stopped-out", "missing-out", "unsynced-out"}) {
         check(!fs::exists(work / name), std::string{"no output: "} + name);
     }
     check(!leftovers(work), "no staging directory left behind");

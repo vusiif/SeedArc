@@ -64,11 +64,16 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
     if (!impl_->prefix_written) {
         return impl_->fail({ErrorCode::invalid_argument, "reserved prefix was never written"});
     }
-    if (faults != nullptr && faults->fail_flush) {
-        return impl_->fail(posix_error("flush temporary file", EIO));
-    }
-    if (::fsync(file) != 0) {
-        return impl_->fail(posix_error("flush temporary file"));
+    // In a staging tree the flush waits for commit_staged(), which flushes everything at once
+    // before anything is published. The read-back below reads the page cache either way.
+    const bool deferred = impl_->directory->private_tree && defer_staged_flush();
+    if (!deferred) {
+        if (faults != nullptr && faults->fail_flush) {
+            return impl_->fail(posix_error("flush temporary file", EIO));
+        }
+        if (::fsync(file) != 0) {
+            return impl_->fail(posix_error("flush temporary file"));
+        }
     }
     const auto status = stat_fd(file);
     if (!status || status->st_size < 0 ||
@@ -150,6 +155,8 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
             Error{ErrorCode::integrity_error, "published file has an unexpected link count"});
     }
     impl_->finished = true;
-    (void)::fsync(directory); // best effort, as on Windows (no directory flush there)
+    if (!deferred) {
+        (void)::fsync(directory); // best effort, as on Windows (no directory flush there)
+    }
     return {};
 }

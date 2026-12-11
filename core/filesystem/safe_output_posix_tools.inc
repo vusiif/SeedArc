@@ -8,6 +8,22 @@ constexpr std::size_t temporary_name_units = 9 + 32 + 4; // ".seedarc-" + 32 hex
 Error closed_directory() { return {ErrorCode::io_error, "directory already discarded"}; }
 Error closed_session() { return {ErrorCode::io_error, "output file session is closed"}; }
 
+// Files below a staging directory skip their own fsync and are flushed by one syncfs() before the
+// tree is published (DES-002). syncfs() reports write-back errors only from Linux 5.8 on; before
+// that a failed write-back could go unnoticed, so older kernels keep the per-file fsync.
+bool defer_staged_flush() noexcept {
+    static const bool supported = [] {
+        utsname system{};
+        unsigned major = 0;
+        unsigned minor = 0;
+        if (::uname(&system) != 0 || std::sscanf(system.release, "%u.%u", &major, &minor) != 2) {
+            return false;
+        }
+        return major > 5 || (major == 5 && minor >= 8);
+    }();
+    return supported;
+}
+
 Error staged_changed(std::string what) {
     return {ErrorCode::integrity_error,
             "staged output changed before publication: " + std::move(what)};

@@ -244,6 +244,16 @@ std::expected<void, Error> SafeOutputDirectory::commit_staged() {
         return std::unexpected(
             Error{ErrorCode::invalid_argument, "not an uncommitted staging directory"});
     }
+    // Make every file and directory of the tree durable before it gets its final name: files
+    // below a staging directory skip their own fsync (DES-002). syncfs() flushes the whole file
+    // system the tree is on. A failure publishes nothing; the caller removes the staging tree.
+    const auto *faults = internal::active_write_faults();
+    if (faults != nullptr && faults->fail_tree_sync) {
+        return std::unexpected(posix_error("flush staged tree", EIO));
+    }
+    if (::syncfs(impl_->fd.get()) != 0) {
+        return std::unexpected(posix_error("flush staged tree"));
+    }
     const int parent = impl_->parent->fd.get();
     const auto names_us = [this, parent](const std::string &name) {
         struct stat status{};

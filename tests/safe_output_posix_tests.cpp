@@ -389,6 +389,16 @@ void staging_tests(const SafeOutputDirectory &directory, const fs::path &output)
         check(fs::is_empty(output / "final"), "existing target untouched");
         fs::remove(output / "final");
     }
+    {
+        // Staged files are flushed together before publication (DES-002); if that fails,
+        // nothing is published and the staging tree is still there for the caller to remove.
+        WriteFaults faults;
+        faults.fail_tree_sync = true;
+        const ScopedWriteFaults scope{faults};
+        check_code(staged->commit_staged(), ErrorCode::io_error, "failed tree flush refuses");
+        check(!fs::exists(output / "final") && fs::exists(staging_path / "f"),
+              "failed tree flush publishes nothing and keeps the staging tree");
+    }
     check(staged->commit_staged().has_value(), "commit staged directory");
     check(read(output / "final" / "f") == "abc" && fs::is_directory(output / "final" / "sub"),
           "published tree content");

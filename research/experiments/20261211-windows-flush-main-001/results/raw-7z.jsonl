@@ -1,0 +1,15 @@
+{"rep": 1, "scheme": "seedarc", "ok": true, "wall_s": 20.256, "files": 14888}
+{"rep": 1, "scheme": "7z", "ok": true, "wall_s": 10.787, "files": 14888}
+{"rep": 1, "scheme": "each", "ok": true, "wall_s": 15.872, "files": 14888}
+{"rep": 1, "scheme": "none", "ok": true, "wall_s": 9.19, "files": 14888}
+{"rep": 1, "scheme": "parallel8", "ok": true, "wall_s": 5.455, "files": 14888}
+{"rep": 2, "scheme": "7z", "ok": true, "wall_s": 10.339, "files": 14888}
+{"rep": 2, "scheme": "each", "ok": true, "wall_s": 15.252, "files": 14888}
+{"rep": 2, "scheme": "none", "ok": true, "wall_s": 10.577, "files": 14888}
+{"rep": 2, "scheme": "parallel8", "ok": true, "wall_s": 5.804, "files": 14888}
+{"rep": 2, "scheme": "seedarc", "ok": true, "wall_s": 20.609, "files": 14888}
+{"rep": 3, "scheme": "each", "ok": true, "wall_s": 17.138, "files": 14888}
+{"rep": 3, "scheme": "none", "ok": true, "wall_s": 10.378, "files": 14888}
+{"rep": 3, "scheme": "parallel8", "ok": true, "wall_s": 5.757, "files": 14888}
+{"rep": 3, "scheme": "seedarc", "ok": true, "wall_s": 20.644, "files": 14888}
+{"rep": 3, "scheme": "7z", "ok": true, "wall_s": 11.543, "files": 14888}

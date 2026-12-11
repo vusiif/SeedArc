@@ -38,7 +38,7 @@
 1. **父目录**：从 `/` 起逐段 `openat(..., O_PATH | O_DIRECTORY | O_NOFOLLOW)`（或一次 `openat2(RESOLVE_NO_SYMLINKS)`），持有父目录 fd 直到提交；拒绝跨设备与非目录。
 2. **单文件（compress 输出）**：优先 `openat(parent, ".", O_TMPFILE | O_RDWR | O_EXCL, 0600)` 写入、`fsync`、逐字节读回核验，然后 `linkat(fd, "", parent, name, AT_EMPTY_PATH)`（需 `CAP_DAC_READ_SEARCH`，否则用 `/proc/self/fd/N` + `AT_SYMLINK_FOLLOW`）；`linkat` 天然不覆盖（`EEXIST`）。不支持 `O_TMPFILE` 的文件系统回退到随机临时名 `O_CREAT | O_EXCL | O_NOFOLLOW` + `renameat2(RENAME_NOREPLACE)`；两者都不可用时返回 `unsupported_feature`，**不退回可覆盖的 `rename`**。
 3. **目录树（extract）**：在父目录下 `mkdirat` 随机名暂存目录（0700），全部对象经暂存目录 fd 与单组件名创建（`mkdirat`、`openat(O_CREAT | O_EXCL | O_NOFOLLOW)`）；写完关闭子 fd、复核整棵树，再 `renameat2(parent, staging, parent, target, RENAME_NOREPLACE)` 提交。
-4. **持久性**：文件 `fsync` 后对所在目录 fd `fsync`；提交后对父目录 `fsync`。
+4. **持久性**：文件 `fsync` 后对所在目录 fd `fsync`；提交后对父目录 `fsync`。暂存树例外：其中的文件不逐个刷盘，发布前统一 `syncfs()` 一次（ADR-0004 §11，DES-002）。
 5. **权限**：新文件 0600 / 目录 0700 起步，提交前按候选策略 `fchmod`（不保存归档中的权限，ADR-0002 现状）；受 umask 影响的部分须显式处理。
 6. **清理**：按创建清单逆序，`fstatat(AT_SYMLINK_NOFOLLOW)` 核对 `(dev, ino)` 后 `unlinkat`；不一致的对象保留并报告“清理不完整”。
 7. **故障注入**：沿用 Windows 的线程局部钩子接口（短写、`ENOSPC`、`fsync` / 读回 / 提交失败、取消），保证测试覆盖与 Windows 对等。

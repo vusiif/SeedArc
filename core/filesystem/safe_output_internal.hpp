@@ -31,7 +31,11 @@ struct WriteFaults {
     std::size_t max_bytes_per_write = 0;
     // Report a WriteFile failure (ERROR_DISK_FULL) once this many bytes have been written.
     std::uint64_t fail_write_at = std::numeric_limits<std::uint64_t>::max();
+    // The per-file flush. On Linux 5.8 or later, files below a staging directory skip it and are
+    // flushed together by commit_staged() instead (see fail_tree_sync).
     bool fail_flush = false;
+    // Linux only: make the single flush of a staging tree in commit_staged() fail.
+    bool fail_tree_sync = false;
     bool corrupt_read_back = false;
     bool fail_commit = false;
     // Make the explicit cleanup in the failure path report an error; close-time cleanup still runs.
