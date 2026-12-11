@@ -1,39 +1,43 @@
 # SeedArc 交接快照
 
-更新：2026-12-11，写于 v1 冻结合并进 `main`（`60297f0`..`a6d05b2`）、`perceived-speed-r1` 在印度启动、`REF-003` 拆分提交（`a6d05b2`），以及完成全项目审查 `REV-002`（[审查报告](docs/review_results/SeedArc_全项目审查报告_2026-12-11.md)）之后。新会话的 Agent 从这里开始读。
+更新：2026-12-12，写于 DES-002（解压落盘，方案 A）和 DES-003 P1–P4（多线程解压）都提交之后（`main` = `6d09d01`）。新会话的 Agent 从这里开始读。
 
-**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS。上一版快照可用 `git show HEAD:HANDOFF.md` 或 `git show 8f5eea5:HANDOFF.md` 查看。
+**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS。上一版快照：`git show 06d4d8f:HANDOFF.md`。
+
+**为什么换会话**：用户 2026-12-11 21:00 左右把 PowerShell 7 升级到 7.7.1（应用商店版，`C:/Program Files/WindowsApps/Microsoft.PowerShell_7.7.1.0_x64__8wekyb3d8bbwe/pwsh.exe`）。旧会话的 PowerShell 工具还指着旧路径，一调用就报"系统找不到指定的路径"，当时在跑的后台任务也被一起杀掉。后半程只能用 Bash 工具（Git Bash）。新会话应能正常用 PowerShell，第一件事先试一下。
 
 ## 0. 一句话现状
 
-- **全项目审查已完成（2026-12-11，`REV-002`）**：按 `agent-skills` 进行 5 路并行审查，结论为 **REQUEST CHANGES**，完整报告见 [全项目审查报告](docs/review_results/SeedArc_全项目审查报告_2026-12-11.md)。发现 **Critical 6 项、Required 12 项**，最高优先级阻塞项为 `validate_manifest_paths` 硬编码 10 万条 / 16 MiB 上限导致 v1 400 万文件契约无法生效、`train_dictionary` 累加溢出、`CMakePresets.json` fuzz 预设失效、`solid_fuzz` 预分配及测试/文档漂移；本机 `build/msvc-sdk` Release 编译通过且 31/31 产品短测（跳过 `research.*`）通过。
-- **`REF-003` 已提交（`a6d05b2`）**：`core/filesystem/safe_output.cpp` 与 `safe_output_posix.cpp` 切分为 6 个 `.inc` 文件（1813 行搬移 0 丢失），`STATUS.md` 第 58 行已记录 MSVC Release 44/44、MSVC ASan 2/2、WSL GCC 45/45、WSL Clang ASan 4/4（未做 TSan、fuzz 短跑与 CLion 诊断）。`REV-002` 审查评估 `.inc` 方式未降低单 TU 复杂度，且指出 Windows `safe_output_tests.cpp` 缺少暂存与路径预算单测、单文件 `InputTree::open_file` 存在 `DuplicateHandle` 并发偏移共享问题。
-- **v1 已冻结 & `perceived-speed-r1` 运行中**：`v1-freeze-prep` 已非快进合并进 `main`（`60297f0`），当前 `main` = `a6d05b2`（领先 `origin/main` 4 个提交，未推送）。`holdout-r2` H1–H6 全部通过；印度任务 `20261210T163050Z-4ed625fc`（`perceived-speed-r1`）于 2026-12-10 16:30 UTC 启动运行中。
-- **holdout-r2 已完成（2026-12-10）**：印度任务 `20261209T153353Z-3b859500` 10:04 UTC 结束，退出码 0；结果已取回，**H1–H6 全部通过**（见实验记录"结果"）。用户已重开印度的 `apt-daily-upgrade.timer`（2026-12-10）。远端任务已清理，数据目录 `~/seedarc-data/holdout-r2/` 按用户要求保留（`perceived-speed-r1` 之后再问删不删）。
+- **DES-003 多线程解压 P1–P4 已提交**（[设计与计划](research/ideas/parallel-extract.md) §9）：
 
-  | 提交（`v1-freeze-prep`，已合入 `main`） | 内容 |
+  | 提交 | 内容 |
   | --- | --- |
-  | `4443271` | hk1 任务为什么跑了两次（needrestart 加自动升级），以及暂停自动升级的做法 |
-  | `4888a0a` | 冻结格式版本 1（ADR-0017 第 1–4 步）：头部标志位改为 0，拒绝标志位 1 的实验包，10 个金样本 |
-  | `c0ce437` | WSL 上的核对记录 |
-  | `4a7a6eb` | us2 全量验收和 hk1 fuzz 通过 |
-  | `c910c9f` | 25 个坏包样例 |
-  | `f8c2236` | CLion 诊断 |
+  | `676d469` | P1：`visit_files` 内部并行解码，一个线程按序读帧，至多 jobs 个线程解码并算整文件 CRC，调用线程严格按帧序交出；`DecodeOptions` |
+  | `1c0d0c3` | P2：解压多线程写出（`ParallelWrite`，每线程一条 `Lane`），`Piece::frame` 共享帧缓冲；修了 Windows 共享冲突（建目录的 DELETE 句柄要先放掉） |
+  | `30f6606` | P3：发布前核对多线程；去掉了解压时重复的一遍核对；测试故障 `corrupt_verify` |
+  | `6d09d01` | P4：CLI `extract` / `verify` 接受 `--jobs N\|auto`、`--memory-budget`；`VerifyOptions`；默认预算为可用内存一半；另含 us2 7-Zip 对比的结果 |
 
-- 2026-12-10 用户暂停了本机的长任务（"暂时先不在本机运行需要长时间的任务"）；短检查可以照做，长的放 us2 / hk1。
+  - 不给 `--jobs` 时仍是 **1 线程**；`auto` 暂定 min(处理器线程数, 8)。**默认值是 P5 要定的事**（§7）。
+  - 实测（Windows 7840H，cargo 1.5 万文件）：真实 CLI `extract --jobs 8` 5.1–5.3 s，默认 22.9 s；同机 7-Zip 10.8 s。WSL：rustup medium 2.35→0.59 s，cargo medium 3.19→1.64 s。记录：[P1](research/experiments/20261211-parallel-decode-main-001/record.md)、[P2](research/experiments/20261211-parallel-extract-main-001/record.md)、[P3+P4](research/experiments/20261211-parallel-check-main-001/record.md)。
+  - 每一步都验证过：WSL GCC Release 全量、Clang ASan、Clang TSan（0 报告）；MSVC Release 全量、MSVC ASan。**CLion 诊断这一阶段（DES-002、DES-003）都没做**：IDE 没连上。
+- **DES-002 方案 A 已提交**（`cb18b2e`，[ADR-0004 §11](docs/decisions/0004-posix-filesystem.md)、[设计稿](research/ideas/extract-durability.md)）：Linux ≥ 5.8 上，私有暂存树里的文件不再逐个 fsync，发布前对暂存树做一次 `syncfs`，失败就什么也不发布。Windows 不变（逐文件 `FlushFileBuffers`，多线程把它摊开了）。
+- **REV-002 的 P0 已修完**（FIX-001 `2e8c316`、FIX-002 `8b1cec3`、DES-001 `914bc33`）。还剩：Windows `safe_output_tests` 缺暂存 / 路径预算单测；sanitizer 预设没有给 C 编译器加插桩；P1/P2 整改项见审查报告。
+- **服务器**：印度 perceived-speed-r1 已跑完、结果已提交（`7403706`）；hk1 fuzz 2 h + TSan 已通过；us2 7-Zip 对比被时限截停，只有一轮（§7.2）。三台都有待 clean 的任务目录，见 §7.3。
+- `main` 领先 `origin/main` 15 个提交，**未推送**（推送要用户说）。
 
 ## 1. 接手先读
 
 1. [AGENTS.md](AGENTS.md)、STATUS 顶部"当前基线"的各条，再看 `git status --short`（§3）。
 2. **最新审查报告**：[SeedArc 全项目审查报告（2026-12-11）](docs/review_results/SeedArc_全项目审查报告_2026-12-11.md)（P0–P2 整改清单）。
 3. 用户方向：[用户思想汇总](docs/user-vision.md)，加本文件 §2。
-4. holdout-r2 & perceived-speed-r1：
+4. 本阶段：[parallel-extract.md](research/ideas/parallel-extract.md)（DES-003，§9 是实施计划和进度）、[extract-durability.md](research/ideas/extract-durability.md)（DES-002）、[7-Zip 对比记录](research/experiments/20261208-sevenzip-levels-main-001/record.md) 末尾"结果（2026-12-12 取回）"。
+5. holdout-r2 & perceived-speed-r1（都已完成）：
    - [holdout-r2 计划](research/ideas/holdout-r2.md)、[数据集记录](research/datasets/holdout-r2.md)、[实验记录](research/experiments/20261208-holdout-r2-main-001/record.md)；
    - [perceived-speed-r1 计划](research/ideas/perceived-speed-r1.md)、[实验记录](research/experiments/20261210-perceived-speed-main-001/record.md)。
-5. tier-fix-r1：[实验记录](research/experiments/20261208-tier-fix-main-001/record.md)，[ADR-0013](docs/decisions/0013-preference-tiers.md) 修订 3（文件末尾）。
-6. 冻结：[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)，末尾"实施记录"写着每一步的证据；服务器验收见 [v1-freeze-check 记录](research/experiments/20261210-v1-freeze-check-main-001/record.md)。7-Zip：[计划](research/ideas/sevenzip-levels-r1.md)，[记录](research/experiments/20261208-sevenzip-levels-main-001/record.md)。
-7. 做任何研究前先读 [research/README.md](research/README.md)。
-8. `docs/users_idea/` 两份原稿：2026-12-11 审查时复核，SHA256 仍是 `368ad5b9…`（结构化种子草案）和 `550dd2ba…`（v2 构想），没有变化。原稿不许改。
+6. tier-fix-r1：[实验记录](research/experiments/20261208-tier-fix-main-001/record.md)，[ADR-0013](docs/decisions/0013-preference-tiers.md) 修订 3（文件末尾）。
+7. 冻结：[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)，末尾"实施记录"写着每一步的证据；服务器验收见 [v1-freeze-check 记录](research/experiments/20261210-v1-freeze-check-main-001/record.md)。7-Zip：[计划](research/ideas/sevenzip-levels-r1.md)，[记录](research/experiments/20261208-sevenzip-levels-main-001/record.md)。
+8. 做任何研究前先读 [research/README.md](research/README.md)。
+9. `docs/users_idea/` 两份原稿：2026-12-11 审查时复核，SHA256 仍是 `368ad5b9…`（结构化种子草案）和 `550dd2ba…`（v2 构想），没有变化。原稿不许改。
 
 ## 2. 用户已明确的决定
 
@@ -100,22 +104,18 @@
 
 ## 3. 仓库与工作区状态
 
-- 当前分支 `main`（`a6d05b2`），领先 `origin/main` 4 个提交（`60297f0` 合并冻结、v1 文档、`b3c22b2` / `8180e19` / `f0014c0` 与 `a6d05b2` REF-003），未推送。
-- 工作区未提交改动：
-  - 本次新增的 [全项目审查报告](docs/review_results/SeedArc_全项目审查报告_2026-12-11.md) 及更新后的 `STATUS.md`、`HANDOFF.md`。
-- **注意：当前只有 `research/local/` 被 `.gitignore` 忽略**；`.in-tasks/`、`.sandbox-test/`（含 10 个 `2026-11-23` 旧残留目录）、`docs/debug.log`、各处 `__pycache__/` 均为未跟踪状态，严禁误提交。
-- **git 忽略的本地物品**（`research/local/`）：
-  - `frz-check/`：冻结检查的输入和取回结果（含 `hk1/fetched/x/results/corpus-min-*.tar.gz`）；
-  - `holdout-r2/`：本地副本 `files/`、`local-manifest.tsv`（含真实路径，只在本机）、`sources.json`（20 条排除）、`pack.log`、上传包 `upload/`（9 个文件，12 103 038 552 B）；
-  - `holdout-r2-build1/`：第 1 次建库的封存，不再用；
-  - `holdout-r2-task/`：印度任务的输入（`source.zip` 1 545 377 B，SHA256 `0eda685a…`，以及另外 6 个文件）；
-  - `gdrive-test/test-256MiB.bin`：传输测试用的随机文件，SHA256 `c92dea5a…`；
-  - `transfer-log.jsonl`：传输计时；
-  - `tier-fix/`、`us2-task/`、`hk1-task/` 等：更早的任务输入和取回结果。
-- `.in-tasks/`：印度任务回执（含本次 `20261210T163050Z-4ed625fc.json` 等，内含服务器路径，不得提交）。
-- 工作区是 CRLF（`core.autocrlf=true`），`git add` 时的 LF/CRLF 警告是正常的。
+- 分支 `main` = `6d09d01`，领先 `origin/main` 15 个提交，未推送。
+- 工作区里只有本交接（`STATUS.md`、`HANDOFF.md`）待提交；其余都是永远不提交的未跟踪项：`.in-tasks/`、`.sandbox-test/`、`docs/debug.log`、各处 `__pycache__/`（这几项**还没进 `.gitignore`**，不要 `git add -A` / `git add .`，按文件名逐个 add）。`research/local/` 被忽略。
+- **git 忽略的本地物品**（`research/local/`，本阶段新增的）：
+  - `dev040-data/dev040/dev-trees.tar.zst`（dev 树 cargo、rustup，SHA256 `145b30a6…`）和清单；
+  - `winflush/`：Windows 上解开的 cargo 树（`src/dup-local-dev-r1/cargo`）、各次计时的原始 jsonl（已复制进实验目录的不再需要）；
+  - `p2-win/`：Windows 计时用的 `cargo-fastest.sarc`、`cargo-medium.sarc`，和一份 CLI 拷贝 `sa-copy.exe`（试验用，可删）；
+  - `us2-fetch/20261211T065049Z-e4ecaa44/`：us2 取回的包、回执和解开的 `x/`；
+  - `transfer-log.jsonl`：传输计时。
+- `.in-tasks/`：印度任务回执（含服务器路径，不得提交）。
+- 工作区是 CRLF（`core.autocrlf=true`），`git add` 时的 LF/CRLF 警告是正常的。新写的文件按所在目录习惯（多数 C++ 和 md 是 CRLF）。
 
-## 4. holdout-r2 的细节（接手最需要的部分）
+## 4. holdout-r2 的细节（已完成，留作参考）
 
 ### 4.1 数据集（修订 2，第 2 次建库）
 
@@ -212,6 +212,9 @@
 
 ### 6.1 本机 MSVC（PowerShell 7）
 
+- 编译器 PATH：`$env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\Tools\MSVC\14.51.36231\bin\Hostx64\x64;" + $env:PATH`（ASan 运行时也要它）。
+- 全量 CTest 45 项超过 10 分钟，放后台跑。ASan：`cmake --build build/msvc-asan --config Debug --target seedarc_solid_tests`，然后 `ctest --test-dir build/msvc-asan -C Debug -R ^solid\.archive$`（LNK4300 /INCREMENTAL 提示是 ASan 链接的常态）。
+
 ```powershell
 $env:VCPKG_ROOT = "C:/Program Files (x86)/Microsoft Visual Studio/18/BuildTools/VC/vcpkg"
 cmake --build build/msvc-sdk --config Release --parallel
@@ -223,11 +226,13 @@ ctest --test-dir build/msvc-sdk -C Release -E 'research\.(solid_recipe|codec_pro
 
 ### 6.2 WSL
 
-- 原生克隆在 `~/SeedArc*`。本会话用 `~/SeedArc-tune`，通过 `git fetch /mnt/c/.../SeedArc <分支>` 同步，现在 detached 在 `origin/main`（`6ba9d32`），工作区里另有从 Windows 复制过去的后续改动（`cli/main.cpp` 信号修复、REF-003 片段、REV-002 P0 修复与测试），与本机工作区内容相同，未提交。
-  - 构建目录有 `build/rel`（GCC Release）、`build/asan`（Clang ASan+UBSan，RelWithDebInfo + Ninja）、`build/hk-cli`、`build/hk-fuzz`。
-  - 编译器：`g++-15`、`clang++-21`，vcpkg 在 `~/vcpkg`。
-- 合成数据 `~/tune-data`（2.7 GiB）已于 2026-12-10 经用户同意删除；`~/SeedArc-tune` 保留作 WSL 构建用。fuzz 构建目录（`build/hk-fuzz`、`build/clang-linux-fuzz`）只能用 `cmake --build --preset clang-linux-fuzz` 编 fuzz 目标；直接 `cmake --build <目录>` 会去链 CLI，报一串 `undefined reference to __asan_*`，这不是目录坏了（2026-12-11 核实）。
-- 从 PowerShell 调用：`wsl -e bash -lc '…'`。
+- 克隆 `~/SeedArc-tune`，detached 在 `914bc33`，之后各提交的文件是从 Windows 工作区**复制**过去的（不是 git 同步），内容与 `6d09d01` 相同。新会话可以 `git fetch /mnt/c/Users/<用户>/Music/Clion/SeedArc main && git checkout --detach FETCH_HEAD` 对齐（会覆盖那些复制来的改动，它们都已提交在 Windows 上，可以放心覆盖，但先 `git status` 看一眼）。
+  - 复制文件时 `tr -d '\r'`，HEAD 里是 CRLF 的文件再补回 CR（脚本见旧会话，思路：`git show HEAD:f | grep -q $'\r'`）。
+  - 构建目录：`build/rel`（GCC Release）、`build/asan`（Clang ASan+UBSan）、`build/hk-tsan`（Clang TSan，静态 libstdc++，只编 `seedarc_solid_tests` 用）、`build/hk-fuzz`。先 `export VCPKG_ROOT=~/vcpkg`。
+  - TSan：`TSAN_OPTIONS=halt_on_error=1 ctest --test-dir build/hk-tsan -R '^solid\.archive$'`。
+  - WSL 里没有 zstd、strace：解 dev 数据用 `/mnt/c/msys64/ucrt64/bin/zstd.exe -dc --long=27 <Windows 路径>`。
+- 从 Git Bash 调 WSL 时要 `MSYS_NO_PATHCONV=1 wsl -e bash /mnt/c/...`，否则 `/mnt/c/...` 会被改写成 `C:/Program Files/Git/mnt/c/...`。从 PowerShell 调：`wsl -e bash <wslpath>`。
+- 计时工具：`build/rel/research/tools/seedarc_decode_bench`（`ARCHIVE JOBS [REPS]` 只解码；`extract ARCHIVE OUT_DIR DECODE WRITE [REPS]` 整个解压），两个平台都有。
 
 ### 6.3 服务器
 
@@ -257,30 +262,56 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
 
 ## 7. 下一步（建议顺序）
 
-1. **修复 `REV-002` 发现的 P0 阻断缺陷（详见 [全项目审查报告](docs/review_results/SeedArc_全项目审查报告_2026-12-11.md)）**：
-   - ~~修复 `validate_manifest_paths` 与 `InputTree::enumerate` 硬编码 10 万条 / 16 MiB 上限~~：**已修（2026-12-11，未提交）**，见 STATUS 的 FIX-001；
-   - 修复 `train_dictionary` 累加溢出、`CMakePresets.json` 已失效的 fuzz 目标与 C sanitizer 标志遗漏、`solid_fuzz` 预分配 256 MiB 与别名 CPU 放大防护。
-2. **收尾 `REF-003` 与 P1 修复**：
-   - 评估是否采纳 `REV-002` 建议将 `safe_output*.inc` 转为内部头文件 + 独立 `.cpp` 编译单元并提取跨平台共用逻辑；补齐 Windows `safe_output_tests`（暂存/DACL/路径预算、`reserve_prefix`/`write_prefix`）、TSan 与 CLion 诊断；
-   - 修复单文件 `InputTree::open_file` `DuplicateHandle` 并发偏移共享、`--recipe ""` 空值回退、`SetConsoleCtrlHandler` 注销、`--jobs` 前置校验、`encode_frames` 持锁写盘与 `decode_trailer` 等路径的 `std::bad_alloc` 捕获。
-3. **跟进远端 `perceived-speed-r1`（印度任务 `20261210T163050Z-4ed625fc`）**：
-   - 任务结束后按流程询问用户取回、判定、清理，并再次询问印度上的 `~/seedarc-data/holdout-r2/` 是否删除。
-4. **文档与仓库卫生同步（P2）**：
-   - 修复 `README.md`、`docs/archive-format.md`、`docs/architecture.md`、`docs/development.md`、`docs/testing.md`、`ADR-0013~0016`、`third_party/*/UPSTREAM.md` 漂移；清理 `.sandbox-test/` 旧残留并按需补全 `.gitignore`（不含 `*.md`）；
-   - 确认是否推送 `main`。
-5. **7-Zip 五档对照**（[计划](research/ideas/sevenzip-levels-r1.md)，脚本已写，WSL 冒烟通过）：
-   - 印度、us2 各跑一遍，印度约 5 h；
-   - us2 没有 dev 数据，要从印度下 `dev-trees.tar.zst`（131 MB）再传上去，每次都要问。
-6. 未排期：
-   - REF-004（`append4_container.hpp` 拆分，可选）；
-   - Evihcra 实验；
-   - WSL `~/SeedArc-tune` 仍作 WSL 构建用，保留；
-   - 两个 SDK 问题已由用户在 2026-12-10 报到 SourceForge 7-Zip Bugs [#2748](https://sourceforge.net/p/sevenzip/bugs/2748/)。作者回复后：用户贴回原文，翻译并拟回复，用户看过再发；上游修好后，按 `third_party/lzma-sdk/UPSTREAM.md` 评估能否去掉本地补丁（换 SDK 版本属于新的编码器取值）；
-   - 与 WinRAR、Bandizip 在本机对比；
-   - 按内容放帧边界的研究。
+### 7.1 DES-003 P5：收尾多线程解压（下一件事）
+
+计划见 [parallel-extract.md](research/ideas/parallel-extract.md) §9.2 P5 和 §7。要做的：
+
+1. **定默认线程数**（B 级：改默认性能参数，说明影响后可做并记录；最终取值先问用户，用户常选推荐项）。现有数据：
+   - Windows：写出线程是主要收益，1×4 已拿到大部分，8 以上收益很小（cargo：1×1 约 20 s，1×4 约 7 s，1×8 约 5 s，8×16 约 4.3–5 s）。
+   - Linux（WSL）：多线程同样有收益（方案 A 之后仍然如此，因为提交时的读回和核对是 CPU 活），4×4 拿到大部分。
+   - 单帧档（smaller、smallest 在这些树上）解码无法并行，写出线程仍有用。
+   - 建议的候选：不给 `--jobs` 时取 min(处理器线程数, 8)，两个平台相同；内存预算默认可用内存的一半（已实现）。设计稿 §7 原先建议 Linux 默认 1，那是方案 A 之后 Python 模型的结论，真实程序的测量推翻了它，要向用户说明。
+   - `verify` 也用同一个默认。
+2. **写 ADR**（新编号，接在现有 ADR 后）：并发策略（单读线程、按帧序交出、分道写出、最早错误优先、故障注入按线程转发、Windows 目录句柄规则）、默认值、`--jobs` 只影响速度不影响结果的承诺。
+3. **印度复测**：用真实 CLI 测 1 / auto 线程的解压与校验（印度 4 vCPU）。要上传源码 zip，**上传前问用户**（写明文件名、大小）；按 in-long-task skill。源码 zip 打法见 §6.4（带 `research/experiments/20261204-seed-r4-reference-main-001`）。
+4. **CLion 诊断**：本阶段改过的 C++ 文件 `core/solid/{decode,extract,solid_archive}.cpp`、`core/solid/decode.hpp`、`core/include/seedarc/solid_archive.hpp`、`core/filesystem/safe_output_{posix_file,posix_directory,directory,posix_tools}.inc`、`safe_output_internal.hpp`、`cli/main.cpp`、`tests/solid_format_tests.cpp`、`tests/solid_archive_tests.cpp`、`tests/safe_output_posix_tests.cpp`、`research/tools/decode_bench.cpp`。`errorsOnly=false`，先提醒用户把 IDE 放前台。
+5. 更新 STATUS 的 DES-002 / DES-003 行和 docs（`docs/architecture.md` 如提到解压是单线程）。
+6. 可选：Windows 上剩余时间的拆分（多线程后约 5 s 里各部分占多少），和"Windows 不用杀毒时"的对照——那需要用户的机器设置，不要动杀毒软件。
+
+### 7.2 7-Zip 对比（sevenzip-levels-r1）
+
+- us2 那一轮（任务 `20261211T065049Z-e4ecaa44`）只完成 A 组第 1 轮，结论写在[记录](research/experiments/20261208-sevenzip-levels-main-001/record.md)末尾。原因：`run.py` 的 9 h 总时限，7-Zip `-mx9` 在 2 GB 内存的 us2 上压 520 MB 的 hard 树一直不结束（疑似换页，未测）。
+- 那次测的是 `914bc33`：没有方案 A，也没有多线程解压，所以 SeedArc 解压一列（cargo 36–40 s）**已经不代表现在的 main**。
+- 要重跑先问用户，建议：
+  - 被测版本换成 `6d09d01` 之后（并带上 P5 定好的默认值），解压一列才有意义；
+  - us2 上去掉 hard 树的 `-mx9`（或整个 hard 树只跑到 `-mx7`），并给 `run.py` 的每一步加单独时限，不要只有一个总时限；smallest 在 us2 上会因内存被拒，是预期的；
+  - 或者改在印度跑（5.8 GiB 内存，计划本来就要印度一轮，估计约 5 h）。
+- us2 上的数据 `~/seedarc-data/dev040/`（两个只读文件）保留着，可复用。
+
+### 7.3 服务器上待清理的东西（每一项都要先问用户）
+
+- 印度：任务目录 `20261210T163050Z-4ed625fc`、`20261211T061208Z-a4c3b868`、`20261211T061809Z-81c24418` 未 clean；`~/seedarc-data/holdout-r2/` 要不要删；**提醒用户** `sudo systemctl start apt-daily-upgrade.timer`（perceived-speed 期间停的，还没确认重开）。固定工具链任务 `20261123T123105Z-d5596074` 永远不要 clean。
+- hk1：任务 `20261211T072221Z-80c8b773` 未 clean；`~/seedarc-data/hk1-pkg-20261211/` 要不要删；fuzz 最小化后的语料没有并进 `fuzz/corpus/`（要不要并，问用户）。
+- us2：任务 `20261211T065049Z-e4ecaa44` 已取回，未 clean。
+- `clean` 要带 `--receipt`（fetch 时生成的 `.receipt.json`）。
+
+### 7.4 其他
+
+1. REV-002 剩余：Windows `safe_output_tests`（暂存 / DACL / 路径预算、`reserve_prefix` / `write_prefix`）；sanitizer 预设给 C 编译器加插桩；P1/P2 整改项见[审查报告](docs/review_results/SeedArc_全项目审查报告_2026-12-11.md)。
+2. 文档卫生：README、`docs/archive-format.md`、`docs/architecture.md`、`docs/development.md`、`docs/testing.md`、ADR-0013~0016 的漂移；`.gitignore` 补 `.in-tasks/`、`.sandbox-test/`、`docs/debug.log`、`__pycache__/`（问用户）。
+3. 推送 `main`：只在用户说时做。
+4. SourceForge 7-Zip Bugs [#2748](https://sourceforge.net/p/sevenzip/bugs/2748/)：作者回复后用户贴回原文，翻译并拟回复。
+5. 未排期：REF-004、Evihcra 实验、与 WinRAR / Bandizip 对比、按内容放帧边界。
 
 ## 8. 坑与经验（新增的在前）
 
+- **Windows 上不要用 Git Bash 的 `date` 给程序计时**：多线程解压时 Git Bash 等 Windows 进程退出会凭空多出约 4 s（Python `subprocess` 测同一命令就没有）。用 Python 计时或程序内部计时（`seedarc_decode_bench` 打印的 `wall_s`）。
+- **pwsh 升级会杀掉会话里的后台任务**，而且会话里的 PowerShell 工具失效，要换新会话；后台长任务尽量用能续跑的方式写。
+- **Windows 目录句柄**：安全输出以不共享删除的方式打开目录；带 DELETE 权限的创建句柄开着时，别的线程打不开同一目录（错误 32）。多线程前先放掉 `make_directories` 留下的链。测试树必须有嵌套目录才测得到。
+- **MSVC 的 `vector::resize` 会实例化元素的拷贝构造**：元素里有只能移动的成员（`std::map<…, SafeOutputFile>`）时，要把元素类型显式声明为只能移动，GCC / Clang 不报这个错。
+- **临时撤掉修复验证测试时，替换要精确到那一行**：本阶段用 sed 撤 `main_.chain.clear();` 时连带撤了另外 4 处，多出一串无关失败。
+- **上传大文件先切块并行**（rclone `--transfers 8`，服务器上拼接并核对 SHA256）；单流上传 us2 只有约 0.23–0.35 MB/s。
+- **us2 只有约 1.9 GiB 内存**：smallest 打包会被拒，7-Zip `-mx9` 对大的难压数据会拖到时限。
 - **`Copy-Item` 保留源文件的修改时间**：先退回旧代码验证测试会失败，再用 `Copy-Item` 把新文件拷回来，MSBuild 会认为目标文件比源文件新而不重编，测的仍是旧代码（FIX-001 时踩过）。拷回后先 `(Get-Item f).LastWriteTime = Get-Date`。
 - **MSVC ASan 测试报 `0xc0000135` 并弹窗"找不到 clang_rt.asan_dynamic-x86_64.dll"**：在该命令里把 `VC/Tools/MSVC/<版本>/bin/Hostx64/x64` 放到 PATH 前面再跑 CTest；不改系统 PATH。
 
@@ -308,11 +339,9 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
 
 ## 9. 本次交接时的核对
 
-- 写于 2026-12-11。`main` = `a6d05b2`（领先 `origin/main` 4 个提交，含 `60297f0` 合并冻结与 `a6d05b2` REF-003）；工作区仅含未提交的 `REV-002` 审查报告及更新后的 `STATUS.md` / `HANDOFF.md`。
-- 本机验证：`build/msvc-sdk` Release 编译通过，31/31 产品级 CTest（跳过 `research.*`）通过（7.55 s）；`build/msvc-asan` 编译通过；审查时因缺 VC ASan 运行时 PATH 报 `0xc0000135`，之后主 Agent 把 `VC/Tools/MSVC/<版本>/bin/Hostx64/x64` 临时加进该命令的 PATH 重跑，`filesystem.safe_output`、`solid.archive` 2/2 通过。
-- 远端：
-  - `perceived-speed-r1` 印度任务 `20261210T163050Z-4ed625fc`（2026-12-10 16:30 UTC 启动）；
-  - `holdout-r2` 数据目录 `~/seedarc-data/holdout-r2/` 按用户要求暂留；
-  - 固定工具链任务保留未动。
-- 本机没有挂着的后台进程。
-- `docs/users_idea/` 两份原稿复核，没有变化（`368ad5b9…`、`550dd2ba…`）。
+- 写于 2026-12-12。`main` = `6d09d01`（领先 `origin/main` 15 个提交，未推送）；工作区只有本次交接的 `STATUS.md`、`HANDOFF.md` 待提交，外加不提交的未跟踪项（§3）。
+- 最后一次验证（P4，`6d09d01` 的内容）：WSL GCC Release 46/46、Clang ASan（solid、cli）19/19、Clang TSan `solid.archive` 1/1，三套 0 警告；MSVC Release 0 警告、45/45；P3 时 MSVC ASan `solid.archive` 1/1。CLion 未查。
+- 本机没有挂着的后台进程（旧会话的 us2 轮询已结束）。
+- 远端：三台都有未 clean 的任务目录（§7.3），没有在跑的任务。
+- `docs/users_idea/` 本阶段没有复核；新会话开工前按 AGENTS.md §1.5 对照 STATUS 的已读快照查一次。
+
