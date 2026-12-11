@@ -8,6 +8,8 @@
 #include <ios>
 #include <map>
 #include <new>
+#include <optional>
+#include <utility>
 
 namespace seedarc::experimental::solid {
 namespace {
@@ -136,7 +138,11 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
             members[e.frame + k].push_back(&e); // parse_index checked every frame range
         }
     }
-    std::map<const Entry *, Crc32c> running; // split files with pieces still to come
+    // CRC32C state per split range (first frame, frame count) with pieces still to come. Aliases
+    // (ADR-0008) have exactly the range, size and CRC32C of an earlier file (check_recipe_frames),
+    // so each range is hashed once however many entries name it (expansion-limits.md D1).
+    using SplitRange = std::pair<std::uint32_t, std::uint32_t>;
+    std::map<SplitRange, Crc32c> running;
     for (std::size_t f = 0; f < m.frames.size(); ++f) {
         if (stop.stop_requested()) {
             return std::unexpected(Error{ErrorCode::cancelled, "reading cancelled"});
@@ -166,6 +172,10 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
             stored->clear();
             stored->shrink_to_fit();
         }
+        // This frame only: CRC32C per (offset, size) of whole files, and the split ranges fed this
+        // frame with their final value when this frame is their last.
+        std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint32_t> hashed;
+        std::map<SplitRange, std::optional<std::uint32_t>> fed;
         for (const auto *e : members[f]) {
             const auto mismatch = [&] {
                 return std::unexpected(Error{ErrorCode::integrity_error,
@@ -174,7 +184,11 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
             if (e->frames == 1) {
                 const auto view = std::span<const std::byte>{raw}.subspan(
                     static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
-                if (crc32c(view) != e->crc) {
+                auto it = hashed.find({e->frame_offset, e->size});
+                if (it == hashed.end()) {
+                    it = hashed.emplace(std::pair{e->frame_offset, e->size}, crc32c(view)).first;
+                }
+                if (it->second != e->crc) {
                     return mismatch();
                 }
                 if (auto r = each(*e, view, Piece{0, true}); !r) {
@@ -185,14 +199,20 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
             // A piece of a split file: the whole frame (parse_index checked the sizes).
             const auto k = f - e->frame;
             const bool last = k + 1 == e->frames;
-            auto &crc = running[e];
-            crc.update(raw);
-            if (last) {
-                const auto value = crc.value();
-                running.erase(e);
-                if (value != e->crc) {
-                    return mismatch();
+            const SplitRange range{e->frame, e->frames};
+            auto done = fed.find(range);
+            if (done == fed.end()) {
+                auto &crc = running[range];
+                crc.update(raw);
+                std::optional<std::uint32_t> value;
+                if (last) {
+                    value = crc.value();
+                    running.erase(range);
                 }
+                done = fed.emplace(range, value).first;
+            }
+            if (last && done->second != e->crc) {
+                return mismatch();
             }
             const auto offset = static_cast<std::uint64_t>(k) * frame_limit(fields);
             if (auto r = each(*e, raw, Piece{offset, last}); !r) {

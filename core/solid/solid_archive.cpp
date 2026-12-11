@@ -772,11 +772,18 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
         d.raw_bytes += f.raw;
     }
     // ADR-0008 aliases: entries that repeat an earlier entry's frame and offset (size > 0).
+    // Sums saturate: many aliases of a split file can declare more than 2^64 bytes.
+    const auto add = [](std::uint64_t &sum, std::uint64_t value) {
+        sum = value > std::numeric_limits<std::uint64_t>::max() - sum
+                  ? std::numeric_limits<std::uint64_t>::max()
+                  : sum + value;
+    };
     std::set<std::pair<std::uint32_t, std::uint64_t>> seen;
     for (const auto &e : m.entries) {
+        add(d.expanded_bytes, e.size);
         if (e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second) {
             ++d.alias_files;
-            d.alias_bytes += e.size;
+            add(d.alias_bytes, e.size);
         }
     }
     d.trailer_stored_bytes = m.trailer_stored_bytes;

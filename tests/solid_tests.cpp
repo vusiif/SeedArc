@@ -296,6 +296,19 @@ void job_tests() {
           "cap of 16");
 }
 
+// The extraction warning rule (expansion-limits.md, the user's choice C: warn, do not refuse).
+void expansion_tests() {
+    constexpr std::uint64_t gib = std::uint64_t{1} << 30;
+    check(!expansion_is_suspicious(gib - 1, 1), "below 1 GiB never warns");
+    check(expansion_is_suspicious(gib, 1000) && !expansion_is_suspicious(gib, gib / 1000),
+          "1 GiB warns only above 1000 times the archive");
+    check(!expansion_is_suspicious(std::uint64_t{20} * gib, 2 * gib),
+          "a normal ratio of 10 does not warn");
+    check(expansion_is_suspicious(std::numeric_limits<std::uint64_t>::max(), 1) &&
+              expansion_is_suspicious(gib, 0),
+          "the largest total and an empty archive warn without overflow");
+}
+
 void header_tests() {
     // Frozen format version 1 (ADR-0014, ADR-0017): magic, version 1, flags 0, trailer level 19.
     const auto h = solid::header(19);
@@ -342,6 +355,7 @@ int main(int argc, char **argv) {
         grouping_tests();
         job_tests();
         header_tests();
+        expansion_tests();
 #if defined(_WIN32) || defined(__linux__)
         const bool many = argc == 3 && std::string_view{argv[2]} == "many";
         if (argc != 2 && !many) {

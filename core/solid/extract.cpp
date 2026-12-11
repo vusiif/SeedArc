@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <map>
 #include <new>
 #include <optional>
@@ -505,6 +506,14 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
                                                      const std::filesystem::path &new_directory,
                                                      std::span<const std::string> paths,
                                                      std::stop_token stop) {
+    return extract_archive(archive, new_directory, paths, ExtractOptions{}, std::move(stop));
+}
+
+std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path &archive,
+                                                     const std::filesystem::path &new_directory,
+                                                     std::span<const std::string> paths,
+                                                     const ExtractOptions &options,
+                                                     std::stop_token stop) {
     std::error_code ec;
     const auto target = std::filesystem::absolute(new_directory, ec);
     if (ec || !target.has_filename() || !target.has_parent_path()) {
@@ -517,6 +526,26 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     const auto picked = pick(a->index, paths); // before anything is created
     if (!picked) {
         return std::unexpected(picked.error());
+    }
+    // What the selection will write, from the index (saturating: aliases of a split file can
+    // declare more than 2^64 bytes); expansion-limits.md D3.
+    std::uint64_t output = 0;
+    for (std::size_t i = 0; i < a->index.entries.size(); ++i) {
+        if (picked->files[i] != 0) {
+            const auto size = a->index.entries[i].size;
+            output = size > std::numeric_limits<std::uint64_t>::max() - output
+                         ? std::numeric_limits<std::uint64_t>::max()
+                         : output + size;
+        }
+    }
+    if (options.on_plan) {
+        options.on_plan(output, a->size);
+    }
+    if (options.max_output_bytes && output > *options.max_output_bytes) {
+        return std::unexpected(Error{ErrorCode::resource_limit,
+                                     "extraction would write " + std::to_string(output) +
+                                         " bytes, more than the limit of " +
+                                         std::to_string(*options.max_output_bytes)});
     }
     auto staging_dir = staging_for(target);
     if (!staging_dir) {

@@ -300,6 +300,37 @@ void dedup_tests(const fs::path &work) {
     check(extract_archive(a1, out).has_value() && snapshot(out) == snapshot(tree),
           "dedup archive extracts to the input");
 
+    // Expansion (research/ideas/expansion-limits.md D2, D3): the declared total counts every copy;
+    // extraction reports its plan and refuses past --max-output before creating anything.
+    std::uint64_t total = 0;
+    for (const auto &entry : snapshot(tree)) {
+        total += entry.second.size();
+    }
+    const auto expanded = describe_archive(a1);
+    check(expanded && expanded->alias_bytes > 0 && expanded->expanded_bytes == total,
+          "expanded bytes count every copy");
+    std::uint64_t planned = 0;
+    std::uint64_t planned_archive = 0;
+    ExtractOptions options;
+    options.on_plan = [&](std::uint64_t output, std::uint64_t archive_bytes) {
+        planned = output;
+        planned_archive = archive_bytes;
+    };
+    options.max_output_bytes = total - 1;
+    check_code(extract_archive(a1, work / "dedup-capped", std::span<const std::string>{}, options),
+               ErrorCode::resource_limit, "more than --max-output refused");
+    check(!fs::exists(work / "dedup-capped") && planned == total &&
+              planned_archive == fs::file_size(a1),
+          "refused before anything is created; the plan names the total and the archive size");
+    options.max_output_bytes = total;
+    check(extract_archive(a1, work / "dedup-exact", std::span<const std::string>{}, options).has_value() &&
+              snapshot(work / "dedup-exact") == snapshot(tree),
+          "exactly --max-output is allowed");
+    const std::array<std::string, 1> one_file{"a/one.txt"};
+    options.max_output_bytes = std::nullopt;
+    check(extract_archive(a1, work / "dedup-one", one_file, options).has_value() && planned == x.size(),
+          "a selection plans only its own bytes");
+
     const auto plain = work / "dedup-off.sarc";
     const bool off = pack_tree(tree, plain, pack_options("solid/zstd-3/g1-r0/frame-16MiB", 2u))
                          .has_value();

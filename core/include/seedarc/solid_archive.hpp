@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -179,6 +180,8 @@ struct ArchiveDescription {
     std::uint64_t raw_bytes = 0;  // sum of the frames' raw sizes
     std::uint64_t alias_files = 0; // ADR-0008 duplicates stored once
     std::uint64_t alias_bytes = 0;
+    // Sum of every file's size, aliases included: what extracting everything writes (saturating).
+    std::uint64_t expanded_bytes = 0;
     std::uint64_t trailer_stored_bytes = 0;
     std::uint64_t trailer_raw_bytes = 0;
 };
@@ -240,6 +243,31 @@ extract_archive(const std::filesystem::path &archive, const std::filesystem::pat
 [[nodiscard]] std::expected<ExtractSummary, Error>
 extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,
                 std::span<const std::string> paths, std::stop_token stop = {});
+
+// Expansion (research/ideas/expansion-limits.md): aliases let a small archive declare far more
+// output than it stores. Extraction warns, by the user's choice, and refuses only past an explicit
+// limit. Suspicious: at least 1 GiB to write and more than 1000 times the archive's size (real
+// archives measured on the holdout-r2 data expand at most 10.4 times).
+inline constexpr std::uint64_t expansion_warn_ratio = 1000;
+inline constexpr std::uint64_t expansion_warn_min_bytes = std::uint64_t{1} << 30;
+[[nodiscard]] constexpr bool expansion_is_suspicious(std::uint64_t output_bytes,
+                                                     std::uint64_t archive_bytes) noexcept {
+    return output_bytes >= expansion_warn_min_bytes &&
+           (archive_bytes == 0 || output_bytes / expansion_warn_ratio > archive_bytes);
+}
+
+struct ExtractOptions {
+    // Refuse (resource_limit, before anything is created) when the files selected would write
+    // more than this many bytes, as the index declares them.
+    std::optional<std::uint64_t> max_output_bytes;
+    // Called once the selection is known and before anything is created, with the bytes the
+    // selected files will write and the archive's size.
+    std::function<void(std::uint64_t output_bytes, std::uint64_t archive_bytes)> on_plan;
+};
+[[nodiscard]] std::expected<ExtractSummary, Error>
+extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,
+                std::span<const std::string> paths, const ExtractOptions &options,
+                std::stop_token stop = {});
 
 // ---- appended generations (P7, ADR-0016) ------------------------------------------------------
 struct AppendSummary {

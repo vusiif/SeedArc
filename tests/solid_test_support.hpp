@@ -12,6 +12,7 @@
 #include "test_fixture.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>

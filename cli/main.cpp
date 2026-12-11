@@ -52,7 +52,7 @@ constexpr std::string_view help =
     "  seedarc describe <archive>\n"
     "  seedarc list <archive>\n"
     "  seedarc verify <archive>\n"
-    "  seedarc extract <archive> -o <new-directory> [<path>...]\n"
+    "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [<path>...]\n"
     "  seedarc --help | --version\n"
     "\n"
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
@@ -89,7 +89,10 @@ constexpr std::string_view help =
     "repacks every generation into one (by default with the last generation's recipe); it\n"
     "extracts into a temporary directory next to the new archive first, so it needs free space\n"
     "for the whole tree there. extract with paths writes only those files and folders (archive\n"
-    "paths, as list prints them; a folder means everything below it).\n"
+    "paths, as list prints them; a folder means everything below it). describe prints the bytes\n"
+    "extracting everything writes (expanded_bytes; copies of the same file count each time).\n"
+    "extract warns when it would write at least 1 GiB and more than 1000 times the archive's\n"
+    "size; --max-output refuses, before anything is written, when the selection is larger.\n"
     "\n"
     "list reads only the index, never the compressed data. One line per file, tab separated:\n"
     "size, modification time (UTC), generation, frames, the bytes decoded to extract that file\n"
@@ -246,6 +249,7 @@ struct Operands {
     std::optional<std::uint64_t> memory_budget;
     std::optional<std::uint64_t> max_files;
     bool exact_times = false;
+    std::optional<std::uint64_t> max_output; // extract only
     seedarc::experimental::Constraints constraints;
 };
 
@@ -340,6 +344,16 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 *operands.max_files > seedarc::experimental::max_archive_files) {
                 error = "--max-files requires a number from 1 to " +
                         std::to_string(seedarc::experimental::max_archive_files);
+                return std::nullopt;
+            }
+        } else if (is(a, "--max-output")) {
+            const auto *v = value(i, operands.max_output.has_value(), "--max-output");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.max_output = parse_unsigned(*v);
+            if (!operands.max_output) {
+                error = "--max-output requires a number of bytes";
                 return std::nullopt;
             }
         } else if (!a.empty() && a.front() == '-') {
@@ -545,7 +559,7 @@ int describe(const fs::path &archive) {
     std::cout << "],\"frames\":" << d->frames
               << ",\"max_frame_raw_bytes\":" << d->max_frame_raw_bytes
               << ",\"raw_bytes\":" << d->raw_bytes << ",\"alias_files\":" << d->alias_files
-              << ",\"alias_bytes\":" << d->alias_bytes
+              << ",\"alias_bytes\":" << d->alias_bytes << ",\"expanded_bytes\":" << d->expanded_bytes
               << ",\"trailer_stored_bytes\":" << d->trailer_stored_bytes
               << ",\"trailer_raw_bytes\":" << d->trailer_raw_bytes << "}\n";
     return std::cout ? 0 : 5;
@@ -649,6 +663,9 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error("--tier, --recipe, --jobs, --memory-budget, --max-files, --exact-times "
                            "and the constraints apply only to compress, append and consolidate");
     }
+    if (!is_extract && operands->max_output) {
+        return usage_error("--max-output applies only to extract");
+    }
     if (is_consolidate && operands->exact_times) {
         return usage_error("consolidate keeps the times the archive records; --exact-times "
                            "applies to compress and append");
@@ -677,7 +694,19 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (is_extract) {
         const auto selected = archive_paths(std::span{operands->positional}.subspan(1));
-        const auto r = extract_archive(input, *operands->output, selected, stop);
+        seedarc::experimental::ExtractOptions options;
+        options.max_output_bytes = operands->max_output;
+        // The user's choice (expansion-limits.md): warn about a suspicious expansion, then go on;
+        // only --max-output refuses.
+        options.on_plan = [](std::uint64_t output, std::uint64_t archive_bytes) {
+            if (seedarc::experimental::expansion_is_suspicious(output, archive_bytes)) {
+                std::cerr << "seedarc: warning: extracting writes " << output << " bytes from a "
+                          << archive_bytes << "-byte archive (more than "
+                          << seedarc::experimental::expansion_warn_ratio
+                          << " times its size); use --max-output to set a limit\n";
+            }
+        };
+        const auto r = extract_archive(input, *operands->output, selected, options, stop);
         if (!r) {
             return report_error(r.error());
         }
