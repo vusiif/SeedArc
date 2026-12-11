@@ -3,7 +3,8 @@
 
 // Reading a solid recipe archive from a file (port plan P2, from research append4_decode.hpp):
 // the index first (every check of container.hpp), then frames one at a time, each file checked
-// against its CRC32C. Only one frame is held at a time. Internal to libseedarc.
+// against its CRC32C. One frame is held at a time, or a bounded few when frames are decoded in
+// parallel (DecodeOptions). Internal to libseedarc.
 
 #include "seedarc/error.hpp"
 #include "solid/container.hpp"
@@ -14,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <vector>
@@ -48,10 +50,23 @@ using VisitFile =
 // a split file's checksum is known only at its last frame.
 using VisitStored =
     std::function<std::expected<void, Error>(std::size_t frame, std::span<const std::byte> stored)>;
+// How many frames visit_files decodes at once (DES-003 P1). With jobs = 1 it reads, decodes and
+// hands over one frame at a time. With more, one thread at a time reads frames in order, up to
+// `jobs` threads decode them and hash their whole files, and `each` / `on_stored` still run on
+// the calling thread strictly in frame order: the calls, their order and the first error reported
+// are the same for every thread count. `memory_budget`, when set, bounds the frames held at once
+// (stored plus raw bytes of the largest wanted frame, per frame); a small budget means fewer
+// threads, never a failure.
+inline constexpr std::size_t max_decode_jobs = 16;
+struct DecodeOptions {
+    std::size_t jobs = 1; // 1..max_decode_jobs; other values are clamped
+    std::optional<std::uint64_t> memory_budget;
+};
 // `wanted`, when not empty, has one flag per frame: frames whose flag is 0 are neither read nor
 // decoded (a split file's frames must be all wanted or all not).
 [[nodiscard]] std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &each,
                                                      std::stop_token stop,
                                                      const VisitStored &on_stored = {},
-                                                     std::span<const char> wanted = {});
+                                                     std::span<const char> wanted = {},
+                                                     const DecodeOptions &options = {});
 } // namespace seedarc::experimental::solid

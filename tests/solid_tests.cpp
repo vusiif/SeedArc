@@ -371,6 +371,7 @@ int main(int argc, char **argv) {
             dedup_tests(work);
             deep_tests(work);
             split_tests(work);
+            parallel_decode_tests(work);
             generation_tests(work);
         }
         if (test_fixture::reparse_free(work)) {

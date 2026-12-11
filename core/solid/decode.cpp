@@ -5,11 +5,17 @@
 #include "seedarc/archive.hpp"
 
 #include <algorithm>
+#include <condition_variable>
 #include <ios>
 #include <map>
+#include <mutex>
 #include <new>
 #include <optional>
+#include <string>
+#include <system_error>
+#include <thread>
 #include <utility>
+#include <vector>
 
 namespace seedarc::experimental::solid {
 namespace {
@@ -124,74 +130,84 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
 }
 } // namespace
 
-std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &each,
-                                       std::stop_token stop, const VisitStored &on_stored,
-                                       std::span<const char> wanted) {
-    const bool keep_stored = static_cast<bool>(on_stored);
-    const auto &m = archive.index;
-    if (!wanted.empty() && wanted.size() != m.frames.size()) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "frame selection of the wrong size"});
+namespace {
+using FileRange = std::pair<std::uint64_t, std::uint64_t>;  // (offset in the frame, size)
+using SplitRange = std::pair<std::uint32_t, std::uint32_t>; // (first frame, frame count)
+
+Error cancelled() { return {ErrorCode::cancelled, "reading cancelled"}; }
+
+// One decoded frame: its raw bytes, its stored bytes when the caller wants them, and the CRC32C
+// of each (offset, size) of the whole files in it. Aliases (ADR-0008) have exactly the range,
+// size and CRC32C of an earlier file (check_recipe_frames), so each range is hashed once however
+// many entries name it (expansion-limits.md D1).
+struct DecodedFrame {
+    std::vector<std::byte> stored;
+    std::vector<std::byte> raw;
+    std::map<FileRange, std::uint32_t> hashed;
+};
+
+// Runs on any thread: touches only the index (read-only) and its own buffers.
+std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
+                                                std::vector<std::byte> stored,
+                                                std::span<const Entry *const> members,
+                                                bool keep_stored) {
+    const auto &frame = m.frames[f];
+    DecodedFrame out;
+    try {
+        out.raw.resize(static_cast<std::size_t>(frame.raw));
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
     }
-    std::vector<std::vector<const Entry *>> members(m.frames.size());
-    for (const auto &e : m.entries) {
-        for (std::uint32_t k = 0; k < e.frames; ++k) {
-            members[e.frame + k].push_back(&e); // parse_index checked every frame range
-        }
+    const auto &fields = m.generation_of(frame).recipe.fields;
+    if (auto d = codec::decompress_solid_codec(fields.codec, stored, out.raw); !d) {
+        return std::unexpected(Error{ErrorCode::integrity_error,
+                                     "solid archive: frame " + std::to_string(f) +
+                                         " does not decode: " + d.error().message});
     }
-    // CRC32C state per split range (first frame, frame count) with pieces still to come. Aliases
-    // (ADR-0008) have exactly the range, size and CRC32C of an earlier file (check_recipe_frames),
-    // so each range is hashed once however many entries name it (expansion-limits.md D1).
-    using SplitRange = std::pair<std::uint32_t, std::uint32_t>;
-    std::map<SplitRange, Crc32c> running;
-    for (std::size_t f = 0; f < m.frames.size(); ++f) {
-        if (stop.stop_requested()) {
-            return std::unexpected(Error{ErrorCode::cancelled, "reading cancelled"});
+    if (keep_stored) {
+        out.stored = std::move(stored);
+    }
+    try {
+        for (const auto *e : members) {
+            const FileRange range{e->frame_offset, e->size};
+            if (e->frames == 1 && !out.hashed.contains(range)) {
+                out.hashed.emplace(range, crc32c(std::span<const std::byte>{out.raw}.subspan(
+                                              static_cast<std::size_t>(e->frame_offset),
+                                              static_cast<std::size_t>(e->size))));
+            }
         }
-        if (!wanted.empty() && wanted[f] == 0) {
-            continue;
-        }
-        const auto &frame = m.frames[f];
-        const auto &fields = m.generation_of(frame).recipe.fields;
-        auto stored = read_at(archive, frame.offset, frame.stored);
-        if (!stored) {
-            return std::unexpected(stored.error());
-        }
-        std::vector<std::byte> raw;
-        try {
-            raw.resize(static_cast<std::size_t>(frame.raw));
-        } catch (const std::bad_alloc &) {
-            return std::unexpected(
-                Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
-        }
-        if (auto d = codec::decompress_solid_codec(fields.codec, *stored, raw); !d) {
-            return std::unexpected(Error{ErrorCode::integrity_error,
-                                         "solid archive: frame " + std::to_string(f) +
-                                             " does not decode: " + d.error().message});
-        }
-        if (!keep_stored) {
-            stored->clear();
-            stored->shrink_to_fit();
-        }
-        // This frame only: CRC32C per (offset, size) of whole files, and the split ranges fed this
-        // frame with their final value when this frame is their last.
-        std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint32_t> hashed;
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory checking a frame"});
+    }
+    return out;
+}
+
+// The calling thread's part, frame by frame in order: every file of the frame is checked and
+// handed to `each` in archive order, then the stored bytes go to `on_stored`. Split files are
+// hashed here, since their CRC32C runs over frames in order.
+class Delivery {
+  public:
+    Delivery(const Index &m, const std::vector<std::vector<const Entry *>> &members,
+             const VisitFile &each, const VisitStored &on_stored)
+        : m_(m), members_(members), each_(each), on_stored_(on_stored) {}
+
+    std::expected<void, Error> frame(std::size_t f, const DecodedFrame &d) {
+        const auto &fields = m_.generation_of(m_.frames[f]).recipe.fields;
+        // The split ranges fed this frame, with their final value when this frame is their last.
         std::map<SplitRange, std::optional<std::uint32_t>> fed;
-        for (const auto *e : members[f]) {
+        for (const auto *e : members_[f]) {
             const auto mismatch = [&] {
                 return std::unexpected(Error{ErrorCode::integrity_error,
                                              "solid archive: file checksum mismatch: " + e->path});
             };
             if (e->frames == 1) {
-                const auto view = std::span<const std::byte>{raw}.subspan(
-                    static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
-                auto it = hashed.find({e->frame_offset, e->size});
-                if (it == hashed.end()) {
-                    it = hashed.emplace(std::pair{e->frame_offset, e->size}, crc32c(view)).first;
-                }
-                if (it->second != e->crc) {
+                const auto it = d.hashed.find(FileRange{e->frame_offset, e->size});
+                if (it == d.hashed.end() || it->second != e->crc) {
                     return mismatch();
                 }
-                if (auto r = each(*e, view, Piece{0, true}); !r) {
+                const auto view = std::span<const std::byte>{d.raw}.subspan(
+                    static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
+                if (auto r = each_(*e, view, Piece{0, true}); !r) {
                     return r;
                 }
                 continue;
@@ -202,12 +218,12 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
             const SplitRange range{e->frame, e->frames};
             auto done = fed.find(range);
             if (done == fed.end()) {
-                auto &crc = running[range];
-                crc.update(raw);
+                auto &crc = running_[range];
+                crc.update(d.raw);
                 std::optional<std::uint32_t> value;
                 if (last) {
                     value = crc.value();
-                    running.erase(range);
+                    running_.erase(range);
                 }
                 done = fed.emplace(range, value).first;
             }
@@ -215,17 +231,206 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
                 return mismatch();
             }
             const auto offset = static_cast<std::uint64_t>(k) * frame_limit(fields);
-            if (auto r = each(*e, raw, Piece{offset, last}); !r) {
+            if (auto r = each_(*e, d.raw, Piece{offset, last}); !r) {
                 return r;
             }
         }
-        if (keep_stored) {
-            if (auto r = on_stored(f, *stored); !r) {
-                return r;
-            }
+        if (on_stored_) {
+            return on_stored_(f, d.stored);
+        }
+        return {};
+    }
+
+    // A split range still waiting for pieces: its file ended early.
+    [[nodiscard]] bool unfinished() const noexcept { return !running_.empty(); }
+
+  private:
+    const Index &m_;
+    const std::vector<std::vector<const Entry *>> &members_;
+    const VisitFile &each_;
+    const VisitStored &on_stored_;
+    std::map<SplitRange, Crc32c> running_; // CRC32C state per split range with pieces to come
+};
+
+// Decoding threads for `order`: the requested jobs, at most one per frame, and with a memory
+// budget only as many as fit (the frames being decoded plus the one being handed over).
+std::size_t decode_workers(const Index &m, const std::vector<std::size_t> &order,
+                           const DecodeOptions &options) {
+    auto jobs = std::min(std::clamp<std::size_t>(options.jobs, 1, max_decode_jobs), order.size());
+    if (jobs > 1 && options.memory_budget) {
+        std::uint64_t per_frame = 1;
+        for (const auto f : order) {
+            // Both come from checked index fields: raw below the frame limit, stored below the
+            // archive size, so the sum does not wrap.
+            per_frame = std::max(per_frame, m.frames[f].raw + m.frames[f].stored);
+        }
+        const auto fit = *options.memory_budget / per_frame;
+        jobs = fit < 2 ? 1 : static_cast<std::size_t>(std::min<std::uint64_t>(jobs, fit - 1));
+    }
+    return std::max<std::size_t>(jobs, 1);
+}
+
+std::expected<void, Error> visit_sequential(ArchiveFile &archive, const std::vector<std::size_t> &order,
+                                            const std::vector<std::vector<const Entry *>> &members,
+                                            bool keep_stored, Delivery &delivery,
+                                            const std::stop_token &stop) {
+    for (const auto f : order) {
+        if (stop.stop_requested()) {
+            return std::unexpected(cancelled());
+        }
+        const auto &frame = archive.index.frames[f];
+        auto stored = read_at(archive, frame.offset, frame.stored);
+        if (!stored) {
+            return std::unexpected(stored.error());
+        }
+        auto decoded = decode_frame(archive.index, f, std::move(*stored), members[f], keep_stored);
+        if (!decoded) {
+            return std::unexpected(decoded.error());
+        }
+        if (auto r = delivery.frame(f, *decoded); !r) {
+            return r;
         }
     }
-    if (!running.empty()) {
+    return {};
+}
+
+// `workers` threads take frames in order: each reads its frame's stored bytes while holding the
+// lock (the archive stream is one reader), then decodes and hashes without it. The calling thread
+// takes the results strictly in order, so it reports the error of the earliest frame that has
+// one, as the sequential path does. At most `workers` frames are read but not yet handed over.
+std::expected<void, Error> visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order,
+                                          std::size_t workers,
+                                          const std::vector<std::vector<const Entry *>> &members,
+                                          bool keep_stored, Delivery &delivery,
+                                          const std::stop_token &stop) {
+    struct Shared {
+        std::mutex mutex;
+        std::condition_variable_any changed;
+        std::size_t claimed = 0;   // next position of `order` to read
+        std::size_t delivered = 0; // next position to hand over
+        bool abort = false;
+        std::vector<std::optional<std::expected<DecodedFrame, Error>>> slots;
+    };
+    Shared s;
+    try {
+        s.slots.resize(order.size());
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory decoding frames"});
+    }
+    const auto &m = archive.index;
+    const auto work = [&] {
+        for (;;) {
+            std::unique_lock lock(s.mutex);
+            s.changed.wait(lock, [&] {
+                return s.abort || s.claimed == order.size() || s.claimed - s.delivered < workers;
+            });
+            if (s.abort || s.claimed == order.size()) {
+                return;
+            }
+            const auto i = s.claimed++;
+            const auto f = order[i];
+            auto stored = read_at(archive, m.frames[f].offset, m.frames[f].stored);
+            lock.unlock();
+            auto result = [&]() -> std::expected<DecodedFrame, Error> {
+                if (!stored) {
+                    return std::unexpected(stored.error());
+                }
+                try {
+                    return decode_frame(m, f, std::move(*stored), members[f], keep_stored);
+                } catch (const std::bad_alloc &) {
+                    return std::unexpected(
+                        Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
+                }
+            }();
+            lock.lock();
+            s.slots[i] = std::move(result);
+            lock.unlock();
+            s.changed.notify_all();
+        }
+    };
+    // Destroyed in reverse order: `stop_workers` first (no new frames, waiters woken), then the
+    // pool, whose threads join before `s` goes away.
+    std::vector<std::jthread> pool;
+    struct StopWorkers {
+        Shared &shared;
+        ~StopWorkers() {
+            {
+                const std::lock_guard lock(shared.mutex);
+                shared.abort = true;
+            }
+            shared.changed.notify_all();
+        }
+    } stop_workers{s};
+    try {
+        pool.reserve(workers);
+        for (std::size_t w = 0; w < workers; ++w) {
+            pool.emplace_back(work);
+        }
+    } catch (const std::system_error &) {
+    } catch (const std::bad_alloc &) {
+    }
+    if (pool.empty()) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "cannot start decoding threads"});
+    }
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        if (stop.stop_requested()) {
+            return std::unexpected(cancelled());
+        }
+        std::optional<std::expected<DecodedFrame, Error>> result;
+        {
+            std::unique_lock lock(s.mutex);
+            if (!s.changed.wait(lock, stop, [&] { return s.slots[i].has_value(); })) {
+                return std::unexpected(cancelled());
+            }
+            result = std::move(s.slots[i]);
+            s.slots[i].reset();
+            s.delivered = i + 1;
+        }
+        s.changed.notify_all();
+        if (!*result) {
+            return std::unexpected((*result).error());
+        }
+        if (auto r = delivery.frame(order[i], **result); !r) {
+            return r;
+        }
+    }
+    return {};
+}
+} // namespace
+
+std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &each,
+                                       std::stop_token stop, const VisitStored &on_stored,
+                                       std::span<const char> wanted, const DecodeOptions &options) {
+    const auto &m = archive.index;
+    if (!wanted.empty() && wanted.size() != m.frames.size()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "frame selection of the wrong size"});
+    }
+    std::vector<std::vector<const Entry *>> members(m.frames.size());
+    std::vector<std::size_t> order;
+    try {
+        for (const auto &e : m.entries) {
+            for (std::uint32_t k = 0; k < e.frames; ++k) {
+                members[e.frame + k].push_back(&e); // parse_index checked every frame range
+            }
+        }
+        for (std::size_t f = 0; f < m.frames.size(); ++f) {
+            if (wanted.empty() || wanted[f] != 0) {
+                order.push_back(f);
+            }
+        }
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory planning frames"});
+    }
+    Delivery delivery{m, members, each, on_stored};
+    const bool keep_stored = static_cast<bool>(on_stored);
+    const auto workers = decode_workers(m, order, options);
+    auto visited = workers > 1
+                       ? visit_parallel(archive, order, workers, members, keep_stored, delivery, stop)
+                       : visit_sequential(archive, order, members, keep_stored, delivery, stop);
+    if (!visited) {
+        return visited;
+    }
+    if (delivery.unfinished()) {
         return std::unexpected(Error{ErrorCode::integrity_error, "solid archive: a split file ended early"});
     }
     return {};

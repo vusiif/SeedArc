@@ -29,6 +29,7 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -194,6 +195,7 @@ void archive_tests(const fs::path &work);
 void dedup_tests(const fs::path &work);
 void deep_tests(const fs::path &work);
 void split_tests(const fs::path &work);
+void parallel_decode_tests(const fs::path &work);
 void generation_tests(const fs::path &work);
 void many_files_tests(const fs::path &work);
 #endif

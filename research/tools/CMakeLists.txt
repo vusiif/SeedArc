@@ -130,6 +130,11 @@ if(SEEDARC_BUILD_FUZZERS AND NOT MSVC)
     target_link_options(seedarc_fuzz_append4 PRIVATE ${seedarc_append4_fuzz_flags})
 endif()
 
+# DES-003 P1: decode-only timing of visit_files with a given number of decoding threads.
+add_executable(seedarc_decode_bench decode_bench.cpp)
+target_link_libraries(seedarc_decode_bench PRIVATE SeedArc::core)
+target_include_directories(seedarc_decode_bench PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_decode_bench)
 # DEV-016: production path-profile check for corpus builders (portable).
 add_executable(seedarc_path_check path_check.cpp)
 target_link_libraries(seedarc_path_check PRIVATE SeedArc::core)

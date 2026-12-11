@@ -49,6 +49,121 @@ std::vector<std::byte> rewritten(const std::vector<char> &archive,
 }
 } // namespace
 
+// DES-003 P1: frames decoded by several threads reach the caller exactly as with one thread; the
+// stream path (archive on disk) is used, so the one-reader rule is exercised too.
+void parallel_decode_tests(const fs::path &work) {
+    constexpr std::size_t limit = 16u << 20;
+    const auto tree = work / "pdecode";
+    const auto big = blocks(2 * limit + 777, 31);
+    write_all(tree / "a.txt", text("first ", 40));
+    write_all(tree / "big", big);
+    write_all(tree / "big-copy", big); // an alias of a split file
+    write_all(tree / "exact2", blocks(2 * limit, 32));
+    for (int i = 0; i < 24; ++i) {
+        write_all(tree / ("n" + std::to_string(i)), noise(900'000 + static_cast<std::size_t>(i), 40u + static_cast<std::uint64_t>(i)));
+    }
+    const auto archive = work / "pdecode.sarc";
+    const auto packed = pack_tree(tree, archive, pack_options("solid/zstd-1/g1-r0/frame-16MiB/dedup", 2u));
+    check(packed && packed->frames >= 6, "parallel decode: archive with several frames" +
+                                             (packed ? "" : ": " + packed.error().message));
+    if (!packed) {
+        return;
+    }
+    using Call = std::tuple<std::string, std::uint64_t, bool, std::uint32_t>;
+    struct Outcome {
+        std::vector<Call> calls;
+        std::vector<std::size_t> stored; // frames given to on_stored, in order
+        std::expected<void, seedarc::Error> result;
+    };
+    const auto run = [](const fs::path &path, std::size_t jobs, std::optional<std::uint64_t> budget,
+                        std::size_t fail_at = static_cast<std::size_t>(-1),
+                        std::stop_token stop = {}) {
+        Outcome out;
+        auto opened = solid::open_archive(path);
+        if (!opened) {
+            out.result = std::unexpected(opened.error());
+            return out;
+        }
+        solid::DecodeOptions options;
+        options.jobs = jobs;
+        options.memory_budget = budget;
+        out.result = solid::visit_files(
+            *opened,
+            [&](const solid::Entry &e, std::span<const std::byte> bytes,
+                solid::Piece piece) -> std::expected<void, seedarc::Error> {
+                if (out.calls.size() == fail_at) {
+                    return std::unexpected(seedarc::Error{ErrorCode::io_error, "caller stops here"});
+                }
+                out.calls.emplace_back(e.path, piece.offset, piece.last, crc32c(bytes));
+                return {};
+            },
+            stop,
+            [&](std::size_t f, std::span<const std::byte>) -> std::expected<void, seedarc::Error> {
+                out.stored.push_back(f);
+                return {};
+            },
+            {}, options);
+        return out;
+    };
+    const auto same_error = [](const Outcome &a, const Outcome &b) {
+        return !a.result && !b.result && a.result.error().code == b.result.error().code &&
+               a.result.error().message == b.result.error().message;
+    };
+    const auto base = run(archive, 1, std::nullopt);
+    check(base.result.has_value() && base.stored.size() == packed->frames && base.calls.size() == 33,
+          "parallel decode: sequential reference (28 files; big, its alias and exact2 come in pieces)");
+    for (const std::size_t jobs : {2u, 4u, 16u, 64u}) {
+        const auto got = run(archive, jobs, std::nullopt);
+        check(got.result.has_value() && got.calls == base.calls && got.stored == base.stored,
+              "parallel decode: " + std::to_string(jobs) + " threads give the same calls");
+    }
+    std::uint64_t largest = 0;
+    if (auto opened = solid::open_archive(archive)) {
+        for (const auto &f : opened->index.frames) {
+            largest = std::max(largest, f.raw + f.stored);
+        }
+    }
+    for (const std::uint64_t budget : {std::uint64_t{1}, 3 * largest}) {
+        const auto got = run(archive, 8, budget);
+        check(got.result.has_value() && got.calls == base.calls,
+              "parallel decode: a memory budget changes the threads, not the calls");
+    }
+    {
+        const auto one = run(archive, 1, std::nullopt, 7);
+        const auto four = run(archive, 4, std::nullopt, 7);
+        check(same_error(one, four) && one.calls == four.calls && four.calls.size() == 7,
+              "parallel decode: a caller error stops at the same call");
+    }
+    {
+        std::stop_source stop;
+        stop.request_stop();
+        check_code(run(archive, 4, std::nullopt, static_cast<std::size_t>(-1), stop.get_token()).result,
+                   ErrorCode::cancelled, "parallel decode: cancelled");
+    }
+    {
+        // Two damaged frames: every thread count reports the earlier one, after the same calls.
+        auto image = read_all(archive);
+        auto opened = solid::open_archive(archive);
+        check(opened && opened->index.frames.size() >= 4, "parallel decode: frames to damage");
+        if (opened && opened->index.frames.size() >= 4) {
+            for (const std::size_t f : {std::size_t{1}, std::size_t{3}}) {
+                const auto &frame = opened->index.frames[f];
+                image[static_cast<std::size_t>(frame.offset + frame.stored / 2)] ^= 0x5a;
+            }
+            const auto damaged = work / "pdecode-damaged.sarc";
+            write_all(damaged, image);
+            const auto one = run(damaged, 1, std::nullopt);
+            for (const std::size_t jobs : {2u, 8u}) {
+                const auto got = run(damaged, jobs, std::nullopt);
+                check(same_error(one, got) && got.calls == one.calls,
+                      "parallel decode: damage reported as with one thread (" + std::to_string(jobs) +
+                          " threads)");
+            }
+            check(!one.result && one.result.error().code == ErrorCode::integrity_error,
+                  "parallel decode: damage detected");
+        }
+    }
+}
 // P6 (ADR-0014): files larger than the frame limit are split over limit-sized frames of their
 // own; copies of them are aliases; empty directories and file modification times survive.
 void split_tests(const fs::path &work) {
