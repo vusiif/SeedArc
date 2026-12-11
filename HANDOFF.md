@@ -262,6 +262,11 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
 
 ## 7. 下一步（建议顺序）
 
+### 7.0 运行中的服务器任务（2026-12-12 加，见 STATUS 第一条）
+
+- us2 `20261211T170914Z-e9a80a75`、hk1 `20261211T170913Z-2a9f4377`、印度 `20261211T170927Z-ce946faf`（P5 测量 + 7-Zip 印度轮）。结束后先问用户再 fetch，结果写进对应实验记录。P5 的默认线程数按记录里预先登记的规则提建议，由用户定。
+- 本机只做短构建和收集测试集（用户 2026-12-12）。
+
 ### 7.1 DES-003 P5：收尾多线程解压（下一件事）
 
 计划见 [parallel-extract.md](research/ideas/parallel-extract.md) §9.2 P5 和 §7。要做的：
@@ -288,11 +293,11 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
   - 或者改在印度跑（5.8 GiB 内存，计划本来就要印度一轮，估计约 5 h）。
 - us2 上的数据 `~/seedarc-data/dev040/`（两个只读文件）保留着，可复用。
 
-### 7.3 服务器上待清理的东西（每一项都要先问用户）
+### 7.3 服务器清理（2026-12-12 已做，见 STATUS 第一条）
 
-- 印度：任务目录 `20261210T163050Z-4ed625fc`、`20261211T061208Z-a4c3b868`、`20261211T061809Z-81c24418` 未 clean；`~/seedarc-data/holdout-r2/` 要不要删；**提醒用户** `sudo systemctl start apt-daily-upgrade.timer`（perceived-speed 期间停的，还没确认重开）。固定工具链任务 `20261123T123105Z-d5596074` 永远不要 clean。
-- hk1：任务 `20261211T072221Z-80c8b773` 未 clean；`~/seedarc-data/hk1-pkg-20261211/` 要不要删；fuzz 最小化后的语料没有并进 `fuzz/corpus/`（要不要并，问用户）。
-- us2：任务 `20261211T065049Z-e4ecaa44` 已取回，未 clean。
+- 印度：本阶段三个任务和更早三个已取回的任务都已 clean；`~/seedarc-data/holdout-r2/` 已删；`apt-daily-upgrade.timer` 核对已重开。三个无回执的旧任务（`20261113T063828Z-4d057dfe`、`20261113T063828Z-9f117ba7`、`20261124T051435Z-cef36683`）按用户要求整个删除；印度 `~/long-tasks` 只剩已 clean 的任务和固定工具链。固定工具链任务 `20261123T123105Z-d5596074` 永远不要 clean。
+- hk1：任务已 clean，`~/seedarc-data/hk1-pkg-20261211/` 已删；fuzz 最小化语料不并（用户选择）。
+- us2：`20261211T065049Z-e4ecaa44` 和更早三个已取回的任务都已 clean；`~/seedarc-data/dev040/` 保留供 7-Zip 重跑。
 - `clean` 要带 `--receipt`（fetch 时生成的 `.receipt.json`）。
 
 ### 7.4 其他
@@ -342,6 +347,6 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
 - 写于 2026-12-12。`main` = `6d09d01`（领先 `origin/main` 15 个提交，未推送）；工作区只有本次交接的 `STATUS.md`、`HANDOFF.md` 待提交，外加不提交的未跟踪项（§3）。
 - 最后一次验证（P4，`6d09d01` 的内容）：WSL GCC Release 46/46、Clang ASan（solid、cli）19/19、Clang TSan `solid.archive` 1/1，三套 0 警告；MSVC Release 0 警告、45/45；P3 时 MSVC ASan `solid.archive` 1/1。CLion 未查。
 - 本机没有挂着的后台进程（旧会话的 us2 轮询已结束）。
-- 远端：三台都有未 clean 的任务目录（§7.3），没有在跑的任务。
+- 远端：2026-12-12 已清理（§7.3），没有在跑的任务。
 - `docs/users_idea/` 本阶段没有复核；新会话开工前按 AGENTS.md §1.5 对照 STATUS 的已读快照查一次。
 

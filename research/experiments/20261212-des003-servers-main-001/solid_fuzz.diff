@@ -1,0 +1,25 @@
+diff --git a/fuzz/solid_fuzz.cpp b/fuzz/solid_fuzz.cpp
+index f445bb0..dd20d98 100644
+--- a/fuzz/solid_fuzz.cpp
++++ b/fuzz/solid_fuzz.cpp
+@@ -75,6 +75,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
+     if (expected_bytes > 4 * fuzz_frame_limit) {
+         return 0;
+     }
++    // Odd-sized inputs take the parallel decoder (DES-003: one reader, decoding threads, delivery
++    // in frame order), even-sized ones the sequential path, so both stay under the fuzzer and a
++    // given input always takes the same one.
++    solid::DecodeOptions options;
++    options.jobs = (size & 1U) != 0 ? 2 : 1;
+     const auto visited = solid::visit_files(
+         *archive,
+         [&](const solid::Entry &, std::span<const std::byte> piece,
+@@ -83,7 +88,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
+             bytes_seen += piece.size();
+             return {};
+         },
+-        {});
++        {}, {}, {}, options);
+     require(!visited || (seen == m.entries.size() && bytes_seen == expected_bytes));
+     return 0;
+ }
