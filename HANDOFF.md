@@ -271,7 +271,7 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
 
 计划见 [parallel-extract.md](research/ideas/parallel-extract.md) §9.2 P5 和 §7。要做的：
 
-1. **定默认线程数**（B 级：改默认性能参数，说明影响后可做并记录；最终取值先问用户，用户常选推荐项）。现有数据：
+1. ~~**定默认线程数**~~ **已定（2026-12-12，用户"默认用 auto"，印度 P5 测量支持）并已改 CLI**。原先的数据：
    - Windows：写出线程是主要收益，1×4 已拿到大部分，8 以上收益很小（cargo：1×1 约 20 s，1×4 约 7 s，1×8 约 5 s，8×16 约 4.3–5 s）。
    - Linux（WSL）：多线程同样有收益（方案 A 之后仍然如此，因为提交时的读回和核对是 CPU 活），4×4 拿到大部分。
    - 单帧档（smaller、smallest 在这些树上）解码无法并行，写出线程仍有用。

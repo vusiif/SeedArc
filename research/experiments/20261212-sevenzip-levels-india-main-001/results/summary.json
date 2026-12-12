@@ -1,0 +1,1829 @@
+{
+ "consistency": {},
+ "machines": {
+  "india": {
+   "failures": [],
+   "rss_floor_bytes": 18350080,
+   "start": {
+    "affinity": 4,
+    "cpus": 4,
+    "decode_jobs": "auto",
+    "groups": [
+     "A",
+     "B",
+     "C"
+    ],
+    "kind": "start",
+    "reps": 3,
+    "seedarc_version": "SeedArc 0.1.0",
+    "sevenzip_version": "7-Zip (z) 26.06 (x64) : Copyright (c) 1999-2026 Igor Pavlov : 2026-11-06",
+    "trees": [
+     "all",
+     "cargo",
+     "hard",
+     "rustup"
+    ]
+   },
+   "trees": {
+    "all": {
+     "dominated": {
+      "seedarc": [],
+      "sevenzip": [
+       "1",
+       "9"
+      ]
+     },
+     "filter_off": [
+      {
+       "method_off": {
+        "blocks": 1,
+        "methods": [
+         "LZMA2:25"
+        ],
+        "solid": "+"
+       },
+       "method_on": {
+        "blocks": 2,
+        "methods": [
+         "BCJ LZMA2:25",
+         "LZMA2:25",
+         "LZMA2:25 BCJ"
+        ],
+        "solid": "+"
+       },
+       "pack_off_over_on": 0.9956,
+       "seedarc_over_off": 0.9915,
+       "sevenzip": "5",
+       "size_off_over_on": 0.9824
+      },
+      {
+       "method_off": {
+        "blocks": 1,
+        "methods": [
+         "LZMA2:27"
+        ],
+        "solid": "+"
+       },
+       "method_on": {
+        "blocks": 2,
+        "methods": [
+         "BCJ LZMA2:27",
+         "LZMA2:27",
+         "LZMA2:27 BCJ"
+        ],
+        "solid": "+"
+       },
+       "pack_off_over_on": 0.8827,
+       "seedarc_over_off": 0.9908,
+       "sevenzip": "7",
+       "size_off_over_on": 0.9741
+      },
+      {
+       "method_off": {
+        "blocks": 1,
+        "methods": [
+         "LZMA2:28"
+        ],
+        "solid": "+"
+       },
+       "method_on": {
+        "blocks": 2,
+        "methods": [
+         "BCJ2 LZMA2:28 LZMA:20:lc0:lp2 LZMA:20:lc0:lp2",
+         "LZMA2:28",
+         "LZMA2:28 LZMA:20 BCJ2"
+        ],
+        "solid": "+"
+       },
+       "pack_off_over_on": 1.0254,
+       "seedarc_over_off": 0.9887,
+       "sevenzip": "9",
+       "size_off_over_on": 0.9677
+      }
+     ],
+     "pairs": [
+      {
+       "pack": 0.2824,
+       "pack_rss": 7.7216,
+       "seedarc_point": {
+        "bytes": 106509740,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 18,
+         "recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 3
+        },
+        "n": 3,
+        "pack_cpu_s": 5.407,
+        "pack_rss": 419033088,
+        "pack_s": 1.846,
+        "test_rss": 258453504,
+        "test_s": 0.48
+       },
+       "sevenzip": "1",
+       "sevenzip_point": {
+        "bytes": 107727899,
+        "method": {
+         "blocks": 9,
+         "methods": [
+          "BCJ LZMA2:18",
+          "LZMA2:18",
+          "LZMA2:18 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 20.591,
+        "pack_rss": 54267904,
+        "pack_s": 6.536,
+        "test_rss": 54550528,
+        "test_s": 1.409
+       },
+       "size": 0.9887,
+       "test": 0.3407,
+       "tier": "fastest"
+      },
+      {
+       "pack": 1.5643,
+       "pack_rss": 3.5224,
+       "seedarc_point": {
+        "bytes": 89442915,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 18,
+         "recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 86.372,
+        "pack_rss": 768786432,
+        "pack_s": 24.774,
+        "test_rss": 220180480,
+        "test_s": 0.478
+       },
+       "sevenzip": "3",
+       "sevenzip_point": {
+        "bytes": 92829148,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:22",
+          "LZMA2:22",
+          "LZMA2:22 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 49.617,
+        "pack_rss": 218255360,
+        "pack_s": 15.837,
+        "test_rss": 94945280,
+        "test_s": 1.416
+       },
+       "size": 0.9635,
+       "test": 0.3376,
+       "tier": "faster"
+      },
+      {
+       "pack": 1.066,
+       "pack_rss": 1.1352,
+       "seedarc_point": {
+        "bytes": 73539524,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 18,
+         "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 9
+        },
+        "n": 3,
+        "pack_cpu_s": 255.72400000000002,
+        "pack_rss": 1157783552,
+        "pack_s": 68.661,
+        "test_rss": 421855232,
+        "test_s": 1.556
+       },
+       "sevenzip": "5",
+       "sevenzip_point": {
+        "bytes": 75494536,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:25",
+          "LZMA2:25",
+          "LZMA2:25 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 164.785,
+        "pack_rss": 1019891712,
+        "pack_s": 64.407,
+        "test_rss": 584630272,
+        "test_s": 1.978
+       },
+       "size": 0.9741,
+       "test": 0.7867,
+       "tier": "medium"
+      },
+      {
+       "pack": 1.2553,
+       "pack_rss": 1.1303,
+       "seedarc_point": {
+        "bytes": 65214704,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 3,
+         "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 330.671,
+        "pack_rss": 3413352448,
+        "pack_s": 123.373,
+        "test_rss": 907460608,
+        "test_s": 3.023
+       },
+       "sevenzip": "7",
+       "sevenzip_point": {
+        "bytes": 67573211,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:27",
+          "LZMA2:27",
+          "LZMA2:27 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 223.78199999999998,
+        "pack_rss": 3019821056,
+        "pack_s": 98.28,
+        "test_rss": 576368640,
+        "test_s": 2.689
+       },
+       "size": 0.9651,
+       "test": 1.1242,
+       "tier": "smaller"
+      },
+      {
+       "pack": 1.5084,
+       "pack_rss": 1.2037,
+       "seedarc_point": {
+        "bytes": 64063654,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 346.877,
+        "pack_rss": 3430920192,
+        "pack_s": 250.798,
+        "test_rss": 1057144832,
+        "test_s": 4.337
+       },
+       "sevenzip": "9",
+       "sevenzip_point": {
+        "bytes": 66957551,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ2 LZMA2:28 LZMA:20:lc0:lp2 LZMA:20:lc0:lp2",
+          "LZMA2:28",
+          "LZMA2:28 LZMA:20 BCJ2"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 231.86800000000002,
+        "pack_rss": 2850238464,
+        "pack_s": 166.264,
+        "test_rss": 297185280,
+        "test_s": 3.634
+       },
+       "size": 0.9568,
+       "test": 1.1935,
+       "tier": "smallest"
+      }
+     ],
+     "single_thread": [
+      {
+       "pack": 0.2466,
+       "seedarc_point": {
+        "bytes": 106509740,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 18,
+         "recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 3
+        },
+        "n": 1,
+        "pack_cpu_s": 5.399,
+        "pack_rss": 120168448,
+        "pack_s": 5.406,
+        "test_rss": 54595584,
+        "test_s": 1.039
+       },
+       "sevenzip": "1",
+       "sevenzip_point": {
+        "bytes": 106204358,
+        "method": {
+         "blocks": 9,
+         "methods": [
+          "BCJ LZMA2:18",
+          "LZMA2:18",
+          "LZMA2:18 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 21.965,
+        "pack_rss": 54566912,
+        "pack_s": 21.919,
+        "test_rss": 54595584,
+        "test_s": 4.506
+       },
+       "size": 1.0029,
+       "tier": "fastest"
+      },
+      {
+       "pack": 1.8127,
+       "seedarc_point": {
+        "bytes": 89442915,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 18,
+         "recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 85.876,
+        "pack_rss": 153989120,
+        "pack_s": 85.896,
+        "test_rss": 54640640,
+        "test_s": 0.992
+       },
+       "sevenzip": "3",
+       "sevenzip_point": {
+        "bytes": 91857625,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:22",
+          "LZMA2:22",
+          "LZMA2:22 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 47.42,
+        "pack_rss": 57380864,
+        "pack_s": 47.385,
+        "test_rss": 54640640,
+        "test_s": 4.222
+       },
+       "size": 0.9737,
+       "tier": "faster"
+      },
+      {
+       "pack": 0.9005,
+       "seedarc_point": {
+        "bytes": 73539524,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 18,
+         "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 9
+        },
+        "n": 1,
+        "pack_cpu_s": 261.188,
+        "pack_rss": 427794432,
+        "pack_s": 171.164,
+        "test_rss": 83935232,
+        "test_s": 4.144
+       },
+       "sevenzip": "5",
+       "sevenzip_point": {
+        "bytes": 75322707,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:25",
+          "LZMA2:25",
+          "LZMA2:25 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 190.09,
+        "pack_rss": 409939968,
+        "pack_s": 190.077,
+        "test_rss": 54661120,
+        "test_s": 3.96
+       },
+       "size": 0.9763,
+       "tier": "medium"
+      },
+      {
+       "pack": 0.9202,
+       "seedarc_point": {
+        "bytes": 65214704,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 3,
+         "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 328.14,
+        "pack_rss": 1723846656,
+        "pack_s": 233.903,
+        "test_rss": 548061184,
+        "test_s": 4.326
+       },
+       "sevenzip": "7",
+       "sevenzip_point": {
+        "bytes": 67548148,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:27",
+          "LZMA2:27",
+          "LZMA2:27 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 254.219,
+        "pack_rss": 1433538560,
+        "pack_s": 254.196,
+        "test_rss": 162971648,
+        "test_s": 3.506
+       },
+       "size": 0.9655,
+       "tier": "smaller"
+      },
+      {
+       "pack": 0.9641,
+       "seedarc_point": {
+        "bytes": 64063654,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 346.83,
+        "pack_rss": 3424628736,
+        "pack_s": 249.082,
+        "test_rss": 1057013760,
+        "test_s": 4.392
+       },
+       "sevenzip": "9",
+       "sevenzip_point": {
+        "bytes": 66976940,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ2 LZMA2:28 LZMA:20:lc0:lp2 LZMA:20:lc0:lp2",
+          "LZMA2:28",
+          "LZMA2:28 LZMA:20 BCJ2"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 259.041,
+        "pack_rss": 2842992640,
+        "pack_s": 258.354,
+        "test_rss": 297058304,
+        "test_s": 3.679
+       },
+       "size": 0.9565,
+       "tier": "smallest"
+      }
+     ]
+    },
+    "cargo": {
+     "dominated": {
+      "seedarc": [],
+      "sevenzip": [
+       "1",
+       "5"
+      ]
+     },
+     "filter_off": [],
+     "pairs": [
+      {
+       "pack": 0.3125,
+       "pack_rss": 6.6373,
+       "seedarc_point": {
+        "bytes": 30517038,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 3
+        },
+        "n": 3,
+        "pack_cpu_s": 2.904,
+        "pack_rss": 362070016,
+        "pack_s": 1.043,
+        "test_rss": 142434304,
+        "test_s": 0.222
+       },
+       "sevenzip": "1",
+       "sevenzip_point": {
+        "bytes": 37417950,
+        "method": {
+         "blocks": 5,
+         "methods": [
+          "LZMA2:18"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 9.192,
+        "pack_rss": 54550528,
+        "pack_s": 3.338,
+        "test_rss": 54550528,
+        "test_s": 0.552
+       },
+       "size": 0.8156,
+       "test": 0.4022,
+       "tier": "fastest"
+      },
+      {
+       "pack": 2.7283,
+       "pack_rss": 2.8368,
+       "seedarc_point": {
+        "bytes": 24303675,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 43.441,
+        "pack_rss": 581386240,
+        "pack_s": 14.891,
+        "test_rss": 139419648,
+        "test_s": 0.274
+       },
+       "sevenzip": "3",
+       "sevenzip_point": {
+        "bytes": 29706454,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:22"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 15.894,
+        "pack_rss": 204943360,
+        "pack_s": 5.458,
+        "test_rss": 87654400,
+        "test_s": 0.528
+       },
+       "size": 0.8181,
+       "test": 0.5189,
+       "tier": "faster"
+      },
+      {
+       "pack": 1.0315,
+       "pack_rss": 1.107,
+       "seedarc_point": {
+        "bytes": 20951870,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 9
+        },
+        "n": 3,
+        "pack_cpu_s": 132.785,
+        "pack_rss": 1100537856,
+        "pack_s": 38.617,
+        "test_rss": 248557568,
+        "test_s": 0.57
+       },
+       "sevenzip": "5",
+       "sevenzip_point": {
+        "bytes": 21870953,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:25"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 81.12,
+        "pack_rss": 994160640,
+        "pack_s": 37.439,
+        "test_rss": 298946560,
+        "test_s": 0.772
+       },
+       "size": 0.958,
+       "test": 0.7383,
+       "tier": "medium"
+      },
+      {
+       "pack": 1.4425,
+       "pack_rss": 1.1849,
+       "seedarc_point": {
+        "bytes": 18491383,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 168.011,
+        "pack_rss": 1704611840,
+        "pack_s": 124.084,
+        "test_rss": 493969408,
+        "test_s": 1.441
+       },
+       "sevenzip": "7",
+       "sevenzip_point": {
+        "bytes": 18898331,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:27"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 112.045,
+        "pack_rss": 1438638080,
+        "pack_s": 86.023,
+        "test_rss": 295399424,
+        "test_s": 1.325
+       },
+       "size": 0.9785,
+       "test": 1.0875,
+       "tier": "smaller"
+      },
+      {
+       "pack": 1.4322,
+       "pack_rss": 0.9698,
+       "seedarc_point": {
+        "bytes": 18481257,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 165.673,
+        "pack_rss": 2629582848,
+        "pack_s": 124.23,
+        "test_rss": 493969408,
+        "test_s": 1.538
+       },
+       "sevenzip": "9",
+       "sevenzip_point": {
+        "bytes": 18881775,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:28"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 113.114,
+        "pack_rss": 2711474176,
+        "pack_s": 86.742,
+        "test_rss": 295534592,
+        "test_s": 1.334
+       },
+       "size": 0.9788,
+       "test": 1.1529,
+       "tier": "smallest"
+      }
+     ],
+     "single_thread": [
+      {
+       "pack": 0.2794,
+       "seedarc_point": {
+        "bytes": 30517038,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 3
+        },
+        "n": 1,
+        "pack_cpu_s": 2.632,
+        "pack_rss": 118398976,
+        "pack_s": 2.635,
+        "test_rss": 54661120,
+        "test_s": 0.479
+       },
+       "sevenzip": "1",
+       "sevenzip_point": {
+        "bytes": 36701663,
+        "method": {
+         "blocks": 5,
+         "methods": [
+          "LZMA2:18"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 9.428999999999998,
+        "pack_rss": 54661120,
+        "pack_s": 9.432,
+        "test_rss": 54661120,
+        "test_s": 1.632
+       },
+       "size": 0.8315,
+       "tier": "fastest"
+      },
+      {
+       "pack": 3.279,
+       "seedarc_point": {
+        "bytes": 24303675,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 42.008,
+        "pack_rss": 152064000,
+        "pack_s": 42.01,
+        "test_rss": 54661120,
+        "test_s": 0.444
+       },
+       "sevenzip": "3",
+       "sevenzip_point": {
+        "bytes": 29328135,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:22"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 12.809000000000001,
+        "pack_rss": 54661120,
+        "pack_s": 12.812,
+        "test_rss": 54661120,
+        "test_s": 1.317
+       },
+       "size": 0.8287,
+       "tier": "faster"
+      },
+      {
+       "pack": 1.0561,
+       "seedarc_point": {
+        "bytes": 20951870,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 9
+        },
+        "n": 1,
+        "pack_cpu_s": 134.395,
+        "pack_rss": 426000384,
+        "pack_s": 93.225,
+        "test_rss": 79781888,
+        "test_s": 1.222
+       },
+       "sevenzip": "5",
+       "sevenzip_point": {
+        "bytes": 21816978,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:25"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 88.263,
+        "pack_rss": 407912448,
+        "pack_s": 88.275,
+        "test_rss": 54661120,
+        "test_s": 1.275
+       },
+       "size": 0.9603,
+       "tier": "medium"
+      },
+      {
+       "pack": 1.0383,
+       "seedarc_point": {
+        "bytes": 18491383,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 171.33499999999998,
+        "pack_rss": 1698074624,
+        "pack_s": 125.774,
+        "test_rss": 493834240,
+        "test_s": 1.475
+       },
+       "sevenzip": "7",
+       "sevenzip_point": {
+        "bytes": 18913475,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:27"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 121.118,
+        "pack_rss": 1431367680,
+        "pack_s": 121.135,
+        "test_rss": 295399424,
+        "test_s": 1.264
+       },
+       "size": 0.9777,
+       "tier": "smaller"
+      },
+      {
+       "pack": 1.0287,
+       "seedarc_point": {
+        "bytes": 18481257,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 168.47899999999998,
+        "pack_rss": 2623815680,
+        "pack_s": 124.379,
+        "test_rss": 493965312,
+        "test_s": 1.426
+       },
+       "sevenzip": "9",
+       "sevenzip_point": {
+        "bytes": 18881439,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:28"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 120.793,
+        "pack_rss": 2706427904,
+        "pack_s": 120.909,
+        "test_rss": 295534592,
+        "test_s": 1.275
+       },
+       "size": 0.9788,
+       "tier": "smallest"
+      }
+     ]
+    },
+    "hard": {
+     "dominated": {
+      "seedarc": [
+       "medium",
+       "smaller",
+       "smallest"
+      ],
+      "sevenzip": [
+       "1",
+       "3",
+       "5",
+       "7",
+       "9"
+      ]
+     },
+     "filter_off": [],
+     "pairs": [
+      {
+       "pack": 0.1424,
+       "pack_rss": 7.2959,
+       "seedarc_point": {
+        "bytes": 520073120,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 16,
+         "recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 3
+        },
+        "n": 3,
+        "pack_cpu_s": 4.813,
+        "pack_rss": 397996032,
+        "pack_s": 1.957,
+        "test_rss": 253517824,
+        "test_s": 0.634
+       },
+       "sevenzip": "1",
+       "sevenzip_point": {
+        "bytes": 519819708,
+        "method": {
+         "blocks": 8,
+         "methods": [
+          "LZMA2:18"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 52.503,
+        "pack_rss": 54550528,
+        "pack_s": 13.742,
+        "test_rss": 54550528,
+        "test_s": 0.359
+       },
+       "size": 1.0005,
+       "test": 1.766,
+       "tier": "fastest"
+      },
+      {
+       "pack": 0.0917,
+       "pack_rss": 2.0879,
+       "seedarc_point": {
+        "bytes": 520018026,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 16,
+         "recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 27.194,
+        "pack_rss": 576339968,
+        "pack_s": 7.695,
+        "test_rss": 243662848,
+        "test_s": 0.633
+       },
+       "sevenzip": "3",
+       "sevenzip_point": {
+        "bytes": 519802782,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:22"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 317.199,
+        "pack_rss": 276033536,
+        "pack_s": 83.888,
+        "test_rss": 141164544,
+        "test_s": 0.411
+       },
+       "size": 1.0004,
+       "test": 1.5401,
+       "tier": "faster"
+      },
+      {
+       "pack": 0.7721,
+       "pack_rss": 0.8973,
+       "seedarc_point": {
+        "bytes": 519458906,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 16,
+         "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 9
+        },
+        "n": 3,
+        "pack_cpu_s": 128.746,
+        "pack_rss": 1219129344,
+        "pack_s": 34.775,
+        "test_rss": 347607040,
+        "test_s": 0.857
+       },
+       "sevenzip": "5",
+       "sevenzip_point": {
+        "bytes": 519444755,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:25"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 142.03,
+        "pack_rss": 1358700544,
+        "pack_s": 45.038,
+        "test_rss": 1045954560,
+        "test_s": 1.065
+       },
+       "size": 1.0,
+       "test": 0.8047,
+       "tier": "medium"
+      },
+      {
+       "pack": 1.4445,
+       "pack_rss": 1.0008,
+       "seedarc_point": {
+        "bytes": 519440865,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 2,
+         "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 262.26399999999995,
+        "pack_rss": 3477630976,
+        "pack_s": 101.908,
+        "test_rss": 1380581376,
+        "test_s": 1.568
+       },
+       "sevenzip": "7",
+       "sevenzip_point": {
+        "bytes": 519441024,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:27"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 194.828,
+        "pack_rss": 3474821120,
+        "pack_s": 70.548,
+        "test_rss": 1045823488,
+        "test_s": 1.335
+       },
+       "size": 1.0,
+       "test": 1.1745,
+       "tier": "smaller"
+      },
+      {
+       "pack": 1.7048,
+       "pack_rss": 1.2255,
+       "seedarc_point": {
+        "bytes": 519440852,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 308.918,
+        "pack_rss": 3471339520,
+        "pack_s": 233.903,
+        "test_rss": 1563688960,
+        "test_s": 2.39
+       },
+       "sevenzip": "9",
+       "sevenzip_point": {
+        "bytes": 519441030,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:28"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 206.799,
+        "pack_rss": 2832490496,
+        "pack_s": 137.205,
+        "test_rss": 543031296,
+        "test_s": 1.29
+       },
+       "size": 1.0,
+       "test": 1.8527,
+       "tier": "smallest"
+      }
+     ],
+     "single_thread": [
+      {
+       "pack": 0.086,
+       "seedarc_point": {
+        "bytes": 520073120,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 16,
+         "recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 3
+        },
+        "n": 1,
+        "pack_cpu_s": 4.189,
+        "pack_rss": 106283008,
+        "pack_s": 4.208,
+        "test_rss": 104280064,
+        "test_s": 0.992
+       },
+       "sevenzip": "1",
+       "sevenzip_point": {
+        "bytes": 519814345,
+        "method": {
+         "blocks": 8,
+         "methods": [
+          "LZMA2:18"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 48.916999999999994,
+        "pack_rss": 54661120,
+        "pack_s": 48.921,
+        "test_rss": 54661120,
+        "test_s": 0.69
+       },
+       "size": 1.0005,
+       "tier": "fastest"
+      },
+      {
+       "pack": 0.0748,
+       "seedarc_point": {
+        "bytes": 520018026,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 16,
+         "recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 23.902,
+        "pack_rss": 139960320,
+        "pack_s": 23.915,
+        "test_rss": 104116224,
+        "test_s": 1.002
+       },
+       "sevenzip": "3",
+       "sevenzip_point": {
+        "bytes": 519797765,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:22"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 319.459,
+        "pack_rss": 54661120,
+        "pack_s": 319.526,
+        "test_rss": 54661120,
+        "test_s": 0.749
+       },
+       "size": 1.0004,
+       "tier": "faster"
+      },
+      {
+       "pack": 0.2166,
+       "seedarc_point": {
+        "bytes": 519458906,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 16,
+         "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 9
+        },
+        "n": 1,
+        "pack_cpu_s": 124.553,
+        "pack_rss": 414158848,
+        "pack_s": 70.996,
+        "test_rss": 104677376,
+        "test_s": 2.251
+       },
+       "sevenzip": "5",
+       "sevenzip_point": {
+        "bytes": 519444767,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:25"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 327.787,
+        "pack_rss": 392175616,
+        "pack_s": 327.83,
+        "test_rss": 173670400,
+        "test_s": 1.037
+       },
+       "size": 1.0,
+       "tier": "medium"
+      },
+      {
+       "pack": 0.4072,
+       "seedarc_point": {
+        "bytes": 519440865,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 2,
+         "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 244.507,
+        "pack_rss": 1748209664,
+        "pack_s": 176.306,
+        "test_rss": 796000256,
+        "test_s": 2.217
+       },
+       "sevenzip": "7",
+       "sevenzip_point": {
+        "bytes": 519441030,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:27"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 432.92699999999996,
+        "pack_rss": 1415585792,
+        "pack_s": 432.98,
+        "test_rss": 408944640,
+        "test_s": 1.228
+       },
+       "size": 1.0,
+       "tier": "smaller"
+      },
+      {
+       "pack": 0.5451,
+       "seedarc_point": {
+        "bytes": 519440852,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 302.065,
+        "pack_rss": 3467612160,
+        "pack_s": 228.605,
+        "test_rss": 1563557888,
+        "test_s": 2.469
+       },
+       "sevenzip": "9",
+       "sevenzip_point": {
+        "bytes": 519441030,
+        "method": {
+         "blocks": 1,
+         "methods": [
+          "LZMA2:28"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 419.326,
+        "pack_rss": 2825003008,
+        "pack_s": 419.39,
+        "test_rss": 543031296,
+        "test_s": 1.343
+       },
+       "size": 1.0,
+       "tier": "smallest"
+      }
+     ]
+    },
+    "rustup": {
+     "dominated": {
+      "seedarc": [
+       "faster"
+      ],
+      "sevenzip": [
+       "5"
+      ]
+     },
+     "filter_off": [
+      {
+       "method_off": {
+        "blocks": 1,
+        "methods": [
+         "LZMA2:25"
+        ],
+        "solid": "+"
+       },
+       "method_on": {
+        "blocks": 2,
+        "methods": [
+         "BCJ LZMA2:25",
+         "LZMA2:25",
+         "LZMA2:25 BCJ"
+        ],
+        "solid": "+"
+       },
+       "pack_off_over_on": 0.8191,
+       "seedarc_over_off": 1.0098,
+       "sevenzip": "5",
+       "size_off_over_on": 0.9719
+      },
+      {
+       "method_off": {
+        "blocks": 1,
+        "methods": [
+         "LZMA2:27"
+        ],
+        "solid": "+"
+       },
+       "method_on": {
+        "blocks": 2,
+        "methods": [
+         "BCJ LZMA2:27",
+         "LZMA2:27",
+         "LZMA2:27 BCJ"
+        ],
+        "solid": "+"
+       },
+       "pack_off_over_on": 1.0757,
+       "seedarc_over_off": 0.9928,
+       "sevenzip": "7",
+       "size_off_over_on": 0.9562
+      },
+      {
+       "method_off": {
+        "blocks": 1,
+        "methods": [
+         "LZMA2:28"
+        ],
+        "solid": "+"
+       },
+       "method_on": {
+        "blocks": 2,
+        "methods": [
+         "BCJ2 LZMA2:28 LZMA:20:lc0:lp2 LZMA:20:lc0:lp2",
+         "LZMA2:28",
+         "LZMA2:28 LZMA:20 BCJ2"
+        ],
+        "solid": "+"
+       },
+       "pack_off_over_on": 1.0798,
+       "seedarc_over_off": 0.9925,
+       "sevenzip": "9",
+       "size_off_over_on": 0.9539
+      }
+     ],
+     "pairs": [
+      {
+       "pack": 0.2754,
+       "pack_rss": 7.1715,
+       "seedarc_point": {
+        "bytes": 73452096,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 3
+        },
+        "n": 3,
+        "pack_cpu_s": 2.682,
+        "pack_rss": 391208960,
+        "pack_s": 0.874,
+        "test_rss": 170524672,
+        "test_s": 0.238
+       },
+       "sevenzip": "1",
+       "sevenzip_point": {
+        "bytes": 66475169,
+        "method": {
+         "blocks": 5,
+         "methods": [
+          "BCJ LZMA2:18",
+          "LZMA2:18",
+          "LZMA2:18 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 11.999,
+        "pack_rss": 54550528,
+        "pack_s": 3.174,
+        "test_rss": 54550528,
+        "test_s": 0.843
+       },
+       "size": 1.105,
+       "test": 0.2823,
+       "tier": "fastest"
+      },
+      {
+       "pack": 1.0879,
+       "pack_rss": 2.9608,
+       "seedarc_point": {
+        "bytes": 63237536,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 36.927,
+        "pack_rss": 595734528,
+        "pack_s": 10.51,
+        "test_rss": 163840000,
+        "test_s": 0.257
+       },
+       "sevenzip": "3",
+       "sevenzip_point": {
+        "bytes": 60663771,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:22",
+          "LZMA2:22",
+          "LZMA2:22 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 31.239,
+        "pack_rss": 201207808,
+        "pack_s": 9.661,
+        "test_rss": 92012544,
+        "test_s": 0.895
+       },
+       "size": 1.0424,
+       "test": 0.2872,
+       "tier": "faster"
+      },
+      {
+       "pack": 0.9434,
+       "pack_rss": 1.1445,
+       "seedarc_point": {
+        "bytes": 50920986,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 9
+        },
+        "n": 3,
+        "pack_cpu_s": 113.078,
+        "pack_rss": 1092448256,
+        "pack_s": 31.8,
+        "test_rss": 267911168,
+        "test_s": 0.885
+       },
+       "sevenzip": "5",
+       "sevenzip_point": {
+        "bytes": 51882536,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:25",
+          "LZMA2:25",
+          "LZMA2:25 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 76.622,
+        "pack_rss": 954535936,
+        "pack_s": 33.707,
+        "test_rss": 270532608,
+        "test_s": 1.944
+       },
+       "size": 0.9815,
+       "test": 0.4552,
+       "tier": "medium"
+      },
+      {
+       "pack": 1.6005,
+       "pack_rss": 1.2,
+       "seedarc_point": {
+        "bytes": 44642842,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 157.46900000000002,
+        "pack_rss": 1708220416,
+        "pack_s": 106.782,
+        "test_rss": 531103744,
+        "test_s": 2.825
+       },
+       "sevenzip": "7",
+       "sevenzip_point": {
+        "bytes": 47028394,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:27",
+          "LZMA2:27",
+          "LZMA2:27 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 102.982,
+        "pack_rss": 1423560704,
+        "pack_s": 66.716,
+        "test_rss": 265420800,
+        "test_s": 2.6
+       },
+       "size": 0.9493,
+       "test": 1.0865,
+       "tier": "smaller"
+      },
+      {
+       "pack": 1.7054,
+       "pack_rss": 1.1899,
+       "seedarc_point": {
+        "bytes": 44053671,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+         "trailer_level": 19
+        },
+        "n": 3,
+        "pack_cpu_s": 163.22,
+        "pack_rss": 2698985472,
+        "pack_s": 111.46,
+        "test_rss": 530448384,
+        "test_s": 2.781
+       },
+       "sevenzip": "9",
+       "sevenzip_point": {
+        "bytes": 46533556,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ2 LZMA2:28 LZMA:20:lc0:lp2 LZMA:20:lc0:lp2",
+          "LZMA2:28",
+          "LZMA2:28 LZMA:20 BCJ2"
+         ],
+         "solid": "+"
+        },
+        "n": 3,
+        "pack_cpu_s": 101.277,
+        "pack_rss": 2268184576,
+        "pack_s": 65.359,
+        "test_rss": 265158656,
+        "test_s": 2.451
+       },
+       "size": 0.9467,
+       "test": 1.1346,
+       "tier": "smallest"
+      }
+     ],
+     "single_thread": [
+      {
+       "pack": 0.2323,
+       "seedarc_point": {
+        "bytes": 73452096,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 3
+        },
+        "n": 1,
+        "pack_cpu_s": 2.609,
+        "pack_rss": 104849408,
+        "pack_s": 2.614,
+        "test_rss": 75702272,
+        "test_s": 0.621
+       },
+       "sevenzip": "1",
+       "sevenzip_point": {
+        "bytes": 65720957,
+        "method": {
+         "blocks": 5,
+         "methods": [
+          "BCJ LZMA2:18",
+          "LZMA2:18",
+          "LZMA2:18 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 11.299999999999999,
+        "pack_rss": 54661120,
+        "pack_s": 11.255,
+        "test_rss": 54661120,
+        "test_s": 2.963
+       },
+       "size": 1.1176,
+       "tier": "fastest"
+      },
+      {
+       "pack": 1.0873,
+       "seedarc_point": {
+        "bytes": 63237536,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 34.806999999999995,
+        "pack_rss": 138530816,
+        "pack_s": 34.817,
+        "test_rss": 74780672,
+        "test_s": 0.678
+       },
+       "sevenzip": "3",
+       "sevenzip_point": {
+        "bytes": 60069400,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:22",
+          "LZMA2:22",
+          "LZMA2:22 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 32.058,
+        "pack_rss": 54661120,
+        "pack_s": 32.022,
+        "test_rss": 54661120,
+        "test_s": 2.566
+       },
+       "size": 1.0527,
+       "tier": "faster"
+      },
+      {
+       "pack": 0.7207,
+       "seedarc_point": {
+        "bytes": 50920986,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 9,
+         "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+         "trailer_level": 9
+        },
+        "n": 1,
+        "pack_cpu_s": 114.43299999999999,
+        "pack_rss": 408616960,
+        "pack_s": 67.839,
+        "test_rss": 77438976,
+        "test_s": 2.936
+       },
+       "sevenzip": "5",
+       "sevenzip_point": {
+        "bytes": 51840185,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:25",
+          "LZMA2:25",
+          "LZMA2:25 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 94.15899999999999,
+        "pack_rss": 392515584,
+        "pack_s": 94.132,
+        "test_rss": 73842688,
+        "test_s": 2.435
+       },
+       "size": 0.9823,
+       "tier": "medium"
+      },
+      {
+       "pack": 0.8752,
+       "seedarc_point": {
+        "bytes": 44642842,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 159.60299999999998,
+        "pack_rss": 1701527552,
+        "pack_s": 106.901,
+        "test_rss": 530972672,
+        "test_s": 2.76
+       },
+       "sevenzip": "7",
+       "sevenzip_point": {
+        "bytes": 47036240,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ LZMA2:27",
+          "LZMA2:27",
+          "LZMA2:27 BCJ"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 122.17999999999999,
+        "pack_rss": 1416065024,
+        "pack_s": 122.15,
+        "test_rss": 265289728,
+        "test_s": 2.764
+       },
+       "size": 0.9491,
+       "tier": "smaller"
+      },
+      {
+       "pack": 0.9171,
+       "seedarc_point": {
+        "bytes": 44053671,
+        "method": {
+         "experimental": false,
+         "format_version": 1,
+         "frames": 1,
+         "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+         "trailer_level": 19
+        },
+        "n": 1,
+        "pack_cpu_s": 165.34099999999998,
+        "pack_rss": 2691944448,
+        "pack_s": 111.025,
+        "test_rss": 530579456,
+        "test_s": 2.707
+       },
+       "sevenzip": "9",
+       "sevenzip_point": {
+        "bytes": 46552429,
+        "method": {
+         "blocks": 2,
+         "methods": [
+          "BCJ2 LZMA2:28 LZMA:20:lc0:lp2 LZMA:20:lc0:lp2",
+          "LZMA2:28",
+          "LZMA2:28 LZMA:20 BCJ2"
+         ],
+         "solid": "+"
+        },
+        "n": 1,
+        "pack_cpu_s": 121.779,
+        "pack_rss": 2262777856,
+        "pack_s": 121.061,
+        "test_rss": 265027584,
+        "test_s": 2.408
+       },
+       "size": 0.9463,
+       "tier": "smallest"
+      }
+     ]
+    }
+   }
+  }
+ }
+}

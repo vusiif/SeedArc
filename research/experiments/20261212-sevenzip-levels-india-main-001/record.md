@@ -2,7 +2,7 @@
 
 - 日期：2026-12-12（服务器时间 2026-12-11 17:09 UTC 起）；用户同意分派与上传。
 - 计划：[sevenzip-levels-r1](../../ideas/sevenzip-levels-r1.md)；us2 那一轮见 [20261208-sevenzip-levels-main-001](../20261208-sevenzip-levels-main-001/record.md)（被 9 h 上限截停，只有 A 组第 1 轮，测的是 `914bc33`）。
-- 状态：**排队中**：在印度任务 `20261211T170927Z-ce946faf` 里，等 [P5 测量](../20261212-p5-extract-jobs-main-001/record.md) 跑完后开始。
+- 状态：**已完成**（印度任务 `20261211T170927Z-ce946faf`，在 [P5 测量](../20261212-p5-extract-jobs-main-001/record.md) 之后）。
 
 ## 与 us2 轮的不同
 
@@ -16,6 +16,33 @@
 - 输入、上传见 P5 记录（同一次 prepare）。数据是印度 `~/seedarc-data/dev040/`，hard 树在任务里按原规则生成。
 - 本实验预计约 5 h；`run.py` 自己的总上限 9 h。
 
-## 结果
+## 结果（2026-12-12 取回）
 
-未取回。
+- 本实验 17:39–21:26 UTC，13 642 s（3 h 47 min），退出码 0；A 组 3 轮、B 组、C 组全部跑完。构建 0 警告，短 CTest 通过。
+- **没有失败**：所有打包、测试、解压退出码为 0，A 组第 1 轮全部解压与源树一致（[extract_ratios.py](extract_ratios.py)）。us2 上卡住的 7-Zip `-mx9` 压 hard 树在这里正常完成；smallest 也没有被内存规则拒绝。
+- 固定分析脚本（us2 轮的 [analyze.py](../20261208-sevenzip-levels-main-001/analyze.py)，未改）输出 [results/summary.md](results/summary.md)、[summary.json](results/summary.json)。下表是 A 组中位数的 SeedArc / 7-Zip 比值，小于 1 表示 SeedArc 更小或更快：
+
+| 树 | 配对 | 体积 | 打包 | 测试 | 解压* |
+| --- | --- | ---: | ---: | ---: | ---: |
+| all | 1 / fastest | 0.989 | 0.28 | 0.34 | 0.77 |
+| all | 5 / medium | 0.974 | 1.07 | 0.79 | 0.96 |
+| all | 9 / smallest | 0.957 | 1.51 | 1.19 | 1.19 |
+| cargo | 5 / medium | 0.958 | 1.03 | 0.74 | 0.93 |
+| cargo | 9 / smallest | 0.979 | 1.43 | 1.15 | 1.04 |
+| rustup | 1 / fastest | **1.105** | 0.28 | 0.28 | 0.64 |
+| rustup | 5 / medium | 0.982 | 0.94 | 0.46 | 0.54 |
+| rustup | 9 / smallest | 0.947 | 1.71 | 1.13 | 1.13 |
+| hard | 5 / medium | 1.000 | 0.77 | 0.80 | 0.90 |
+| hard | 9 / smallest | 1.000 | 1.70 | 1.85 | 1.60 |
+
+\* 解压只在第 1 轮做，单次值，SeedArc 带 `--jobs auto`。
+
+### 差距清单（对照"正式产品"，不是胜负）
+
+1. **最小 / 较小两档打包慢**：比 7-Zip `-mx7/-mx9` 慢 1.25–1.7 倍，体积小 2–5%；打包峰值内存相近。
+2. **单帧档的测试和解压比 7-Zip 慢**（smaller、smallest 1.04–1.6 倍）：解码只能单线程，DES-003 的并行帮不上；hard 树上 smallest 测试 1.85 倍。
+3. **不可压数据上中高档白费时间**：hard 树上 medium、smaller、smallest 体积与 7-Zip 相同却更慢，被判"被支配"。7-Zip 同样白费，但它的 `-mx1/3` 只用 13.7 / 83.9 s，我们的 fastest 2.0 s、faster 7.7 s，这一点上我们反而好。
+4. **rustup 上 fastest 比 7-Zip `-mx1` 大 10.5%**，faster 大 4.2%（zstd 对 LZMA 在这类数据上的固有差距）。
+5. **快档内存高**：fastest 打包峰值 RSS 是 7-Zip `-mx1` 的 6.6–7.7 倍（多 worker 并行，帧 32 MiB），速度则快 3.5 倍左右。
+
+与 us2 轮相比：那一轮测的是 `914bc33`，cargo 解压 36–40 s；现在 cargo 各档 1.4–2.9 s（机器不同，不能直接相减，但量级变化来自 DES-002 / DES-003）。B 组（单线程）、C 组（7-Zip 关过滤器）的数字在 summary.json 里，本记录不展开。

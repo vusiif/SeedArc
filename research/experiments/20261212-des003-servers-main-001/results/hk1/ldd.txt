@@ -1,0 +1,24 @@
+== pkg/bin/seedarc_fuzz_path
+	linux-vdso.so.1 (0x00007fffaf0d9000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000074b017093000)
+	libresolv.so.2 => /lib/x86_64-linux-gnu/libresolv.so.2 (0x000074b0163ee000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000074b016000000)
+	/lib64/ld-linux-x86-64.so.2 (0x000074b017184000)
+== pkg/bin/seedarc_fuzz_solid
+	linux-vdso.so.1 (0x00007fffbe3c4000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000075156fecb000)
+	libresolv.so.2 => /lib/x86_64-linux-gnu/libresolv.so.2 (0x000075156feb9000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000075156ec00000)
+	/lib64/ld-linux-x86-64.so.2 (0x000075156ffbc000)
+== pkg/bin/seedarc_safe_output_tests
+	linux-vdso.so.1 (0x00007ffcabbca000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000076eef9875000)
+	libresolv.so.2 => /lib/x86_64-linux-gnu/libresolv.so.2 (0x000076eef9863000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000076eef7e00000)
+	/lib64/ld-linux-x86-64.so.2 (0x000076eef9966000)
+== pkg/bin/seedarc_solid_tests
+	linux-vdso.so.1 (0x00007ffccb2b0000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x000074c193d3f000)
+	libresolv.so.2 => /lib/x86_64-linux-gnu/libresolv.so.2 (0x000074c193d2d000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x000074c192000000)
+	/lib64/ld-linux-x86-64.so.2 (0x000074c193e30000)

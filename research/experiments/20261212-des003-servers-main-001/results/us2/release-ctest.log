@@ -1,0 +1,98 @@
+Internal ctest changing into directory: <home>/long-tasks/20261211T170914Z-e9a80a75/work/release
+Test project <home>/long-tasks/20261211T170914Z-e9a80a75/work/release
+      Start  1: research.g5_study
+ 1/46 Test  #1: research.g5_study ................   Passed    4.59 sec
+      Start  2: research.append4_study
+ 2/46 Test  #2: research.append4_study ...........   Passed    6.74 sec
+      Start  3: research.solid_seed
+ 3/46 Test  #3: research.solid_seed ..............   Passed    0.95 sec
+      Start  4: research.solid_search
+ 4/46 Test  #4: research.solid_search ............   Passed    0.36 sec
+      Start  5: research.bounded_solid
+ 5/46 Test  #5: research.bounded_solid ...........   Passed    0.92 sec
+      Start  6: research.bounded_extract
+ 6/46 Test  #6: research.bounded_extract .........   Passed    1.06 sec
+      Start  7: research.solid_recipe
+ 7/46 Test  #7: research.solid_recipe ............   Passed  999.81 sec
+      Start  8: research.drift_probe
+ 8/46 Test  #8: research.drift_probe .............   Passed    0.50 sec
+      Start  9: research.codec_probe
+ 9/46 Test  #9: research.codec_probe .............   Passed  231.35 sec
+      Start 10: research.lzma_sdk
+10/46 Test #10: research.lzma_sdk ................   Passed   55.83 sec
+      Start 11: research.preference_tier
+11/46 Test #11: research.preference_tier .........   Passed    0.59 sec
+      Start 12: research.core_identity
+12/46 Test #12: research.core_identity ...........   Passed  589.61 sec
+      Start 13: research.append4_fuzz_replay
+13/46 Test #13: research.append4_fuzz_replay .....   Passed    0.03 sec
+      Start 14: core.boundaries
+14/46 Test #14: core.boundaries ..................   Passed    0.00 sec
+      Start 15: codec.dictionary_research
+15/46 Test #15: codec.dictionary_research ........   Passed    0.06 sec
+      Start 16: unicode.conformance
+16/46 Test #16: unicode.conformance ..............   Passed    0.32 sec
+      Start 17: unicode.tables_current
+17/46 Test #17: unicode.tables_current ...........   Passed    0.24 sec
+      Start 18: crc32c.boundaries
+18/46 Test #18: crc32c.boundaries ................   Passed    0.01 sec
+      Start 19: path.boundaries
+19/46 Test #19: path.boundaries ..................   Passed    0.48 sec
+      Start 20: codec.boundary
+20/46 Test #20: codec.boundary ...................   Passed    1.51 sec
+      Start 21: solid.archive
+21/46 Test #21: solid.archive ....................   Passed   18.87 sec
+      Start 22: solid.many_files
+22/46 Test #22: solid.many_files .................   Passed   13.58 sec
+      Start 23: filesystem.safe_output
+23/46 Test #23: filesystem.safe_output ...........   Passed    0.25 sec
+      Start 24: cli.help
+24/46 Test #24: cli.help .........................   Passed    0.11 sec
+      Start 25: cli.short_help
+25/46 Test #25: cli.short_help ...................   Passed    0.02 sec
+      Start 26: cli.help_command
+26/46 Test #26: cli.help_command .................   Passed    0.02 sec
+      Start 27: cli.version
+27/46 Test #27: cli.version ......................   Passed    0.03 sec
+      Start 28: cli.missing
+28/46 Test #28: cli.missing ......................   Passed    0.03 sec
+      Start 29: cli.unknown
+29/46 Test #29: cli.unknown ......................   Passed    0.03 sec
+      Start 30: cli.extra
+30/46 Test #30: cli.extra ........................   Passed    0.04 sec
+      Start 31: cli.search
+31/46 Test #31: cli.search .......................   Passed    0.04 sec
+      Start 32: cli.benchmark
+32/46 Test #32: cli.benchmark ....................   Passed    0.03 sec
+      Start 33: cli.usage
+33/46 Test #33: cli.usage ........................   Passed    0.33 sec
+      Start 34: cli.missing_archive
+34/46 Test #34: cli.missing_archive ..............   Passed    0.04 sec
+      Start 35: cli.round_trip
+35/46 Test #35: cli.round_trip ...................   Passed    0.26 sec
+      Start 36: cli.tiers
+36/46 Test #36: cli.tiers ........................   Passed    1.45 sec
+      Start 37: cli.old_tiers
+37/46 Test #37: cli.old_tiers ....................   Passed    0.04 sec
+      Start 38: cli.generations
+38/46 Test #38: cli.generations ..................   Passed    0.25 sec
+      Start 39: cli.constraints
+39/46 Test #39: cli.constraints ..................   Passed    0.06 sec
+      Start 40: cli.posix_refusals
+40/46 Test #40: cli.posix_refusals ...............   Passed    0.05 sec
+      Start 41: golden.v1.decode
+41/46 Test #41: golden.v1.decode .................   Passed    1.89 sec
+      Start 42: golden.v1.reproduce
+42/46 Test #42: golden.v1.reproduce ..............   Passed    1.38 sec
+      Start 43: golden.v1.bad
+43/46 Test #43: golden.v1.bad ....................   Passed    0.19 sec
+      Start 44: golden.v1.bad_reproduce
+44/46 Test #44: golden.v1.bad_reproduce ..........   Passed    0.21 sec
+      Start 45: fuzz.replay.path
+45/46 Test #45: fuzz.replay.path .................   Passed    0.35 sec
+      Start 46: fuzz.replay.solid
+46/46 Test #46: fuzz.replay.solid ................   Passed    0.23 sec
+
+100% tests passed, 0 tests failed out of 46
+
+Total Test time (real) = 1934.80 sec

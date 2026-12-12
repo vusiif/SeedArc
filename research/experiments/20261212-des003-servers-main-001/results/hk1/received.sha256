@@ -1,0 +1,5 @@
+hk1-pkg.tgz: OK
+f816bf08353a17fa3e3c9d4768cd055052dad7006f44395f758d2f785f1e3865  pkg/bin/seedarc_fuzz_path
+14d21941357abab3f3ed2e141bf3ea8b5b44c40aab5d1eb72b68d95e591d8a88  pkg/bin/seedarc_fuzz_solid
+385d18e0a7e383581db873a132118b28f758c7fe8742128acf0d0224180d8661  pkg/bin/seedarc_safe_output_tests
+d184788978cdfd77312dd3ab6a35fd836b8b540a3b5ed6f562c5d0c5a79b0e05  pkg/bin/seedarc_solid_tests

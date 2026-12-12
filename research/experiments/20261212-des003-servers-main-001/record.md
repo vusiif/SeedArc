@@ -2,12 +2,12 @@
 
 - 日期：2026-12-12（服务器时间 2026-12-11 17:09 UTC 起）；用户："先给几个服务器派长任务吧，可以在本机进行短暂的构建和收集测试集"，分派方案和三处上传都选推荐项。
 - 目的：DES-002 方案 A 和 DES-003 P1–P4（并行解码、多线程写出、多线程发布前核对、CLI `--jobs`）此前只在 WSL 和本机 MSVC 上跑过 sanitizer，没有在服务器上验过。
-- 状态：**两个任务运行中**，结果未取回。
+- 状态：**已结束并取回**（2026-12-12）。hk1 通过；us2 除 ASan `solid.archive` 被 900 s 截停外通过。
 
 ## 被测代码
 
 - `main` = `1de8de1`（含 `676d469`、`1c0d0c3`、`30f6606`、`6d09d01`）。
-- hk1 的 fuzz 程序另含一处未提交改动 [solid_fuzz.diff](solid_fuzz.diff)：原来的 solid fuzz 目标用默认的 1 线程，走 `visit_sequential`，**碰不到 DES-003 的并行解码**。改为按输入长度的奇偶选 1 或 2 线程，同一输入总走同一条路径，两条路径都被 fuzz。本机 WSL 冒烟：种子 88 个（49 个奇数长度），60 s 执行 27 330 次，0 产物，覆盖 1213 条边（上一轮 `914bc33` 的 2 h 是 1080 条）。
+- hk1 的 fuzz 程序另含一处改动 [solid_fuzz.diff](solid_fuzz.diff)（编译时未提交，之后提交为 `3cc7408`）：原来的 solid fuzz 目标用默认的 1 线程，走 `visit_sequential`，**碰不到 DES-003 的并行解码**。改为按输入长度的奇偶选 1 或 2 线程，同一输入总走同一条路径，两条路径都被 fuzz。本机 WSL 冒烟：种子 88 个（49 个奇数长度），60 s 执行 27 330 次，0 产物，覆盖 1213 条边（上一轮 `914bc33` 的 2 h 是 1080 条）。
 
 ## us2：`20261211T170914Z-e9a80a75`
 
@@ -37,6 +37,30 @@
 - **判定**：TSan 三项退出码 0、报告 0；两个 fuzz 目标正常结束，崩溃、超时、内存超限产物共 0 个。
 - 已知限制：hk1 只有 1 个 vCPU，TSan 看到的线程交错比多核少（us2 的 TSan 补这一点）；上一轮 solid fuzz 的覆盖几分钟后就饱和。
 
-## 结果
+## 结果（2026-12-12 取回）
 
-未取回。取回前先问用户（写明大小）。
+取回：us2 14 681 B（9.6 s），hk1 116 839 B（3.6 s），SHA256 由任务客户端核对，计时已记进传输日志。复制进 [results/](results/) 的文件已把服务器路径换成占位符。
+
+### us2：退出码 1，**一项被 CTest 时限截停，其余通过**
+
+- 17:09–18:52 UTC。机器：Intel，3 个处理器线程，无 AVX2（[toolchain.txt](results/us2/toolchain.txt)）。
+- GCC 14 Release：0 警告，全量 CTest **46/46** 通过，1935 s。
+- Clang 20 ASan + UBSan：0 警告，**32/33**，sanitizer 报告 0。`solid.archive` 在 900.19 s 被 CTest 的 TIMEOUT 截停，截停前没有任何输出（这个测试只在失败时打印）。
+  - 按用户的超时规则，900 s 只是软限额，硬上限应是 max(3 × 900, 900 + 1800) = 2700 s。这次是被软限额直接截停，**不能算失败，也不能算通过**。
+  - 推测：DES-003 给 `solid.archive` 加了多组多线程解压用例。同一测试在 TSan RelWithDebInfo 下用了 287 s，ASan Debug、3 线程的 us2 上更慢，越过 900 s 说得通。未验证。
+  - 待办：在 us2 上单独重跑 ASan `solid.archive`，`--timeout 2700`（要上传源码包，先问用户）。另可考虑把该测试的 CTest TIMEOUT 在 sanitizer 构建下放宽。
+- Clang 20 TSan：0 警告，**7/7** 通过（`solid.archive` 287 s、`solid.many_files` 60 s，其余都在 5 s 内），报告 0。
+
+### hk1：退出码 0，**通过**
+
+- 17:09–22:14 UTC。
+- TSan：`safe_output`、`solid.archive`、`solid.many_files` 退出码都是 0，报告 0。
+- fuzz（ASan + UBSan）：
+  - solid：14 400 s，执行 2 223 255 次（约 154 次/s），RSS 峰值 402 MB，覆盖 1216 条边（上一轮只走顺序路径，1080 条）；语料 88 → 117，精简后 74。
+  - path：3 600 s，执行 2 308 600 次，RSS 峰值 412 MB；语料 786 → 2589，精简后 798。
+  - 崩溃、超时、内存超限产物共 0 个。
+- 精简语料在 results 里，没有并回 `fuzz/corpus/`。
+
+### 结论
+
+DES-003 在服务器上：GCC 全量、TSan（us2 多核和 hk1 单核）、并行解码路径的 fuzz 都通过，ASan / UBSan 除 `solid.archive` 未跑完外都通过、没有报告。`solid.archive` 的 ASan 结论要等重跑。

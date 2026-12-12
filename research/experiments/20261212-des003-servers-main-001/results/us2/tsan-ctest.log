@@ -1,0 +1,20 @@
+Internal ctest changing into directory: <home>/long-tasks/20261211T170914Z-e9a80a75/work/tsan
+Test project <home>/long-tasks/20261211T170914Z-e9a80a75/work/tsan
+    Start 21: solid.archive
+1/7 Test #21: solid.archive ....................   Passed  287.24 sec
+    Start 22: solid.many_files
+2/7 Test #22: solid.many_files .................   Passed   60.45 sec
+    Start 23: filesystem.safe_output
+3/7 Test #23: filesystem.safe_output ...........   Passed    0.45 sec
+    Start 35: cli.round_trip
+4/7 Test #35: cli.round_trip ...................   Passed    1.20 sec
+    Start 36: cli.tiers
+5/7 Test #36: cli.tiers ........................   Passed    4.62 sec
+    Start 38: cli.generations
+6/7 Test #38: cli.generations ..................   Passed    1.17 sec
+    Start 39: cli.constraints
+7/7 Test #39: cli.constraints ..................   Passed    0.38 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Total Test time (real) = 355.53 sec

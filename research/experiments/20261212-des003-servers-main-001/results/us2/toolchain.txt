@@ -1,0 +1,10 @@
+g++-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0
+Ubuntu clang version 20.1.2 (0ubuntu1~24.04.3)
+cmake version 3.28.3
+Python 3.12.3
+6.8.0-155-generic
+model name	: Intel Xeon E312xx (Sandy Bridge, IBRS update)
+3
+no avx2
+               total        used        free      shared  buff/cache   available
+Mem:            1949         344        1409           1         346        1605

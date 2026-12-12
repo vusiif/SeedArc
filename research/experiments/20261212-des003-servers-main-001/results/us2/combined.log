@@ -1,0 +1,26 @@
+== gcc release build 17:09:48
+release warnings: 0
+100% tests passed, 0 tests failed out of 46
+
+Total Test time (real) = 1934.80 sec
+release full ctest exit 0, 1935 s
+== asan+ubsan 17:44:32
+asan warnings: 0
+The following tests FAILED:
+	 21 - solid.archive (Timeout)
+Errors while running CTest
+asan ctest exit 8, 3464 s
+ 8/33 Test #21: solid.archive ....................***Timeout 900.19 sec
+sanitizer reports: 0
+== tsan 18:44:37
+tsan warnings: 0
+1/7 Test #21: solid.archive ....................   Passed  287.24 sec
+2/7 Test #22: solid.many_files .................   Passed   60.45 sec
+3/7 Test #23: filesystem.safe_output ...........   Passed    0.45 sec
+4/7 Test #35: cli.round_trip ...................   Passed    1.20 sec
+5/7 Test #36: cli.tiers ........................   Passed    4.62 sec
+6/7 Test #38: cli.generations ..................   Passed    1.17 sec
+7/7 Test #39: cli.constraints ..................   Passed    0.38 sec
+tsan ctest exit 0
+tsan reports: 0
+== done 18:52:13 final=1

@@ -1,0 +1,90 @@
+Internal ctest changing into directory: <home>/long-tasks/20261211T170927Z-ce946faf/work/sz/release
+Test project <home>/long-tasks/20261211T170927Z-ce946faf/work/sz/release
+      Start  1: research.g5_study
+ 1/42 Test  #1: research.g5_study ................   Passed    2.86 sec
+      Start  2: research.append4_study
+ 2/42 Test  #2: research.append4_study ...........   Passed    4.61 sec
+      Start  3: research.solid_seed
+ 3/42 Test  #3: research.solid_seed ..............   Passed    0.63 sec
+      Start  4: research.solid_search
+ 4/42 Test  #4: research.solid_search ............   Passed    0.26 sec
+      Start  5: research.bounded_solid
+ 5/42 Test  #5: research.bounded_solid ...........   Passed    0.45 sec
+      Start  6: research.bounded_extract
+ 6/42 Test  #6: research.bounded_extract .........   Passed    0.62 sec
+      Start  7: research.drift_probe
+ 7/42 Test  #7: research.drift_probe .............   Passed    0.32 sec
+      Start  8: research.preference_tier
+ 8/42 Test  #8: research.preference_tier .........   Passed    0.43 sec
+      Start  9: research.append4_fuzz_replay
+ 9/42 Test  #9: research.append4_fuzz_replay .....   Passed    0.01 sec
+      Start 10: core.boundaries
+10/42 Test #10: core.boundaries ..................   Passed    0.00 sec
+      Start 11: codec.dictionary_research
+11/42 Test #11: codec.dictionary_research ........   Passed    0.04 sec
+      Start 12: unicode.conformance
+12/42 Test #12: unicode.conformance ..............   Passed    0.28 sec
+      Start 13: unicode.tables_current
+13/42 Test #13: unicode.tables_current ...........   Passed    0.16 sec
+      Start 14: crc32c.boundaries
+14/42 Test #14: crc32c.boundaries ................   Passed    0.01 sec
+      Start 15: path.boundaries
+15/42 Test #15: path.boundaries ..................   Passed    0.48 sec
+      Start 16: codec.boundary
+16/42 Test #16: codec.boundary ...................   Passed    0.94 sec
+      Start 17: solid.archive
+17/42 Test #17: solid.archive ....................   Passed   14.64 sec
+      Start 18: solid.many_files
+18/42 Test #18: solid.many_files .................   Passed   13.15 sec
+      Start 19: filesystem.safe_output
+19/42 Test #19: filesystem.safe_output ...........   Passed    0.13 sec
+      Start 20: cli.help
+20/42 Test #20: cli.help .........................   Passed    0.02 sec
+      Start 21: cli.short_help
+21/42 Test #21: cli.short_help ...................   Passed    0.02 sec
+      Start 22: cli.help_command
+22/42 Test #22: cli.help_command .................   Passed    0.02 sec
+      Start 23: cli.version
+23/42 Test #23: cli.version ......................   Passed    0.02 sec
+      Start 24: cli.missing
+24/42 Test #24: cli.missing ......................   Passed    0.02 sec
+      Start 25: cli.unknown
+25/42 Test #25: cli.unknown ......................   Passed    0.02 sec
+      Start 26: cli.extra
+26/42 Test #26: cli.extra ........................   Passed    0.02 sec
+      Start 27: cli.search
+27/42 Test #27: cli.search .......................   Passed    0.02 sec
+      Start 28: cli.benchmark
+28/42 Test #28: cli.benchmark ....................   Passed    0.02 sec
+      Start 29: cli.usage
+29/42 Test #29: cli.usage ........................   Passed    0.15 sec
+      Start 30: cli.missing_archive
+30/42 Test #30: cli.missing_archive ..............   Passed    0.03 sec
+      Start 31: cli.round_trip
+31/42 Test #31: cli.round_trip ...................   Passed    0.17 sec
+      Start 32: cli.tiers
+32/42 Test #32: cli.tiers ........................   Passed    1.15 sec
+      Start 33: cli.old_tiers
+33/42 Test #33: cli.old_tiers ....................   Passed    0.03 sec
+      Start 34: cli.generations
+34/42 Test #34: cli.generations ..................   Passed    0.17 sec
+      Start 35: cli.constraints
+35/42 Test #35: cli.constraints ..................   Passed    0.05 sec
+      Start 36: cli.posix_refusals
+36/42 Test #36: cli.posix_refusals ...............   Passed    0.03 sec
+      Start 37: golden.v1.decode
+37/42 Test #37: golden.v1.decode .................   Passed    1.12 sec
+      Start 38: golden.v1.reproduce
+38/42 Test #38: golden.v1.reproduce ..............   Passed    1.14 sec
+      Start 39: golden.v1.bad
+39/42 Test #39: golden.v1.bad ....................   Passed    0.15 sec
+      Start 40: golden.v1.bad_reproduce
+40/42 Test #40: golden.v1.bad_reproduce ..........   Passed    0.21 sec
+      Start 41: fuzz.replay.path
+41/42 Test #41: fuzz.replay.path .................   Passed    0.04 sec
+      Start 42: fuzz.replay.solid
+42/42 Test #42: fuzz.replay.solid ................   Passed    0.19 sec
+
+100% tests passed, 0 tests failed out of 42
+
+Total Test time (real) =  44.83 sec
