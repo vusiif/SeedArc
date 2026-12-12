@@ -100,7 +100,7 @@ endif()
 # The CLI on the solid recipe format (docs/core-port-plan.md P3): usage, round trips through every
 # tier, refusals; posix_refusals (links, shared output directories) on Linux only.
 set(cli_cases help short_help help_command version missing unknown extra search benchmark usage
-    missing_archive round_trip tiers old_tiers generations constraints)
+    missing_archive round_trip tiers old_tiers generations constraints times_frames)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND cli_cases posix_refusals)
 endif()

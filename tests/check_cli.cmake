@@ -44,7 +44,10 @@ function(make_tree root)
 endfunction()
 set(tree_files "a/b/text.txt;c/copy.txt;a/one;a.d/k.dat;empty;中文.txt")
 
+# EXTRA names files a case added to the make_tree files.
 function(expect_same_tree from to)
+    cmake_parse_arguments(PARSE_ARGV 2 arg "" "" "EXTRA")
+    set(tree_files ${tree_files} ${arg_EXTRA})
     foreach(name IN LISTS tree_files)
         execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${from}/${name}" "${to}/${name}"
             RESULT_VARIABLE different)
@@ -372,6 +375,15 @@ elseif(CASE STREQUAL "generations")
     if(NOT picked STREQUAL "a/b/text.txt;a/one;new/x.txt")
         message(FATAL_ERROR "${CASE}: the selection extracted ${picked}")
     endif()
+    # REV-002 3.3 item 9: the selected files byte for byte, from both generations.
+    foreach(pair "in;a/b/text.txt" "in;a/one" "add;new/x.txt")
+        list(POP_FRONT pair source name)
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${work}/${source}/${name}"
+            "${work}/some/${name}" RESULT_VARIABLE different)
+        if(different)
+            message(FATAL_ERROR "${CASE}: selected ${name} differs from its source")
+        endif()
+    endforeach()
     expect_cli(2 "" "not in the archive: nope" extract "${work}/b.sarc" -o "${work}/none" a nope)
     expect_cli(2 "" "not in the archive: a/on" extract "${work}/b.sarc" -o "${work}/none" a/on)
     # Paths the archive holds are refused.
@@ -392,11 +404,85 @@ elseif(CASE STREQUAL "generations")
     expect_cli(0 "consolidated: 2 generations" "" consolidate "${work}/b.sarc" -o "${work}/e.sarc"
         --tier faster --jobs 1)
     expect_cli(0 "verified: 8 files" "" verify "${work}/e.sarc")
+    # REV-002 3.3 item 9: append and consolidate refusals are exit code 5 with --jobs auto too,
+    # and leave an existing output as it was.
+    file(SHA256 "${work}/b.sarc" before_b)
+    expect_cli(5 "" "output name already exists"
+        append "${work}/a.sarc" "${work}/add" -o "${work}/b.sarc" --jobs auto)
+    expect_cli(5 "" "output name already exists"
+        consolidate "${work}/b.sarc" -o "${work}/c.sarc" --jobs auto)
+    file(SHA256 "${work}/b.sarc" after_b)
+    file(SHA256 "${work}/c.sarc" after_c)
+    if(NOT before_b STREQUAL after_b OR NOT after_c STREQUAL consolidated)
+        message(FATAL_ERROR "${CASE}: a refused append or consolidate changed its output")
+    endif()
+    expect_cli(5 "" "cannot open the archive"
+        append "${work}/no-such.sarc" "${work}/add" -o "${work}/none.sarc" --jobs auto)
+    expect_cli(5 "" "cannot open the archive"
+        consolidate "${work}/no-such.sarc" -o "${work}/none.sarc" --jobs auto)
     foreach(path IN ITEMS none clash.sarc)
         if(EXISTS "${work}/${path}")
             message(FATAL_ERROR "${CASE}: a refused command produced ${path}")
         endif()
     endforeach()
+    expect_no_leftovers()
+    file(REMOVE_RECURSE "${work}")
+elseif(CASE STREQUAL "times_frames")
+    # REV-002 3.3 item 9: --exact-times end to end, and list on a file split over frames.
+    fresh_work(times-frames)
+    make_tree("${work}/in")
+    string(REPEAT "0123456789abcdef" 65536 mib)
+    string(REPEAT "${mib}" 17 big)
+    file(WRITE "${work}/in/big.bin" "${big}") # 17 MiB: two 16 MiB frames
+    unset(big)
+    set(recipe "solid/zstd-1/g1-r0/frame-16MiB/dedup")
+    expect_cli(0 "compressed: 7 files" "" compress "${work}/in" -o "${work}/split.sarc" --recipe "${recipe}" --jobs 2)
+    expect_cli(0 "7 files, " "" list "${work}/split.sarc")
+    # The split file names its frame range; a small file one frame.
+    if(NOT cli_stdout MATCHES "\n17825792\t[^\t]+\t0\t([0-9]+)-([0-9]+)\t[0-9]+\t-\tbig\\.bin\n")
+        message(FATAL_ERROR "${CASE}: list does not give big.bin a frame range: ${cli_stdout}")
+    endif()
+    math(EXPR span "${CMAKE_MATCH_2} - ${CMAKE_MATCH_1}")
+    if(NOT span EQUAL 1)
+        message(FATAL_ERROR "${CASE}: big.bin spans frames ${CMAKE_MATCH_1}-${CMAKE_MATCH_2}")
+    endif()
+    if(NOT cli_stdout MATCHES "\t0\t[0-9]+\t[0-9]+\t-\ta/one\n")
+        message(FATAL_ERROR "${CASE}: list does not give a/one one frame: ${cli_stdout}")
+    endif()
+    expect_cli(0 "extracted: 7 files" "" extract "${work}/split.sarc" -o "${work}/split-out" --jobs auto)
+    expect_same_tree("${work}/in" "${work}/split-out" EXTRA big.bin)
+    # Linux file systems store nanoseconds, but the clock may tick in 100 ns (WSL does), so give
+    # one file a time below 100 ns explicitly.
+    if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        execute_process(COMMAND touch -m -d @1577934245.123456789 "${work}/in/a/one" RESULT_VARIABLE touched)
+        if(touched)
+            message(FATAL_ERROR "${CASE}: cannot set a nanosecond time")
+        endif()
+    endif()
+    # --exact-times: pack, extract, pack the extracted tree again. The times are in the index, so
+    # the same archive bytes mean the exact times came back.
+    expect_cli(0 "compressed: 7 files" "" compress "${work}/in" -o "${work}/exact.sarc" --tier fastest --exact-times)
+    expect_cli(0 "extracted: 7 files" "" extract "${work}/exact.sarc" -o "${work}/exact-out")
+    expect_cli(0 "compressed: 7 files" "" compress "${work}/exact-out" -o "${work}/exact-again.sarc"
+        --tier fastest --exact-times)
+    file(SHA256 "${work}/exact.sarc" first)
+    file(SHA256 "${work}/exact-again.sarc" again)
+    if(NOT first STREQUAL again)
+        message(FATAL_ERROR "${CASE}: --exact-times did not survive extraction")
+    endif()
+    # On Linux the time below 100 ns is kept with --exact-times and rounded down without it, so
+    # the round trip above really carried it.
+    if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+        expect_cli(0 "7 files, " "" list "${work}/exact.sarc")
+        if(NOT cli_stdout MATCHES "\t2020-01-02T03:04:05\\.123456789Z\t[^\n]*\ta/one\n")
+            message(FATAL_ERROR "${CASE}: --exact-times did not keep 123456789 ns: ${cli_stdout}")
+        endif()
+        expect_cli(0 "compressed: 7 files" "" compress "${work}/in" -o "${work}/rounded.sarc" --tier fastest)
+        expect_cli(0 "7 files, " "" list "${work}/rounded.sarc")
+        if(NOT cli_stdout MATCHES "\t2020-01-02T03:04:05\\.123456700Z\t[^\n]*\ta/one\n")
+            message(FATAL_ERROR "${CASE}: the default did not round to 100 ns: ${cli_stdout}")
+        endif()
+    endif()
     expect_no_leftovers()
     file(REMOVE_RECURSE "${work}")
 elseif(CASE STREQUAL "old_tiers")
