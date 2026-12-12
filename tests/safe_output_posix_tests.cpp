@@ -264,6 +264,71 @@ void path_budget_test(const SafeOutputDirectory &directory, const fs::path &outp
     }
 }
 
+// REV-002 2.5: reserve_prefix / write_prefix, as safe_output_tests covers them on Windows. The
+// prefix is written later, left out of checksum() and compared byte for byte at commit.
+void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) {
+    const std::array<std::byte, 8> header{std::byte{'H'}, std::byte{'E'}, std::byte{'A'},
+                                          std::byte{'D'}, std::byte{'E'}, std::byte{'R'},
+                                          std::byte{'0'}, std::byte{'1'}};
+    {
+        auto file = directory.begin_file("prefixed");
+        check(file.has_value(), "begin prefixed file");
+        if (file) {
+            check_code(file->write_prefix(header), ErrorCode::invalid_argument,
+                       "prefix written without a reservation refused");
+            check_code(file->reserve_prefix(0), ErrorCode::invalid_argument, "empty prefix refused");
+            check_code(file->reserve_prefix(4097), ErrorCode::invalid_argument,
+                       "prefix above 4096 bytes refused");
+            check(file->reserve_prefix(header.size()).has_value(), "reserve prefix");
+            check_code(file->reserve_prefix(header.size()), ErrorCode::invalid_argument,
+                       "second reservation refused");
+            check(file->append(abc).has_value(), "append after the prefix");
+            check(file->checksum() == crc32c(abc) &&
+                      file->bytes_written() == header.size() + abc.size(),
+                  "prefix counted in bytes, not in the checksum");
+            check_code(file->write_prefix(std::span{header}.first(7)), ErrorCode::invalid_argument,
+                       "prefix of the wrong size refused");
+            check(file->write_prefix(header).has_value(), "write prefix");
+            check(file->commit(header.size() + abc.size()).has_value(), "commit prefixed file");
+        }
+    }
+    check(read(output / "prefixed") == "HEADER01abc", "prefix and body in place");
+    {
+        auto file = directory.begin_file("late-prefix");
+        check(file && file->append(abc).has_value(), "begin file for a late reservation");
+        if (file) {
+            check_code(file->reserve_prefix(4), ErrorCode::invalid_argument,
+                       "reservation after data refused");
+        }
+    }
+    {
+        auto file = directory.begin_file("unwritten-prefix");
+        check(file && file->reserve_prefix(4).has_value() && file->append(abc).has_value(),
+              "reserve a prefix and append");
+        if (file) {
+            check_code(file->commit(4 + abc.size()), ErrorCode::invalid_argument,
+                       "commit refuses a prefix never written");
+        }
+    }
+    {
+        WriteFaults faults;
+        faults.corrupt_read_back = true;
+        const ScopedWriteFaults scope{faults};
+        auto file = directory.begin_file("corrupt-prefix");
+        check(file && file->reserve_prefix(header.size()).has_value() &&
+                  file->append(abc).has_value() && file->write_prefix(header).has_value(),
+              "prepare prefixed file for a corrupted read-back");
+        if (file) {
+            check_code(file->commit(header.size() + abc.size()), ErrorCode::integrity_error,
+                       "corrupted read-back of a prefixed file detected");
+        }
+    }
+    check(!fs::exists(output / "late-prefix") && !fs::exists(output / "unwritten-prefix") &&
+              !fs::exists(output / "corrupt-prefix") && temporaries(output).empty(),
+          "refused prefixed files leave nothing behind");
+    fs::remove(output / "prefixed");
+}
+
 // Staged tree checks: exact children, owner / mode, extended attributes, links, identity, and
 // the guarded rename. Leaves "final" (published) in `output`.
 void staging_tests(const SafeOutputDirectory &directory, const fs::path &output) {
@@ -556,6 +621,7 @@ int main(int argc, char *argv[]) {
         depth_limit_test(*directory, output);
         path_budget_test(*directory, output);
         staging_tests(*directory, output);
+        prefix_tests(*directory, output);
         check_code(SafeOutputDirectory::open_existing(output / "symlink"), ErrorCode::unsafe_path,
                    "reject symbolic link as output root");
         check_code(SafeOutputDirectory::open_existing(output / "symlink" / "x"),

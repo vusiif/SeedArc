@@ -4,6 +4,8 @@
 #include "seedarc/safe_output.hpp"
 #include "win_test_support.hpp"
 
+#include <aclapi.h>
+
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -225,6 +227,282 @@ void depth_limit_test(const SafeOutputDirectory &directory, const fs::path &outp
     }
     check(!fs::exists(output / "d"), "depth chain fully removed");
 }
+
+template <class T>
+void check_code(const std::expected<T, seedarc::Error> &result, seedarc::ErrorCode code,
+                const char *description) {
+    if (result || result.error().code != code) {
+        std::cerr << "FAIL: " << description << " (got "
+                  << (result ? std::string{"success"} : result.error().message) << ")\n";
+        ++failures;
+    }
+}
+
+const std::array<std::byte, 3> abc{std::byte{'a'}, std::byte{'b'}, std::byte{'c'}};
+
+// The DACL of `path`: protected from inheritance, how many ACEs, and whether the first grants
+// the current token user (the staging directory's own ACL lists the user, SYSTEM, Administrators).
+struct DaclSummary {
+    bool read = false;
+    bool is_protected = false;
+    DWORD aces = 0;
+    bool first_is_user = false;
+};
+
+DaclSummary dacl_of(const fs::path &path) {
+    DaclSummary out;
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (GetNamedSecurityInfoW(path.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr,
+                              nullptr, &dacl, nullptr, &descriptor) != ERROR_SUCCESS) {
+        return out;
+    }
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    out.read = dacl != nullptr && GetSecurityDescriptorControl(descriptor, &control, &revision);
+    out.is_protected = (control & SE_DACL_PROTECTED) != 0;
+    out.aces = dacl != nullptr ? dacl->AceCount : 0;
+    void *ace = nullptr;
+    HANDLE token = nullptr;
+    if (out.aces != 0 && GetAce(dacl, 0, &ace) && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        std::vector<std::max_align_t> user(256);
+        DWORD needed = 0;
+        if (GetTokenInformation(token, TokenUser, user.data(),
+                                static_cast<DWORD>(user.size() * sizeof(std::max_align_t)), &needed)) {
+            auto *allowed = static_cast<ACCESS_ALLOWED_ACE *>(ace);
+            out.first_is_user = allowed->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+                                EqualSid(&allowed->SidStart,
+                                         reinterpret_cast<TOKEN_USER *>(user.data())->User.Sid);
+        }
+        CloseHandle(token);
+    }
+    LocalFree(descriptor);
+    return out;
+}
+
+// REV-002 2.5: the staged-tree primitives on Windows, as safe_output_posix_tests covers them on
+// Linux: private DACL from creation, exact children, owned-file checks (identity, size, CRC,
+// links, named data streams), identity-checked opening and removal, and the guarded rename.
+// Leaves nothing in `output`.
+void staging_tests(const SafeOutputDirectory &directory, const fs::path &output) {
+    using seedarc::ErrorCode;
+    const auto crc = crc32c(abc);
+    auto staged = directory.create_staging_child("final");
+    if (!staged) {
+        check(false, "create staging directory");
+        return;
+    }
+    const auto name = staged->staging_name();
+    check(name && name->starts_with(".seedarc-") && name->ends_with(".tmp"),
+          "staging name is the temporary basename");
+    if (!name) {
+        return;
+    }
+    const auto staging_path = output / *name;
+    check(fs::is_directory(staging_path), "staging directory exists under its temporary name");
+    const auto staging_dacl = dacl_of(staging_path);
+    check(staging_dacl.read && staging_dacl.is_protected && staging_dacl.aces == 3 &&
+              staging_dacl.first_is_user,
+          "staging directory has the private protected DACL from creation");
+    ObjectId file_id;
+    {
+        auto file = staged->begin_file("f");
+        check(file.has_value(), "begin file in staging");
+        if (file) {
+            file_id = file->identity();
+            check(file->append(abc).has_value() && file->commit(abc.size()).has_value(),
+                  "commit staged file");
+        }
+    }
+    const auto file_dacl = dacl_of(staging_path / "f");
+    check(file_dacl.read && file_dacl.aces == 3 && file_dacl.first_is_user,
+          "staged file inherits the private DACL");
+    ObjectId sub_id;
+    {
+        auto child = staged->create_child("sub");
+        check(child.has_value(), "create staged directory");
+        if (child) {
+            sub_id = *child->identity();
+        }
+    }
+    const std::vector<std::string> expected{"f", "sub"};
+    check(staged->require_exact_children(expected).has_value(), "exact children accepted");
+    check(staged->verify_owned_file("f", file_id, abc.size(), crc).has_value(),
+          "staged file verifies");
+    check_code(staged->verify_owned_file("f", file_id, abc.size(), crc ^ 1),
+               ErrorCode::integrity_error, "wrong CRC detected");
+    check_code(staged->verify_owned_file("f", file_id, abc.size() + 1, crc),
+               ErrorCode::integrity_error, "wrong size detected");
+    {
+        std::ofstream{staging_path / "g", std::ios::binary} << "foreign";
+        check_code(staged->require_exact_children(expected), ErrorCode::integrity_error,
+                   "foreign entry detected");
+        fs::remove(staging_path / "g");
+        check_code(staged->require_exact_children(std::vector<std::string>{"f"}),
+                   ErrorCode::integrity_error, "unexpected entry detected");
+        check_code(staged->require_exact_children(std::vector<std::string>{"f", "sub", "x"}),
+                   ErrorCode::integrity_error, "missing entry detected");
+        check_code(staged->require_exact_children(std::vector<std::string>{"f", "f"}),
+                   ErrorCode::invalid_argument, "duplicate expected name refused");
+    }
+    {
+        // A second link would let the content change after verification.
+        const bool linked = CreateHardLinkW((output / "outside-link").c_str(),
+                                            (staging_path / "f").c_str(), nullptr) != 0;
+        check(linked, "create hard link to a staged file");
+        check_code(staged->verify_owned_file("f", file_id, abc.size(), crc),
+                   ErrorCode::integrity_error, "extra hard link detected");
+        fs::remove(output / "outside-link");
+    }
+    {
+        // Named data streams can hide data next to a verified file or directory.
+        const auto stream = staging_path.wstring() + L"\\f:extra";
+        std::ofstream{fs::path{stream}, std::ios::binary} << "hidden";
+        check_code(staged->verify_owned_file("f", file_id, abc.size(), crc),
+                   ErrorCode::integrity_error, "named stream on a staged file detected");
+        check(DeleteFileW(stream.c_str()) != 0, "remove the file's named stream");
+        const auto dir_stream = staging_path.wstring() + L"\\sub:extra";
+        std::ofstream{fs::path{dir_stream}, std::ios::binary} << "hidden";
+        {
+            auto sub = staged->open_owned_child("sub", sub_id);
+            check(sub.has_value(), "open owned staged directory");
+            if (sub) {
+                check_code(sub->require_exact_children({}), ErrorCode::integrity_error,
+                           "named stream on a staged directory detected");
+            }
+        }
+        check(DeleteFileW(dir_stream.c_str()) != 0, "remove the directory's named stream");
+    }
+    // While the staging directory is held (with DELETE access, without delete sharing), nobody
+    // can rename an entry inside it by path: the rename has to reopen the directory for writing.
+    check(!MoveFileExW((staging_path / "f").c_str(), (staging_path / "f.moved").c_str(), 0) &&
+              GetLastError() == ERROR_SHARING_VIOLATION,
+          "entries of a held staging directory cannot be renamed by path");
+    {
+        // Same name, different object: identity decides, for verification and for rollback.
+        // Deleting and creating need no reopened parent, so a substitute can still appear.
+        check(DeleteFileW((staging_path / "f").c_str()) != 0, "delete the staged file");
+        std::ofstream{staging_path / "f", std::ios::binary} << "abc";
+        check_code(staged->verify_owned_file("f", file_id, abc.size(), crc),
+                   ErrorCode::integrity_error, "replaced file detected by identity");
+        check_code(staged->remove_owned_child("f", file_id, false), ErrorCode::unsafe_path,
+                   "rollback refuses to remove the substitute");
+        check(fs::exists(staging_path / "f"), "substitute left in place");
+        check(DeleteFileW((staging_path / "f").c_str()) != 0, "delete the substitute");
+        auto again = staged->begin_file("f");
+        check(again && again->append(abc).has_value() && again->commit(abc.size()).has_value(),
+              "write the staged file again");
+        if (again) {
+            file_id = again->identity();
+        }
+    }
+    {
+        check(RemoveDirectoryW((staging_path / "sub").c_str()) != 0, "remove the staged directory");
+        fs::create_directory(staging_path / "sub");
+        fs::create_directory(staging_path / "sub-target");
+        check(set_junction(staging_path / "sub", staging_path / "sub-target"),
+              "junction substitute for a staged directory");
+        check(!staged->open_owned_child("sub", sub_id), "junction substitute rejected");
+        check_code(staged->remove_owned_child("sub", sub_id, true), ErrorCode::unsafe_path,
+                   "rollback refuses to remove the junction");
+        check(RemoveDirectoryW((staging_path / "sub").c_str()) != 0 &&
+                  RemoveDirectoryW((staging_path / "sub-target").c_str()) != 0,
+              "remove the junction fixture");
+        auto child = staged->create_child("sub");
+        check(child.has_value(), "create the staged directory again");
+        if (child) {
+            sub_id = *child->identity();
+        }
+    }
+    {
+        fs::create_directory(output / "final");
+        check_code(staged->commit_staged(), ErrorCode::output_conflict,
+                   "commit does not replace an existing target");
+        check(fs::is_empty(output / "final"), "existing target untouched");
+        fs::remove(output / "final");
+    }
+    check(staged->commit_staged().has_value(), "commit staged directory");
+    check(read(output / "final" / "f") == "abc" && fs::is_directory(output / "final" / "sub"),
+          "published tree content");
+    check(!fs::exists(staging_path) && !staged->staging_name(), "staging name gone after commit");
+    const auto published = dacl_of(output / "final");
+    check(published.read && published.is_protected && published.aces == 3,
+          "published tree keeps the private DACL");
+    check_code(staged->commit_staged(), ErrorCode::invalid_argument, "commit only once");
+    check(staged->remove_owned_child("f", file_id, false).has_value(), "remove owned file");
+    check_code(staged->remove_owned_child("sub", file_id, true), ErrorCode::unsafe_path,
+               "wrong identity refused");
+    check(staged->remove_owned_child("sub", sub_id, true).has_value(), "remove owned directory");
+    check(staged->discard_empty().has_value(), "discard emptied published directory");
+    // The directory goes when the handle closes, at the end of this function (checked in main).
+}
+
+// REV-002 2.5: reserve_prefix / write_prefix. The prefix is written later, left out of
+// checksum() and compared byte for byte at commit.
+void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) {
+    using seedarc::ErrorCode;
+    using seedarc::experimental::internal::ScopedWriteFaults;
+    using seedarc::experimental::internal::WriteFaults;
+    const std::array<std::byte, 8> header{std::byte{'H'}, std::byte{'E'}, std::byte{'A'},
+                                          std::byte{'D'}, std::byte{'E'}, std::byte{'R'},
+                                          std::byte{'0'}, std::byte{'1'}};
+    {
+        auto file = directory.begin_file("prefixed");
+        check(file.has_value(), "begin prefixed file");
+        if (file) {
+            check_code(file->write_prefix(header), ErrorCode::invalid_argument,
+                       "prefix written without a reservation refused");
+            check_code(file->reserve_prefix(0), ErrorCode::invalid_argument, "empty prefix refused");
+            check_code(file->reserve_prefix(4097), ErrorCode::invalid_argument,
+                       "prefix above 4096 bytes refused");
+            check(file->reserve_prefix(header.size()).has_value(), "reserve prefix");
+            check_code(file->reserve_prefix(header.size()), ErrorCode::invalid_argument,
+                       "second reservation refused");
+            check(file->append(abc).has_value(), "append after the prefix");
+            check(file->checksum() == crc32c(abc) && file->bytes_written() == header.size() + abc.size(),
+                  "prefix counted in bytes, not in the checksum");
+            check_code(file->write_prefix(std::span{header}.first(7)), ErrorCode::invalid_argument,
+                       "prefix of the wrong size refused");
+            check(file->write_prefix(header).has_value(), "write prefix");
+            check(file->commit(header.size() + abc.size()).has_value(), "commit prefixed file");
+        }
+    }
+    check(read(output / "prefixed") == "HEADER01abc", "prefix and body in place");
+    {
+        auto file = directory.begin_file("late-prefix");
+        check(file && file->append(abc).has_value(), "begin file for a late reservation");
+        if (file) {
+            check_code(file->reserve_prefix(4), ErrorCode::invalid_argument,
+                       "reservation after data refused");
+        }
+    }
+    {
+        auto file = directory.begin_file("unwritten-prefix");
+        check(file && file->reserve_prefix(4).has_value() && file->append(abc).has_value(),
+              "reserve a prefix and append");
+        if (file) {
+            check_code(file->commit(4 + abc.size()), ErrorCode::invalid_argument,
+                       "commit refuses a prefix never written");
+        }
+    }
+    {
+        WriteFaults faults;
+        faults.corrupt_read_back = true;
+        const ScopedWriteFaults scope{faults};
+        auto file = directory.begin_file("corrupt-prefix");
+        check(file && file->reserve_prefix(header.size()).has_value() &&
+                  file->append(abc).has_value() && file->write_prefix(header).has_value(),
+              "prepare prefixed file for a corrupted read-back");
+        if (file) {
+            check_code(file->commit(header.size() + abc.size()), ErrorCode::integrity_error,
+                       "corrupted read-back of a prefixed file detected");
+        }
+    }
+    check(!fs::exists(output / "late-prefix") && !fs::exists(output / "unwritten-prefix") &&
+              !fs::exists(output / "corrupt-prefix") && no_temporaries(output),
+          "refused prefixed files leave nothing behind");
+    fs::remove(output / "prefixed");
+}
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -322,6 +600,14 @@ int main(int argc, char *argv[]) {
               "other programs can still move files into a pinned directory");
         fault_injection_tests(*directory, output);
         depth_limit_test(*directory, output);
+        try { // the fixtures use std::filesystem, which throws; report it as a failure
+            staging_tests(*directory, output);
+            check(!fs::exists(output / "final"), "published directory removed by identity");
+            prefix_tests(*directory, output);
+        } catch (const std::exception &e) {
+            std::cerr << "FAIL: exception in staging / prefix tests: " << e.what() << '\n';
+            ++failures;
+        }
         check(!SafeOutputDirectory::open_existing(output / "junction"),
               "reject junction in output root");
         check(!SafeOutputDirectory::open_existing(output / ".." / "outside"),
