@@ -94,7 +94,7 @@ constexpr std::string_view help =
     "extracting everything writes (expanded_bytes; copies of the same file count each time).\n"
     "extract warns when it would write at least 1 GiB and more than 1000 times the archive's\n"
     "size; --max-output refuses, before anything is written, when the selection is larger.\n"
-    "extract and verify decode frames on --jobs threads (default 1; auto: the processor's\n"
+    "extract and verify decode frames on --jobs threads (default auto: the processor's\n"
     "threads, at most 8), and extract also writes and checks files on that many; the files and\n"
     "any error reported do not depend on it. --memory-budget bounds the frames decoded at once\n"
     "(default with more than one thread: half of the memory).\n"
@@ -672,15 +672,15 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error("--jobs and --memory-budget apply to compress, append, consolidate, "
                            "extract and verify");
     }
-    // DES-003 P4: threads to decode (and for extract, to write and check) with; 1 unless given.
-    std::size_t threads = 1;
+    // DES-003: threads to decode (and for extract, to write and check) with. Not given or auto:
+    // the processor's threads, at most 8 (P5, 2026-12-12: the smallest count within 10% of the
+    // fastest on every measured tree and tier was 4, India's auto).
     if (decodes && operands->jobs && (*operands->jobs < 1 || *operands->jobs > 16)) {
         return usage_error("--jobs must be 1 to 16, or auto");
     }
-    if (operands->jobs_given) {
-        threads = operands->jobs ? *operands->jobs
-                                 : std::min<std::size_t>(std::max(1U, std::thread::hardware_concurrency()), 8);
-    }
+    const std::size_t threads =
+        operands->jobs ? *operands->jobs
+                       : std::min<std::size_t>(std::max(1U, std::thread::hardware_concurrency()), 8);
     if (!is_extract && operands->max_output) {
         return usage_error("--max-output applies only to extract");
     }

@@ -69,6 +69,8 @@ endfunction()
 
 if(CASE STREQUAL "help")
     expect_cli(0 "seedarc compress <directory> -o <archive>" "" --help)
+    # DES-003 P5: extract and verify default to auto threads.
+    expect_cli(0 "on --jobs threads (default auto" "" --help)
 elseif(CASE STREQUAL "short_help")
     expect_cli(0 "Usage:" "" -h)
 elseif(CASE STREQUAL "help_command")
