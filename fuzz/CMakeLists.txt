@@ -43,7 +43,11 @@ if(SEEDARC_BUILD_FUZZERS AND NOT MSVC)
     endif()
     set(seedarc_fuzz_sanitizers -fsanitize=address,undefined -fno-sanitize-recover=undefined
         -fno-omit-frame-pointer)
-    target_compile_options(libseedarc PRIVATE -fsanitize=fuzzer-no-link ${seedarc_fuzz_sanitizers})
+    # The LZMA SDK's C sources are linked into libseedarc and get the same instrumentation
+    # (REV-002 3.3 item 8).
+    foreach(library IN ITEMS libseedarc seedarc_lzma_sdk_c)
+        target_compile_options(${library} PRIVATE -fsanitize=fuzzer-no-link ${seedarc_fuzz_sanitizers})
+    endforeach()
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
         add_executable(seedarc_fuzz_${target} ${target}_fuzz.cpp)
         target_link_libraries(seedarc_fuzz_${target} PRIVATE SeedArc::core)
@@ -58,9 +62,11 @@ elseif(SEEDARC_BUILD_FUZZERS)
     # Instrument the library under test for coverage feedback and ASan. Only the fuzz targets
     # link the libFuzzer runtime, so a fuzz build tree must build just these targets
     # (the msvc-fuzz build preset does).
-    target_compile_options(libseedarc PRIVATE /fsanitize=address
-        /fsanitize-coverage=inline-8bit-counters /fsanitize-coverage=edge
-        /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
+    foreach(library IN ITEMS libseedarc seedarc_lzma_sdk_c)
+        target_compile_options(${library} PRIVATE /fsanitize=address
+            /fsanitize-coverage=inline-8bit-counters /fsanitize-coverage=edge
+            /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
+    endforeach()
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
         add_executable(seedarc_fuzz_${target} ${target}_fuzz.cpp)
         target_link_libraries(seedarc_fuzz_${target} PRIVATE SeedArc::core)
