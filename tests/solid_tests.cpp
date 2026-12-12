@@ -364,16 +364,22 @@ int main(int argc, char **argv) {
         }
         const auto work = fs::absolute(fs::path{argv[1]}) / ("solid-" + test_fixture::unique_suffix());
         fs::create_directories(work);
-        if (many) {
-            many_files_tests(work);
-        } else {
-            archive_tests(work);
-            dedup_tests(work);
-            deep_tests(work);
-            split_tests(work);
-            parallel_decode_tests(work);
-            generation_tests(work);
-            input_file_tests(work);
+        // An exception in one group is a failure, but the work tree is still removed (REV-002 3.3).
+        try {
+            if (many) {
+                many_files_tests(work);
+            } else {
+                archive_tests(work);
+                dedup_tests(work);
+                deep_tests(work);
+                split_tests(work);
+                parallel_decode_tests(work);
+                generation_tests(work);
+                input_file_tests(work);
+            }
+        } catch (const std::exception &e) {
+            std::cerr << "FAIL: exception: " << e.what() << '\n';
+            ++failures;
         }
         if (test_fixture::reparse_free(work)) {
             if (const auto ec = test_fixture::remove_tree(work)) {

@@ -557,11 +557,13 @@ int main(int argc, char *argv[]) {
     const auto crc = crc32c(abc);
     budget_unit_tests();
     std::ofstream{outside / "movable", std::ios::binary} << "moved";
-    {
+    // A lambda so that a failure to pin the root still reaches the cleanup below (REV-002 3.3).
+    [&] {
         auto directory = SafeOutputDirectory::open_existing(output);
         if (!directory) {
-            std::cerr << "open root: " << directory.error().message << '\n';
-            return 1;
+            std::cerr << "FAIL: open root: " << directory.error().message << '\n';
+            ++failures;
+            return;
         }
         check(directory->write_new_file("new", abc, crc).has_value(),
               "validated atomic no-replace commit");
@@ -664,7 +666,7 @@ int main(int argc, char *argv[]) {
         for (const auto &item : fs::directory_iterator(outside)) {
             check(item.path().filename() == "sentinel", "nothing written outside the output");
         }
-    }
+    }();
     protected_parent_tests(root);
     read_only_test(root);
     // Non-recursive cleanup of known names only.

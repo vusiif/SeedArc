@@ -6,6 +6,8 @@
 
 #include "filesystem/safe_output_internal.hpp"
 
+#include <cstring>
+
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
 namespace {
@@ -499,6 +501,152 @@ void split_tests(const fs::path &work) {
             forged.insert(forged.end(), (*tail)->begin(), (*tail)->end());
             check_code(solid::open_archive_bytes(forged), ErrorCode::malformed_archive, "a non-canonical Seed");
         }
+    }
+    // REV-002 3.3 item 9: the rest of the GEN body checks. Same body length (the frames stay where
+    // they are), both copies changed, every checksum right.
+    {
+        const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(bytes.data()),
+                                           reinterpret_cast<const std::byte *>(bytes.data()) + bytes.size());
+        const auto opened = solid::open_archive_bytes(image);
+        const auto forged_body = [&](const std::function<void(std::vector<std::byte> &)> &change)
+            -> std::vector<std::byte> {
+            if (!opened || opened->index.generations.empty()) {
+                return {};
+            }
+            auto index = opened->index;
+            auto &body = index.generations[0].body;
+            change(body);
+            const auto record = solid::gen_record(body);
+            const auto tail = solid::tail(index);
+            if (!tail) {
+                return {};
+            }
+            std::vector<std::byte> out(image.begin(),
+                                       image.begin() + static_cast<std::ptrdiff_t>(index.trailer_offset));
+            std::ranges::copy(record, out.begin() + static_cast<std::ptrdiff_t>(solid::header_bytes));
+            out.insert(out.end(), tail->begin(), tail->end());
+            return out;
+        };
+        const auto gen_refused = [&](const std::string &what,
+                                     const std::function<void(std::vector<std::byte> &)> &change,
+                                     ErrorCode code) {
+            const auto forged = forged_body(change);
+            check(!forged.empty(), "GEN rewrite for: " + what);
+            check_code(solid::open_archive_bytes(forged), code, what);
+        };
+        check(solid::open_archive_bytes(forged_body([](auto &) {})).has_value(),
+              "an unchanged GEN rewrite is accepted");
+        // Layout: offset 8, index 4, first file 4, revision 2, length 2, Seed 4, keys 4, groups 4,
+        // then 16 bytes per group (offset 8, size 4, CRC32C 4), all zero in format 1.
+        gen_refused("GEN record at another offset", [](auto &b) { b[0] ^= std::byte{1}; },
+                    ErrorCode::malformed_archive);
+        gen_refused("GEN record with another generation index", [](auto &b) { b[8] = std::byte{1}; },
+                    ErrorCode::malformed_archive);
+        gen_refused("GEN record with another first file", [](auto &b) { b[12] = std::byte{1}; },
+                    ErrorCode::malformed_archive);
+        gen_refused("an unknown mapping revision", [](auto &b) { b[16] ^= std::byte{1}; },
+                    ErrorCode::unsupported_feature);
+        gen_refused("a Seed field of another length", [](auto &b) { b[18] = std::byte{5}; },
+                    ErrorCode::unsupported_feature);
+        gen_refused("a key table larger than the groups", [](auto &b) { b[24] = std::byte{1}; },
+                    ErrorCode::malformed_archive);
+        gen_refused("a reserved group offset set", [](auto &b) { b[b.size() - 16] = std::byte{1}; },
+                    ErrorCode::malformed_archive);
+        gen_refused("a reserved group CRC32C set", [](auto &b) { b.back() = std::byte{1}; },
+                    ErrorCode::malformed_archive);
+    }
+    // REV-002 3.3 item 9: the footer on its own, from this archive's last 24 bytes.
+    {
+        const auto size = static_cast<std::uint64_t>(bytes.size());
+        std::vector<std::byte> foot(solid::footer_bytes);
+        std::memcpy(foot.data(), bytes.data() + bytes.size() - foot.size(), foot.size());
+        const auto parsed = solid::parse_footer(foot, size);
+        check(parsed && parsed->trailer_offset + parsed->trailer_size == size - solid::footer_bytes,
+              "the footer parses and names the trailer before it");
+        auto bad_magic = foot;
+        bad_magic.back() ^= std::byte{1};
+        check_code(solid::parse_footer(bad_magic, size), ErrorCode::malformed_archive, "a footer magic off by a bit");
+        check_code(solid::parse_footer(std::span{foot}.first(foot.size() - 1), size), ErrorCode::malformed_archive,
+                   "a short footer");
+        check_code(solid::parse_footer(foot, solid::header_bytes + solid::footer_bytes - 1),
+                   ErrorCode::malformed_archive, "an archive smaller than header and footer");
+        check_code(solid::parse_footer(foot, size + 1), ErrorCode::malformed_archive,
+                   "a trailer that does not end at the footer");
+        const auto with_offset = [&](std::uint64_t offset, std::uint32_t trailer_size) {
+            auto f = foot;
+            for (std::size_t i = 0; i < 8; ++i) {
+                f[i] = static_cast<std::byte>((offset >> (8 * i)) & 0xff);
+            }
+            for (std::size_t i = 0; i < 4; ++i) {
+                f[8 + i] = static_cast<std::byte>((trailer_size >> (8 * i)) & 0xff);
+            }
+            return f;
+        };
+        const auto footer_at = size - solid::footer_bytes;
+        check(solid::parse_footer(with_offset(solid::header_bytes,
+                                              static_cast<std::uint32_t>(footer_at - solid::header_bytes)),
+                                  size)
+                  .has_value(),
+              "a trailer right after the header is in range");
+        check_code(solid::parse_footer(with_offset(solid::header_bytes - 1,
+                                                   static_cast<std::uint32_t>(footer_at - solid::header_bytes + 1)),
+                                       size),
+                   ErrorCode::malformed_archive, "a trailer inside the header");
+        check_code(solid::parse_footer(with_offset(footer_at + 1, 0), size), ErrorCode::malformed_archive,
+                   "a trailer past the footer");
+    }
+    for (const auto &[what, path] : {std::pair{"a second file with the same path", "big"},
+                                     std::pair{"a file path differing only in case", "BIG"}}) {
+        const auto image = rewritten(bytes, [&](solid::Index &m) { entry(m, "z.txt").path = path; });
+        const auto opened = solid::open_archive_bytes(image);
+        check(!image.empty() && !opened && opened.error().message.find("colliding") != std::string::npos,
+              std::string{what} + (opened ? std::string{" (got success)"} : " (" + opened.error().message + ")"));
+    }
+    // REV-002 3.3 item 9: recipe frames without dedup, and an all-empty frame.
+    {
+        const auto plain_tree = work / "plain";
+        write_all(plain_tree / "x.txt", text("same ", 20));
+        write_all(plain_tree / "y.txt", text("same ", 20));
+        write_all(plain_tree / "zz-empty", {});
+        const auto plain = work / "plain.sarc";
+        check(pack_tree(plain_tree, plain, pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u)).has_value(),
+              "pack without dedup");
+        const auto plain_bytes = read_all(plain);
+        const auto plain_refused = [&](const std::string &what, const std::function<void(solid::Index &)> &change) {
+            const auto image = rewritten(plain_bytes, change);
+            check(!image.empty(), "rewrite for: " + what);
+            // The recipe check itself, not an earlier one (offsets, sizes) that the change trips.
+            const auto opened = solid::open_archive_bytes(image);
+            check(!opened && opened.error().code == ErrorCode::malformed_archive &&
+                      opened.error().message.find("do not follow the recipe") != std::string::npos,
+                  what + (opened ? std::string{" (got success)"} : " (" + opened.error().message + ")"));
+        };
+        check(solid::open_archive_bytes(rewritten(plain_bytes, [](solid::Index &) {})).has_value(),
+              "an unchanged rewrite without dedup is accepted");
+        // y.txt made an alias of x.txt, with the frame as dedup would have written it: only the
+        // missing dedup flag is left to refuse it.
+        plain_refused("an alias in an archive without dedup", [&](auto &m) {
+            auto &y = entry(m, "y.txt");
+            y.frame_offset = entry(m, "x.txt").frame_offset;
+            m.frames[y.frame].raw -= y.size;
+            entry(m, "zz-empty").frame_offset -= y.size; // it follows y in the frame
+        });
+        const auto empty_tree = work / "only-empty";
+        write_all(empty_tree / "e1", {});
+        write_all(empty_tree / "e2", {});
+        const auto empty_archive = work / "only-empty.sarc";
+        check(pack_tree(empty_tree, empty_archive, pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u)).has_value(),
+              "pack only empty files");
+        const auto empty_bytes = read_all(empty_archive);
+        const auto empty_opened = solid::open_archive_bytes(rewritten(empty_bytes, [](solid::Index &) {}));
+        check(empty_opened && empty_opened->index.frames.size() == 1 && empty_opened->index.frames[0].raw == 1,
+              "an all-empty frame holds one byte");
+        const auto empty_image = rewritten(empty_bytes, [](solid::Index &m) { m.frames[0].raw = 2; });
+        const auto empty_refused = solid::open_archive_bytes(empty_image);
+        check(!empty_image.empty() && !empty_refused &&
+                  empty_refused.error().message.find("do not follow the recipe") != std::string::npos,
+              "an all-empty frame claiming two bytes" +
+                  (empty_refused ? std::string{" (got success)"} : " (" + empty_refused.error().message + ")"));
     }
     // A wrong CRC32C of a split file (and of its alias, which must match it): the index is fine,
     // the last piece is not.

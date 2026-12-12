@@ -550,11 +550,13 @@ int main(int argc, char *argv[]) {
                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                     OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     check(writer != INVALID_HANDLE_VALUE, "open concurrent directory writer handle");
-    {
+    // A lambda so that a failure to pin the root still reaches the cleanup below (REV-002 3.3).
+    [&] {
         auto directory = SafeOutputDirectory::open_existing(output);
         if (!directory) {
-            std::cerr << "open root: " << directory.error().message << '\n';
-            return 1;
+            std::cerr << "FAIL: open root: " << directory.error().message << '\n';
+            ++failures;
+            return;
         }
         const auto written = directory->write_new_file("new", bytes, crc);
         if (!written) {
@@ -645,7 +647,7 @@ int main(int argc, char *argv[]) {
             check(item.path().filename() == "sentinel",
                   "no output resolved against the process current directory");
         }
-    }
+    }();
     fs::current_path(previous_cwd);
     if (writer != INVALID_HANDLE_VALUE) {
         CloseHandle(writer);
