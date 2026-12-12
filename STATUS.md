@@ -14,7 +14,12 @@
   - 印度 `20261211T170927Z-ce946faf`：先 DES-003 P5 线程数测量（[记录](research/experiments/20261212-p5-extract-jobs-main-001/record.md)，取值规则已预先登记），再 7-Zip 五档对照印度轮（[记录](research/experiments/20261212-sevenzip-levels-india-main-001/record.md)，SeedArc 解压 / 校验加 `--jobs auto`）；软超时 8 h，硬上限 16 h。
   - WSL `~/SeedArc-tune` 已对齐到 `1de8de1`（加上述 fuzz 改动）。
   - **2026-12-12 已全部结束并取回（用户"取回三份"）**：hk1 通过（TSan 3/3，fuzz solid 4 h 覆盖 1216 条边、path 1 h，0 产物）；us2 GCC 46/46、TSan 7/7、ASan+UBSan 32/33 且报告 0，`solid.archive` 在 ASan 下被 900 s CTest 时限截停（按超时规则不算失败也不算通过）。**2026-12-12 本机补跑（用户"按顺序开始吧"）**：WSL Clang Debug ASan+UBSan、限 3 核直接跑测试程序，571 s 通过、无报告；CTest 时限改为 2700 s（`tests/CMakeLists.txt`）。us2 上的 Linux 复核留到下次服务器全量时；印度 P5 按预先登记的规则 extract、verify 都选 jobs 4，即印度上的 `auto`；**用户定"默认用 auto"，CLI 已改（extract / verify 不给 `--jobs` 时用 auto），本机 MSVC 与 WSL GCC 的 cli / golden 测试通过**；7-Zip 印度轮跑完无失败，差距清单写在记录里。三台远端任务未 clean。
-- **REV-002 第一轮 Required 整改（2026-12-12，主 Agent / Claude，用户"继续"；未提交）**：先核对审查报告剩余项在当前代码里是否仍然存在，存在的才改。
+- **REV-002 第二轮：2.5 安全输出单测（2026-12-12，主 Agent / Claude，用户"继续"；未提交）**：只加测试，库代码未改。
+  - Windows `tests/safe_output_tests.cpp` 新增 `staging_tests`：暂存目录名、受保护 DACL（3 条 ACE、第一条是当前用户，从创建起就有，文件继承，发布后保留）、`require_exact_children`（多出 / 缺少 / 重复期望名）、`verify_owned_file`（CRC、大小、多一个硬链接、文件上的命名数据流、被替换的同名文件）、目录上的命名数据流、junction 冒名的子目录、回滚按身份拒删冒名对象、`commit_staged` 不覆盖已有目标且只能提交一次、按身份删除。另核实：暂存目录被持有时，里面的条目不能按路径改名（`ERROR_SHARING_VIOLATION`），所以"被替换"用删除再新建来模拟。
+  - 两个平台都新增 `prefix_tests`：未预留就写、0 字节、超过 4096、重复预留、写了数据后再预留、前缀长度不符、预留后从未写前缀就提交，都被拒绝；前缀计入字节数、不计入 checksum，落盘为"前缀 + 正文"；回读损坏（故障注入）在提交时被发现；拒绝后不留文件和临时文件。
+  - 路径预算：Windows 上用真实目录链到不了 32000 单位上限（深度 128 × 单名最长 255，从测试沙箱的深度起算不够），边界由已有的 `budget_and_volume_unit_tests` 直接测 `admit_output_component`；POSIX 已有真实目录链用例。
+  - 验证：MSVC Release 0 警告，`filesystem.safe_output` 连跑 5 次通过；MSVC ASan Debug 通过（运行要把 VC Tools `bin\Hostx64\x64` 加进 PATH，唯一警告是 ASan 下固有的 LNK4300）；WSL GCC Release 与 Clang ASan+UBSan（`build/p-asan`）0 警告、通过、无报告。CLion 诊断未做（CLion MCP 当前连不上）。
+- **REV-002 第一轮 Required 整改（2026-12-12，主 Agent / Claude，用户"继续"；已提交 71f3404..4e0ced6）**：先核对审查报告剩余项在当前代码里是否仍然存在，存在的才改。
   - 3.2 第 5 项：`--recipe ""` 原来对 append / consolidate 意味着"沿用上一代配方"，现在三个打包命令都报用法错误（退出码 2）。
   - 3.2 第 6 项：Windows 的 `SetConsoleCtrlHandler` 改为 RAII 守卫（`CancelOnConsoleEvent`），命令结束时注销，不会在静态 `stop_source` 析构后被回调。
   - 3.2 第 7 项：`--jobs` 的 1–16 范围检查前移到参数解析之后、任何读写之前，对 compress / append / consolidate 也生效（原来要枚举整棵树或解完所有代才拒绝）。`--max-files` 早已在解析时检查，无需改。
@@ -23,7 +28,7 @@
   - 3.3 第 8 项：`CMakePresets.json` 里所有指定 C++ 编译器的预设都补了对应的 C 编译器，ASan 预设补了 `CMAKE_C_FLAGS`；`fuzz/CMakeLists.txt` 给 `seedarc_lzma_sdk_c` 加上与 libseedarc 相同的插桩（Linux `fuzzer-no-link` + ASan/UBSan，MSVC ASan + coverage）。注意：已有构建目录的缓存不会换 C 编译器，要删掉重配，例如 WSL 旧的 `build/clang-linux-fuzz` 用的是 gcc，`-fsanitize=fuzzer-no-link` 会直接报错。
   - 3.1 第 4 项（`decompress_solid_referenced` 单帧与字典 ID 检查）：核对后代码里已有 `ZSTD_findFrameCompressedSize` 与 `ZSTD_getDictID_fromFrame` 检查，不再存在。
   - 验证：MSVC Release 0 警告，CTest（除 `solid.many_files`）44 项中失败 1 项，是 `cli.round_trip` 里一条旧断言（期望核心库对 `--jobs 0` 的旧文案），改成新文案后 `cli.*` 16/16；WSL GCC Release 0 警告，`cli.*` 17/17；新预设配置的 WSL ASan 构建与 fuzz 构建都确认 C 编译器为 clang、SDK 的 C 代码带插桩，fuzz 两个目标 0 警告。ASan 全量（新预设 `clang-linux-asan-ubsan`，Debug，C 代码也带插桩，除 `solid.many_files`，`-j 6`）：32/32 通过，ASan / UBSan 报告 0，563 s。
-  - 还没做（下一轮）：2.5 Windows `safe_output_tests` 的暂存 / DACL / 路径预算 / `reserve_prefix` / `write_prefix` 单测；3.3 第 9 项的测试缺口；3.4 文档漂移；4.x 性能与加固项；`.gitignore` 卫生（要先问用户）。
+  - 还没做（下一轮）：~~2.5 Windows `safe_output_tests` 单测~~（第二轮已补）；3.3 第 9 项的测试缺口；3.4 文档漂移；4.x 性能与加固项；`.gitignore` 卫生（要先问用户）。
 - **DES-003 结项（2026-12-12，主 Agent / Claude，用户"好，按顺序开始吧"）**：
   - [ADR-0018](docs/decisions/0018-parallel-extract-verify.md)：解压 / 校验的并发策略、"线程数只影响速度"的承诺、默认 `auto`；`architecture.md`、`memory-safety.md` 补了指向它的说明。
   - ASan `solid.archive`：本机 WSL Clang Debug ASan+UBSan、限 3 核，571 s 通过、无报告；CTest 时限 900 → 2700 s。
