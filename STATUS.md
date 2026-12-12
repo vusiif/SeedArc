@@ -14,7 +14,13 @@
   - 印度 `20261211T170927Z-ce946faf`：先 DES-003 P5 线程数测量（[记录](research/experiments/20261212-p5-extract-jobs-main-001/record.md)，取值规则已预先登记），再 7-Zip 五档对照印度轮（[记录](research/experiments/20261212-sevenzip-levels-india-main-001/record.md)，SeedArc 解压 / 校验加 `--jobs auto`）；软超时 8 h，硬上限 16 h。
   - WSL `~/SeedArc-tune` 已对齐到 `1de8de1`（加上述 fuzz 改动）。
   - **2026-12-12 已全部结束并取回（用户"取回三份"）**：hk1 通过（TSan 3/3，fuzz solid 4 h 覆盖 1216 条边、path 1 h，0 产物）；us2 GCC 46/46、TSan 7/7、ASan+UBSan 32/33 且报告 0，`solid.archive` 在 ASan 下被 900 s CTest 时限截停（按超时规则不算失败也不算通过）。**2026-12-12 本机补跑（用户"按顺序开始吧"）**：WSL Clang Debug ASan+UBSan、限 3 核直接跑测试程序，571 s 通过、无报告；CTest 时限改为 2700 s（`tests/CMakeLists.txt`）。us2 上的 Linux 复核留到下次服务器全量时；印度 P5 按预先登记的规则 extract、verify 都选 jobs 4，即印度上的 `auto`；**用户定"默认用 auto"，CLI 已改（extract / verify 不给 `--jobs` 时用 auto），本机 MSVC 与 WSL GCC 的 cli / golden 测试通过**；7-Zip 印度轮跑完无失败，差距清单写在记录里。三台远端任务未 clean。
-- **REV-002 第四轮：3.3 第 9 项的格式坏包与测试残留（2026-12-12，主 Agent / Claude，用户"继续"；未提交）**：只改测试。
+- **REV-002 第五轮：3.3 第 9 项的 CLI 端到端（2026-12-12，主 Agent / Claude，用户"推送吧，然后继续"；未提交）**：先推送了 `main`（`6ba9d32..81513d2`）。只改测试。
+  - `cli.generations`：选择性提取的三个文件与来源逐字节比对（跨两代）；append / consolidate 加 `--jobs auto` 时输出已存在、归档不存在都是退出码 5，已有输出的哈希不变。
+  - 新用例 `cli.times_frames`：17 MiB 文件按 16 MiB 分帧，`list` 给出相邻两帧的范围、小文件单帧，提取（`--jobs auto`）逐字节相同；`--exact-times` 打包 → 提取 → 再打包，两份归档哈希相同。Linux 上先用 `touch -d @…123456789` 给一个文件设亚 100 ns 时间，`list` 必须原样显示 `.123456789Z`，默认打包显示 `.123456700Z`。原先按"新写文件总有亚 100 ns 部分"做的概率断言在 WSL 上失败（WSL 内核时钟本身按 100 ns 走），改成显式设时间。
+  - 植入缺陷核对：在 WSL 副本里让 POSIX 解压把时间取整到 100 ns，`cli.times_frames` 报 "--exact-times did not survive extraction"；已用 git 还原。NTFS 本身是 100 ns 精度，Windows 上这条只验证往返不变，区分能力来自 Linux。
+  - 验证：MSVC Release `cli.*` 17/17；WSL GCC Release `cli.*` 18/18；WSL ASan+UBSan `cli.*` 18/18，报告 0。
+  - 第 9 项还剩：golden 金样本（liblzma 编码器、r1–r3 分组、1970 年前时间）、fuzz 入口（`pick()`、`list_archive`、append 帧复制、帧解压器直连）。
+- **REV-002 第四轮：3.3 第 9 项的格式坏包与测试残留（2026-12-12，主 Agent / Claude，用户"继续"；已提交 2de1d4b、81513d2）**：只改测试。
   - 格式（`tests/solid_format_tests.cpp`）：GEN 体的其余检查（记录偏移、代号、首文件、映射修订、Seed 长度、键表、两处保留的组表字段；两份副本同改、校验和重算）；`parse_footer` 直接调用（魔数差一位、长度不足、归档小于头加尾、trailer 不接 footer、trailer 紧接文件头的下界、落在文件头内、越过 footer）；同路径与仅大小写不同的文件条目；不去重配方里的别名；全空文件帧的原始长度不是 1。
   - 用"临时去掉解码端的检查、看用例会不会失败"核对过：组表保留字段、footer 下界、映射修订、不去重别名四处都能抓到。第一次写的不去重别名用例其实是被"帧长度不符"和"条目越出帧"先拒掉的，去掉去重条件也照样通过；改成把帧长度和后续偏移一起改对，并把这条与全空帧、路径冲突三类断言收紧到具体错误信息。
   - 测试残留：Windows / POSIX `safe_output` 测试打不开根目录时不再 `return 1`，记一次失败后照常按名清理（Windows 上临时把根换成文件强制失败验证过：退出码 1，沙箱无残留）；`solid_tests.cpp` 某组抛异常时记为失败，仍删除工作目录。
