@@ -159,7 +159,7 @@
 - 按测量定各平台的默认值；写 ADR 记录并发策略和默认值；更新 STATUS。
 - 在印度用真实程序复测。上传前要先征得用户同意。
 
-- 进度（2026-12-12）：印度复测已做（[p5-extract-jobs](../experiments/20261212-p5-extract-jobs-main-001/record.md)），预先登记的规则选出 4 线程，即印度上的 `auto`。**用户定：不给 `--jobs` 时 `extract` / `verify` 用 `auto`**（"默认用 auto"），两个平台相同；已改 CLI 和帮助文本，`cli.help` 检查新文本。服务器 sanitizer 检查见 [des003-servers](../experiments/20261212-des003-servers-main-001/record.md)。还没做：ADR、CLion 诊断、us2 上 ASan `solid.archive` 以 2700 s 重跑。
+- 进度（2026-12-12）：印度复测已做（[p5-extract-jobs](../experiments/20261212-p5-extract-jobs-main-001/record.md)），预先登记的规则选出 4 线程，即印度上的 `auto`。**用户定：不给 `--jobs` 时 `extract` / `verify` 用 `auto`**（"默认用 auto"），两个平台相同；已改 CLI 和帮助文本，`cli.help` 检查新文本。服务器 sanitizer 检查见 [des003-servers](../experiments/20261212-des003-servers-main-001/record.md)。2026-12-12 收尾：写了 [ADR-0018](../../docs/decisions/0018-parallel-extract-verify.md)；本机补跑 ASan `solid.archive` 571 s 通过，CTest 时限改为 2700 s；本阶段 12 个 C++ 文件做了 CLion 诊断。**DES-003 结项。**
 
 ### 9.3 要用户定的
 

@@ -277,10 +277,10 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
    - 单帧档（smaller、smallest 在这些树上）解码无法并行，写出线程仍有用。
    - 建议的候选：不给 `--jobs` 时取 min(处理器线程数, 8)，两个平台相同；内存预算默认可用内存的一半（已实现）。设计稿 §7 原先建议 Linux 默认 1，那是方案 A 之后 Python 模型的结论，真实程序的测量推翻了它，要向用户说明。
    - `verify` 也用同一个默认。
-2. **写 ADR**（新编号，接在现有 ADR 后）：并发策略（单读线程、按帧序交出、分道写出、最早错误优先、故障注入按线程转发、Windows 目录句柄规则）、默认值、`--jobs` 只影响速度不影响结果的承诺。
+2. ~~写 ADR~~ **已做（2026-12-12，[ADR-0018](docs/decisions/0018-parallel-extract-verify.md)）**（新编号，接在现有 ADR 后）：并发策略（单读线程、按帧序交出、分道写出、最早错误优先、故障注入按线程转发、Windows 目录句柄规则）、默认值、`--jobs` 只影响速度不影响结果的承诺。
 3. **印度复测**：用真实 CLI 测 1 / auto 线程的解压与校验（印度 4 vCPU）。要上传源码 zip，**上传前问用户**（写明文件名、大小）；按 in-long-task skill。源码 zip 打法见 §6.4（带 `research/experiments/20261204-seed-r4-reference-main-001`）。
-4. **CLion 诊断**：本阶段改过的 C++ 文件 `core/solid/{decode,extract,solid_archive}.cpp`、`core/solid/decode.hpp`、`core/include/seedarc/solid_archive.hpp`、`core/filesystem/safe_output_{posix_file,posix_directory,directory,posix_tools}.inc`、`safe_output_internal.hpp`、`cli/main.cpp`、`tests/solid_format_tests.cpp`、`tests/solid_archive_tests.cpp`、`tests/safe_output_posix_tests.cpp`、`research/tools/decode_bench.cpp`。`errorsOnly=false`，先提醒用户把 IDE 放前台。
-5. 更新 STATUS 的 DES-002 / DES-003 行和 docs（`docs/architecture.md` 如提到解压是单线程）。
+4. **CLion 诊断**（2026-12-12 已查 DES-003 的 12 个文件，见 STATUS "DES-003 结项"；还差 DES-002 的 `.inc`、`safe_output_posix.cpp`、`solid_archive_tests.cpp`、`safe_output_posix_tests.cpp`）：本阶段改过的 C++ 文件 `core/solid/{decode,extract,solid_archive}.cpp`、`core/solid/decode.hpp`、`core/include/seedarc/solid_archive.hpp`、`core/filesystem/safe_output_{posix_file,posix_directory,directory,posix_tools}.inc`、`safe_output_internal.hpp`、`cli/main.cpp`、`tests/solid_format_tests.cpp`、`tests/solid_archive_tests.cpp`、`tests/safe_output_posix_tests.cpp`、`research/tools/decode_bench.cpp`。`errorsOnly=false`，先提醒用户把 IDE 放前台。
+5. ~~更新 STATUS 和 docs~~ **已做（2026-12-12）**。原文：更新 STATUS 的 DES-002 / DES-003 行和 docs（`docs/architecture.md` 如提到解压是单线程）。
 6. 可选：Windows 上剩余时间的拆分（多线程后约 5 s 里各部分占多少），和"Windows 不用杀毒时"的对照——那需要用户的机器设置，不要动杀毒软件。
 
 ### 7.2 7-Zip 对比（sevenzip-levels-r1）

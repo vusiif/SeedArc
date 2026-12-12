@@ -49,6 +49,7 @@
   - 按用户的超时规则，900 s 只是软限额，硬上限应是 max(3 × 900, 900 + 1800) = 2700 s。这次是被软限额直接截停，**不能算失败，也不能算通过**。
   - 推测：DES-003 给 `solid.archive` 加了多组多线程解压用例。同一测试在 TSan RelWithDebInfo 下用了 287 s，ASan Debug、3 线程的 us2 上更慢，越过 900 s 说得通。未验证。
   - 待办：在 us2 上单独重跑 ASan `solid.archive`，`--timeout 2700`（要上传源码包，先问用户）。另可考虑把该测试的 CTest TIMEOUT 在 sanitizer 构建下放宽。
+  - **补跑（2026-12-12，本机）**：WSL（Ryzen 7840H）在 `a2ea102` 上用 Clang 的 Debug ASan+UBSan 构建（0 警告），`taskset -c 0-2` 限 3 核，在软超时包装下（软 900 s、硬 2700 s）直接运行 `seedarc_solid_tests`。**571 s 通过**，ASan / UBSan 无报告（`halt_on_error=1`、`detect_leaks=1`）。说明 us2 上是慢而不是挂住。注意 `ctest --timeout` 盖不过测试自己的 TIMEOUT 属性，所以 CTest 时限已改为 2700 s（`tests/CMakeLists.txt`，即 3 × 900 s）。us2 自身的复核留到下次服务器全量。
 - Clang 20 TSan：0 警告，**7/7** 通过（`solid.archive` 287 s、`solid.many_files` 60 s，其余都在 5 s 内），报告 0。
 
 ### hk1：退出码 0，**通过**
@@ -63,4 +64,4 @@
 
 ### 结论
 
-DES-003 在服务器上：GCC 全量、TSan（us2 多核和 hk1 单核）、并行解码路径的 fuzz 都通过，ASan / UBSan 除 `solid.archive` 未跑完外都通过、没有报告。`solid.archive` 的 ASan 结论要等重跑。
+DES-003 在服务器上：GCC 全量、TSan（us2 多核和 hk1 单核）、并行解码路径的 fuzz 都通过，ASan / UBSan 除 `solid.archive` 未跑完外都通过、没有报告。`solid.archive` 的 ASan 已在本机补跑通过（571 s，3 核），见上面的补跑。
