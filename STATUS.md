@@ -8,7 +8,11 @@
 
 ## 当前基线
 
-- **核心库进度回调（2026-12-12，主 Agent / Claude；用户"先加进度回调"，B 级公共 API 变更，用户已授权；未提交）**：`seedarc::experimental` 新增 `ProgressPhase`、`Progress{phase, done, total}`、`ProgressCallback`，`PackOptions`、`ExtractOptions`、`VerifyOptions` 各加 `on_progress`（默认空，不给就和以前完全一样）。约定写在 `solid_archive.hpp` 的注释里：
+- **LZMA2 两项测量（2026-12-12，主 Agent / Claude；用户"先测 LZMA2 两项"；结果未提交）**：印度 `20261212T130000Z-1b9a0db6`，独占，78 min，exit 0；已取回（136 KB、17 s）并 clean。[记录](research/experiments/20261212-lzma2-mt-india-main-001/record.md)。全部 60 次编码、460 次解码正确，编码确定。按预先登记的规则**两项都不改**：
+  - 帧内分块多线程编码：墙钟 0.28–0.51 倍、RSS ≤ 2.6 GiB，但流字节大 1.8–17%（128 MiB × 2 线程 cargo +1.9%、rustup +7–9%），没有设置过 1.01 倍的门槛。若要更快的慢档，是档位定义的取舍，要用户另定。
+  - 换解码器：SDK C 版 `Lzma2Dec` 比 liblzma 慢 29–36%，不换。`sdkmt` 在分块流上 4 线程比 liblzma 快 1.7–2.2 倍，只作参考。
+  - 偏差：两棵树去重后都小于 256 MiB，smaller 档的输入与 smallest 相同。[7-Zip 记录](research/experiments/20261212-sevenzip-levels-india-main-001/record.md)的分诊已补上结果。
+- **核心库进度回调（2026-12-12，主 Agent / Claude；用户"先加进度回调"，B 级公共 API 变更，用户已授权；已提交 `4c11ccd`，已推送）**：`seedarc::experimental` 新增 `ProgressPhase`、`Progress{phase, done, total}`、`ProgressCallback`，`PackOptions`、`ExtractOptions`、`VerifyOptions` 各加 `on_progress`（默认空，不给就和以前完全一样）。约定写在 `solid_archive.hpp` 的注释里：
   - 阶段：压缩 `preparing`（列目录和分帧布局，总量 0）→ `encoding`（按帧的原始字节，帧写出后计入）→ `checking`（发布前重读归档，只报开头和结尾）；解压 `decoding`（所选文件字节）→ `checking`（逐个文件重读校验）；校验只有 `decoding`。`append_tree` 报新一代的编码和最后检查；`consolidate_archive` 只报重新打包。
   - 每阶段从 0 开始，完成时报 `done = total`；中间不回退、不超总量；限流为至少 1 MiB 且约千分之一总量一次。调用串行，但可能在工作线程上；回调抛异常会被吞掉并停止后续上报，操作继续；取消仍走 `stop_token`。
   - 实现：内部 `core/solid/progress.hpp`（`ProgressReporter`，互斥量串行、限流、异常隔离），接在 `write_generation` 的帧交付、`finish` 的提交、`visit_files` 的回调、`Staging::check` 的逐文件校验上。归档字节、结果、错误都不受影响（测试核对：带回调与不带回调的归档逐字节相同）。
