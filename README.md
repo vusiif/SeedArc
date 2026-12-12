@@ -18,9 +18,9 @@ ctest --preset msvc-vs2026-debug
 ```
 
 ```text
-seedarc compress <目录> -o out.sarc [--tier smallest|smaller|medium|faster|fastest [约束] | --recipe <配方>]
+seedarc compress <输入>... -o out.sarc [--tier smallest|smaller|medium|faster|fastest [约束] | --recipe <配方>]
                  [--jobs N|auto] [--memory-budget <字节>] [--max-files N] [--exact-times]
-seedarc append out.sarc <目录> -o new.sarc [同上的 --tier / --recipe 与选项]
+seedarc append out.sarc <输入>... -o new.sarc [同上的 --tier / --recipe 与选项]
 seedarc consolidate out.sarc -o new.sarc [--tier ... | --recipe ...] [--jobs N|auto] [--memory-budget <字节>] [--max-files N]
 seedarc describe out.sarc
 seedarc list out.sarc
@@ -28,6 +28,7 @@ seedarc verify out.sarc [--jobs N|auto] [--memory-budget <字节>]
 seedarc extract out.sarc -o <新目录> [--max-output <字节>] [--jobs N|auto] [--memory-budget <字节>] [<路径>...]
 ```
 
+- 输入可以是文件或目录，可以给多个。只给一个目录时，包里存的是目录里面的内容（路径从目录下一层算起）；只给一个文件，或给多个输入时，每个输入以自己的名字放在包的顶层（目录的内容在 `名字/` 下面，空目录也保留）。两个输入同名或只差大小写时拒绝；输入的先后顺序不影响归档字节。
 - 不写 `--tier` / `--recipe` 时用 `medium`。约束 `--fast-decode`、`--max-extract`、`--max-decode-memory`、`--max-pack-memory` 按固定规则改档位的配方，满足不了就不打包。
 - `--jobs`、`--memory-budget` 只影响速度和内存，不改变归档字节。extract / verify 默认 `--jobs auto`。
 - `--max-files` 限制打包的文件与空目录数（默认 200 万，最多 400 万）。

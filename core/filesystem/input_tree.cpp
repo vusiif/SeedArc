@@ -332,6 +332,24 @@ std::expected<InputTree, Error> InputTree::open(const std::filesystem::path &inp
         std::make_unique<Impl>(std::move(root), is_directory, std::move(name), info->id.volume)};
 }
 
+bool InputTree::is_directory() const noexcept { return impl_->directory; }
+
+std::expected<std::string, Error> InputTree::root_name() const {
+    if (impl_->name.empty()) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "an input without a name (a drive root) cannot be stored"});
+    }
+    auto name = to_utf8(impl_->name);
+    if (!name) {
+        return std::unexpected(name.error());
+    }
+    if (auto valid = validate_archive_path(*name); !valid || valid->size() != 1) {
+        return std::unexpected(Error{ErrorCode::unsafe_path, "input name cannot be stored: " +
+                                                                 ascii_for_message(impl_->name)});
+    }
+    return name;
+}
+
 std::expected<std::vector<InputEntry>, Error> InputTree::enumerate(const InputLimits &limits,
                                                                    const ObjectId *exclude,
                                                                    std::stop_token stop) const {
@@ -549,6 +567,12 @@ struct InputFile::Impl {};
 struct DirectoryCache::Impl {};
 
 std::expected<InputTree, Error> InputTree::open(const std::filesystem::path &) {
+    return std::unexpected(unsupported());
+}
+
+bool InputTree::is_directory() const noexcept { return false; }
+
+std::expected<std::string, Error> InputTree::root_name() const {
     return std::unexpected(unsupported());
 }
 

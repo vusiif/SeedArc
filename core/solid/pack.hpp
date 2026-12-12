@@ -10,6 +10,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <stop_token>
 
 namespace seedarc::experimental::solid {
@@ -21,6 +22,6 @@ struct PackHooks {
 };
 
 [[nodiscard]] std::expected<PackSummary, Error>
-pack_tree_with(const std::filesystem::path &input, const std::filesystem::path &output,
+pack_tree_with(std::span<const std::filesystem::path> inputs, const std::filesystem::path &output,
                const PackOptions &options, const PackHooks &hooks, std::stop_token stop);
 } // namespace seedarc::experimental::solid

@@ -376,6 +376,7 @@ int main(int argc, char **argv) {
                 parallel_decode_tests(work);
                 generation_tests(work);
                 input_file_tests(work);
+                input_names_tests(work);
                 progress_tests(work);
             }
         } catch (const std::exception &e) {

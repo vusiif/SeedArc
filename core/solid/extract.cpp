@@ -1001,7 +1001,7 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
             const auto tree = target.parent_path() /
                               std::filesystem::path{std::u8string{name->begin(), name->end()}} /
                               std::filesystem::path{Staging::nested_name};
-            packed = solid::pack_tree_with(tree, target, pack, hooks, stop);
+            packed = solid::pack_tree_with(std::span{&tree, 1}, target, pack, hooks, stop);
             if (!packed) {
                 r = std::unexpected(packed.error());
             }

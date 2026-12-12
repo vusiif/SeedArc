@@ -17,7 +17,7 @@
 
 | # | 功能 | 调用 | 要点 |
 | --- | --- | --- | --- |
-| 1 | 压缩 | `find_tier` / `tiers()` → `PackOptions::recipe` → `pack_tree` | 选输入目录和输出 `.sarc` 路径；档位下拉框取自 `tiers()`，默认 `default_tier`（medium）；完成后显示 `PackSummary`（文件数、输入 / 归档字节、档位、线程数）。 |
+| 1 | 压缩 | `find_tier` / `tiers()` → `PackOptions::recipe` → `pack_tree` | 选输入（文件和目录都可以、可多选、可拖放，多个输入用 `pack_tree` 的 `std::span<const std::filesystem::path>` 重载；命名规则见 `solid_archive.hpp` 里 `pack_tree` 的注释，同名输入由核心库拒绝）和输出 `.sarc` 路径；档位下拉框取自 `tiers()`，默认 `default_tier`（medium）；完成后显示 `PackSummary`（文件数、输入 / 归档字节、档位、线程数）。 |
 | 2 | 解压 | `extract_archive(archive, new_directory, paths, ExtractOptions, stop)` | 目标目录必须不存在（核心库会拒绝已有目录，GUI 也要先提示）。用 `on_plan` 和 `expansion_is_suspicious` 在写出前提示可疑的膨胀，用户确认后才继续；拒绝就取消。`decode_jobs` / `write_jobs` 可先固定为与 CLI 默认 `auto` 相近的值（处理器线程数与 8 取小）。 |
 | 3 | 校验 | `verify_archive(archive, VerifyOptions, stop)` | 显示 `VerifySummary`；失败时显示错误。 |
 | 4 | 列表 | `describe_archive` + `list_archive` | 摘要面板（档位 / 配方、Seed、文件数、代数、帧数、字节）；文件表（路径、大小、修改时间、代、帧数、是否别名），可排序。在表里选中若干项后"解压所选"传给第 2 项的 `paths`，属于可选加分项，不是必需。 |

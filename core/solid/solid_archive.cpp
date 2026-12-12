@@ -24,6 +24,7 @@
 #include <new>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -41,20 +42,23 @@ Error input_changed(const std::string &path) {
     return {ErrorCode::io_error, "input changed while packing: " + path};
 }
 
-// The files below the input root, read through InputTree (each open re-checks the enumerated
-// identity, size and last-write time; each complete read confirms the file did not change).
-// Every read borrows a directory cache (P5), so the threads reading consecutive files of one
-// directory do not reopen its path; there are never more caches than concurrent readers.
+// The listed files, each read through the input tree it was listed from (each open re-checks the
+// enumerated identity, size and last-write time; each complete read confirms the file did not
+// change). Every read borrows a directory cache of that tree (P5), so the threads reading
+// consecutive files of one directory do not reopen its path; there are never more caches than
+// concurrent reads (two for a comparison).
 class TreeFiles final : public solid::FileSource {
   public:
-    TreeFiles(const InputTree &tree, const std::vector<InputEntry> &files)
-        : tree_(tree), files_(files) {}
+    // Throws std::bad_alloc only for the per-tree cache lists (one entry per input).
+    TreeFiles(std::span<const InputTree> trees, const std::vector<InputEntry> &files,
+              const std::vector<std::uint32_t> &owner)
+        : trees_(trees), files_(files), owner_(owner), idle_(trees.size()) {}
 
     std::uint64_t size(std::size_t i) const override { return files_[i].size; }
 
     std::expected<std::uint32_t, Error> crc(std::size_t i) const override {
         Crc32c c;
-        Lease cache{*this};
+        Lease cache{*this, owner_[i]};
         auto r = chunks(i, cache.get(), [&](std::span<const std::byte> piece) { c.update(piece); });
         if (!r) {
             return std::unexpected(r.error());
@@ -66,8 +70,9 @@ class TreeFiles final : public solid::FileSource {
         if (files_[i].size != files_[j].size) {
             return false;
         }
-        Lease cache{*this};
-        auto other = tree_.open_file(files_[j], cache.get());
+        Lease cache{*this, owner_[i]};
+        Lease other_cache{*this, owner_[j]};
+        auto other = tree_of(j).open_file(files_[j], other_cache.get());
         if (!other) {
             return std::unexpected(other.error());
         }
@@ -113,8 +118,8 @@ class TreeFiles final : public solid::FileSource {
             return std::unexpected(Error{ErrorCode::invalid_argument, "read outside the file"});
         }
         auto file = [&] {
-            Lease cache{*this};
-            return tree_.open_file(f, cache.get());
+            Lease cache{*this, owner_[i]};
+            return tree_of(i).open_file(f, cache.get());
         }();
         if (!file) {
             return std::unexpected(file.error());
@@ -149,27 +154,33 @@ class TreeFiles final : public solid::FileSource {
     }
 
   private:
-    // A cache taken from the idle ones (or a new one) and given back when the read is done.
+    const InputTree &tree_of(std::size_t i) const { return trees_[owner_[i]]; }
+
+    // A cache of one tree taken from its idle ones (or a new one) and given back when the read is
+    // done (a cache holds the directories of one tree only).
     class Lease {
       public:
-        explicit Lease(const TreeFiles &owner) : owner_(owner), cache_(owner.take()) {}
+        Lease(const TreeFiles &owner, std::uint32_t tree)
+            : owner_(owner), tree_(tree), cache_(owner.take(tree)) {}
         Lease(const Lease &) = delete;
         Lease &operator=(const Lease &) = delete;
-        ~Lease() { owner_.give(std::move(cache_)); }
+        ~Lease() { owner_.give(tree_, std::move(cache_)); }
         // Null only when no memory was left for a new cache: the open then works uncached.
         [[nodiscard]] internal::DirectoryCache *get() const noexcept { return cache_.get(); }
 
       private:
         const TreeFiles &owner_;
+        std::uint32_t tree_;
         std::unique_ptr<internal::DirectoryCache> cache_;
     };
 
-    std::unique_ptr<internal::DirectoryCache> take() const noexcept {
+    std::unique_ptr<internal::DirectoryCache> take(std::uint32_t tree) const noexcept {
         try {
             std::lock_guard lock(mutex_);
-            if (!idle_.empty()) {
-                auto cache = std::move(idle_.back());
-                idle_.pop_back();
+            auto &idle = idle_[tree];
+            if (!idle.empty()) {
+                auto cache = std::move(idle.back());
+                idle.pop_back();
                 return cache;
             }
             return std::make_unique<internal::DirectoryCache>();
@@ -178,13 +189,13 @@ class TreeFiles final : public solid::FileSource {
         }
     }
 
-    void give(std::unique_ptr<internal::DirectoryCache> cache) const noexcept {
+    void give(std::uint32_t tree, std::unique_ptr<internal::DirectoryCache> cache) const noexcept {
         if (!cache) {
             return;
         }
         try {
             std::lock_guard lock(mutex_);
-            idle_.push_back(std::move(cache));
+            idle_[tree].push_back(std::move(cache));
         } catch (...) {
             // dropped: its handles close here
         }
@@ -194,7 +205,7 @@ class TreeFiles final : public solid::FileSource {
     std::expected<void, Error> chunks(std::size_t i, internal::DirectoryCache *cache,
                                       Each &&each) const {
         const auto &f = files_[i];
-        auto file = tree_.open_file(f, cache);
+        auto file = tree_of(i).open_file(f, cache);
         if (!file) {
             return std::unexpected(file.error());
         }
@@ -220,10 +231,11 @@ class TreeFiles final : public solid::FileSource {
         return file->confirm_unchanged();
     }
 
-    const InputTree &tree_;
+    std::span<const InputTree> trees_;
     const std::vector<InputEntry> &files_;
+    const std::vector<std::uint32_t> &owner_; // owner_[i]: the tree files_[i] was listed from
     mutable std::mutex mutex_;
-    mutable std::vector<std::unique_ptr<internal::DirectoryCache>> idle_;
+    mutable std::vector<std::vector<std::unique_ptr<internal::DirectoryCache>>> idle_; // per tree
 };
 
 std::string utf8(const std::filesystem::path &p) {
@@ -231,40 +243,95 @@ std::string utf8(const std::filesystem::path &p) {
     return {reinterpret_cast<const char *>(u.data()), u.size()};
 }
 
-// The regular files and the directories below an input root: files in plain UTF-8 byte order of
-// their paths (the recipe's order, not archive_path_less), directories in byte order.
+// The opened inputs and the regular files and directories they hold: files in plain UTF-8 byte
+// order of their archive paths (the recipe's order, not archive_path_less), directories in byte
+// order. One directory alone is stored as its contents, the paths below it (as before multiple
+// inputs). A single file, or each of several inputs, is stored under its own name: a file as that
+// name, a directory's contents below "name/" with the directory itself listed (kept when empty).
+// `named` says which; with names, solid::check_paths must still check the merged paths (two
+// inputs of one name, names differing in case only).
 struct Listing {
+    std::vector<InputTree> trees;
     std::vector<InputEntry> files;
-    std::vector<std::string> directories; // every directory below the root
+    std::vector<std::uint32_t> owner;     // owner[i]: the tree files[i] is read from
+    std::vector<std::string> directories; // every directory, the roots of named inputs included
+    bool named = false;
 };
 
-std::expected<Listing, Error> list_input(const InputTree &tree, const ObjectId *skip,
-                                         std::uint64_t max_files, std::stop_token stop) {
-    internal::InputLimits limits;
-    limits.max_index_bytes = std::numeric_limits<std::uint64_t>::max(); // the trailer bounds it
-    limits.max_entries = 2 * max_files; // directories included; files are checked by the callers
-    limits.max_total_output = std::numeric_limits<std::uint64_t>::max(); // sums are checked
-    auto listed = tree.enumerate(limits, skip, stop);
-    if (!listed) {
-        return std::unexpected(listed.error());
+std::expected<Listing, Error> list_input(std::span<const std::filesystem::path> inputs,
+                                         const ObjectId *skip, std::uint64_t max_files,
+                                         std::stop_token stop) {
+    if (inputs.empty()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "no input given"});
+    }
+    // Directories included; files are checked by the callers. The bound is shared by all inputs.
+    const std::uint64_t max_entries = 2 * max_files;
+    if (inputs.size() > max_entries) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "too many inputs"});
     }
     Listing out;
-    for (auto &entry : *listed) {
-        if (entry.components.empty()) {
-            if (!entry.directory) {
-                return std::unexpected(
-                    Error{ErrorCode::invalid_argument, "the input must be a directory"});
+    std::vector<std::pair<InputEntry, std::uint32_t>> files;
+    try {
+        out.trees.reserve(inputs.size());
+        for (const auto &input : inputs) {
+            auto tree = InputTree::open(input);
+            if (!tree) {
+                return std::unexpected(tree.error());
             }
-            continue; // the root itself
+            out.trees.push_back(std::move(*tree));
         }
-        if (entry.directory) {
-            out.directories.push_back(std::move(entry.path));
-            continue;
+        out.named = out.trees.size() > 1 || !out.trees.front().is_directory();
+        // Every directory's name before any walk: a nameless one (a drive root) is refused at once.
+        std::vector<std::string> prefixes(out.trees.size());
+        for (std::size_t t = 0; out.named && t < out.trees.size(); ++t) {
+            if (out.trees[t].is_directory()) {
+                auto name = out.trees[t].root_name();
+                if (!name) {
+                    return std::unexpected(name.error());
+                }
+                out.directories.push_back(*name);
+                prefixes[t] = std::move(*name) + "/";
+            }
         }
-        out.files.push_back(std::move(entry));
+        std::uint64_t listed_entries = 0;
+        for (std::uint32_t t = 0; t < out.trees.size(); ++t) {
+            const auto &tree = out.trees[t];
+            const auto &prefix = prefixes[t];
+            internal::InputLimits limits;
+            limits.max_index_bytes = std::numeric_limits<std::uint64_t>::max(); // trailer bounds it
+            limits.max_entries = max_entries - listed_entries;
+            limits.max_total_output = std::numeric_limits<std::uint64_t>::max(); // sums are checked
+            auto listed = tree.enumerate(limits, skip, stop);
+            if (!listed) {
+                return std::unexpected(listed.error());
+            }
+            listed_entries += listed->size();
+            for (auto &entry : *listed) {
+                if (entry.components.empty()) {
+                    if (entry.directory) {
+                        continue; // a directory root itself
+                    }
+                    // A file root: its path is its own name already.
+                } else {
+                    entry.path.insert(0, prefix);
+                }
+                if (entry.directory) {
+                    out.directories.push_back(std::move(entry.path));
+                    continue;
+                }
+                files.emplace_back(std::move(entry), t);
+            }
+        }
+        std::ranges::sort(files, {}, [](const auto &f) -> const std::string & { return f.first.path; });
+        out.files.reserve(files.size());
+        out.owner.reserve(files.size());
+        for (auto &[entry, t] : files) {
+            out.files.push_back(std::move(entry));
+            out.owner.push_back(t);
+        }
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory listing the input"});
     }
-    listed->clear();
-    std::ranges::sort(out.files, {}, &InputEntry::path);
     std::ranges::sort(out.directories);
     return out;
 }
@@ -529,7 +596,7 @@ std::vector<std::string_view> paths_of(const std::vector<InputEntry> &files) {
 } // namespace
 
 namespace solid {
-std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &input,
+std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem::path> inputs,
                                                  const std::filesystem::path &output,
                                                  const PackOptions &options,
                                                  const PackHooks &hooks, std::stop_token stop) {
@@ -546,17 +613,13 @@ std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &in
     if (!out) {
         return std::unexpected(out.error());
     }
-    auto tree = InputTree::open(input);
-    if (!tree) {
-        return std::unexpected(tree.error());
-    }
     if (auto ok = check_max_files(options.max_files); !ok) {
         return std::unexpected(ok.error());
     }
     if (auto ok = check_time_resolution(options.time_resolution_ns); !ok) {
         return std::unexpected(ok.error());
     }
-    auto listing = list_input(*tree, &out->identity(), options.max_files, stop);
+    auto listing = list_input(inputs, &out->identity(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
     }
@@ -583,12 +646,18 @@ std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &in
         return std::unexpected(input_bytes.error());
     }
     index.directories = std::move(directories);
+    if (listing->named) {
+        if (auto ok = check_paths(index); !ok) {
+            return std::unexpected(Error{ErrorCode::invalid_argument,
+                                         "the inputs' paths clash: " + ok.error().message});
+        }
+    }
     if (hooks.adjust) {
         if (auto r = hooks.adjust(index); !r) {
             return std::unexpected(r.error());
         }
     }
-    const TreeFiles source{*tree, files};
+    const TreeFiles source{listing->trees, files, listing->owner};
     // header | GEN record | frames as they are encoded | trailer | footer
     if (auto r = out->append(header(index.trailer_level)); !r) {
         return std::unexpected(r.error());
@@ -606,14 +675,27 @@ std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &in
 }
 } // namespace solid
 
+std::expected<PackSummary, Error> pack_tree(std::span<const std::filesystem::path> inputs,
+                                            const std::filesystem::path &output,
+                                            const PackOptions &options, std::stop_token stop) {
+    return solid::pack_tree_with(inputs, output, options, {}, stop);
+}
+
 std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
                                             const std::filesystem::path &output,
                                             const PackOptions &options, std::stop_token stop) {
-    return solid::pack_tree_with(input, output, options, {}, stop);
+    return pack_tree(std::span{&input, 1}, output, options, stop);
 }
 
 std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &archive,
                                                 const std::filesystem::path &input,
+                                                const std::filesystem::path &output,
+                                                const PackOptions &options, std::stop_token stop) {
+    return append_tree(archive, std::span{&input, 1}, output, options, stop);
+}
+
+std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &archive,
+                                                std::span<const std::filesystem::path> inputs,
                                                 const std::filesystem::path &output,
                                                 const PackOptions &options, std::stop_token stop) {
     solid::ProgressReporter progress{options.on_progress};
@@ -645,18 +727,14 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (!out) {
         return std::unexpected(out.error());
     }
-    auto tree = InputTree::open(input);
-    if (!tree) {
-        return std::unexpected(tree.error());
-    }
-    auto listing = list_input(*tree, &out->identity(), options.max_files, stop);
+    auto listing = list_input(inputs, &out->identity(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
     }
     const auto &files = listing->files;
     if (files.empty()) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
-                                     "nothing to append: the input directory holds no files"});
+                                     "nothing to append: the input holds no files"});
     }
     {
         std::set<std::string_view> held;
@@ -746,7 +824,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (out->bytes_written() != before.trailer_offset) {
         return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
     }
-    const TreeFiles source{*tree, files};
+    const TreeFiles source{listing->trees, files, listing->owner};
     auto jobs = write_generation(*out, index, source, options, progress, stop);
     if (!jobs) {
         return std::unexpected(jobs.error());

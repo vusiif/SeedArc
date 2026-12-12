@@ -155,13 +155,11 @@ void archive_tests(const fs::path &work) {
     fs::create_directories(work / "empty-tree");
     check_code(pack_tree(work / "empty-tree", work / "empty.sarc", one), ErrorCode::invalid_argument,
                "an empty input is refused");
-    check_code(pack_tree(tree / "c.dat", work / "file.sarc", one), ErrorCode::invalid_argument,
-               "a single file as input is refused");
     std::stop_source stop;
     stop.request_stop();
     check_code(pack_tree(tree, work / "stopped.sarc", one, stop.get_token()), ErrorCode::cancelled,
                "cancelled before it starts");
-    for (const auto *name : {"empty.sarc", "file.sarc", "stopped.sarc", "zero.sarc"}) {
+    for (const auto *name : {"empty.sarc", "stopped.sarc", "zero.sarc"}) {
         check(!fs::exists(work / name), std::string{"no output: "} + name);
     }
 
@@ -460,6 +458,65 @@ void deep_tests(const fs::path &work) {
         const auto excluded = single->enumerate(in::InputLimits{}, &first->front().id, {});
         check(excluded && excluded->empty(), "a single-file input that is excluded lists nothing");
     }
+}
+
+// Inputs by name (2026-12-13): one directory alone is stored as its contents; a single file, or
+// each of several inputs, under its own name. The order of the inputs never changes the bytes;
+// clashing names are refused before anything is written; append takes the same inputs.
+void input_names_tests(const fs::path &work) {
+    const auto base = work / "names";
+    make_tree(base / "tree");
+    write_all(base / "solo.txt", text("solo ", 50));
+    fs::create_directories(base / "hollow");
+    write_all(base / "other" / "TREE" / "t.txt", text("t", 3));
+    const PackOptions one = pack_options("solid/zstd-3/g1-r0/frame-16MiB/dedup", 1u);
+
+    const auto lone = pack_tree(base / "solo.txt", base / "lone.sarc", one);
+    check(lone && lone->files == 1 && lone->empty_directories == 0,
+          "a single file packs" + (lone ? "" : ": " + lone.error().message));
+    const auto lone_out = extract_archive(base / "lone.sarc", base / "lone-out");
+    check(lone_out && snapshot(base / "lone-out") ==
+                          std::map<std::string, std::vector<char>>{{"solo.txt", read_all(base / "solo.txt")}},
+          "a single file extracts under its own name");
+
+    const std::vector<fs::path> mixed{base / "solo.txt", base / "tree", base / "hollow"};
+    const std::vector<fs::path> reversed{mixed.rbegin(), mixed.rend()};
+    const auto m1 = pack_tree(mixed, base / "m1.sarc", one);
+    const auto m2 = pack_tree(reversed, base / "m2.sarc", one);
+    check(m1 && m2 && m1->files == 6 && m1->empty_directories == 1,
+          "several inputs pack" + (m1 ? "" : ": " + m1.error().message));
+    check(m1 && m2 && read_all(base / "m1.sarc") == read_all(base / "m2.sarc"),
+          "the order of the inputs does not change the bytes");
+    const auto m_out = extract_archive(base / "m1.sarc", base / "m-out");
+    check(m_out.has_value(), "several inputs extract");
+    if (m_out) {
+        check_same_tree(snapshot(base / "m-out" / "tree"), snapshot(base / "tree"),
+                        "a named directory extracts below its name");
+        check(read_all(base / "m-out" / "solo.txt") == read_all(base / "solo.txt") &&
+                  fs::is_directory(base / "m-out" / "hollow") && fs::is_empty(base / "m-out" / "hollow"),
+              "a named file and an empty directory extract as given");
+    }
+
+    const std::vector<fs::path> twice{base / "solo.txt", base / "solo.txt"};
+    check_code(pack_tree(twice, base / "twice.sarc", one), ErrorCode::invalid_argument,
+               "an input given twice is refused");
+    const std::vector<fs::path> cased{base / "tree", base / "other" / "TREE"};
+    check_code(pack_tree(cased, base / "cased.sarc", one), ErrorCode::invalid_argument,
+               "inputs whose names differ only in case are refused");
+    check_code(pack_tree(std::span<const fs::path>{}, base / "none.sarc", one),
+               ErrorCode::invalid_argument, "no input is refused");
+
+    const std::vector<fs::path> more{base / "other", base / "hollow"};
+    const auto appended = append_tree(base / "lone.sarc", more, base / "lone-2.sarc", one);
+    check(appended && appended->added.files == 1 && appended->added.empty_directories == 1,
+          "append takes several inputs" + (appended ? "" : ": " + appended.error().message));
+    const std::vector<fs::path> again{base / "solo.txt"};
+    check_code(append_tree(base / "lone.sarc", again, base / "lone-3.sarc", one),
+               ErrorCode::output_conflict, "append refuses a named input the archive holds");
+    for (const auto *name : {"twice.sarc", "cased.sarc", "none.sarc", "lone-3.sarc"}) {
+        check(!fs::exists(base / name), std::string{"no output: "} + name);
+    }
+    check(!leftovers(base), "no temporaries left behind");
 }
 
 // A single-file input opened twice: each InputFile has its own read position (REV-002 3.1

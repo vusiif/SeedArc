@@ -200,5 +200,6 @@ void progress_tests(const fs::path &work);
 void generation_tests(const fs::path &work);
 void many_files_tests(const fs::path &work);
 void input_file_tests(const fs::path &work);
+void input_names_tests(const fs::path &work);
 #endif
 } // namespace solid_test

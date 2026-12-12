@@ -116,6 +116,12 @@ class InputTree {
 
     [[nodiscard]] static std::expected<InputTree, Error> open(const std::filesystem::path &input);
 
+    [[nodiscard]] bool is_directory() const noexcept;
+    // The input's own name (the final component of its path) in UTF-8, checked as a one-component
+    // archive path: the name an input is stored under when it is one of several, or a single file.
+    // A path without one (a drive or file system root) is refused.
+    [[nodiscard]] std::expected<std::string, Error> root_name() const;
+
     // Entries in canonical archive order with validated paths. `exclude` (the archive being
     // written) is left out by identity. Limits are enforced while enumerating.
     [[nodiscard]] std::expected<std::vector<InputEntry>, Error>
