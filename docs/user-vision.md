@@ -155,7 +155,7 @@ Seed 不包含原始文件内容，不能从短种子凭空还原数据。解码
   - 不合法的组合（例如 Zstd 加 SDK）在界面上直接拦下。
   - 详细记录在 [GUI 功能规划 §2.4](gui-feature-plan.md#24-seed-相关)。
 
-**偏好档**（用户 2026-11-30 对提案的回复是"按推荐定"，见 [ADR-0013](decisions/0013-preference-tiers.md)；研究工具里已经能用 `recipe-pack tier` 调用，正式 CLI 和 GUI 还没有）：
+**偏好档**（用户 2026-11-30 对提案的回复是"按推荐定"，见 [ADR-0013](decisions/0013-preference-tiers.md)。下面是当时的三档；后来按 ADR-0013 的修订改成了现在的五档 smallest / smaller / medium / faster / fastest，正式 CLI 用 `--tier` 选，档位表在 `core/solid/tiers.cpp`）：
 
 - 快、中、小三档都用 SDK 编码器：
   - 快档：32 MiB 帧；

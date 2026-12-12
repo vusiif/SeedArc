@@ -18,7 +18,7 @@
 
 ## P0-B：Adaptive-file 选择器
 
-实现在 [core/seed/adaptive_file.cpp](../../../core/seed/adaptive_file.cpp)（研究库 `seedarc_seed_study`，不属于生产 core）。
+实现在 `core/seed/adaptive_file.cpp`（已在 `341f0cd` 删除，见 git 历史；研究库 `seedarc_seed_study`，不属于生产 core）。
 
 - **接入方式**：它运行在 core 已有的 `PlanBuilder` 回调里，只输出每块的 `BlockEncoding{Codec, config}`。编码、解码、索引和提交路径都没有改；没有新增归档字段或块段字段；解码不会重新执行选择。
 - **读取抽样块**：先用 core 的 `InputTree` 再枚举一次输入，再按清单路径打开文件（不跟随重解析点）；文件大小与清单不一致就报错。真正写归档时 core 会重新读取并检查每个文件，所以选择之后文件若被改动，只会让决策过时，不会写出错误的归档。

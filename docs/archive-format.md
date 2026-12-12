@@ -2,7 +2,7 @@
 
 > **注意：本文件是总体要求，不是逐字节规范。** 冻结的字节格式是 `.sarc` 格式版本 1（[ADR-0014](decisions/0014-format-version-1.md)、[ADR-0016](decisions/0016-appended-generations.md)，[ADR-0017](decisions/0017-freeze-format-version-1.md) 冻结），字段的逐字节说明在 `core/solid/container.hpp` 的文件头注释里；扩展名定为 `.sarc`（用户 2026-12-02，ADR-0017 第 7 项）。
 
-M1 已实现[实验 ADR-0001](decisions/0001-experimental-container-and-output.md)的头部 / 块范围校验和 Windows 安全写入原语并通过验收；M2 按 [ADR-0002 第 8 节](decisions/0002-m2-store-archive-constraints.md)实现了索引线格式、尾部索引布局和 Store 归档读写；M3 按 [ADR-0003](decisions/0003-m3-zstd-lzma2-codecs.md) 增加了按块的 Zstandard / LZMA2 编码与 Store 回退。**2026-12-02（P0.5）这套 M1–M3 分块容器及其读写代码已删除**（Alpha 阶段无真实归档），`.sarc` 扩展名改由固实配方格式使用，见 [搬进 core 的计划](core-port-plan.md)。本文的总体要求（限额、校验、安全恢复、版本化）对新格式继续适用。**2026-12-04（P6）当前字节布局是 [ADR-0014 格式版本 1](decisions/0014-format-version-1.md)**（魔数 `SEEDARC1`、头标志位、大文件切段、文件修改时间、空目录、可配置的文件数上限）；**[ADR-0017](decisions/0017-freeze-format-version-1.md) 冻结了格式版本 1 和 Seed 映射修订 4**：头标志位为 0 表示已冻结；冻结前写出的实验包（标志位 1）被明确拒绝，不再读取；**2026-12-05（P7）**[ADR-0016](decisions/0016-appended-generations.md) 在其上加了追加的GEN 记录里是 [ADR-0015 Seed 映射修订 4](decisions/0015-dense-seed-mapping.md) 的规范 Seed：任何 32 位值都能当 Seed 用，写进包的只有规范值。字段的逐字节说明在 `core/solid/container.hpp` 的文件头注释里。本文维护总体要求，当前进度见 [STATUS.md](../STATUS.md)。
+M1 已实现[实验 ADR-0001](decisions/0001-experimental-container-and-output.md)的头部 / 块范围校验和 Windows 安全写入原语并通过验收；M2 按 [ADR-0002 第 8 节](decisions/0002-m2-store-archive-constraints.md)实现了索引线格式、尾部索引布局和 Store 归档读写；M3 按 [ADR-0003](decisions/0003-m3-zstd-lzma2-codecs.md) 增加了按块的 Zstandard / LZMA2 编码与 Store 回退。**2026-12-02（P0.5）这套 M1–M3 分块容器及其读写代码已删除**（Alpha 阶段无真实归档），`.sarc` 扩展名改由固实配方格式使用，见 [搬进 core 的计划](core-port-plan.md)。本文的总体要求（限额、校验、安全恢复、版本化）对新格式继续适用。**2026-12-04（P6）当前字节布局是 [ADR-0014 格式版本 1](decisions/0014-format-version-1.md)**（魔数 `SEEDARC1`、头标志位、大文件切段、文件修改时间、空目录、可配置的文件数上限）；**[ADR-0017](decisions/0017-freeze-format-version-1.md) 冻结了格式版本 1 和 Seed 映射修订 4**：头标志位为 0 表示已冻结；冻结前写出的实验包（标志位 1）被明确拒绝，不再读取；**2026-12-05（P7）**[ADR-0016](decisions/0016-appended-generations.md) 在其上加了追加的代（每代一条 GEN 记录）。GEN 记录里是 [ADR-0015 Seed 映射修订 4](decisions/0015-dense-seed-mapping.md) 的规范 Seed：任何 32 位值都能当 Seed 用，写进包的只有规范值。字段的逐字节说明在 `core/solid/container.hpp` 的文件头注释里。本文维护总体要求，当前进度见 [STATUS.md](../STATUS.md)。
 
 ## 1. 目标与原则
 
@@ -14,7 +14,7 @@ SeedArc 归档要能可靠保存文件与目录、压缩块、种子、版本化
 - 种子只能重建**解码器确实可获得**输入条件下的策略；编码时依赖原文作出的决策需额外记录。
 - 支持有界流式处理：不依赖整包或整文件驻留 RAM。
 
-## 2. 概念性组成（顺序及编码尚未冻结）
+## 2. 概念性组成（格式版本 1 已据此落地并冻结）
 
 ```text
 [魔数、容器格式版本、特性 / 必需扩展标记]
@@ -26,7 +26,7 @@ SeedArc 归档要能可靠保存文件与目录、压缩块、种子、版本化
 [完整性校验、可选尾部目录 / 完整性元数据]
 ```
 
-这是**概念清单**。未经过设计审查、序列化测试、实际开销与解码验证，不得宣称它是 v1 格式、直接对外发包或冻结字段。
+这是设计时的**概念清单**，保留作为对后续格式版本的总体要求。格式版本 1 是它的一个具体落地，已由 [ADR-0017](decisions/0017-freeze-format-version-1.md) 冻结：32 字节头部（魔数 `SEEDARC1`、格式版本、标志位、尾部 Zstandard 级别）；之后每代先一条 GEN 记录（映射修订、规范 Seed、分组键），后接该代的帧；末尾是一个 Zstandard 压缩的尾部（各代、文件条目及路径 / 大小 / 修改时间 / CRC32C、帧表、空目录）和 24 字节尾标。字段的顺序、宽度、字节序和校验覆盖范围以 `core/solid/container.hpp` 的文件头注释为准。v1 没有外置字典、可跳过扩展或外置种子。今后格式要变，只能发新的格式版本，不改 v1 的字节（变更按 AGENTS.md 的 C 级处理）。
 
 ## 3. 必须决定的格式契约
 

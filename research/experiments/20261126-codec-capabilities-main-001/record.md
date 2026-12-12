@@ -26,7 +26,7 @@
   - 写入端固定小包与参考一致（`linux-cross-hashes.json`）；
   - 40 条命令全部成功（`task-complete.json`），工具 SHA `e5d3fbc7…`，source.zip SHA `c105b825…`。
 - **取回与清理**：bundle `dd8b0f24…` 核对后已清理服务器临时目录。
-- **原始数据**：[remote/](remote/)（没有复制输入：source.zip 等可由上面的 SHA 核对）；汇总 [analysis.json](analysis.json)；本机结果 [local-native-bin/](local-native-bin/)。
+- **原始数据**：[remote/](remote/)（没有复制输入：source.zip 等可由上面的 SHA 核对）；汇总 [analysis.json](remote/analysis.json)；本机结果 [local-native-bin/](local-native-bin/)。
 - **构建验证**（本机 / WSL，提交前）：MSVC、WSL GCC Release、WSL Clang ASan+UBSan 均通过，0 警告。
 
 ## 结果

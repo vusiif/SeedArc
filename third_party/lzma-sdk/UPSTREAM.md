@@ -2,7 +2,7 @@
 
 - **用途**：配方的编码器字段取 SDK 26.06 mf2 时，用它写 LZMA2 帧（[ADR-0012](../../docs/decisions/0012-lzma-sdk-encoder.md)，用户 2026-11-29 接受）。只用编码端，解码仍用 vcpkg 的 liblzma。
   - 适配层是 `core/codec/lzma_sdk.{hpp,cpp}`，SDK 的头文件只在那里出现。
-  - 只有研究目标链接它，生产库 `libseedarc` 不链接。
+  - 起初只有研究目标链接它；搬进 core（P2）后生产库 `libseedarc` 也私有链接 `seedarc_lzma_sdk_c`（`core/CMakeLists.txt`），五档中 smallest / smaller / medium 的配方都带 `-sdk`。
 - **来源**：7-Zip 官网 SDK 页面链接到作者在 GitHub 的发布页 `ip7z/7zip`，release 26.06，文件 `lzma2606.7z`。
   - 大小 1 784 871 B，SHA256 `1d9da340870b12712e9068be178a4436fbad785486b62aed6e2aa88ea1e3bb65`。这个值与发布页登记的 digest 一致，上传者是 `ip7z`。
   - 用户 2026-11-29 同意下载。解压前检查过全部 716 个条目：没有绝对路径、`..` 或链接。

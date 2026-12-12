@@ -18,14 +18,24 @@ ctest --preset msvc-vs2026-debug
 ```
 
 ```text
-seedarc compress <目录> -o out.sarc [--tier smallest|smaller|medium|faster|fastest | --recipe <配方>]
+seedarc compress <目录> -o out.sarc [--tier smallest|smaller|medium|faster|fastest [约束] | --recipe <配方>]
+                 [--jobs N|auto] [--memory-budget <字节>] [--max-files N] [--exact-times]
+seedarc append out.sarc <目录> -o new.sarc [同上的 --tier / --recipe 与选项]
+seedarc consolidate out.sarc -o new.sarc [--tier ... | --recipe ...] [--jobs N|auto] [--memory-budget <字节>] [--max-files N]
 seedarc describe out.sarc
 seedarc list out.sarc
-seedarc verify out.sarc
-seedarc extract out.sarc -o <新目录>
+seedarc verify out.sarc [--jobs N|auto] [--memory-budget <字节>]
+seedarc extract out.sarc -o <新目录> [--max-output <字节>] [--jobs N|auto] [--memory-budget <字节>] [<路径>...]
 ```
 
-不写 `--tier` / `--recipe` 时用 `medium`。`list` 只读索引，列出每个文件的大小、修改时间、所在的代和帧，以及单独取出它要解压多少字节。输出不覆盖已有文件或目录，失败不留半成品；空目录会记录，符号链接 / 重解析点拒绝。
+- 不写 `--tier` / `--recipe` 时用 `medium`。约束 `--fast-decode`、`--max-extract`、`--max-decode-memory`、`--max-pack-memory` 按固定规则改档位的配方，满足不了就不打包。
+- `--jobs`、`--memory-budget` 只影响速度和内存，不改变归档字节。extract / verify 默认 `--jobs auto`。
+- `--max-files` 限制打包的文件与空目录数（默认 200 万，最多 400 万）。
+- 修改时间默认取整到 100 ns，这样 Windows 和 Linux 打出的字节相同；`--exact-times` 保留文件系统给出的全部纳秒。
+- `append` 写出新包：旧包原样保留，再加一代新文件，路径重复会被拒绝。`consolidate` 把所有代重新打成一代。
+- `list` 只读索引，列出每个文件的大小、修改时间、所在的代和帧，以及单独取出它要解压多少字节。`extract` 后面给出路径时只取这些文件或目录。
+- 输出不覆盖已有文件或目录，失败不留半成品；空目录会记录，符号链接 / 重解析点拒绝。
+- 完整说明见 `seedarc --help`。
 
 Release 将上述 preset 名替换为 `msvc-vs2026-release`，可执行文件位于对应目录的 `cli/Release/`。GCC / Clang 用法及检查命令见[开发环境](docs/development.md)，各里程碑验证记录由 STATUS 链接。
 

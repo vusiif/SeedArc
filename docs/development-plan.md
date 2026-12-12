@@ -13,7 +13,7 @@
 | 文档 | 采用的约束 |
 | --- | --- |
 | architecture.md | 核心与 Qt 解耦，优先 CLI、Store / Zstd / LZMA2 闭环 |
-| archive-format.md | 是要求清单，魔数、扩展名、布局、校验和限额未冻结 |
+| archive-format.md | 总体要求清单；格式版本 1（`.sarc`）已由 ADR-0017 冻结，逐字节说明在 `core/solid/container.hpp` |
 | reproducibility.md | 分别验证策略复现、同环境归档复现和旧包解码兼容 |
 | memory-safety.md | 归档不可信，先限额再分配，Windows 安全恢复随功能实现 |
 | testing.md | 逐字节往返、负测、动态分析与公平基准分阶段验收 |

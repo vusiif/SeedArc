@@ -14,7 +14,66 @@
   - 印度 `20261211T170927Z-ce946faf`：先 DES-003 P5 线程数测量（[记录](research/experiments/20261212-p5-extract-jobs-main-001/record.md)，取值规则已预先登记），再 7-Zip 五档对照印度轮（[记录](research/experiments/20261212-sevenzip-levels-india-main-001/record.md)，SeedArc 解压 / 校验加 `--jobs auto`）；软超时 8 h，硬上限 16 h。
   - WSL `~/SeedArc-tune` 已对齐到 `1de8de1`（加上述 fuzz 改动）。
   - **2026-12-12 已全部结束并取回（用户"取回三份"）**：hk1 通过（TSan 3/3，fuzz solid 4 h 覆盖 1216 条边、path 1 h，0 产物）；us2 GCC 46/46、TSan 7/7、ASan+UBSan 32/33 且报告 0，`solid.archive` 在 ASan 下被 900 s CTest 时限截停（按超时规则不算失败也不算通过）。**2026-12-12 本机补跑（用户"按顺序开始吧"）**：WSL Clang Debug ASan+UBSan、限 3 核直接跑测试程序，571 s 通过、无报告；CTest 时限改为 2700 s（`tests/CMakeLists.txt`）。us2 上的 Linux 复核留到下次服务器全量时；印度 P5 按预先登记的规则 extract、verify 都选 jobs 4，即印度上的 `auto`；**用户定"默认用 auto"，CLI 已改（extract / verify 不给 `--jobs` 时用 auto），本机 MSVC 与 WSL GCC 的 cli / golden 测试通过**；7-Zip 印度轮跑完无失败，差距清单写在记录里。三台远端任务未 clean。
-- **REV-002 第五轮：3.3 第 9 项的 CLI 端到端（2026-12-12，主 Agent / Claude，用户"推送吧，然后继续"；未提交）**：先推送了 `main`（`6ba9d32..81513d2`）。只改测试。
+- **交接（2026-12-12，主 Agent / Claude，额度将尽时写；用户"按顺序把这些都做完吧"的清单做到第 4 步中途）。以下第六、七轮全部未提交、未推送；`main` 比 origin 多 2 个提交（44d0958、ff8aa3b）。**
+  - 清单顺序：① 4.2 加固（完成）② 3.3 第 9 项余下的金样本与 fuzz（完成）③ 3.4（完成）④ 4.1 第 1–6 项（完成，见下）⑤ `.gitignore`（用户"加吧"，已加 `/.in-tasks/`、`/.sandbox-test/`、`/docs/debug.log`、`__pycache__/`，完成）⑥ 7-Zip 差距清单分诊（完成，写在[印度轮记录](research/experiments/20261212-sevenzip-levels-india-main-001/record.md)的"分诊"一节：1、2 项先测再定，3 项要等下一格式版本，4 项接受，5 项已部分缓解；都未实施） ⑦ 服务器批次（us2 ASan `solid.archive`、encode 改动正式计时、远端 clean，都要先问）、CLion 诊断（MCP 当前连不上）、用户说了再推送。
+  - 2026-12-12 续（用户"继续吧"）：WSL 副本已全量同步并重新构建；第 4 项已重测，记录在 [rev002-memory-local](research/experiments/20261212-rev002-memory-local-001/record.md)。第七轮的验证结果见下面的"已验证"。
+  - 提交时按名字逐个加文件，新文件有：`core/include/seedarc/crc32c.hpp`（由 archive.hpp git mv 而来）、新的转发头 `core/include/seedarc/archive.hpp`（未跟踪，要单独加）、`research/experiments/20261212-rev002-memory-local-001/record.md`、`core/crc32c.cpp`（git mv）、`core/solid/inspect.hpp`、`fuzz/frame_fuzz.cpp`、`fuzz/make_frame_seeds.py`、`fuzz/corpus/frame/*`（9 个）、`tests/golden/v1/` 下 4 个 `.sarc` 和 4 个 `.manifest.tsv`。不要加 `.in-tasks/`、`.sandbox-test/`、`docs/debug.log`、`__pycache__/`。
+- **REV-002 第七轮：3.3 第 9 项余下部分、3.4、4.1（2026-12-12，主 Agent / Claude；未提交）**：
+  - 金样本：`golden.py` 新增 `tree_grouped` 和 4 个用例（`liblzma-extreme`；`group-dir2` g3-r1；`group-ext` g4-r2；`group-size` liblzma g3-r3）。这些用例带 1970 年前的时间（−100 ns、1969、1950）。`make` 改成只补 SHA256SUMS 里还没有的用例，用独占方式创建文件，原 10 个样本字节不动。Windows 生成后，Windows 和 WSL 都能 decode，也都逐字节 reproduce；MSVC `golden.*` 4/4 通过。
+    - 发现：ext4 存不下 1901-12-13 之前的时间，会静默截到 −2³¹ s。因此树里原先的 1900 年改成了 1950 年，并写进了脚本说明。SeedArc 本身对此没有问题。
+  - Fuzz：
+    - 把 `pick` 从 `extract.cpp` 的匿名命名空间挪到 `solid::`，`list_archive` 的索引循环抽成 `solid::listing_of`，两者都在新的内部头 `solid/inspect.hpp` 里声明。
+    - `solid_fuzz` 增加 listing 性质、`on_stored` 帧复制核对（帧序、长度、字节与归档原文相同），以及按输入挑选路径后走 `pick` 加 `visit_files(wanted)` 的核对。
+    - 新目标 `seedarc_fuzz_frame`（完整解码与部分解码的差分），语料由 `make_frame_seeds.py` 生成；已加进 `fuzz/CMakeLists.txt` 和两个 fuzz build preset。
+    - 植入缺陷核对：让 `pick` 少标一帧，`fuzz.replay.solid` 立即 abort。
+    - WSL libFuzzer 各跑 10 分钟：frame 2548 万次、solid 20.9 万次，0 崩溃，0 产物。frame 的覆盖只有 192 条边，因为 vcpkg 的 zstd / liblzma 没有插桩。
+  - 3.4 第 10 项：
+    - `Crc32c` 系列移到公共头 `seedarc/crc32c.hpp`，`core/archive.cpp` 改名为 `core/crc32c.cpp`。
+    - `ArchiveLimits` 改为内部的 `internal::InputLimits`（放在 `input_tree.hpp`，默认值不再设限；唯一的生产调用方原本就显式设置了全部三个字段）。
+    - `seedarc/archive.hpp` 只留一行转发，因为 `research/tools/g5_study.cpp` 按约定不改、仍然包含它。
+  - 3.4 第 11 项评估结论：不把 `.inc` 改成独立编译单元（要暴露 `Impl`，改动安全关键代码，收益小），只在 `core/CMakeLists.txt` 里把它们列为 `HEADER_FILE_ONLY` 源文件，方便 IDE 识别。拆分 `solid_archive.cpp` 等大文件，等 4.1 完成后再做。
+  - 3.4 第 12 项文档漂移，已改：
+    - `archive-format.md` 第 5 行的残句和 §2；
+    - README 的命令清单；
+    - architecture / development / testing / development-plan / gui-feature-plan / user-vision 里过时的描述；
+    - ADR-0013、ADR-0015 补记冻结时 trailer 级别实际是 19/19/9/19/3（`zstd-17` 那一行仍属映射修订 4）；
+    - ADR-0014、ADR-0016 顶部加上指向 ADR-0017 的状态说明；
+    - ADR-0017 补记新增的金样本；
+    - 两个 third_party `UPSTREAM.md` 的过时说法。
+  - 4.1（本机 WSL 非正式测量，语料是 Linux 6.12 源码的清理副本 `~/bench/src`，1.6 GB）：
+    - 第 1 项已改：三处压缩输出在 `resize` 之后加 `shrink_to_fit`。`fastest --jobs 8` 峰值 RSS 从 1.03–1.05 GB 降到 0.75–0.78 GB（各 3 次），`faster` 从 1.51 GB 降到 1.32 GB（各 1 次），归档逐字节相同。时间不可比，测时两个 fuzzer 同时在跑。
+    - 第 2 项未改：`verify` jobs 1 共 2.21 s，36k 次缺页，估计清零加缺页不超过 7%。而且解出的帧经 `Piece::frame` 的 shared_ptr 交给写线程，复用缓冲需要做缓冲池，不值得。
+    - 第 3 项已改：`for_each_task` 只在锁内保留 k 最小的那个错误。原先每个任务一个 `optional<Error>`（48 B），400 万个任务约 190 MB。
+    - 第 4 项已改，尚待验证：`plan_frames` / `encode_frames` 的参数改为 `std::span<Entry>`，`write_generation` 原地处理，不再复制本代条目。改前的测量是 25 万文件 180 MB、100 万文件 710 MB（约 0.72 KB/文件）；改后的数字就是上面那份后台测量。`finish` 里回读做自检的那份副本按设计保留。
+    - 第 5 项：zstd 分配失败改报 `resource_limit`（压缩和估算两处）；实时探测实测不超过 80 ms、150 MB，每次打包只调用一次，保留并加了注释。
+    - 第 6 项：`pick` 实测每条路径约 0.21 ms / 8.7 万条目，线性增长，不改；`list` 8.7 万行 0.18 s，不改。`main` 增加最终 flush 检查（输出失败时退出码 5，并提示 "cannot write the output"），并捕获 `bad_alloc` / `std::exception`。旧版写 `/dev/full` 时 `--version`、`describe` 都返回 0。`cli.version` 加了 Linux 回归用例，用旧二进制会失败、新二进制通过。Windows 控制台 UTF-8 输出没有做（`SetConsoleOutputCP` 会改用户的控制台状态，要用 `WriteConsoleW` 才行），留作后续。
+  - 已验证：
+    - MSVC Release 0 警告，全量 46/46（包含第 10 项和 pick 挪动，不包含 4.1 的改动）；
+    - MSVC `fuzz.*`、`cli.*` 21/21；
+    - WSL rel 构建无警告，`cli.version` 通过。
+  - 第 4 项重测（同步后，各 1 次）：25 万个文件 180 164 → 183 248 KB，100 万个文件 709 760 → 716 048 KB，归档 sha 相同。**没有测出峰值下降**，峰值不在编码阶段。改动保留（只是少一次复制），不宣称收益。
+  - 已验证（含 4.1 的全部改动）：MSVC Release 0 警告，全量 46/46（除 `solid.many_files`）；WSL GCC Release 全量 47/47；WSL Clang ASan+UBSan 除 `solid.archive`、`solid.many_files` 外 33/33，报告 0；`solid.archive` 620 s 通过，报告 0。
+  - 未验证：MSVC ASan 只跑了 `filesystem.safe_output`；CLion 诊断未做（MCP 连不上）；服务器上的正式计时和内存测量未做。
+- **REV-002 第六轮：4.2 文件系统加固第 7–9 项（2026-12-12，主 Agent / Claude，用户"按顺序把这些都做完吧"；未提交）**：
+  - 第 7 项，列目录：Windows 的 `require_exact_children` 对 `FILE_FULL_DIR_INFO` 逐项做边界检查（偏移、名字长度为偶数且在缓冲内、`NextEntryOffset` 不小于表头并按 `LONGLONG` 对齐），不合格报 "staged directory listing is malformed"；两平台都记录已见名字，同名重复出现报 "repeated entry"，缺项按"未见"判定。
+  - 第 8 项，POSIX 新建目录：非私有树下，umask 留下的组 / 其他写位被 `fchmod` 去掉（带粘滞位的除外）；`create_child` 在打开或登记失败时用 `unlinkat(AT_REMOVEDIR)` 撤掉刚建的目录。
+  - 第 9 项：
+    - 正好 64 层的空目录可以读入，只有它里面还有东西（第 65 层）才报 "too deep"，两平台同改；
+    - 单文件输入也套用 `exclude`，与目录遍历一致；
+    - `SafeOutputFile::commit` 的回读循环每块检查 `stop_token`；
+    - `safe_output.cpp` 补 `<new>`、`<cstddef>`；
+    - 被移走的 `SafeOutputFile` 访问器不再解引用空 `impl_`；
+    - `require_absent` 加 `OBJ_DONT_REPARSE`，`STATUS_REPARSE_POINT_ENCOUNTERED` 也算已存在；
+    - `codec_tests` 和 `solid_archive_tests` 里先判 `has_value()` 再解引用；
+    - `research/experiments/` 下 15 处断链里，3 处在记录本身：两处指向已删除的 `core/seed/*.cpp`（`341f0cd`），改成文字说明；一处 `analysis.json` 改指 `remote/`。另外 12 处在实验目录 `source/` 下的快照副本里，按原样保留。
+  - 新测试：64 层空目录读入、65 层拒收；单文件输入被排除后列表为空；被移走的会话两平台都返回空值并拒绝写入；umask 0 下新建目录无组 / 其他写位（POSIX）；staging 目标名上的 junction 报 `output_conflict`（Windows）。
+  - 未专门测到：列表畸形 / 重复项和 `create_child` 回滚，正常文件系统造不出这两种情况，项目里也没有对应的故障注入点。
+  - 验证：
+    - MSVC Release 0 警告，CTest（除 `solid.many_files`）45/45；
+    - MSVC ASan `filesystem.safe_output` 通过；
+    - WSL GCC Release 46/46；
+    - WSL Clang ASan+UBSan 的 `filesystem.safe_output` 与两项 codec 测试通过；`solid.archive` 622 s 通过；报告 0。
+- **REV-002 第五轮：3.3 第 9 项的 CLI 端到端（2026-12-12，主 Agent / Claude，用户"推送吧，然后继续"；已提交 44d0958、ff8aa3b）**：先推送了 `main`（`6ba9d32..81513d2`）。只改测试。
   - `cli.generations`：选择性提取的三个文件与来源逐字节比对（跨两代）；append / consolidate 加 `--jobs auto` 时输出已存在、归档不存在都是退出码 5，已有输出的哈希不变。
   - 新用例 `cli.times_frames`：17 MiB 文件按 16 MiB 分帧，`list` 给出相邻两帧的范围、小文件单帧，提取（`--jobs auto`）逐字节相同；`--exact-times` 打包 → 提取 → 再打包，两份归档哈希相同。Linux 上先用 `touch -d @…123456789` 给一个文件设亚 100 ns 时间，`list` 必须原样显示 `.123456789Z`，默认打包显示 `.123456700Z`。原先按"新写文件总有亚 100 ns 部分"做的概率断言在 WSL 上失败（WSL 内核时钟本身按 100 ns 走），改成显式设时间。
   - 植入缺陷核对：在 WSL 副本里让 POSIX 解压把时间取整到 100 ns，`cli.times_frames` 报 "--exact-times did not survive extraction"；已用 git 还原。NTFS 本身是 100 ns 精度，Windows 上这条只验证往返不变，区分能力来自 Linux。

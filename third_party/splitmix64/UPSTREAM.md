@@ -6,7 +6,7 @@
 - **许可**：原作者的 public-domain dedication，以及允许使用、复制、修改和分发的许可与免责声明完整保存在 [LICENSE](LICENSE)。未将其改标为项目 GPL，也未假定采用 CC0。
 - **保存文件**：`upstream-fragment.c.txt` 保留公式与原状态函数；文件前的来源注释为本地增加。片段不独立编译。
 - **本地适配**：`splitmix64.hpp` 改用 C++ 固定宽度类型和显式传值，移除全局可变状态，函数命名为 `seedarc::third_party::splitmix64_step`，添加 inline / noexcept / nodiscard 与 ULL 常量后缀；运算顺序、常量和结果不变。完整本地变换见 `stateless-cxx.patch`，无上游提交。
-- **构建集成**：`core/CMakeLists.txt` 中 `seedarc_seed_study` 的私有 include 路径指向 `third_party`，适配器位于 `core/seed/strategy.cpp`。只包含头文件，无新包、ABI 或动态库依赖。
+- **构建集成**：起初由 `core/seed/strategy.cpp`（`seedarc_seed_study`）使用；该代码 2026-12-02（P0.5）已删除。现在只有研究工具（`research/tools/` 下的 append4 / g5 / cut_probe）包含它，生产库和测试都不用。只包含头文件，无新包、ABI 或动态库依赖。
 - **验证范围**：新增 A/B 固定向量、最大值与调用顺序测试；实际构建和运行由协调者统一验证，不能把这些测试的存在写成已经通过。
 - **更新方法**：核对官方源与许可；保存新输入与哈希，重放或明确改写本地适配。若输出改变，先建立新的候选规则修订并保留旧向量，不能静默升级 r1；重新运行候选测试和跨工具链比较。
 

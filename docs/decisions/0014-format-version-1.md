@@ -1,6 +1,6 @@
 # ADR-0014：SeedArc 格式版本 1（实验，未冻结）
 
-- 状态：**已接受**（用户 2026-12-04 确认 P6 方案："Approve"；空目录 "Record them"；修改时间 "mtime only"），同日在 libseedarc 中实现，见文末"实现"一节。2026-12-05 [ADR-0016](0016-appended-generations.md) 在本格式上扩展出多代（追加），单代包的布局不变。
+- 状态：**已接受**（用户 2026-12-04 确认 P6 方案："Approve"；空目录 "Record them"；修改时间 "mtime only"），同日在 libseedarc 中实现，见文末"实现"一节。2026-12-05 [ADR-0016](0016-appended-generations.md) 在本格式上扩展出多代（追加），单代包的布局不变。**2026-12-10 由 [ADR-0017](0017-freeze-format-version-1.md) 冻结**：标题里的"实验，未冻结"是当时的状态，现行规则以 ADR-0017 为准。
 - 日期：2026-12-04
 - 起草：主 Agent（Claude）
 - 决定人：用户

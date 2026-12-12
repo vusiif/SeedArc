@@ -1,6 +1,6 @@
 # ADR-0016：追加的"代"、合并与选择解压（格式版本 1 的扩展，实验，未冻结）
 
-- 状态：**已接受**（用户 2026-12-05 "开始吧"开始 P7，四个问题都选推荐项："New file"、"Refuse"、"Last gen's, or choose"、"Files and folders"），同日在 libseedarc 中实现，见文末"实现"一节。
+- 状态：**已接受**（用户 2026-12-05 "开始吧"开始 P7，四个问题都选推荐项："New file"、"Refuse"、"Last gen's, or choose"、"Files and folders"），同日在 libseedarc 中实现，见文末"实现"一节。**2026-12-10 随格式版本 1 由 [ADR-0017](0017-freeze-format-version-1.md) 冻结**：标题里的"实验，未冻结"是当时的状态，现行规则以 ADR-0017 为准。
 - 日期：2026-12-05
 - 起草：主 Agent（Claude）
 - 决定人：用户

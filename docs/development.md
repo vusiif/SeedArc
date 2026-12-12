@@ -235,14 +235,14 @@ libFuzzer 短跑（新输入写到临时语料目录，仓库语料只读）：
 
 ```bash
 cmake --preset clang-linux-fuzz && cmake --build --preset clang-linux-fuzz
-mkdir -p /tmp/fz/header && build/clang-linux-fuzz/fuzz/seedarc_fuzz_header /tmp/fz/header fuzz/corpus/header -max_total_time=180
+mkdir -p /tmp/fz/solid && build/clang-linux-fuzz/fuzz/seedarc_fuzz_solid /tmp/fz/solid fuzz/corpus/solid tests/golden/v1-bad -max_total_time=180
 ```
 
 ### 7.4 Linux 上的功能边界
 
 - 归档路径规则（ADR-0001 的 Windows profile）在非 Windows 上只实现 **ASCII 子集**：规则不变，大小写冲突按 ASCII a–z / A–Z 判定（对 ASCII 与 `CompareStringOrdinal` 忽略大小写等价）；畸形 UTF-8 仍为 `unsafe_path`；**合法的非 ASCII 路径一律 `unsupported_feature`**，因为 NFC 检查和非 ASCII 大小写折叠需要与 Windows 一致的 Unicode 表。用户 2026-11-13 选定暂不实现（ADR-0004 §5 / §9）。因此 Linux 只能压缩、校验、解压全 ASCII 名字。
 - compress / extract 的输入根与输出目录必须位于 ext4 / xfs / btrfs / tmpfs；WSL 的 `/mnt/c`（9p）、NFS、FUSE、overlayfs 等被拒绝（`unsupported_feature`）。输出目录不得被其他用户修改：属主为本人或 root，且组 / 其他人不可写，除非有粘滞位（如 `/tmp`）。
-- 解压结果为私有权限（目录 0700、文件 0600），对应 Windows 的私有 DACL；归档文件按 umask 创建。时间戳、权限不保存。
+- 解压结果为私有权限（目录 0700、文件 0600），对应 Windows 的私有 DACL；归档文件按 umask 创建。文件修改时间随格式版本 1 保存并在解压时恢复（默认取整到 100 ns，`--exact-times` 保留纳秒）；权限不保存。
 - 输入中的符号链接、设备、FIFO、socket 一律拒绝；跨挂载点拒绝。
 - CLI 在 `SIGINT` / `SIGTERM` / `SIGHUP` 时取消（退出码 4，清理后退出）。
 - 与 Windows 的全部差异见 ADR-0004 §9。
