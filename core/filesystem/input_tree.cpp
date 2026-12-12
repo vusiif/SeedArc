@@ -398,15 +398,12 @@ std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry,
         if (impl_->directory) {
             return std::unexpected(Error{ErrorCode::invalid_argument, "entry has no path"});
         }
-        HANDLE duplicate = INVALID_HANDLE_VALUE;
-        if (!DuplicateHandle(GetCurrentProcess(), impl_->root.get(), GetCurrentProcess(),
-                             &duplicate, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
+        // A new file object with its own position: a duplicated handle would share the root's,
+        // and two files read at once would move each other's offset (REV-002 3.1 item 1).
+        // ReOpenFile opens the same object, so no path is looked up again.
+        Handle file{ReOpenFile(impl_->root.get(), file_access, FILE_SHARE_READ, 0)};
+        if (!file.valid()) {
             return std::unexpected(win_error("reopen input"));
-        }
-        Handle file{duplicate};
-        LARGE_INTEGER zero{};
-        if (!SetFilePointerEx(file.get(), zero, nullptr, FILE_BEGIN)) {
-            return std::unexpected(win_error("rewind input"));
         }
         return finish(std::move(file));
     }

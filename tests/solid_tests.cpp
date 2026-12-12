@@ -373,6 +373,7 @@ int main(int argc, char **argv) {
             split_tests(work);
             parallel_decode_tests(work);
             generation_tests(work);
+            input_file_tests(work);
         }
         if (test_fixture::reparse_free(work)) {
             if (const auto ec = test_fixture::remove_tree(work)) {

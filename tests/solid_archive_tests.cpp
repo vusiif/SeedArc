@@ -4,6 +4,7 @@
 // CRC32C-only matches (P5); deep trees.
 #include "solid_test_support.hpp"
 
+#include "filesystem/input_tree.hpp"
 #include "filesystem/safe_output_internal.hpp"
 
 #if defined(_WIN32) || defined(__linux__)
@@ -373,6 +374,50 @@ void deep_tests(const fs::path &work) {
     check(verify_archive(a1).has_value() && extract_archive(a1, out).has_value() &&
               snapshot(out) == snapshot(tree),
           "deep tree round trip");
+}
+
+// A single-file input opened twice: each InputFile has its own read position (REV-002 3.1
+// item 1; on Windows a duplicated handle shared the offset, so reading one moved the other).
+void input_file_tests(const fs::path &work) {
+    namespace in = seedarc::experimental::internal;
+    const auto file = work / "single.bin";
+    const auto bytes = noise(64 * 1024, 7);
+    write_all(file, bytes);
+    auto tree = in::InputTree::open(file);
+    check(tree.has_value(), "single-file input opens");
+    if (!tree) {
+        return;
+    }
+    const auto entries = tree->enumerate(ArchiveLimits{}, nullptr, {});
+    check(entries && entries->size() == 1 && !entries->front().directory, "single-file input lists one file");
+    if (!entries || entries->size() != 1) {
+        return;
+    }
+    auto first = tree->open_file(entries->front());
+    auto second = tree->open_file(entries->front());
+    check(first && second, "single-file input opens twice");
+    if (!first || !second) {
+        return;
+    }
+    std::vector<std::byte> head(1000);
+    const auto read_head = first->read(head);
+    check(read_head && *read_head == head.size(), "first reader takes 1000 bytes");
+    std::vector<std::byte> all(bytes.size() + 1);
+    std::size_t got = 0;
+    for (;;) {
+        const auto n = second->read(std::span{all}.subspan(got));
+        if (!n || *n == 0) {
+            check(n.has_value(), "second reader reads");
+            break;
+        }
+        got += *n;
+    }
+    const auto same = got == bytes.size() &&
+                      std::ranges::equal(std::span{all}.first(got), bytes, [](std::byte a, char b) {
+                          return std::to_integer<unsigned char>(a) == static_cast<unsigned char>(b);
+                      });
+    check(same, "second reader starts at 0 and reads the whole file");
+    check(second->confirm_unchanged().has_value(), "second reader ends at the enumerated size");
 }
 } // namespace solid_test
 #endif
