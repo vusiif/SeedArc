@@ -1,0 +1,25 @@
+== gcc release build 11:02:48
+release warnings: 0
+100% tests passed, 0 tests failed out of 48
+
+Total Test time (real) = 1761.88 sec
+release full ctest exit 0, 1762 s
+== asan+ubsan 11:34:05
+asan warnings: 0
+100% tests passed, 0 tests failed out of 35
+
+Total Test time (real) = 3242.95 sec
+asan ctest exit 0, 3243 s
+sanitizer reports: 0
+== tsan 12:30:02
+tsan warnings: 0
+1/7 Test #21: solid.archive ....................   Passed  277.46 sec
+2/7 Test #22: solid.many_files .................   Passed   56.54 sec
+3/7 Test #23: filesystem.safe_output ...........   Passed    0.31 sec
+4/7 Test #35: cli.round_trip ...................   Passed    1.00 sec
+5/7 Test #36: cli.tiers ........................   Passed    3.88 sec
+6/7 Test #38: cli.generations ..................   Passed    1.11 sec
+7/7 Test #39: cli.constraints ..................   Passed    0.32 sec
+tsan ctest exit 0
+tsan reports: 0
+== done 12:37:16 final=0

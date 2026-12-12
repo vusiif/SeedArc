@@ -98,7 +98,7 @@ std::expected<std::vector<std::byte>, Error> compress_lzma2_sdk(std::uint32_t le
     props.numBlockThreads_Reduced = 1;
     props.numTotalThreads = match_finder_threads;
 
-    const std::unique_ptr<CLzma2Enc, EncoderDeleter> encoder{
+    std::unique_ptr<CLzma2Enc, EncoderDeleter> encoder{
         Lzma2Enc_Create(&g_Alloc, &g_BigAlloc)};
     if (!encoder) {
         return std::unexpected(Error{ErrorCode::resource_limit, "LZMA SDK encoder out of memory"});
@@ -114,6 +114,9 @@ std::expected<std::vector<std::byte>, Error> compress_lzma2_sdk(std::uint32_t le
     const auto result = Lzma2Enc_Encode2(
         encoder.get(), nullptr, reinterpret_cast<Byte *>(out.data()), &written, nullptr,
         reinterpret_cast<const Byte *>(input.data()), input.size(), nullptr);
+    // Give back the match finder and dictionary before shrink_to_fit copies the result: with the
+    // encoder alive, that copy raised the peak of single-frame tiers by one archive (rev002-servers).
+    encoder.reset();
     if (result == SZ_ERROR_MEM) {
         return std::unexpected(Error{ErrorCode::resource_limit, "LZMA SDK encoder out of memory"});
     }

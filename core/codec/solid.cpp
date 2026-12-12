@@ -46,7 +46,7 @@ std::expected<std::vector<std::byte>, Error> compress_solid(std::span<const std:
     if (input.empty() || input.size() > max_solid_bytes || !valid_block_codec(zstd_id, level)) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid solid input or level"});
     }
-    const std::unique_ptr<ZSTD_CCtx, CCtxDeleter> context{ZSTD_createCCtx()};
+    std::unique_ptr<ZSTD_CCtx, CCtxDeleter> context{ZSTD_createCCtx()};
     if (!context) {
         return std::unexpected(Error{ErrorCode::resource_limit, "cannot create zstd context"});
     }
@@ -63,6 +63,7 @@ std::expected<std::vector<std::byte>, Error> compress_solid(std::span<const std:
     std::vector<std::byte> out(ZSTD_compressBound(input.size()));
     const auto result =
         ZSTD_compress2(context.get(), out.data(), out.size(), input.data(), input.size());
+    context.reset(); // before shrink_to_fit copies the result, as in compress_lzma2_sdk
     if (!zstd_ok(result)) {
         if (ZSTD_getErrorCode(result) == ZSTD_error_memory_allocation) { // as LZMA2 (REV-002 4.1)
             return std::unexpected(Error{ErrorCode::resource_limit, "zstd encoder out of memory"});
