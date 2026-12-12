@@ -262,6 +262,8 @@ git -c core.autocrlf=false archive --format=zip -o <输出>/source.zip <提交> 
 
 ## 7. 下一步（建议顺序）
 
+> **2026-12-12 稍后补记**：本节大半已完成——7.0 的三台任务已取回并 clean；7.1 的 P5 已定（默认 `auto`）；7.4 第 1、2 项（REV-002 余项、文档漂移、`.gitignore`）已在 REV-002 第一至七轮做完并推送（至 `0739678`），us2 / 印度复核见 [rev002-servers](research/experiments/20261212-rev002-servers-main-001/record.md)。当前状态以 [STATUS.md](STATUS.md) 为准，本节只作历史快照。
+
 ### 7.0 运行中的服务器任务（2026-12-12 加，见 STATUS 第一条）
 
 - us2 `20261211T170914Z-e9a80a75`、hk1 `20261211T170913Z-2a9f4377`、印度 `20261211T170927Z-ce946faf`（P5 测量 + 7-Zip 印度轮）。结束后先问用户再 fetch，结果写进对应实验记录。P5 的默认线程数按记录里预先登记的规则提建议，由用户定。
