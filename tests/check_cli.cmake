@@ -103,6 +103,24 @@ elseif(CASE STREQUAL "usage")
     expect_cli(2 "" "unknown tier (smallest, smaller, medium, faster or fastest)"
         compress input -o out --tier huge)
     expect_cli(2 "" "not a solid recipe" compress input -o out --recipe solid/zip-3/g1-r0/frame-whole)
+    # An empty --recipe is refused, not read as "the last generation's" (REV-002 3.2 item 5).
+    # expect_cli would drop the empty argument (unquoted ARGN), so the command is spelled out.
+    foreach(command IN ITEMS compress append consolidate)
+        set(operands input)
+        if(command STREQUAL "append")
+            set(operands archive input)
+        endif()
+        execute_process(COMMAND "${SEEDARC_CLI}" ${command} ${operands} -o out --recipe ""
+            RESULT_VARIABLE empty_exit OUTPUT_QUIET ERROR_VARIABLE empty_stderr TIMEOUT 300)
+        string(FIND "${empty_stderr}" "not a solid recipe" empty_match)
+        if(NOT empty_exit EQUAL 2 OR empty_match EQUAL -1)
+            message(FATAL_ERROR "${CASE}: ${command} --recipe \"\": exit ${empty_exit}; ${empty_stderr}")
+        endif()
+    endforeach()
+    # --jobs is checked before the input is read, for every command that takes it (item 7).
+    expect_cli(2 "" "--jobs must be 1 to 16, or auto" compress input -o out --jobs 0)
+    expect_cli(2 "" "--jobs must be 1 to 16, or auto" append archive input -o out --jobs 17)
+    expect_cli(2 "" "--jobs must be 1 to 16, or auto" consolidate archive -o out --jobs 999)
     expect_cli(2 "" "extract requires -o <path>" extract archive)
     expect_cli(2 "" "extract requires an archive" extract -o out)
     expect_cli(2 "" "append requires an archive and a directory" append archive -o out)
@@ -252,7 +270,7 @@ elseif(CASE STREQUAL "round_trip")
     expect_cli(2 "" "the input is empty" compress "${work}/nothing" -o "${work}/none.sarc")
     expect_cli(5 "" "input has more than 6 files and empty directories"
         compress "${work}/in" -o "${work}/none.sarc" --max-files 6)
-    expect_cli(2 "" "jobs must be between 1 and 16" compress "${work}/in" -o "${work}/none.sarc" --jobs 0)
+    expect_cli(2 "" "--jobs must be 1 to 16, or auto" compress "${work}/in" -o "${work}/none.sarc" --jobs 0)
     foreach(path IN ITEMS bad-out none.sarc)
         if(EXISTS "${work}/${path}")
             message(FATAL_ERROR "${CASE}: a refused command produced ${path}")

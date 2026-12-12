@@ -197,6 +197,24 @@ BOOL WINAPI on_console_event(DWORD) {
     cancellation().request_stop(); // the running operation cleans up and exits with code 4
     return TRUE;
 }
+
+// Ctrl+C / Ctrl+Break / closing the console request cancellation while a command runs. The
+// handler is removed when the command ends, before the static stop_source can be destroyed
+// (REV-002 3.2 item 6).
+class CancelOnConsoleEvent {
+  public:
+    CancelOnConsoleEvent() : installed_(SetConsoleCtrlHandler(on_console_event, TRUE) != FALSE) {}
+    CancelOnConsoleEvent(const CancelOnConsoleEvent &) = delete;
+    CancelOnConsoleEvent &operator=(const CancelOnConsoleEvent &) = delete;
+    ~CancelOnConsoleEvent() {
+        if (installed_) {
+            SetConsoleCtrlHandler(on_console_event, FALSE);
+        }
+    }
+
+  private:
+    bool installed_;
+};
 #else
 // SIGINT / SIGTERM / SIGHUP request cancellation (the operation cleans up and exits with code
 // 4), as Ctrl+C does on Windows. The signals are blocked and received by a dedicated thread with
@@ -391,7 +409,9 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
     }
     if (o.recipe) {
         const auto text = ascii(*o.recipe);
-        if (!text) {
+        // An empty recipe would mean "the last generation's" to append and consolidate
+        // (REV-002 3.2 item 5); leaving out --recipe says that, so an empty one is refused.
+        if (!text || text->empty()) {
             return usage_error("not a solid recipe (canonical text or 0x Seed value)");
         }
         options.recipe = *text;
@@ -675,7 +695,9 @@ int run(const std::vector<Argument> &arguments) {
     // DES-003: threads to decode (and for extract, to write and check) with. Not given or auto:
     // the processor's threads, at most 8 (P5, 2026-12-12: the smallest count within 10% of the
     // fastest on every measured tree and tier was 4, India's auto).
-    if (decodes && operands->jobs && (*operands->jobs < 1 || *operands->jobs > 16)) {
+    // Checked before any work: packing would otherwise refuse it only after reading the whole
+    // tree, or after consolidate has decoded every generation (REV-002 3.2 item 7).
+    if (operands->jobs && (*operands->jobs < 1 || *operands->jobs > 16)) {
         return usage_error("--jobs must be 1 to 16, or auto");
     }
     const std::size_t threads =
@@ -696,7 +718,7 @@ int run(const std::vector<Argument> &arguments) {
         return list(input);
     }
 #ifdef _WIN32
-    SetConsoleCtrlHandler(on_console_event, TRUE);
+    const CancelOnConsoleEvent cancel_on_console_event;
 #else
     const CancelOnSignal cancel_on_signal;
 #endif
