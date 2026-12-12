@@ -5,7 +5,7 @@
 // plus small helpers. Research code only; nothing here is part of the SeedArc archive format.
 #include "codec/codec.hpp"
 #include "codec/dictionary.hpp"
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
 #include "study_common.hpp"
 

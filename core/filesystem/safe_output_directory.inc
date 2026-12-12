@@ -309,7 +309,12 @@ SafeOutputDirectory::require_exact_children(std::span<const std::string> basenam
     std::vector<std::max_align_t> buffer(65536 / sizeof(std::max_align_t));
     const auto bytes = static_cast<DWORD>(buffer.size() * sizeof(std::max_align_t));
     auto info_class = FileFullDirectoryRestartInfo;
-    std::size_t found = 0;
+    // Each expected name is ticked off once (REV-002 4.2 item 7): a listing that repeated a name
+    // could otherwise make up for a missing one in a plain count.
+    std::vector<char> seen(expected.size(), 0);
+    const auto malformed_listing = [] {
+        return std::unexpected(Error{ErrorCode::io_error, "staged directory listing is malformed"});
+    };
     for (;;) {
         if (!GetFileInformationByHandleEx(impl_->handle.get(), info_class, buffer.data(), bytes)) {
             if (GetLastError() == ERROR_NO_MORE_FILES) {
@@ -319,24 +324,42 @@ SafeOutputDirectory::require_exact_children(std::span<const std::string> basenam
         }
         info_class = FileFullDirectoryInfo;
         const auto *base = reinterpret_cast<const std::byte *>(buffer.data());
+        constexpr auto header = offsetof(FILE_FULL_DIR_INFO, FileName);
         for (std::size_t offset = 0;;) {
+            // Every record, and the name in it, lies inside the buffer (REV-002 4.2 item 7).
+            if (offset > bytes || bytes - offset < header) {
+                return malformed_listing();
+            }
             const auto *info = reinterpret_cast<const FILE_FULL_DIR_INFO *>(base + offset);
+            if (info->FileNameLength > bytes - offset - header ||
+                info->FileNameLength % sizeof(wchar_t) != 0) {
+                return malformed_listing();
+            }
             const std::wstring_view name{info->FileName, info->FileNameLength / sizeof(wchar_t)};
             if (name != L"." && name != L"..") {
                 // Exact spelling: a name that differs only in case is still a foreign object.
-                if (!std::ranges::binary_search(expected, name)) {
+                const auto at = std::ranges::lower_bound(expected, name);
+                if (at == expected.end() || *at != name) {
                     return std::unexpected(
                         staged_changed("unexpected entry " + ascii_for_message(name)));
                 }
-                ++found;
+                auto &mark = seen[static_cast<std::size_t>(at - expected.begin())];
+                if (mark != 0) {
+                    return std::unexpected(
+                        staged_changed("repeated entry " + ascii_for_message(name)));
+                }
+                mark = 1;
             }
             if (info->NextEntryOffset == 0) {
                 break;
             }
+            if (info->NextEntryOffset < header || info->NextEntryOffset % alignof(LONGLONG) != 0) {
+                return malformed_listing();
+            }
             offset += info->NextEntryOffset;
         }
     }
-    if (found != expected.size()) {
+    if (std::ranges::find(seen, 0) != seen.end()) {
         return std::unexpected(staged_changed("entry missing"));
     }
     return {};

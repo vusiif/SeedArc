@@ -13,3 +13,9 @@ CMakeUserPresets.json
 *.a
 *.tmp
 *.download.json
+
+# Local agent scratch, sandbox test leftovers and Python caches (user 2026-12-12)
+/.in-tasks/
+/.sandbox-test/
+/docs/debug.log
+__pycache__/

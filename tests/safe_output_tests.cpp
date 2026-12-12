@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "safe_output_internal.hpp"
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/safe_output.hpp"
 #include "win_test_support.hpp"
 
@@ -469,6 +469,19 @@ void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) 
     }
     check(read(output / "prefixed") == "HEADER01abc", "prefix and body in place");
     {
+        // A moved-from session answers "nothing" instead of dereferencing (REV-002 4.2 item 9).
+        auto file = directory.begin_file("moved-from");
+        check(file && file->append(abc).has_value(), "begin a file to move");
+        if (file) {
+            auto moved = std::move(*file);
+            check(file->bytes_written() == 0 && file->checksum() == 0 && file->identity() == ObjectId{} &&
+                      !file->append(abc),
+                  "a moved-from session is empty and refuses writes");
+            check(moved.bytes_written() == abc.size(), "the moved-to session keeps the state");
+        }
+    }
+    check(!fs::exists(output / "moved-from"), "an uncommitted moved session leaves nothing");
+    {
         auto file = directory.begin_file("late-prefix");
         check(file && file->append(abc).has_value(), "begin file for a late reservation");
         if (file) {
@@ -570,6 +583,10 @@ int main(int argc, char *argv[]) {
               "existing hardlink target rejected");
         check(!directory->write_new_file("junction", bytes, crc),
               "existing junction target rejected");
+        // The existence probe does not traverse the junction (OBJ_DONT_REPARSE): still a name
+        // that exists, reported as a conflict (REV-002 4.2 item 9).
+        check_code(directory->create_staging_child("junction"), seedarc::ErrorCode::output_conflict,
+                   "a junction at the staging target name is an existing name");
         check(!directory->write_new_file("../escaped", bytes, crc), "traversal rejected");
         check(!directory->write_new_file("nested/file", bytes, crc),
               "multiple components rejected");

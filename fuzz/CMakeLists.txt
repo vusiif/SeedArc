@@ -15,7 +15,9 @@
 # libFuzzer kept for new coverage in the freeze check on hk1 (2026-12-10, solid 7200 s and path
 # 600 s, then -merge=1; research/experiments/20261210-v1-freeze-check-main-001): 42 solid and 779
 # path inputs not already here.
-set(SEEDARC_FUZZ_TARGETS path solid)
+# frame: the Zstandard and LZMA2 frame decoders by themselves, full and partial (REV-002 3.3
+# item 9); corpus/frame holds small frames written by make_frame_seeds.py.
+set(SEEDARC_FUZZ_TARGETS path solid frame)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)

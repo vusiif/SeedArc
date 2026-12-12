@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <vector>
 
@@ -56,6 +57,6 @@ struct FramePlan {
 // frames in archive order. Up to `threads` threads read the CRC32C values; the result does not
 // depend on their number.
 [[nodiscard]] std::expected<std::vector<FramePlan>, Error>
-plan_frames(std::vector<Entry> &entries, const FileSource &files, std::size_t groups,
+plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t groups,
             const RecipeFields &recipe, std::size_t threads, std::stop_token stop);
 } // namespace seedarc::experimental::solid

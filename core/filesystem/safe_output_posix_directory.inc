@@ -106,13 +106,22 @@ SafeOutputDirectory::create_child(std::string_view basename) const {
                   impl_->private_tree ? private_directory_mode : 0777) != 0) {
         return std::unexpected(posix_error("create directory"));
     }
+    // REV-002 4.2 item 8: a later step failing takes the new directory back out. The parent is
+    // protected (only we can add or rename names in it) and rmdir only removes an empty
+    // directory, so this cannot remove anything another program put there.
+    const auto rollback = [&](const std::string &created) {
+        (void)::unlinkat(impl_->fd.get(), created.c_str(), AT_REMOVEDIR);
+    };
     auto fd = open_new_directory(impl_->fd.get(), *name, impl_->device, impl_->private_tree);
     if (!fd) {
+        rollback(*name);
         return std::unexpected(fd.error());
     }
     const auto units = name->size();
+    const auto created = *name;
     auto child = impl_->child(std::move(*fd), std::move(*name), units, true);
     if (!child) {
+        rollback(created);
         return std::unexpected(child.error());
     }
     (*child)->parent = impl_;
@@ -326,13 +335,22 @@ SafeOutputDirectory::require_exact_children(std::span<const std::string> basenam
     if (!names) {
         return std::unexpected(names.error());
     }
+    // Each expected name is ticked off once (REV-002 4.2 item 7): a listing that repeated a name
+    // could otherwise make up for a missing one in a plain count.
+    std::vector<char> seen(expected.size(), 0);
     for (const auto &name : *names) {
         // Exact bytes: a name that differs only in case is still a foreign object.
-        if (!std::ranges::binary_search(expected, name)) {
+        const auto at = std::ranges::lower_bound(expected, name);
+        if (at == expected.end() || *at != name) {
             return std::unexpected(staged_changed("unexpected entry"));
         }
+        auto &mark = seen[static_cast<std::size_t>(at - expected.begin())];
+        if (mark != 0) {
+            return std::unexpected(staged_changed("repeated entry"));
+        }
+        mark = 1;
     }
-    if (names->size() != expected.size()) {
+    if (std::ranges::find(seen, 0) != seen.end()) {
         return std::unexpected(staged_changed("entry missing"));
     }
     return {};

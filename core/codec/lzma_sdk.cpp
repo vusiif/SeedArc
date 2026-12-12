@@ -122,6 +122,9 @@ std::expected<std::vector<std::byte>, Error> compress_lzma2_sdk(std::uint32_t le
                                                               std::to_string(result)});
     }
     out.resize(written);
+    // The buffer was the bound, zero-filled and so resident; a frame waiting in the delivery
+    // window or the write-time decode check should hold only its own bytes (REV-002 4.1 item 1).
+    out.shrink_to_fit();
     return out;
 }
 

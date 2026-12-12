@@ -36,7 +36,7 @@ using DeliverFrame = std::function<std::expected<void, Error>(std::size_t frame,
 
 [[nodiscard]] std::expected<JobsReport, Error>
 encode_frames(const RecipeFields &recipe, const std::vector<FramePlan> &plan,
-              std::vector<Entry> &entries, const FileSource &files,
+              std::span<Entry> entries, const FileSource &files,
               const EncodeOptions &options, const DeliverFrame &deliver, std::stop_token stop);
 
 // The peak memory of one worker on a frame of `frame` bytes (constraint rules revision 2,

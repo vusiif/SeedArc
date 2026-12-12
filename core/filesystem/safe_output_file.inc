@@ -5,11 +5,15 @@ SafeOutputFile::SafeOutputFile(SafeOutputFile &&) noexcept = default;
 SafeOutputFile &SafeOutputFile::operator=(SafeOutputFile &&) noexcept = default;
 SafeOutputFile::~SafeOutputFile() = default;
 
-const ObjectId &SafeOutputFile::identity() const noexcept { return impl_->id; }
+// A moved-from session has no Impl: the accessors answer "nothing" (REV-002 4.2 item 9).
+const ObjectId &SafeOutputFile::identity() const noexcept {
+    static const ObjectId none{};
+    return impl_ ? impl_->id : none;
+}
 
 std::uint64_t SafeOutputFile::bytes_written() const noexcept {
 #ifdef _WIN32
-    return impl_->written;
+    return impl_ ? impl_->written : 0;
 #else
     return 0;
 #endif
@@ -17,7 +21,7 @@ std::uint64_t SafeOutputFile::bytes_written() const noexcept {
 
 std::uint32_t SafeOutputFile::checksum() const noexcept {
 #ifdef _WIN32
-    return impl_->crc.value();
+    return impl_ ? impl_->crc.value() : 0;
 #else
     return 0;
 #endif
@@ -132,6 +136,9 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
     std::vector<std::byte> buffer(
         static_cast<std::size_t>((std::min)(impl_->written, std::uint64_t{65536})));
     for (auto remaining = impl_->written; remaining != 0;) {
+        if (stop.stop_requested()) { // a large file's read-back can take a while (REV-002 4.2)
+            return impl_->fail({ErrorCode::cancelled, "write cancelled before commit"});
+        }
         DWORD read = 0;
         const auto count = static_cast<DWORD>((std::min)(remaining, std::uint64_t{buffer.size()}));
         if (!ReadFile(file, buffer.data(), count, &read, nullptr) || read == 0 || read > count) {

@@ -304,12 +304,15 @@ void solid_frame_tests() {
     }
     std::vector<std::byte> out(text.size());
     const auto zstd_frame = codec::compress_solid_codec(codec::solid_zstd, 3, text);
-    check_code(codec::decompress_solid_codec(2, *zstd_frame, out), ErrorCode::integrity_error,
-               "unknown solid codec rejected by the decoder");
-    check_code(codec::decompress_solid_prefix_codec(2, *zstd_frame, out), ErrorCode::integrity_error,
-               "unknown solid codec rejected by the prefix decoder");
-    check(!codec::decompress_solid_codec(codec::solid_lzma2, *zstd_frame, out),
-          "a zstd frame is not accepted as LZMA2");
+    check(zstd_frame.has_value(), "zstd frame for the decoder checks");
+    if (zstd_frame) { // checked before it is dereferenced (REV-002 4.2 item 9)
+        check_code(codec::decompress_solid_codec(2, *zstd_frame, out), ErrorCode::integrity_error,
+                   "unknown solid codec rejected by the decoder");
+        check_code(codec::decompress_solid_prefix_codec(2, *zstd_frame, out),
+                   ErrorCode::integrity_error, "unknown solid codec rejected by the prefix decoder");
+        check(!codec::decompress_solid_codec(codec::solid_lzma2, *zstd_frame, out),
+              "a zstd frame is not accepted as LZMA2");
+    }
     check_code(codec::compress_solid_codec(codec::solid_zstd, 3, text, true),
                ErrorCode::invalid_argument, "extreme is LZMA2 only");
     check_code(codec::compress_solid_codec(codec::solid_zstd, 3, text, false, 1U << 20),
@@ -337,8 +340,8 @@ void solid_frame_tests() {
         check(again && *again == *sdk, "SDK encoding is deterministic");
         check(codec::decompress_solid_codec(codec::solid_lzma2, *sdk, out).has_value() && out == text,
               "SDK frame decodes with liblzma");
-        check(*sdk != *codec::compress_solid_codec(codec::solid_lzma2, 6, text),
-              "SDK and liblzma write different bytes");
+        const auto liblzma = codec::compress_solid_codec(codec::solid_lzma2, 6, text);
+        check(liblzma && *sdk != *liblzma, "SDK and liblzma write different bytes");
     }
     const auto sdk_extreme = codec::compress_lzma2_sdk(9, true, 1U << 20, text);
     check(sdk_extreme && codec::decompress_solid_codec(codec::solid_lzma2, *sdk_extreme, out) &&

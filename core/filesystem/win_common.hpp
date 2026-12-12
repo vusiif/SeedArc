@@ -54,6 +54,8 @@ class Handle {
 };
 
 inline constexpr NTSTATUS status_object_name_not_found = static_cast<NTSTATUS>(0xC0000034L);
+// STATUS_REPARSE_POINT_ENCOUNTERED: an open with OBJ_DONT_REPARSE met a reparse point.
+inline constexpr NTSTATUS status_reparse_point_encountered = static_cast<NTSTATUS>(0xC000050BL);
 
 [[nodiscard]] Error win_error(std::string stage, DWORD code = GetLastError());
 [[nodiscard]] Error nt_error(std::string stage, NTSTATUS status);

@@ -4,7 +4,7 @@
 // failures, plus the Linux-specific rules (protected parent, file system whitelist, private
 // staging tree, procfs publication fallback). Usage: <sandbox directory>.
 #include "safe_output_internal.hpp"
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/safe_output.hpp"
 #include "test_fixture.hpp"
 
@@ -293,6 +293,33 @@ void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) 
         }
     }
     check(read(output / "prefixed") == "HEADER01abc", "prefix and body in place");
+    {
+        // A moved-from session answers "nothing" instead of dereferencing (REV-002 4.2 item 9).
+        auto file = directory.begin_file("moved-from");
+        check(file && file->append(abc).has_value(), "begin a file to move");
+        if (file) {
+            auto moved = std::move(*file);
+            check(file->bytes_written() == 0 && file->checksum() == 0 && file->identity() == ObjectId{} &&
+                      !file->append(abc),
+                  "a moved-from session is empty and refuses writes");
+            check(moved.bytes_written() == abc.size(), "the moved-to session keeps the state");
+        }
+    }
+    check(!fs::exists(output / "moved-from"), "an uncommitted moved session leaves nothing");
+    {
+        // REV-002 4.2 item 8: under a permissive umask a new directory would be writable by
+        // others; it is created without those write bits.
+        const auto old_mask = ::umask(0);
+        auto shared = directory.create_child("umask-zero");
+        ::umask(old_mask);
+        check(shared.has_value(), "create a directory under umask 0");
+        if (shared) {
+            const auto mode = mode_of(output / "umask-zero");
+            check((mode & (S_IWGRP | S_IWOTH)) == 0 && (mode & S_IRWXU) == S_IRWXU,
+                  "a new directory is not writable by group or others");
+            check(shared->discard_empty().has_value(), "discard the umask directory");
+        }
+    }
     {
         auto file = directory.begin_file("late-prefix");
         check(file && file->append(abc).has_value(), "begin file for a late reservation");

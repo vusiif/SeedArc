@@ -5,6 +5,7 @@
 #include <atomic>
 #include <limits>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <thread>
 #include <tuple>
@@ -22,7 +23,10 @@ Error cancelled() { return {ErrorCode::cancelled, "packing cancelled"}; }
 template <class Task>
 std::expected<void, Error> for_each_task(std::size_t count, std::size_t threads,
                                          std::stop_token stop, Task &&task) {
-    std::vector<std::optional<Error>> errors(count);
+    // Only the error of the smallest failing k is kept (REV-002 4.1 item 3: one optional<Error>
+    // per task was 48 bytes on x64, about 190 MB at 4 million tasks).
+    std::mutex error_mutex;
+    std::optional<Error> first_error;
     std::atomic<std::size_t> next{0}, first_failure{none};
     const auto work = [&] {
         for (;;) {
@@ -34,9 +38,10 @@ std::expected<void, Error> for_each_task(std::size_t count, std::size_t threads,
                 return;
             }
             if (auto done = task(k); !done) {
-                errors[k] = std::move(done.error());
-                auto seen = first_failure.load();
-                while (k < seen && !first_failure.compare_exchange_weak(seen, k)) {
+                const std::scoped_lock lock{error_mutex};
+                if (k < first_failure.load()) {
+                    first_error = std::move(done.error());
+                    first_failure.store(k);
                 }
             }
         }
@@ -51,10 +56,8 @@ std::expected<void, Error> for_each_task(std::size_t count, std::size_t threads,
             pool.emplace_back(work);
         }
     } // joins
-    for (auto &error : errors) {
-        if (error) {
-            return std::unexpected(std::move(*error));
-        }
+    if (first_error) {
+        return std::unexpected(std::move(*first_error));
     }
     if (stop.stop_requested()) {
         return std::unexpected(cancelled());
@@ -63,7 +66,7 @@ std::expected<void, Error> for_each_task(std::size_t count, std::size_t threads,
 }
 } // namespace
 
-std::expected<std::vector<FramePlan>, Error> plan_frames(std::vector<Entry> &entries,
+std::expected<std::vector<FramePlan>, Error> plan_frames(std::span<Entry> entries,
                                                          const FileSource &files,
                                                          std::size_t groups,
                                                          const RecipeFields &recipe,

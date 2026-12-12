@@ -243,7 +243,8 @@
       "configuration": "Release",
       "targets": [
         "seedarc_fuzz_path",
-        "seedarc_fuzz_solid"
+        "seedarc_fuzz_solid",
+        "seedarc_fuzz_frame"
       ]
     },
     {
@@ -316,7 +317,8 @@
       "configurePreset": "clang-linux-fuzz",
       "targets": [
         "seedarc_fuzz_path",
-        "seedarc_fuzz_solid"
+        "seedarc_fuzz_solid",
+        "seedarc_fuzz_frame"
       ]
     }
   ],

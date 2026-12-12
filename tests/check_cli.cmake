@@ -80,6 +80,15 @@ elseif(CASE STREQUAL "help_command")
     expect_cli(0 "Exit codes:" "" help)
 elseif(CASE STREQUAL "version")
     expect_cli(0 "SeedArc ${SEEDARC_VERSION}\n" "" --version)
+    # REV-002 4.1 item 6: output that cannot be written is an error even when it is short enough
+    # to fail only at the final flush (before, --version and describe exited 0 here).
+    if(EXISTS "/dev/full")
+        execute_process(COMMAND "${SEEDARC_CLI}" --version OUTPUT_FILE /dev/full
+            ERROR_VARIABLE err RESULT_VARIABLE code)
+        if(NOT code EQUAL 5 OR NOT err MATCHES "cannot write the output")
+            message(FATAL_ERROR "--version into /dev/full: exit ${code}, stderr: ${err}")
+        endif()
+    endif()
 elseif(CASE STREQUAL "missing")
     expect_cli(2 "" "a command is required")
 elseif(CASE STREQUAL "unknown")

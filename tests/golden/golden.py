@@ -13,10 +13,11 @@ SHA256SUMS lists every archive's hash.
                                               recorded bytes (holds on builds with the library
                                               versions bound to mapping revision 4, ADR-0017
                                               item 1)
-    golden.py make      CLI GOLDEN_DIR WORK   writes the samples; GOLDEN_DIR must not exist yet
+    golden.py make      CLI GOLDEN_DIR WORK   writes the samples of cases SHA256SUMS does not list
+                                              yet; existing samples are never rewritten
 
-Trees use whole-second-plus-100 ns modification times (NTFS keeps 100 ns), NFC paths and no
-links. Everything WORK holds is created in a fresh run directory and removed afterwards.
+Trees use whole-second-plus-100 ns modification times (NTFS keeps 100 ns) between 1901-12-14 and
+2262 (ext4 and the archive's int64 nanoseconds), NFC paths and no links. Everything WORK holds is created in a fresh run directory and removed afterwards.
 """
 import hashlib
 import json
@@ -120,8 +121,33 @@ def tree_seed():
             ('s/two.bin', stream('seed-two', 4_000), T0)]
 
 
+S = 1_000_000_000
+
+
+def tree_grouped():
+    """Every grouping rule sees several keys here (more than k, so the 'other' group is used):
+    top-level names, one- and two-level directories, upper-case and missing extensions, a dot
+    file, sizes on both sides of the 1 KiB / 16 KiB edges, and two directory keys with the same
+    byte count (the tie goes by key). Times before 1970 (REV-002 3.3 item 9), down to 100 ns
+    before the epoch."""
+    return [('top.TXT', text('g-top', 3_000), T0),
+            ('.profile', text('g-profile', 500), -100),
+            ('Makefile', text('g-make', 800), -14_182_940 * S),           # 1969-07-20 20:17:40
+            # 1950-01-01. Not earlier than 1901-12-14: ext4 stores no earlier time and clamps it
+            # without an error, so the tree would differ on Linux.
+            ('lib/core/a.c', text('g-a', 20_000), -631_152_000 * S),
+            ('lib/core/b.H', text('g-b', 1_024), T0 + 100),
+            ('lib/util/c.c', text('g-c', 1_025), -1 * S + 900),
+            ('lib/x.c', text('g-x', 16_384), T0),
+            ('app/ui/d.js', text('g-d', 16_385), T0),
+            ('app/ui/e.JS', stream('g-e', 9_000), -86_400 * S),            # 1969-12-31
+            ('data/blob.bin', stream('g-blob', 30_000), T0),
+            ('data/more/blob2.bin', stream('g-blob2', 30_000), T0),
+            ('empty-dir/', None, None)]
+
+
 TREES = {f.__name__[5:]: f for f in (tree_mixed, tree_split, tree_misc, tree_gen0, tree_gen1,
-                                     tree_gen2, tree_seed)}
+                                     tree_gen2, tree_seed, tree_grouped)}
 
 # --- cases ------------------------------------------------------------------------------------
 # steps: ('compress', tree, recipe) | ('append', tree, recipe) | ('consolidate', recipe)
@@ -144,6 +170,12 @@ CASES = {
                      ('append', 'gen2', 'solid/lzma2-6-sdk/g1-r0/frame-whole'),
                      ('consolidate', 'solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup')],
     'seed-canonical': [('compress', 'seed', '0xb54')],  # solid/zstd-9/g1-r0/frame-32MiB
+    # Added 2026-12-12 (REV-002 3.3 item 9): the liblzma encoder (no -sdk) and grouping rules
+    # 1-3, with times before 1970. The samples above were not rewritten.
+    'liblzma-extreme': [('compress', 'mixed', 'solid/lzma2-9e/g1-r0/frame-32MiB/dedup')],
+    'group-dir2': [('compress', 'grouped', 'solid/zstd-3/g3-r1/frame-16MiB/dedup')],
+    'group-ext': [('compress', 'grouped', 'solid/zstd-3/g4-r2/frame-16MiB/dedup')],
+    'group-size': [('compress', 'grouped', 'solid/lzma2-6/g3-r3/frame-16MiB/dedup')],
 }
 ALSO = {'seed-canonical': [hex(0xb54 + NONCANONICAL), 'solid/zstd-9/g1-r0/frame-32MiB']}
 
@@ -249,19 +281,31 @@ def read_sums(golden):
 # --- commands ---------------------------------------------------------------------------------
 
 def make(cli, golden, work):
-    if golden.exists():
-        raise SystemExit(f'{golden} exists; samples are written once')
-    golden.mkdir(parents=True)
-    sums = []
+    """Writes the cases SHA256SUMS does not list yet. A sample, once written, is never touched:
+    every file is created exclusively, and SHA256SUMS only gains lines."""
+    golden.mkdir(parents=True, exist_ok=True)
+    sums_path = golden / 'SHA256SUMS'
+    listed = read_sums(golden) if sums_path.exists() else {}
+    stray = [n for n in listed if n[:-len('.sarc')] not in CASES]
+    if stray:
+        raise SystemExit(f'SHA256SUMS lists cases this script does not know: {stray}')
+    added = []
     for name in CASES:
+        if f'{name}.sarc' in listed:
+            continue
         archive = pack(cli, name, work)
-        shutil.copyfile(archive, golden / f'{name}.sarc')
+        with open(golden / f'{name}.sarc', 'xb') as out, open(archive, 'rb') as src:
+            shutil.copyfileobj(src, out)
         lines = expected_manifest(name)
-        (golden / f'{name}.manifest.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8',
-                                                     newline='\n')
-        sums.append(f'{sha256(golden / f"{name}.sarc")}  {name}.sarc')
+        with open(golden / f'{name}.manifest.tsv', 'x', encoding='utf-8', newline='\n') as out:
+            out.write('\n'.join(lines) + '\n')
+        added.append(f'{sha256(golden / f"{name}.sarc")}  {name}.sarc')
         print(f'{name}: {(golden / f"{name}.sarc").stat().st_size} B')
-    (golden / 'SHA256SUMS').write_text('\n'.join(sums) + '\n', encoding='utf-8', newline='\n')
+    if added:
+        with open(sums_path, 'a', encoding='utf-8', newline='\n') as out:
+            out.write('\n'.join(added) + '\n')
+    else:
+        print('every case already has its sample')
 
 
 def decode(cli, golden, work):

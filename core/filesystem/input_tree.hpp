@@ -4,7 +4,7 @@
 // Internal to libseedarc: enumeration and bounded reading of compression input.
 // Not installed and not part of the public API.
 
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/safe_output.hpp"
@@ -22,13 +22,22 @@
 #include <vector>
 
 namespace seedarc::experimental::internal {
-// Bytes counted against ArchiveLimits::max_index_bytes per entry, on top of its path (the old M3
+// Limits of one input enumeration (REV-002 3.4 item 10: formerly the M3 container's
+// ArchiveLimits in the public header). The writer sets all three from its own bounds (solid_archive.cpp); the
+// defaults bound nothing beyond what an enumeration can hold.
+struct InputLimits {
+    std::uint64_t max_index_bytes = std::numeric_limits<std::uint64_t>::max(); // path metadata
+    std::uint64_t max_entries = std::numeric_limits<std::uint64_t>::max() - 1; // files and dirs
+    std::uint64_t max_total_output = std::numeric_limits<std::uint64_t>::max(); // file bytes
+};
+
+// Bytes counted against InputLimits::max_index_bytes per entry, on top of its path (the old M3
 // index record size; kept so the limit means what it did).
 inline constexpr std::uint64_t path_record_overhead = 32;
 
 // The manifest check after enumeration takes the walker's own entry and metadata limits (the
 // manifest charges the same 32 + path bytes per entry), saturated to size_t.
-[[nodiscard]] inline PathLimits manifest_limits(const ArchiveLimits &limits) noexcept {
+[[nodiscard]] inline PathLimits manifest_limits(const InputLimits &limits) noexcept {
     constexpr std::uint64_t size_max = std::numeric_limits<std::size_t>::max();
     PathLimits out;
     out.max_entries = static_cast<std::size_t>((std::min)(limits.max_entries, size_max));
@@ -110,7 +119,7 @@ class InputTree {
     // Entries in canonical archive order with validated paths. `exclude` (the archive being
     // written) is left out by identity. Limits are enforced while enumerating.
     [[nodiscard]] std::expected<std::vector<InputEntry>, Error>
-    enumerate(const ArchiveLimits &limits, const ObjectId *exclude, std::stop_token stop) const;
+    enumerate(const InputLimits &limits, const ObjectId *exclude, std::stop_token stop) const;
 
     // Re-opens a file entry and checks that it is still the enumerated object. With a cache, the
     // directories it shares with the cache's last file are not opened again.

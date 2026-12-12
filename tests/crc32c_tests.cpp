@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // CRC32C: standard vectors, the bitwise definition, incremental updates. (Moved out of the M3
 // header tests when the M3 container was removed on 2026-12-02; docs/core-port-plan.md 9.1.)
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 
 #include <array>
 #include <cstdint>

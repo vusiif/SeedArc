@@ -3,7 +3,7 @@
 
 #include "codec/solid.hpp"
 #include "solid/encode.hpp"
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 
 #include <algorithm>
 #include <condition_variable>

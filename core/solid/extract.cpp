@@ -11,6 +11,7 @@
 #include "seedarc/safe_output.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/decode.hpp"
+#include "solid/inspect.hpp"
 #include "solid/pack.hpp"
 
 #include <algorithm>
@@ -33,6 +34,59 @@
 #include <vector>
 
 namespace seedarc::experimental {
+namespace solid {
+std::expected<Pick, Error> pick(const Index &index, std::span<const std::string> paths) {
+    Pick p;
+    try {
+        const bool all = paths.empty();
+        p.files.assign(index.entries.size(), all ? 1 : 0);
+        p.directories.assign(index.directories.size(), all ? 1 : 0);
+        p.frames.assign(index.frames.size(), 0);
+        for (const auto &given : paths) {
+            std::string_view want = given;
+            while (want.ends_with('/')) {
+                want.remove_suffix(1);
+            }
+            if (want.empty()) {
+                return std::unexpected(Error{ErrorCode::invalid_argument,
+                                             "an empty path selects nothing: '" + given + "'"});
+            }
+            // `want` itself, or anything below it as a directory.
+            const auto covers = [want](std::string_view path) {
+                return path.starts_with(want) &&
+                       (path.size() == want.size() || path[want.size()] == '/');
+            };
+            bool found = false;
+            for (std::size_t i = 0; i < index.entries.size(); ++i) {
+                if (covers(index.entries[i].path)) {
+                    p.files[i] = 1;
+                    found = true;
+                }
+            }
+            for (std::size_t i = 0; i < index.directories.size(); ++i) {
+                if (covers(index.directories[i])) {
+                    p.directories[i] = 1;
+                    found = true;
+                }
+            }
+            if (!found) {
+                return std::unexpected(
+                    Error{ErrorCode::invalid_argument, "not in the archive: " + given});
+            }
+        }
+        for (std::size_t i = 0; i < index.entries.size(); ++i) {
+            if (p.files[i] != 0) {
+                const auto &e = index.entries[i];
+                std::fill_n(p.frames.begin() + e.frame, e.frames, char{1}); // ranges checked
+            }
+        }
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory selecting files"});
+    }
+    return p;
+}
+} // namespace solid
+
 namespace {
 constexpr auto root = static_cast<std::size_t>(-1);
 // The most threads extraction writes or checks files with (DES-003).
@@ -681,66 +735,9 @@ class ParallelWrite {
     std::vector<std::jthread> threads_;
 };
 
-std::string utf8(const std::filesystem::path &p) {    const auto u = p.u8string();
+std::string utf8(const std::filesystem::path &p) {
+    const auto u = p.u8string();
     return {reinterpret_cast<const char *>(u.data()), u.size()};
-}
-
-// What a selection picks: one flag per entry, per recorded empty directory and per frame.
-struct Pick {
-    std::vector<char> files;
-    std::vector<char> directories;
-    std::vector<char> frames;
-};
-
-std::expected<Pick, Error> pick(const solid::Index &index, std::span<const std::string> paths) {
-    Pick p;
-    try {
-        const bool all = paths.empty();
-        p.files.assign(index.entries.size(), all ? 1 : 0);
-        p.directories.assign(index.directories.size(), all ? 1 : 0);
-        p.frames.assign(index.frames.size(), 0);
-        for (const auto &given : paths) {
-            std::string_view want = given;
-            while (want.ends_with('/')) {
-                want.remove_suffix(1);
-            }
-            if (want.empty()) {
-                return std::unexpected(Error{ErrorCode::invalid_argument,
-                                             "an empty path selects nothing: '" + given + "'"});
-            }
-            // `want` itself, or anything below it as a directory.
-            const auto covers = [want](std::string_view path) {
-                return path.starts_with(want) &&
-                       (path.size() == want.size() || path[want.size()] == '/');
-            };
-            bool found = false;
-            for (std::size_t i = 0; i < index.entries.size(); ++i) {
-                if (covers(index.entries[i].path)) {
-                    p.files[i] = 1;
-                    found = true;
-                }
-            }
-            for (std::size_t i = 0; i < index.directories.size(); ++i) {
-                if (covers(index.directories[i])) {
-                    p.directories[i] = 1;
-                    found = true;
-                }
-            }
-            if (!found) {
-                return std::unexpected(
-                    Error{ErrorCode::invalid_argument, "not in the archive: " + given});
-            }
-        }
-        for (std::size_t i = 0; i < index.entries.size(); ++i) {
-            if (p.files[i] != 0) {
-                const auto &e = index.entries[i];
-                std::fill_n(p.frames.begin() + e.frame, e.frames, char{1}); // ranges checked
-            }
-        }
-    } catch (const std::bad_alloc &) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory selecting files"});
-    }
-    return p;
 }
 
 // The staging directory for `target`, next to it.
@@ -754,7 +751,7 @@ std::expected<SafeOutputDirectory, Error> staging_for(const std::filesystem::pat
 
 // Plans, creates and writes the picked part of `a` below the staging directory; checks and
 // publishes nothing (Staging::check / publish do, once).
-std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const Pick &p,
+std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const solid::Pick &p,
                                  const ExtractOptions &options, ExtractSummary &s,
                                  std::stop_token stop) {
     if (auto r = staging.plan(a.index, p.files, p.directories); !r) {
@@ -852,7 +849,7 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     if (!a) {
         return std::unexpected(a.error());
     }
-    const auto picked = pick(a->index, paths); // before anything is created
+    const auto picked = solid::pick(a->index, paths); // before anything is created
     if (!picked) {
         return std::unexpected(picked.error());
     }
@@ -971,7 +968,7 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     ExtractSummary extracted;
     std::expected<PackSummary, Error> packed =
         std::unexpected(Error{ErrorCode::integrity_error, "not packed"});
-    const auto everything = pick(before, {});
+    const auto everything = solid::pick(before, {});
     auto r = everything ? stage(staging, *a, *everything, ExtractOptions{}, extracted, stop)
                         : std::expected<void, Error>{std::unexpected(everything.error())};
     if (r) {

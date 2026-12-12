@@ -210,6 +210,14 @@ std::expected<Fd, Error> open_new_directory(int parent, const std::string &name,
     if (private_tree && ::fchmod(fd.get(), private_directory_mode) != 0) {
         return std::unexpected(posix_error("restrict new directory"));
     }
+    // REV-002 4.2 item 8: mkdirat applies the umask, so with a permissive one (umask 0 gives 0777)
+    // a new directory would be writable by others without the sticky bit, breaking the protected
+    // parent rule (ADR-0004 section 3) for everything created inside it. Drop those write bits.
+    const auto shared_write = status->st_mode & (S_IWGRP | S_IWOTH);
+    if (!private_tree && shared_write != 0 && (status->st_mode & S_ISVTX) == 0 &&
+        ::fchmod(fd.get(), (status->st_mode & 07777) & ~shared_write) != 0) {
+        return std::unexpected(posix_error("restrict new directory"));
+    }
     return fd;
 }
 

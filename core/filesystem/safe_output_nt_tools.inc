@@ -85,9 +85,14 @@ std::expected<void, Error> require_absent(HANDLE parent, const std::wstring &nam
     const auto status = nt_relative(
         parent, name, FILE_READ_ATTRIBUTES | SYNCHRONIZE,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
-        FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT, 0, OBJ_CASE_INSENSITIVE, raw);
+        FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_REPARSE_POINT, 0,
+        OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE, raw); // never traverse, as everywhere else
     if (status >= 0) {
         CloseHandle(raw);
+        return std::unexpected(Error{ErrorCode::output_conflict, "output name already exists"});
+    }
+    // A reparse point at the name (refused by OBJ_DONT_REPARSE) is an existing name too.
+    if (status == internal::status_reparse_point_encountered) {
         return std::unexpected(Error{ErrorCode::output_conflict, "output name already exists"});
     }
     if (status == internal::status_object_name_not_found) {

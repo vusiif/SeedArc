@@ -19,7 +19,8 @@ void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &a
         return;
     }
     // Five files in a, b, b/中文 (the empty directory-free tree of make_tree).
-    check(got->files == 5 && got->directories == 3 && got->frames == describe_archive(archive)->frames,
+    const auto described = describe_archive(archive);
+    check(got->files == 5 && got->directories == 3 && described && got->frames == described->frames,
           "extract summary");
     check_same_tree(snapshot(out), snapshot(tree), "the extracted tree equals the input");
     check_code(extract_archive(archive, out), ErrorCode::output_conflict, "existing target refused");
@@ -406,6 +407,55 @@ void deep_tests(const fs::path &work) {
     check(verify_archive(a1).has_value() && extract_archive(a1, out).has_value() &&
               snapshot(out) == snapshot(tree),
           "deep tree round trip");
+
+    // REV-002 4.2 item 9: a path of exactly 64 components is storable, so an empty directory at
+    // that depth is read; a file inside it (65 components) is refused.
+    namespace in = seedarc::experimental::internal;
+    const auto chain_root = work / "d64";
+    auto deepest = chain_root;
+    for (int level = 0; level < 64; ++level) {
+        deepest /= "x";
+    }
+#ifdef _WIN32
+    const auto native = [](const fs::path &p) { return fs::path{L"\\\\?\\" + p.wstring()}; };
+#else
+    const auto native = [](const fs::path &p) { return p; };
+#endif
+    fs::create_directories(native(deepest));
+    {
+        auto opened = in::InputTree::open(chain_root);
+        const auto listed = opened ? opened->enumerate(in::InputLimits{}, nullptr, {})
+                                   : std::expected<std::vector<in::InputEntry>, seedarc::Error>{
+                                         std::unexpected(opened.error())};
+        check(listed && listed->size() == 64 && listed->back().components.size() == 64,
+              "an empty directory 64 levels deep is read" +
+                  (listed ? std::string{} : " (" + listed.error().message + ")"));
+    }
+    std::ofstream{native(deepest / "f"), std::ios::binary} << "too deep";
+    {
+        auto opened = in::InputTree::open(chain_root);
+        check(opened.has_value(), "open the 65-level tree");
+        if (opened) {
+            check_code(opened->enumerate(in::InputLimits{}, nullptr, {}), ErrorCode::resource_limit,
+                       "a file 65 levels deep is refused");
+        }
+    }
+    std::error_code ignored;
+    fs::remove_all(native(chain_root), ignored);
+
+    // A single-file input that is the excluded object (the archive being written) lists nothing,
+    // as in a directory walk.
+    const auto lone = work / "lone.bin";
+    write_all(lone, text("lone ", 10));
+    auto single = in::InputTree::open(lone);
+    const auto first = single ? single->enumerate(in::InputLimits{}, nullptr, {})
+                              : std::expected<std::vector<in::InputEntry>, seedarc::Error>{
+                                    std::unexpected(single.error())};
+    check(first && first->size() == 1, "a single-file input lists itself");
+    if (first && first->size() == 1) {
+        const auto excluded = single->enumerate(in::InputLimits{}, &first->front().id, {});
+        check(excluded && excluded->empty(), "a single-file input that is excluded lists nothing");
+    }
 }
 
 // A single-file input opened twice: each InputFile has its own read position (REV-002 3.1
@@ -420,7 +470,7 @@ void input_file_tests(const fs::path &work) {
     if (!tree) {
         return;
     }
-    const auto entries = tree->enumerate(ArchiveLimits{}, nullptr, {});
+    const auto entries = tree->enumerate(in::InputLimits{}, nullptr, {});
     check(entries && entries->size() == 1 && !entries->front().directory, "single-file input lists one file");
     if (!entries || entries->size() != 1) {
         return;

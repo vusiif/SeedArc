@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 
 #include <array>
 

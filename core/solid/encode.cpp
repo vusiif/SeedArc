@@ -3,7 +3,7 @@
 
 #include "codec/lzma_sdk.hpp"
 #include "codec/solid.hpp"
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -159,7 +159,7 @@ JobChoice choose_jobs(std::uint64_t available, std::uint64_t per_worker, std::ui
 
 std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                                                const std::vector<FramePlan> &plan,
-                                               std::vector<Entry> &entries,
+                                               std::span<Entry> entries,
                                                const FileSource &files,
                                                const EncodeOptions &options,
                                                const DeliverFrame &deliver, std::stop_token stop) {

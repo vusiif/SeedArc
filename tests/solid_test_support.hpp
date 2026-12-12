@@ -3,7 +3,7 @@
 
 // Shared by the seedarc_solid_tests sources (REF-002): the failure count, small helpers, the
 // directory-tree helpers and the test groups that main() calls.
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
 #include "solid/decode.hpp"

@@ -2,7 +2,7 @@
 #include "solid/container.hpp"
 
 #include "codec/solid.hpp"
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
 #include "seedarc/solid_archive.hpp"
 

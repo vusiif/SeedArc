@@ -64,10 +64,16 @@ std::expected<std::vector<std::byte>, Error> compress_solid(std::span<const std:
     const auto result =
         ZSTD_compress2(context.get(), out.data(), out.size(), input.data(), input.size());
     if (!zstd_ok(result)) {
+        if (ZSTD_getErrorCode(result) == ZSTD_error_memory_allocation) { // as LZMA2 (REV-002 4.1)
+            return std::unexpected(Error{ErrorCode::resource_limit, "zstd encoder out of memory"});
+        }
         return std::unexpected(Error{ErrorCode::io_error, std::string{"zstd compression failed: "} +
                                                               ZSTD_getErrorName(result)});
     }
     out.resize(result);
+    // The buffer was the bound, zero-filled and so resident; a frame waiting in the delivery
+    // window or the write-time decode check should hold only its own bytes (REV-002 4.1 item 1).
+    out.shrink_to_fit();
     return out;
 }
 
@@ -217,6 +223,9 @@ compress_solid_codec(std::uint32_t codec, std::uint32_t level, std::span<const s
                                                               std::to_string(static_cast<int>(result))});
     }
     out.resize(written);
+    // The buffer was the bound, zero-filled and so resident; a frame waiting in the delivery
+    // window or the write-time decode check should hold only its own bytes (REV-002 4.1 item 1).
+    out.shrink_to_fit();
     return out;
 }
 
@@ -239,6 +248,9 @@ std::expected<std::uint64_t, Error> solid_encoder_memory(std::uint32_t codec, st
             return std::unexpected(Error{ErrorCode::resource_limit, "cannot create zstd context"});
         }
         const auto window = std::min<int>(static_cast<int>(max_solid_window_log), window_log_for(input_size));
+        // Measured (REV-002 4.1 item 5, WSL, zstd 1.5.7): at most about 80 ms and 150 MB resident
+        // for level 19 and a 1 GiB frame, once per pack; kept rather than an estimate that
+        // trips the divide by zero above.
         std::array<std::byte, 64> sink{};
         ZSTD_outBuffer out{sink.data(), sink.size(), 0};
         ZSTD_inBuffer in{sink.data(), 0, 0};
@@ -249,9 +261,15 @@ std::expected<std::uint64_t, Error> solid_encoder_memory(std::uint32_t codec, st
             !zstd_ok(ZSTD_CCtx_setParameter(context.get(), ZSTD_c_nbWorkers, 0)) ||
             !zstd_ok(ZSTD_CCtx_setParameter(context.get(), ZSTD_c_stableInBuffer, 1)) ||
             !zstd_ok(ZSTD_CCtx_setParameter(context.get(), ZSTD_c_stableOutBuffer, 1)) ||
-            !zstd_ok(ZSTD_CCtx_setPledgedSrcSize(context.get(), input_size)) ||
-            !zstd_ok(ZSTD_compressStream2(context.get(), &out, &in, ZSTD_e_flush))) { // forces init
+            !zstd_ok(ZSTD_CCtx_setPledgedSrcSize(context.get(), input_size))) {
             return std::unexpected(Error{ErrorCode::io_error, "cannot size the zstd encoder"});
+        }
+        if (const auto init = ZSTD_compressStream2(context.get(), &out, &in, ZSTD_e_flush); // init
+            !zstd_ok(init)) {
+            return std::unexpected(
+                ZSTD_getErrorCode(init) == ZSTD_error_memory_allocation
+                    ? Error{ErrorCode::resource_limit, "zstd encoder out of memory"}
+                    : Error{ErrorCode::io_error, "cannot size the zstd encoder"});
         }
         return std::uint64_t{ZSTD_sizeof_CCtx(context.get())} + ZSTD_compressBound(size);
     }

@@ -4,7 +4,7 @@
 #ifdef __linux__
 #include "input_tree.hpp"
 #include "posix_common.hpp"
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
 
 #include <algorithm>
@@ -114,7 +114,7 @@ std::expected<std::vector<std::string>, Error> list_directory(int directory,
 }
 
 struct Walker {
-    const ArchiveLimits &limits;
+    const InputLimits &limits;
     const ObjectId *exclude;
     std::stop_token stop;
     dev_t device;
@@ -146,10 +146,8 @@ struct Walker {
     }
 
     std::expected<void, Error> walk(int directory, const std::string &prefix) {
-        if (components.size() >= max_tree_depth) {
-            return std::unexpected(
-                with_path({ErrorCode::resource_limit, "input directory tree is too deep"}, prefix));
-        }
+        // A directory at the deepest level is listed: empty, its path of max_tree_depth
+        // components is storable (REV-002 4.2 item 9); anything in it is one too many.
         // One extra name leaves room for the excluded output archive (as on Windows).
         const auto remaining =
             limits.max_entries - std::min(std::uint64_t{entries.size()}, limits.max_entries);
@@ -187,6 +185,10 @@ struct Walker {
             }
             if (!info->directory && exclude != nullptr && info->id == *exclude) {
                 continue;
+            }
+            if (components.size() >= max_tree_depth) {
+                return std::unexpected(with_path(
+                    {ErrorCode::resource_limit, "input directory tree is too deep"}, prefix));
             }
             Fd child;
             if (info->directory) {
@@ -302,7 +304,7 @@ std::expected<InputTree, Error> InputTree::open(const std::filesystem::path &inp
     return InputTree{std::move(impl)};
 }
 
-std::expected<std::vector<InputEntry>, Error> InputTree::enumerate(const ArchiveLimits &limits,
+std::expected<std::vector<InputEntry>, Error> InputTree::enumerate(const InputLimits &limits,
                                                                    const ObjectId *exclude,
                                                                    std::stop_token stop) const {
     Walker walker{limits, exclude, std::move(stop), impl_->device, {}, {}};
@@ -322,10 +324,13 @@ std::expected<std::vector<InputEntry>, Error> InputTree::enumerate(const Archive
         if (!info) {
             return std::unexpected(info.error());
         }
-        if (auto added =
-                walker.add({impl_->name, {}, false, info->size, info->last_write, info->id});
-            !added) {
-            return std::unexpected(added.error());
+        // The same exclusion as in a directory walk (REV-002 4.2 item 9).
+        if (exclude == nullptr || !(info->id == *exclude)) {
+            if (auto added =
+                    walker.add({impl_->name, {}, false, info->size, info->last_write, info->id});
+                !added) {
+                return std::unexpected(added.error());
+            }
         }
     }
     auto &entries = walker.entries;

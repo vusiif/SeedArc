@@ -4,11 +4,12 @@
 #include "seedarc/solid_archive.hpp"
 
 #include "filesystem/input_tree.hpp"
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/safe_output.hpp"
 #include "solid/container.hpp"
 #include "solid/decode.hpp"
 #include "solid/encode.hpp"
+#include "solid/inspect.hpp"
 #include "solid/layout.hpp"
 #include "solid/pack.hpp"
 
@@ -238,7 +239,7 @@ struct Listing {
 
 std::expected<Listing, Error> list_input(const InputTree &tree, const ObjectId *skip,
                                          std::uint64_t max_files, std::stop_token stop) {
-    ArchiveLimits limits;
+    internal::InputLimits limits;
     limits.max_index_bytes = std::numeric_limits<std::uint64_t>::max(); // the trailer bounds it
     limits.max_entries = 2 * max_files; // directories included; files are checked by the callers
     limits.max_total_output = std::numeric_limits<std::uint64_t>::max(); // sums are checked
@@ -341,8 +342,9 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
     const auto g = static_cast<std::uint32_t>(index.generations.size() - 1);
     gen.record_offset = out.bytes_written();
     gen.body = solid::gen_body(gen.recipe, gen.grouping, gen.record_offset, g, gen.first_file);
-    // The layout and the encoder work on the generation's own entries (frame numbers from 0).
-    std::vector<solid::Entry> entries(index.entries.begin() + gen.first_file, index.entries.end());
+    // The layout and the encoder work on the generation's own entries in place (frame numbers
+    // from 0 until the end below; REV-002 4.1 item 4: no second copy of them during encoding).
+    const auto entries = std::span{index.entries}.subspan(gen.first_file);
     // The reads before layout (CRC32C and dedup comparisons) use --jobs threads, or one per core
     // (at most 16, each holding one or two 1 MiB buffers); their number never changes the bytes.
     const auto read_threads = std::clamp<std::size_t>(
@@ -380,7 +382,6 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
     for (auto &e : entries) {
         e.frame += static_cast<std::uint32_t>(base);
     }
-    std::ranges::move(entries, index.entries.begin() + gen.first_file);
     return std::move(*jobs);
 }
 
@@ -802,7 +803,10 @@ std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &a
     if (!a) {
         return std::unexpected(a.error());
     }
-    const auto &m = a->index;
+    return solid::listing_of(a->index);
+}
+
+std::expected<ArchiveListing, Error> solid::listing_of(const Index &m) {
     ArchiveListing out;
     try {
         out.files.reserve(m.entries.size());

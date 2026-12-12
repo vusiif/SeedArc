@@ -9,9 +9,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <iostream>
 #include <limits>
+#include <new>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -785,5 +787,18 @@ int main(int argc, char *argv[]) {
 #else
     arguments.assign(argv, argv + argc);
 #endif
-    return run(arguments);
+    // REV-002 4.1 item 6: output that fails only when the buffer is flushed at exit, and an
+    // exception that escapes a command, end with exit code 5 and a message, not success or a
+    // crash.
+    try {
+        const int code = run(arguments);
+        if (!std::cout.flush() && code == 0) {
+            return report_error({ErrorCode::io_error, "cannot write the output"});
+        }
+        return code;
+    } catch (const std::bad_alloc &) {
+        return report_error({ErrorCode::resource_limit, "out of memory"});
+    } catch (const std::exception &e) {
+        return report_error({ErrorCode::io_error, std::string{"unexpected failure: "} + e.what()});
+    }
 }

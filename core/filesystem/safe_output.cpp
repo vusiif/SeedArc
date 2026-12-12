@@ -2,13 +2,15 @@
 #include "seedarc/safe_output.hpp"
 
 #include "safe_output_internal.hpp"
-#include "seedarc/archive.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
 #include "win_common.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstddef> // offsetof
 #include <cstring>
+#include <new>     // placement new of FILE_RENAME_INFO
 #include <optional>
 #include <utility>
 #include <vector>

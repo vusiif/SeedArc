@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 configure_file(version_config.hpp.in generated/seedarc/version_config.hpp @ONLY)
-add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp archive.cpp
+add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp crc32c.cpp
     filesystem/archive_path.cpp filesystem/unicode_profile.cpp
     filesystem/safe_output.cpp filesystem/input_tree.cpp codec/codec.cpp codec/solid.cpp
     codec/lzma_sdk.cpp
@@ -12,6 +12,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(libseedarc PRIVATE filesystem/safe_output_posix.cpp
         filesystem/input_tree_posix.cpp)
 endif()
+# The safe-output .inc pieces are #included by safe_output(_posix).cpp, not compiled on their own
+# (REF-003); listed so IDEs and the dependency scan see them as part of the target.
+set(seedarc_safe_output_pieces filesystem/safe_output_nt_tools.inc
+    filesystem/safe_output_directory.inc filesystem/safe_output_file.inc
+    filesystem/safe_output_posix_tools.inc filesystem/safe_output_posix_directory.inc
+    filesystem/safe_output_posix_file.inc)
+target_sources(libseedarc PRIVATE ${seedarc_safe_output_pieces})
+set_source_files_properties(${seedarc_safe_output_pieces} PROPERTIES HEADER_FILE_ONLY TRUE)
 add_library(SeedArc::core ALIAS libseedarc)
 target_include_directories(libseedarc PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_include_directories(libseedarc PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated"
