@@ -14,7 +14,13 @@
   - 印度 `20261211T170927Z-ce946faf`：先 DES-003 P5 线程数测量（[记录](research/experiments/20261212-p5-extract-jobs-main-001/record.md)，取值规则已预先登记），再 7-Zip 五档对照印度轮（[记录](research/experiments/20261212-sevenzip-levels-india-main-001/record.md)，SeedArc 解压 / 校验加 `--jobs auto`）；软超时 8 h，硬上限 16 h。
   - WSL `~/SeedArc-tune` 已对齐到 `1de8de1`（加上述 fuzz 改动）。
   - **2026-12-12 已全部结束并取回（用户"取回三份"）**：hk1 通过（TSan 3/3，fuzz solid 4 h 覆盖 1216 条边、path 1 h，0 产物）；us2 GCC 46/46、TSan 7/7、ASan+UBSan 32/33 且报告 0，`solid.archive` 在 ASan 下被 900 s CTest 时限截停（按超时规则不算失败也不算通过）。**2026-12-12 本机补跑（用户"按顺序开始吧"）**：WSL Clang Debug ASan+UBSan、限 3 核直接跑测试程序，571 s 通过、无报告；CTest 时限改为 2700 s（`tests/CMakeLists.txt`）。us2 上的 Linux 复核留到下次服务器全量时；印度 P5 按预先登记的规则 extract、verify 都选 jobs 4，即印度上的 `auto`；**用户定"默认用 auto"，CLI 已改（extract / verify 不给 `--jobs` 时用 auto），本机 MSVC 与 WSL GCC 的 cli / golden 测试通过**；7-Zip 印度轮跑完无失败，差距清单写在记录里。三台远端任务未 clean。
-- **REV-002 第三轮：`encode_frames` 不再持锁写帧（2026-12-12，主 Agent / Claude，用户"继续"；未提交）**：
+- **REV-002 第四轮：3.3 第 9 项的格式坏包与测试残留（2026-12-12，主 Agent / Claude，用户"继续"；未提交）**：只改测试。
+  - 格式（`tests/solid_format_tests.cpp`）：GEN 体的其余检查（记录偏移、代号、首文件、映射修订、Seed 长度、键表、两处保留的组表字段；两份副本同改、校验和重算）；`parse_footer` 直接调用（魔数差一位、长度不足、归档小于头加尾、trailer 不接 footer、trailer 紧接文件头的下界、落在文件头内、越过 footer）；同路径与仅大小写不同的文件条目；不去重配方里的别名；全空文件帧的原始长度不是 1。
+  - 用"临时去掉解码端的检查、看用例会不会失败"核对过：组表保留字段、footer 下界、映射修订、不去重别名四处都能抓到。第一次写的不去重别名用例其实是被"帧长度不符"和"条目越出帧"先拒掉的，去掉去重条件也照样通过；改成把帧长度和后续偏移一起改对，并把这条与全空帧、路径冲突三类断言收紧到具体错误信息。
+  - 测试残留：Windows / POSIX `safe_output` 测试打不开根目录时不再 `return 1`，记一次失败后照常按名清理（Windows 上临时把根换成文件强制失败验证过：退出码 1，沙箱无残留）；`solid_tests.cpp` 某组抛异常时记为失败，仍删除工作目录。
+  - 验证：MSVC Release 0 警告，`solid.archive`、`filesystem.safe_output` 通过；WSL GCC Release 同两项通过；WSL ASan+UBSan 同两项通过（`solid.archive` 569 s），报告 0。
+  - 第 9 项还剩：golden 金样本（liblzma 编码器、r1–r3 分组、1970 年前时间）、CLI 端到端（`--exact-times`、`generations` 选择性提取逐字节比对、`list` 跨帧、append / consolidate / `--jobs auto` 退出码 5）、fuzz 入口（`pick()`、`list_archive`、append 帧复制、帧解压器直连）。1970 年前时间在核心测试里已有（`split_tests`），golden 里没有。
+- **REV-002 第三轮：`encode_frames` 不再持锁写帧（2026-12-12，主 Agent / Claude，用户"继续"；已提交 7ca1c2e、567941e）**：
   - `core/solid/encode.cpp`：编完一帧的线程在锁里登记"已完成"；若没人在交付，就由它接手，按帧序逐帧取出字节、放开锁写出、再上锁推进 `next_deliver`；交付期间别的线程继续取帧编码，编完只登记。`next_deliver` 仍在写完后才加一，内存窗口的界不变；出错、取消、"帧序上最早的错误"的处理不变。`deliver` 只改 `index.frames`、`at` 和输出文件，交接经同一把锁，前后交付之间有先后关系。
   - 测试缺口：原来 `solid.archive` 的打包树只有 1 帧，`--jobs 2` 实际也只有 1 个工作线程，多线程交付从没被测到。新增 50 MiB 单文件、16 MiB 帧（4 帧）用例：断言 4 个工作线程、与 1 个线程字节相同、校验通过。
   - 验证：MSVC Release 0 警告，CTest（除 `solid.many_files`）44/44；WSL GCC Release 45/45；WSL Clang TSan（`build/hk-tsan`）`solid.archive` 119 s 与 4 项 `cli.*` 通过、报告 0；WSL ASan+UBSan（`build/p-asan`）`solid.archive` 557 s 通过、报告 0。
