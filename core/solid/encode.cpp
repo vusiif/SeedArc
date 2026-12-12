@@ -334,6 +334,10 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     std::size_t next_take = 0, next_deliver = 0;
     std::vector<char> done(count, 0);
     bool failed = false, stopped = false;
+    // One thread at a time writes finished frames, in frame order, without holding the mutex
+    // (REV-002): the others keep encoding meanwhile. The flag hands the job over under the mutex,
+    // so each delivery sees the previous one's writes.
+    bool delivering = false;
     std::optional<Error> deliver_error;
     {
         std::vector<std::jthread> pool;
@@ -358,17 +362,30 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                         f = next_take++;
                     }
                     encode_one(f);
-                    std::lock_guard lock(mutex);
+                    std::unique_lock lock(mutex);
                     done[f] = 1;
                     failed = failed || !encoded[f];
+                    progress.notify_all();
+                    if (delivering) {
+                        continue; // the thread writing now takes this frame when its turn comes
+                    }
+                    delivering = true;
                     while (!failed && next_deliver < count && done[next_deliver] != 0) {
-                        if (auto r = deliver_frame(next_deliver); !r) {
+                        const auto d = next_deliver;
+                        lock.unlock();
+                        // Only this thread touches frame d's slot now: done, not yet delivered.
+                        auto r = deliver_frame(d);
+                        lock.lock();
+                        if (!r) {
                             deliver_error = r.error();
                             failed = true;
                             break;
                         }
+                        // Counted once written, so the window still bounds the bytes held.
                         ++next_deliver;
+                        progress.notify_all();
                     }
+                    delivering = false;
                     progress.notify_all();
                 }
             });

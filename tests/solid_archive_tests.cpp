@@ -76,6 +76,38 @@ void archive_tests(const fs::path &work) {
           "pack with two and automatic workers");
     check(read_all(a1) == read_all(work / "j2.sarc") && read_all(a1) == read_all(work / "ja.sarc"),
           "worker count does not change the bytes");
+    {
+        // REV-002: several workers really running. The tree above is one frame (workers = 1
+        // whatever --jobs says); a 50 MiB file in 16 MiB frames is split into four, so four
+        // workers encode at once while one of them writes finished frames in order.
+        const auto big_tree = work / "big-tree";
+        fs::create_directories(big_tree);
+        {
+            std::ofstream big(big_tree / "big.bin", std::ios::binary);
+            std::uint32_t state = 12345;
+            std::string line;
+            for (std::size_t written = 0; written < (50u << 20); written += line.size()) {
+                state = state * 1664525u + 1013904223u; // fixed LCG: same file on every platform
+                line = "row " + std::to_string(state >> 8) + " value " +
+                       std::to_string(state % 1000) + "\n";
+                big << line;
+            }
+        }
+        PackOptions big_one = pack_options(recipe, 1u);
+        PackOptions big_four = pack_options(recipe, 4u);
+        const auto b1 = pack_tree(big_tree, work / "big-j1.sarc", big_one);
+        const auto b4 = pack_tree(big_tree, work / "big-j4.sarc", big_four);
+        check(b1 && b4 && b4->jobs.workers == 4, "a four-frame input packs with four workers");
+        check(read_all(work / "big-j1.sarc") == read_all(work / "big-j4.sarc"),
+              "four workers write the same bytes as one");
+        const auto big_verified = verify_archive(work / "big-j4.sarc");
+        check(big_verified && big_verified->bytes == fs::file_size(big_tree / "big.bin"),
+              "the four-worker archive verifies");
+        std::error_code ignored;
+        fs::remove_all(big_tree, ignored);
+        fs::remove(work / "big-j1.sarc", ignored);
+        fs::remove(work / "big-j4.sarc", ignored);
+    }
     const auto seed = solid::parse_recipe(recipe);
     PackOptions by_seed = pack_options(solid::seed_text(solid::encode_seed(*seed)), 1u);
     check(pack_tree(tree, work / "seed.sarc", by_seed).has_value() &&
