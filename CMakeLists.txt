@@ -16,9 +16,13 @@ endfunction()
 
 option(SEEDARC_BUILD_FUZZERS "Build libFuzzer targets (msvc-fuzz or clang-linux-fuzz preset)" OFF)
 option(SEEDARC_BUILD_RESEARCH_TOOLS "Build experimental research tools (no archive integration)" OFF)
+option(SEEDARC_BUILD_GUI "Build optional Qt 6 Widgets GUI (UI-1)" OFF)
 
 add_subdirectory(core)
 add_subdirectory(cli)
+if(SEEDARC_BUILD_GUI)
+    add_subdirectory(gui)
+endif()
 if(SEEDARC_BUILD_RESEARCH_TOOLS)
     add_subdirectory(research/tools)
 endif()

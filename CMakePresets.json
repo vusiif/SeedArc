@@ -234,6 +234,42 @@
         "BUILD_TESTING": false,
         "SEEDARC_BUILD_FUZZERS": true
       }
+    },
+    {
+      "name": "msvc-vs2026-gui-debug",
+      "displayName": "MSVC VS 2026 GUI Debug",
+      "generator": "Visual Studio 18 2026",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "BUILD_TESTING": true,
+        "SEEDARC_BUILD_GUI": true,
+        "CMAKE_PREFIX_PATH": "$env{SEEDARC_QT_ROOT}"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "architecture": "x64",
+      "inherits": "vcpkg-msvc"
+    },
+    {
+      "name": "msvc-vs2026-gui-release",
+      "displayName": "MSVC VS 2026 GUI Release",
+      "generator": "Visual Studio 18 2026",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "BUILD_TESTING": true,
+        "SEEDARC_BUILD_GUI": true,
+        "CMAKE_PREFIX_PATH": "$env{SEEDARC_QT_ROOT}"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "architecture": "x64",
+      "inherits": "vcpkg-msvc"
     }
   ],
   "buildPresets": [
@@ -320,6 +356,16 @@
         "seedarc_fuzz_solid",
         "seedarc_fuzz_frame"
       ]
+    },
+    {
+      "name": "msvc-vs2026-gui-debug",
+      "configurePreset": "msvc-vs2026-gui-debug",
+      "configuration": "Debug"
+    },
+    {
+      "name": "msvc-vs2026-gui-release",
+      "configurePreset": "msvc-vs2026-gui-release",
+      "configuration": "Release"
     }
   ],
   "testPresets": [
@@ -431,6 +477,34 @@
       "environment": {
         "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1",
         "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
+      }
+    },
+    {
+      "name": "msvc-vs2026-gui-debug",
+      "configurePreset": "msvc-vs2026-gui-debug",
+      "configuration": "Debug",
+      "environment": {
+        "PATH": "$env{SEEDARC_QT_ROOT}/bin;$penv{PATH}"
+      },
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "msvc-vs2026-gui-release",
+      "configurePreset": "msvc-vs2026-gui-release",
+      "configuration": "Release",
+      "environment": {
+        "PATH": "$env{SEEDARC_QT_ROOT}/bin;$penv{PATH}"
+      },
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
       }
     }
   ]
