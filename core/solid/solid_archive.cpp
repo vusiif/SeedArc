@@ -410,28 +410,34 @@ finish(SafeOutputFile &out, solid::Index &index,
     if (footer->trailer_offset != index.trailer_offset || crc32c(stored) != footer->trailer_crc) {
         return std::unexpected(Error{ErrorCode::integrity_error, "written trailer does not check"});
     }
-    auto raw = solid::decode_trailer(stored);
-    if (!raw) {
-        return std::unexpected(raw.error());
-    }
-    std::vector<std::vector<std::byte>> records;
-    records.reserve(index.generations.size());
-    for (const auto &g : index.generations) {
-        records.push_back(solid::gen_record(g.body));
-    }
-    auto reread = solid::parse_index(solid::header(index.trailer_level), records, *raw, *footer);
-    if (!reread) {
-        return std::unexpected(reread.error());
-    }
-    if (reread->entries != index.entries || reread->frames != index.frames ||
-        reread->directories != index.directories || reread->trailer_level != index.trailer_level ||
-        reread->generations != index.generations) {
-        return std::unexpected(Error{ErrorCode::integrity_error, "written index differs"});
-    }
-    if (before_commit) {
-        if (auto r = before_commit(*reread); !r) {
-            return std::unexpected(r.error());
+    // Reading the index back holds a second copy of it: out of memory is a refusal (REV-002 3.1
+    // item 3), and nothing is published.
+    try {
+        auto raw = solid::decode_trailer(stored);
+        if (!raw) {
+            return std::unexpected(raw.error());
         }
+        std::vector<std::vector<std::byte>> records;
+        records.reserve(index.generations.size());
+        for (const auto &g : index.generations) {
+            records.push_back(solid::gen_record(g.body));
+        }
+        auto reread = solid::parse_index(solid::header(index.trailer_level), records, *raw, *footer);
+        if (!reread) {
+            return std::unexpected(reread.error());
+        }
+        if (reread->entries != index.entries || reread->frames != index.frames ||
+            reread->directories != index.directories || reread->trailer_level != index.trailer_level ||
+            reread->generations != index.generations) {
+            return std::unexpected(Error{ErrorCode::integrity_error, "written index differs"});
+        }
+        if (before_commit) {
+            if (auto r = before_commit(*reread); !r) {
+                return std::unexpected(r.error());
+            }
+        }
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory checking the written index"});
     }
     if (auto r = out.commit(archive_bytes, stop); !r) {
         return std::unexpected(r.error());

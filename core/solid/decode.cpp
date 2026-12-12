@@ -104,30 +104,37 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
         return std::unexpected(
             Error{ErrorCode::integrity_error, "solid archive: trailer checksum mismatch"});
     }
-    auto raw = decode_trailer(*stored);
-    if (!raw) {
-        return std::unexpected(raw.error());
-    }
-    const auto places = gen_records(*raw, footer->trailer_offset);
-    if (!places) {
-        return std::unexpected(places.error());
-    }
-    // Each record is at most record_overhead + max_record_body bytes and their bodies are also in
-    // the raw trailer, so together they stay below the trailer's own bound.
-    std::vector<std::vector<std::byte>> records;
-    records.reserve(places->size());
-    for (const auto &at : *places) {
-        auto record = read_at(a, at.offset, at.size);
-        if (!record) {
-            return std::unexpected(record.error());
+    // The trailer, the generation records and the index are bounded but can still be large
+    // (up to max_trailer_raw, 4 million entries): running out of memory is a refusal, not a
+    // crash (REV-002 3.1 item 3).
+    try {
+        auto raw = decode_trailer(*stored);
+        if (!raw) {
+            return std::unexpected(raw.error());
         }
-        records.push_back(std::move(*record));
+        const auto places = gen_records(*raw, footer->trailer_offset);
+        if (!places) {
+            return std::unexpected(places.error());
+        }
+        // Each record is at most record_overhead + max_record_body bytes and their bodies are
+        // also in the raw trailer, so together they stay below the trailer's own bound.
+        std::vector<std::vector<std::byte>> records;
+        records.reserve(places->size());
+        for (const auto &at : *places) {
+            auto record = read_at(a, at.offset, at.size);
+            if (!record) {
+                return std::unexpected(record.error());
+            }
+            records.push_back(std::move(*record));
+        }
+        auto index = parse_index(*head, records, *raw, *footer);
+        if (!index) {
+            return std::unexpected(index.error());
+        }
+        a.index = std::move(*index);
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory reading the index"});
     }
-    auto index = parse_index(*head, records, *raw, *footer);
-    if (!index) {
-        return std::unexpected(index.error());
-    }
-    a.index = std::move(*index);
     return a;
 }
 } // namespace
@@ -427,9 +434,10 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
     if (!wanted.empty() && wanted.size() != m.frames.size()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "frame selection of the wrong size"});
     }
-    std::vector<std::vector<const Entry *>> members(m.frames.size());
+    std::vector<std::vector<const Entry *>> members;
     std::vector<std::size_t> order;
     try {
+        members.resize(m.frames.size());
         for (const auto &e : m.entries) {
             for (std::uint32_t k = 0; k < e.frames; ++k) {
                 members[e.frame + k].push_back(&e); // parse_index checked every frame range
