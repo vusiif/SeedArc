@@ -8,6 +8,15 @@
 
 ## 当前基线
 
+- **单文件与多输入压缩（2026-12-13，主 Agent / Claude；用户问"是不是没有做多个文件或者单个文件压缩"，选方案 B；B 级公共 API 扩展，未提交）**：以前 `compress` / `append` 只收一个目录。现在：
+  - 规则（方案 B）：只给一个目录时照旧，存目录里面的内容；只给一个文件，或给多个输入（文件、目录混合）时，每个输入以自己的名字放在顶层，目录的内容在 `名字/` 下，空目录作为空目录保留。同名或只差大小写拒绝（`invalid_argument`，不留输出）；没有名字的输入（盘符根、`/`）在遍历前拒绝。输入顺序不影响字节。格式、种子都不变。
+  - 实现：`InputTree` 加 `is_directory()`、`root_name()`；`solid_archive.cpp` 的 `list_input` 收多个输入，合并后按路径排序并记住每个文件来自哪棵树，带名字时用 `solid::check_paths` 查合并后的路径；`TreeFiles` 按树分开目录缓存。公共 API 新增 `pack_tree` / `append_tree` 的 `std::span<const std::filesystem::path>` 重载，原单路径版本保留（单个文件现在也能打）；`pack_tree_with` 改收 span。CLI `compress <输入>...`、`append <归档> <输入>...`，帮助和 README 已改；[GUI 任务说明](docs/gui-ui1-brief.md) 第 1 项改为可选文件和目录、多选、拖放。
+  - 测试：`solid.archive` 新增 `input_names_tests`（单文件往返、混合输入往返、顺序无关、重复与大小写冲突、空输入、多输入追加与冲突、无残留）；`cli.round_trip` 加单文件、多输入、顺序、重复、追加；旧的"单文件被拒绝"断言删除。植入缺陷核对：去掉合并后的路径检查，两条冲突断言失败（错误码变成索引复核时的 `malformed`，而且是编码之后才拒绝），已恢复。
+  - 验证：MSVC Release 0 警告，`solid.*|cli.*|golden.*` 23/23；WSL GCC Release 0 警告，同组 24/24，另 `research.core_identity` 等 6 项通过（单目录打包的字节与参考哈希相同）。未跑：sanitizer、服务器全量。
+- **7-Zip 汇编解码器与解压分段（2026-12-12 起，主 Agent / Claude；用户"测一下7-Zip汇编解码器和解压各段耗时，然后切块可以考虑一下了"；未提交）**：[记录](research/experiments/20261212-lzma2-asm-stages-main-001/record.md)。印度 `20261212T153020Z-2c2ed9ad`（独占，45 min，exit 0，已取回，已 clean）：
+  - 汇编解码器在印度只比 liblzma 快 2–5%（本机 Windows 16–27%），按预先的 0.85 规则**不换**。分块流上 4 线程 `Lzma2DecMt` 汇编版快 2.3–2.9 倍，是切块后并行解码的参考。
+  - 解压 / verify 与 7-Zip：medium 领先 1.1–2.3 倍；单帧慢档在 cargo、rustup 上持平（差 0–10%）；不可压缩的 hard 上 smallest 落后 1.6–1.8 倍（单帧串行）。
+  - 发布前重读校验占 cargo 解压的 22–36%（medium j4 36%，超过预先定的三成），7-Zip 无对应步骤；列为设计讨论材料，去留要用户定。新研究工具 `seedarc_extract_stages`（`research/tools/extract_stages.cpp`）。切块方案草稿：[lzma2-block-split-r0](research/ideas/lzma2-block-split-r0.md)（改种子映射属 C 级，待测量和用户决定）。
 - **LZMA2 两项测量（2026-12-12，主 Agent / Claude；用户"先测 LZMA2 两项"；结果未提交）**：印度 `20261212T130000Z-1b9a0db6`，独占，78 min，exit 0；已取回（136 KB、17 s）并 clean。[记录](research/experiments/20261212-lzma2-mt-india-main-001/record.md)。全部 60 次编码、460 次解码正确，编码确定。按预先登记的规则**两项都不改**：
   - 帧内分块多线程编码：墙钟 0.28–0.51 倍、RSS ≤ 2.6 GiB，但流字节大 1.8–17%（128 MiB × 2 线程 cargo +1.9%、rustup +7–9%），没有设置过 1.01 倍的门槛。若要更快的慢档，是档位定义的取舍，要用户另定。
   - 换解码器：SDK C 版 `Lzma2Dec` 比 liblzma 慢 29–36%，不换。`sdkmt` 在分块流上 4 线程比 liblzma 快 1.7–2.2 倍，只作参考。
