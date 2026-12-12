@@ -96,6 +96,31 @@ struct ConstrainedTier {
 [[nodiscard]] std::expected<std::uint64_t, Error> recipe_decode_memory(std::string_view recipe);
 [[nodiscard]] std::expected<std::uint64_t, Error> recipe_pack_memory(std::string_view recipe);
 
+// Progress of pack_tree, extract_archive and verify_archive (GUI-001). append_tree reports the
+// encoding of its new generation and the final check; consolidate_archive reports the packing of
+// the rebuilt archive (not the extraction before it). Reports never change the bytes written, the
+// results or the errors; cancelling still goes through the stop_token.
+enum class ProgressPhase : std::uint8_t {
+    preparing, // pack: listing the input and laying out the frames (reads files to find
+               // duplicates); total 0, not known in advance
+    encoding,  // pack: raw bytes of the frames encoded, checked and written; total = all frames
+    decoding,  // extract / verify: bytes of the files decoded and checked; total = those files' sizes
+    checking,  // pack: the written archive re-read before publication (archive bytes; only its
+               // start and end are reported); extract: the staged files re-read (their bytes)
+};
+struct Progress {
+    ProgressPhase phase = ProgressPhase::preparing;
+    std::uint64_t done = 0;
+    std::uint64_t total = 0; // 0: not known in advance
+};
+// Each phase that runs is reported in the order above, starting with done = 0 and, when the phase
+// completes, ending with done = total. In between, done never decreases and never passes total;
+// reports come at most about every thousandth of total and at least 1 MiB apart, so a million
+// small files do not mean a million calls. Calls come one at a time but not necessarily on the
+// calling thread; the callback must return quickly and must not call back into this library. An
+// exception from it is caught, and that operation reports nothing more (it carries on).
+using ProgressCallback = std::function<void(const Progress &)>;
+
 struct PackOptions {
     // Canonical recipe text or a "0x" Seed value. append_tree and consolidate_archive also take
     // it empty: the archive's last generation's recipe.
@@ -115,6 +140,8 @@ struct PackOptions {
     // gives. Other values fail with invalid_argument. consolidate_archive ignores this: it keeps
     // the times its archive records.
     std::uint32_t time_resolution_ns = default_time_resolution_ns;
+    // Optional; see ProgressCallback.
+    ProgressCallback on_progress;
 };
 
 struct JobsReport {
@@ -224,6 +251,8 @@ struct VerifyOptions {
     // Bounds the frames held at once. Unset with jobs above 1: half of the memory this process
     // may use (physical memory, or a Linux cgroup's limit).
     std::optional<std::uint64_t> memory_budget;
+    // Optional; see ProgressCallback (phase decoding, total = the archive's expanded bytes).
+    ProgressCallback on_progress;
 };
 [[nodiscard]] std::expected<VerifySummary, Error>
 verify_archive(const std::filesystem::path &archive, const VerifyOptions &options,
@@ -282,6 +311,9 @@ struct ExtractOptions {
     std::size_t decode_jobs = 1;
     std::size_t write_jobs = 1;
     std::optional<std::uint64_t> memory_budget;
+    // Optional; see ProgressCallback (phases decoding then checking, total = the bytes on_plan
+    // gives).
+    ProgressCallback on_progress;
 };
 [[nodiscard]] std::expected<ExtractSummary, Error>
 extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,

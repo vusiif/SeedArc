@@ -7,6 +7,10 @@
 #include "filesystem/input_tree.hpp"
 #include "filesystem/safe_output_internal.hpp"
 
+#include <initializer_list>
+#include <stdexcept>
+#include <stop_token>
+
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
 namespace {
@@ -500,6 +504,161 @@ void input_file_tests(const fs::path &work) {
                       });
     check(same, "second reader starts at 0 and reads the whole file");
     check(second->confirm_unchanged().has_value(), "second reader ends at the enumerated size");
+}
+
+// GUI-001: progress reports. Phases in order, each from 0 and (when complete) ending at its total;
+// done never falls or passes the total; a callback changes no bytes; one that throws stops the
+// reports and nothing else.
+namespace {
+struct Recorded {
+    std::vector<Progress> calls;
+    ProgressCallback callback() {
+        return [this](const Progress &p) { calls.push_back(p); };
+    }
+};
+bool well_formed(const std::vector<Progress> &calls, std::initializer_list<ProgressPhase> phases) {
+    auto expected = phases.begin();
+    for (std::size_t i = 0; i < calls.size(); ++i) {
+        const auto &c = calls[i];
+        const bool first = i == 0 || calls[i - 1].phase != c.phase;
+        if (first) {
+            while (expected != phases.end() && *expected != c.phase) {
+                ++expected;
+            }
+            if (expected == phases.end() || c.done != 0) {
+                return false; // out of order, repeated, or not starting at 0
+            }
+            ++expected;
+        } else if (c.done < calls[i - 1].done || c.total != calls[i - 1].total) {
+            return false;
+        }
+        if (c.total != 0 && c.done > c.total) {
+            return false;
+        }
+    }
+    return expected == phases.end();
+}
+// The last report of `phase`, or a default one when there is none.
+Progress last_of(const std::vector<Progress> &calls, ProgressPhase phase) {
+    Progress out;
+    out.phase = phase;
+    out.total = UINT64_MAX;
+    for (const auto &c : calls) {
+        if (c.phase == phase) {
+            out = c;
+        }
+    }
+    return out;
+}
+} // namespace
+
+void progress_tests(const fs::path &work) {
+    const auto tree = work / "progress-tree";
+    fs::create_directories(tree / "sub");
+    write_all(tree / "a.bin", blocks(12u << 20, 3));
+    write_all(tree / "sub" / "b.bin", blocks(8u << 20, 4));
+    write_all(tree / "sub" / "c.txt", text("progress ", 1000));
+    const std::uint64_t input = (12u << 20) + (8u << 20) + fs::file_size(tree / "sub" / "c.txt");
+    const std::string recipe = "solid/zstd-3/g3-r0/frame-16MiB/dedup";
+
+    PackOptions plain = pack_options(recipe, 2u);
+    PackOptions reported = plain;
+    Recorded pack;
+    reported.on_progress = pack.callback();
+    const auto quiet = pack_tree(tree, work / "progress-quiet.sarc", plain);
+    const auto loud = pack_tree(tree, work / "progress.sarc", reported);
+    check(quiet && loud, "pack with and without a progress callback");
+    if (!quiet || !loud) {
+        return;
+    }
+    check(read_all(work / "progress-quiet.sarc") == read_all(work / "progress.sarc"),
+          "a progress callback does not change the archive");
+    check(well_formed(pack.calls, {ProgressPhase::preparing, ProgressPhase::encoding,
+                                   ProgressPhase::checking}),
+          "pack: phases in order, each from 0, done never falling");
+    const auto encoded = last_of(pack.calls, ProgressPhase::encoding);
+    check(encoded.total == input && encoded.done == input, "pack: encoding ends at the input bytes");
+    const auto written = last_of(pack.calls, ProgressPhase::checking);
+    check(written.total == loud->archive_bytes && written.done == written.total,
+          "pack: checking ends at the archive bytes");
+    const auto encoding_calls = std::ranges::count_if(
+        pack.calls, [](const Progress &p) { return p.phase == ProgressPhase::encoding; });
+    // Two frames, each reported once written, plus the start and the end.
+    check(encoding_calls >= 3 && pack.calls.size() < 20, "pack: a few reports, not one per byte");
+
+    Recorded verify;
+    VerifyOptions vo;
+    vo.jobs = 2;
+    vo.on_progress = verify.callback();
+    const auto verified = verify_archive(work / "progress.sarc", vo);
+    check(verified.has_value(), "verify with a progress callback");
+    check(well_formed(verify.calls, {ProgressPhase::decoding}), "verify: one phase from 0");
+    const auto decoded = last_of(verify.calls, ProgressPhase::decoding);
+    check(verified && decoded.total == input && decoded.done == input,
+          "verify: decoding ends at the expanded bytes");
+
+    Recorded extract;
+    ExtractOptions eo;
+    eo.decode_jobs = 2;
+    eo.write_jobs = 2;
+    eo.on_progress = extract.callback();
+    const auto out = work / "progress-out";
+    const auto extracted = extract_archive(work / "progress.sarc", out, {}, eo);
+    check(extracted.has_value(), "extract with a progress callback");
+    check(well_formed(extract.calls, {ProgressPhase::decoding, ProgressPhase::checking}),
+          "extract: decoding then checking, each from 0");
+    check(last_of(extract.calls, ProgressPhase::decoding).done == input &&
+              last_of(extract.calls, ProgressPhase::checking).done == input &&
+              last_of(extract.calls, ProgressPhase::checking).total == input,
+          "extract: both phases end at the output bytes");
+    check_same_tree(snapshot(out), snapshot(tree), "extract with progress");
+
+    // Only the selected files count.
+    Recorded part;
+    ExtractOptions po;
+    po.on_progress = part.callback();
+    const std::vector<std::string> just_c{"sub/c.txt"};
+    const auto partial = extract_archive(work / "progress.sarc", work / "progress-part", just_c, po);
+    const auto c_bytes = fs::file_size(tree / "sub" / "c.txt");
+    check(partial && last_of(part.calls, ProgressPhase::checking).total == c_bytes &&
+              last_of(part.calls, ProgressPhase::decoding).done == c_bytes,
+          "partial extract: totals are the selected bytes");
+
+    // A callback that throws: the operation goes on and reports nothing more.
+    std::size_t thrown = 0;
+    PackOptions throwing = plain;
+    throwing.on_progress = [&thrown](const Progress &) {
+        ++thrown;
+        throw std::runtime_error("callback failure");
+    };
+    const auto despite = pack_tree(tree, work / "progress-throw.sarc", throwing);
+    check(despite && thrown == 1 &&
+              read_all(work / "progress-throw.sarc") == read_all(work / "progress-quiet.sarc"),
+          "a throwing callback is called once and changes nothing");
+    VerifyOptions tv;
+    tv.on_progress = throwing.on_progress;
+    thrown = 0;
+    check(verify_archive(work / "progress.sarc", tv).has_value() && thrown == 1,
+          "verify goes on past a throwing callback");
+
+    // Cancelling from the callback goes through the stop_token: cleanup as for any cancel.
+    std::stop_source source;
+    PackOptions cancelling = plain;
+    cancelling.on_progress = [&source](const Progress &p) {
+        if (p.phase == ProgressPhase::encoding && p.done != 0) {
+            source.request_stop();
+        }
+    };
+    const auto cancelled = pack_tree(tree, work / "progress-cancel.sarc", cancelling, source.get_token());
+    check_code(cancelled, ErrorCode::cancelled, "cancel from a progress callback");
+    check(!fs::exists(work / "progress-cancel.sarc") && !leftovers(work),
+          "a cancel from the callback leaves nothing");
+
+    std::error_code ignored;
+    for (const auto *name : {"progress-tree", "progress-out", "progress-part", "progress.sarc",
+                             "progress-quiet.sarc", "progress-throw.sarc"}) {
+        fs::remove_all(work / name, ignored);
+    }
 }
 } // namespace solid_test
 #endif

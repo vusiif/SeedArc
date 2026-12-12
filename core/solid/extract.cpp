@@ -13,6 +13,7 @@
 #include "solid/decode.hpp"
 #include "solid/inspect.hpp"
 #include "solid/pack.hpp"
+#include "solid/progress.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -317,7 +318,8 @@ class Staging {
     // link, its size and its CRC32C. With jobs > 1 (DES-003 P3) the directories are checked first,
     // on this thread in pre-order, then the files on `jobs` threads; the error reported is that of
     // the earliest directory in pre-order, else of the earliest file.
-    std::expected<void, Error> check(std::size_t jobs = 1) {
+    std::expected<void, Error> check(std::size_t jobs = 1, solid::ProgressReporter *progress = nullptr) {
+        progress_ = progress;
         main_.chain.clear();
         if (!main_.writing.empty()) {
             return std::unexpected(Error{ErrorCode::integrity_error,
@@ -381,8 +383,8 @@ class Staging {
     }
 
     // check(), then the rename to the final name.
-    std::expected<void, Error> publish(std::size_t jobs = 1) {
-        if (auto r = check(jobs); !r) {
+    std::expected<void, Error> publish(std::size_t jobs = 1, solid::ProgressReporter *progress = nullptr) {
+        if (auto r = check(jobs, progress); !r) {
             return r;
         }
         return staging_.commit_staged();
@@ -445,7 +447,11 @@ class Staging {
         if (!parent) {
             return std::unexpected(parent.error());
         }
-        return parent->get().verify_owned_file(n.name, n.id, n.size, n.crc, stop_);
+        auto r = parent->get().verify_owned_file(n.name, n.id, n.size, n.crc, stop_);
+        if (r && progress_ != nullptr) {
+            progress_->add(n.size);
+        }
+        return r;
     }
 
     // DES-003 P3: `files` (in pre-order) re-read by `jobs` threads, the calling one included, each
@@ -546,6 +552,7 @@ class Staging {
     bool nested_ = false;
     std::size_t base_ = root; // the node the archive's top level goes below
     Lane main_; // the calling thread's: directories, sequential writing, the checks
+    solid::ProgressReporter *progress_ = nullptr; // during check(): each file's bytes once checked
 };
 
 // DES-003 P2: the pieces of each frame written by `jobs` threads, one lane each. A file always
@@ -753,6 +760,7 @@ std::expected<SafeOutputDirectory, Error> staging_for(const std::filesystem::pat
 // publishes nothing (Staging::check / publish do, once).
 std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const solid::Pick &p,
                                  const ExtractOptions &options, ExtractSummary &s,
+                                 solid::ProgressReporter &progress, std::uint64_t output,
                                  std::stop_token stop) {
     if (auto r = staging.plan(a.index, p.files, p.directories); !r) {
         return r;
@@ -772,6 +780,7 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
     }
     const auto decode = solid::decode_options(options.decode_jobs, options.memory_budget);
     const auto *first = a.index.entries.data();
+    progress.begin(ProgressPhase::decoding, output);
     auto visited = solid::visit_files(
         a,
         [&](const solid::Entry &e, std::span<const std::byte> bytes,
@@ -790,6 +799,7 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
             }
             s.bytes += bytes.size();
             s.files += piece.last ? 1 : 0;
+            progress.add(bytes.size());
             return {};
         },
         stop, {}, p.frames, decode);
@@ -808,6 +818,7 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
         return std::unexpected(Error{ErrorCode::integrity_error,
                                      "solid archive: not every file was in a frame"});
     }
+    progress.end();
     return {};
 }
 std::expected<void, Error> with_cleanup(std::expected<void, Error> r, Staging &staging) {
@@ -879,9 +890,15 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     }
     Staging staging{std::move(*staging_dir), stop};
     ExtractSummary s;
-    auto r = stage(staging, *a, *picked, options, s, stop);
+    solid::ProgressReporter progress{options.on_progress};
+    auto r = stage(staging, *a, *picked, options, s, progress, output, stop);
     if (r) {
-        r = staging.publish(options.write_jobs);
+        // The staged files' own bytes; directories and names are checked too, but cost little.
+        progress.begin(ProgressPhase::checking, output);
+        r = staging.publish(options.write_jobs, &progress);
+    }
+    if (r) {
+        progress.end();
     }
     if (auto done = with_cleanup(std::move(r), staging); !done) {
         return std::unexpected(done.error());
@@ -969,7 +986,9 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     std::expected<PackSummary, Error> packed =
         std::unexpected(Error{ErrorCode::integrity_error, "not packed"});
     const auto everything = solid::pick(before, {});
-    auto r = everything ? stage(staging, *a, *everything, ExtractOptions{}, extracted, stop)
+    // consolidate_archive reports only its packing (PackOptions::on_progress), below.
+    solid::ProgressReporter silent{ProgressCallback{}};
+    auto r = everything ? stage(staging, *a, *everything, ExtractOptions{}, extracted, silent, 0, stop)
                         : std::expected<void, Error>{std::unexpected(everything.error())};
     if (r) {
         r = staging.check(); // the tree is packed from where it stands, so checked first

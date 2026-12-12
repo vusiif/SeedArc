@@ -12,6 +12,7 @@
 #include "solid/inspect.hpp"
 #include "solid/layout.hpp"
 #include "solid/pack.hpp"
+#include "solid/progress.hpp"
 
 #include <algorithm>
 #include <array>
@@ -337,7 +338,9 @@ std::expected<SafeOutputFile, Error> begin_output(const std::filesystem::path &o
 // CRC32C values.
 std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::Index &index,
                                                   const solid::FileSource &source,
-                                                  const PackOptions &options, std::stop_token stop) {
+                                                  const PackOptions &options,
+                                                  solid::ProgressReporter &progress,
+                                                  std::stop_token stop) {
     auto &gen = index.generations.back();
     const auto g = static_cast<std::uint32_t>(index.generations.size() - 1);
     gen.record_offset = out.bytes_written();
@@ -355,6 +358,12 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
     if (!plan) {
         return std::unexpected(plan.error());
     }
+    progress.end(); // preparing
+    std::uint64_t raw_total = 0;
+    for (const auto &f : *plan) {
+        raw_total += f.raw; // checked: the frames hold the files once each
+    }
+    progress.begin(ProgressPhase::encoding, raw_total);
     const auto base = index.frames.size();
     if (plan->size() > std::numeric_limits<std::uint32_t>::max() - base) {
         return std::unexpected(Error{ErrorCode::resource_limit, "too many frames for one archive"});
@@ -370,7 +379,11 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
         index.frames[base + f] = {at, encoded.size(), std::max<std::uint64_t>((*plan)[f].raw, 1),
                                   (*plan)[f].group, g};
         at += encoded.size();
-        return out.append(encoded);
+        auto r = out.append(encoded);
+        if (r) {
+            progress.add((*plan)[f].raw);
+        }
+        return r;
     };
     const solid::EncodeOptions encode{options.jobs, options.memory_budget,
                                       options.memory_budget_percent};
@@ -378,6 +391,7 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
     if (!jobs) {
         return std::unexpected(jobs.error());
     }
+    progress.end();
     gen.end_frame = static_cast<std::uint32_t>(index.frames.size());
     for (auto &e : entries) {
         e.frame += static_cast<std::uint32_t>(base);
@@ -392,7 +406,7 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
 std::expected<std::uint64_t, Error>
 finish(SafeOutputFile &out, solid::Index &index,
        const std::function<std::expected<void, Error>(const solid::Index &)> &before_commit,
-       std::stop_token stop) {
+       solid::ProgressReporter &progress, std::stop_token stop) {
     index.trailer_offset = out.bytes_written();
     auto tail = solid::tail(index);
     if (!tail) {
@@ -440,9 +454,12 @@ finish(SafeOutputFile &out, solid::Index &index,
     } catch (const std::bad_alloc &) {
         return std::unexpected(Error{ErrorCode::resource_limit, "out of memory checking the written index"});
     }
+    // The commit re-reads the whole file; only its start and end are reported.
+    progress.begin(ProgressPhase::checking, archive_bytes);
     if (auto r = out.commit(archive_bytes, stop); !r) {
         return std::unexpected(r.error());
     }
+    progress.end();
     return archive_bytes;
 }
 
@@ -521,6 +538,8 @@ std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &in
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "not a solid recipe (canonical text or 0x Seed value)"});
     }
+    ProgressReporter progress{options.on_progress};
+    progress.begin(ProgressPhase::preparing, 0);
     // The output first, which the enumeration below leaves out by identity when it lies inside
     // the input.
     auto out = begin_output(output);
@@ -574,11 +593,11 @@ std::expected<PackSummary, Error> pack_tree_with(const std::filesystem::path &in
     if (auto r = out->append(header(index.trailer_level)); !r) {
         return std::unexpected(r.error());
     }
-    auto jobs = write_generation(*out, index, source, options, stop);
+    auto jobs = write_generation(*out, index, source, options, progress, stop);
     if (!jobs) {
         return std::unexpected(jobs.error());
     }
-    const auto archive_bytes = finish(*out, index, hooks.before_commit, stop);
+    const auto archive_bytes = finish(*out, index, hooks.before_commit, progress, stop);
     if (!archive_bytes) {
         return std::unexpected(archive_bytes.error());
     }
@@ -597,6 +616,8 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
                                                 const std::filesystem::path &input,
                                                 const std::filesystem::path &output,
                                                 const PackOptions &options, std::stop_token stop) {
+    solid::ProgressReporter progress{options.on_progress};
+    progress.begin(ProgressPhase::preparing, 0); // the old frames' copy included
     auto old = solid::open_archive(archive); // every index check
     if (!old) {
         return std::unexpected(old.error());
@@ -726,11 +747,11 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
         return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
     }
     const TreeFiles source{*tree, files};
-    auto jobs = write_generation(*out, index, source, options, stop);
+    auto jobs = write_generation(*out, index, source, options, progress, stop);
     if (!jobs) {
         return std::unexpected(jobs.error());
     }
-    const auto archive_bytes = finish(*out, index, {}, stop);
+    const auto archive_bytes = finish(*out, index, {}, progress, stop);
     if (!archive_bytes) {
         return std::unexpected(archive_bytes.error());
     }
@@ -852,18 +873,28 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
     }
     VerifySummary s;
     s.frames = a->index.frames.size();
+    solid::ProgressReporter progress{options.on_progress};
+    std::uint64_t total = 0; // every file's size, aliases included (saturating, as describe)
+    for (const auto &e : a->index.entries) {
+        total = e.size > std::numeric_limits<std::uint64_t>::max() - total
+                    ? std::numeric_limits<std::uint64_t>::max()
+                    : total + e.size;
+    }
+    progress.begin(ProgressPhase::decoding, total);
     auto r = solid::visit_files(
         *a,
         [&](const solid::Entry &, std::span<const std::byte> bytes,
             const solid::Piece &piece) -> std::expected<void, Error> {
             s.bytes += bytes.size();
             s.files += piece.last ? 1 : 0;
+            progress.add(bytes.size());
             return {};
         },
         stop, {}, {}, solid::decode_options(options.jobs, options.memory_budget));
     if (!r) {
         return std::unexpected(r.error());
     }
+    progress.end();
     return s;
 }
 } // namespace seedarc::experimental
