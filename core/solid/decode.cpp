@@ -398,7 +398,7 @@ std::expected<void, Error> visit_parallel(ArchiveFile &archive, const std::vecto
         }
         s.changed.notify_all();
         if (!*result) {
-            return std::unexpected((*result).error());
+            return std::unexpected(result->error());
         }
         if (auto r = delivery.frame(order[i], **result); !r) {
             return r;

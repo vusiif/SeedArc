@@ -66,7 +66,9 @@ add_test(NAME solid.archive COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_
 # Hard limit. Release takes 2-4 s, but the split group (P6) packs files above the 16 MiB minimum
 # frame limit several times; unoptimized ASan + UBSan builds on a 3 vCPU server needed more than
 # 120 s (TSan 59 s), so the limit leaves room for that rather than marking a slow run as failed.
-set_tests_properties(solid.archive PROPERTIES TIMEOUT 900)
+# DES-003 added runs on 1 to 8 threads: Debug ASan + UBSan then took 571 s on 3 cores of a laptop
+# (2026-12-12) and was cut at 900 s on the 3 vCPU server, so the hard limit is 3 x 900 s.
+set_tests_properties(solid.archive PROPERTIES TIMEOUT 2700)
 # 101 000 empty files packed and verified: past the old 100 000-entry ceiling (REV-002 P0).
 add_test(NAME solid.many_files
          COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-many-$<CONFIG>" many)

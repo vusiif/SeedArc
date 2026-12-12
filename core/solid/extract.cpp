@@ -453,8 +453,9 @@ class Staging {
 
     // The open handle of directory `k` (root: the staging directory). Keeps the lane's chain of
     // open handles from the top down to it, reusing the common part of its previous chain.
+    // const: the checking and writing threads call it at once; only `lane` (theirs) changes.
     std::expected<std::reference_wrapper<const SafeOutputDirectory>, Error> open(std::size_t k,
-                                                                                Lane &lane) {
+                                                                                Lane &lane) const {
         auto &chain = lane.chain;
         if (k == root) {
             chain.clear();
@@ -777,7 +778,7 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
     auto visited = solid::visit_files(
         a,
         [&](const solid::Entry &e, std::span<const std::byte> bytes,
-            solid::Piece piece) -> std::expected<void, Error> {
+            const solid::Piece &piece) -> std::expected<void, Error> {
             if (stop.stop_requested()) {
                 return std::unexpected(cancelled());
             }

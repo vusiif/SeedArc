@@ -83,7 +83,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     const auto visited = solid::visit_files(
         *archive,
         [&](const solid::Entry &, std::span<const std::byte> piece,
-            solid::Piece where) -> std::expected<void, seedarc::Error> {
+            const solid::Piece &where) -> std::expected<void, seedarc::Error> {
             seen += where.last ? 1 : 0;
             bytes_seen += piece.size();
             return {};

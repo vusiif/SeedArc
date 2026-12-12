@@ -845,7 +845,7 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
     auto r = solid::visit_files(
         *a,
         [&](const solid::Entry &, std::span<const std::byte> bytes,
-            solid::Piece piece) -> std::expected<void, Error> {
+            const solid::Piece &piece) -> std::expected<void, Error> {
             s.bytes += bytes.size();
             s.files += piece.last ? 1 : 0;
             return {};

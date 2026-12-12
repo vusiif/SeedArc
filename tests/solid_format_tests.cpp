@@ -100,7 +100,7 @@ void parallel_decode_tests(const fs::path &work) {
         out.result = solid::visit_files(
             *opened,
             [&](const solid::Entry &e, std::span<const std::byte> bytes,
-                solid::Piece piece) -> std::expected<void, seedarc::Error> {
+                const solid::Piece &piece) -> std::expected<void, seedarc::Error> {
                 if (out.calls.size() == fail_at) {
                     return std::unexpected(seedarc::Error{ErrorCode::io_error, "caller stops here"});
                 }
@@ -510,7 +510,7 @@ void split_tests(const fs::path &work) {
     std::uint64_t pieces = 0;
     check(crc_archive &&
               !solid::visit_files(*crc_archive,
-                                  [&](const solid::Entry &e, std::span<const std::byte>, solid::Piece p)
+                                  [&](const solid::Entry &e, std::span<const std::byte>, const solid::Piece &p)
                                       -> std::expected<void, seedarc::Error> {
                                       pieces += e.path == "big" && !p.last ? 1 : 0;
                                       return {};
