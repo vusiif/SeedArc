@@ -163,6 +163,7 @@ void CompressionStrategyWidget::setupUi() {
     statusHintLabel_ = new QLabel(this);
     statusHintLabel_->setProperty("role", QStringLiteral("muted"));
     statusHintLabel_->setWordWrap(true);
+    statusHintLabel_->setMinimumWidth(0);
     root->addWidget(statusHintLabel_);
 
     // 4. Optional collapsible toggle bar
@@ -218,18 +219,27 @@ void CompressionStrategyWidget::setupUi() {
 
     maxExtractCombo_ = makeComboBox(detailsContainer_);
     maxExtractCombo_->setAccessibleName(QStringLiteral("单文件解压上限"));
-    auto *maxExtractLabel = makeFieldLabel(QStringLiteral("单文件解压上限 (max-extract)"),
-                                           detailsContainer_, maxExtractCombo_);
+    auto *maxExtractLabel =
+        makeFieldLabel(QStringLiteral("单文件解压上限"), detailsContainer_, maxExtractCombo_);
+    maxExtractLabel->setWordWrap(true);
+    maxExtractLabel->setMinimumWidth(0);
+    maxExtractLabel->setToolTip(QStringLiteral("限制单文件解压字节数上限 (--max-extract-bytes)"));
 
     maxDecodeMemCombo_ = makeComboBox(detailsContainer_);
     maxDecodeMemCombo_->setAccessibleName(QStringLiteral("单帧解压内存上限"));
     auto *maxDecodeLabel =
         makeFieldLabel(QStringLiteral("单帧解压内存上限"), detailsContainer_, maxDecodeMemCombo_);
+    maxDecodeLabel->setWordWrap(true);
+    maxDecodeLabel->setMinimumWidth(0);
+    maxDecodeLabel->setToolTip(QStringLiteral("限制单帧解压内存上限 (--max-decode-memory)"));
 
     maxPackMemCombo_ = makeComboBox(detailsContainer_);
     maxPackMemCombo_->setAccessibleName(QStringLiteral("单线程打包内存上限"));
     auto *maxPackLabel =
         makeFieldLabel(QStringLiteral("单线程打包内存上限"), detailsContainer_, maxPackMemCombo_);
+    maxPackLabel->setWordWrap(true);
+    maxPackLabel->setMinimumWidth(0);
+    maxPackLabel->setToolTip(QStringLiteral("限制单线程打包内存上限 (--max-pack-memory)"));
 
     grid->addWidget(maxExtractLabel, 0, 0);
     grid->addWidget(maxDecodeLabel, 0, 1);
@@ -240,7 +250,7 @@ void CompressionStrategyWidget::setupUi() {
     detailsLayout->addLayout(grid);
 
     exactTimesCheck_ =
-        makeCheckBox(QStringLiteral("保留完整纳秒修改时间 (--exact-times)"), detailsContainer_);
+        makeCheckBox(QStringLiteral("保留纳秒修改时间 (--exact-times)"), detailsContainer_);
     exactTimesCheck_->setToolTip(
         QStringLiteral("默认按 100 ns（NTFS 精度）截断以保持跨平台一致；勾选后保留 1 ns 精度"));
     detailsLayout->addWidget(exactTimesCheck_);
@@ -252,6 +262,7 @@ void CompressionStrategyWidget::setupUi() {
         detailsContainer_);
     reservedNote->setProperty("role", QStringLiteral("muted"));
     reservedNote->setWordWrap(true);
+    reservedNote->setMinimumWidth(0);
     detailsLayout->addWidget(reservedNote);
 
     detailsContainer_->setVisible(detailsExpanded_);

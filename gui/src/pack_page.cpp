@@ -255,6 +255,7 @@ QWidget *PackPage::createLeftControlPane() {
     runtimeCollapsedHint_ = new QLabel(runtimeCard_);
     runtimeCollapsedHint_->setProperty("role", QStringLiteral("muted"));
     runtimeCollapsedHint_->setWordWrap(true);
+    runtimeCollapsedHint_->setMinimumWidth(0);
     card2Layout->addWidget(runtimeCollapsedHint_);
 
     runtimeBody_ = new QWidget(runtimeCard_);
@@ -274,10 +275,17 @@ QWidget *PackPage::createLeftControlPane() {
     memBudgetCombo_ = makeComboBox(runtimeBody_);
     memBudgetCombo_->setAccessibleName(QStringLiteral("本次内存预算"));
 
-    runtimeGrid->addWidget(
-        makeFieldLabel(QStringLiteral("打包线程 (--jobs)"), runtimeBody_, packJobsCombo_), 0, 0);
-    runtimeGrid->addWidget(
-        makeFieldLabel(QStringLiteral("内存预算"), runtimeBody_, memBudgetCombo_), 0, 1);
+    auto *packJobsLabel =
+        makeFieldLabel(QStringLiteral("打包线程 (--jobs)"), runtimeBody_, packJobsCombo_);
+    packJobsLabel->setWordWrap(true);
+    packJobsLabel->setMinimumWidth(0);
+    auto *memBudgetLabel =
+        makeFieldLabel(QStringLiteral("内存预算"), runtimeBody_, memBudgetCombo_);
+    memBudgetLabel->setWordWrap(true);
+    memBudgetLabel->setMinimumWidth(0);
+
+    runtimeGrid->addWidget(packJobsLabel, 0, 0);
+    runtimeGrid->addWidget(memBudgetLabel, 0, 1);
     runtimeGrid->addWidget(packJobsCombo_, 1, 0);
     runtimeGrid->addWidget(memBudgetCombo_, 1, 1);
     runtimeBodyLayout->addLayout(runtimeGrid);
@@ -293,6 +301,7 @@ QWidget *PackPage::createLeftControlPane() {
     maxFilesHintLabel_ = new QLabel(runtimeBody_);
     maxFilesHintLabel_->setProperty("role", QStringLiteral("errorHint"));
     maxFilesHintLabel_->setWordWrap(true);
+    maxFilesHintLabel_->setMinimumWidth(0);
     maxFilesHintLabel_->setVisible(false);
     runtimeBodyLayout->addWidget(maxFilesHintLabel_);
 

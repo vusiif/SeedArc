@@ -135,7 +135,11 @@ class FullRowHoverFilter final : public QObject {
 
 class StyledComboBox final : public QComboBox {
   public:
-    explicit StyledComboBox(QWidget *parent = nullptr) : QComboBox(parent) {}
+    explicit StyledComboBox(QWidget *parent = nullptr) : QComboBox(parent) {
+        // Prevent long combo items from pushing narrow scroll-area cards past viewport width.
+        setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        setMinimumContentsLength(4);
+    }
 
   protected:
     void wheelEvent(QWheelEvent *event) override {
