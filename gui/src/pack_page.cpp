@@ -70,17 +70,6 @@ void showWarningDialog(QWidget *parent, const QString &title, const QString &tex
     box.exec();
 }
 
-QString ensureSarcExtension(QString path) {
-    path = path.trimmed();
-    if (path.isEmpty()) {
-        return path;
-    }
-    if (!path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
-        path.append(QStringLiteral(".sarc"));
-    }
-    return path;
-}
-
 } // namespace
 
 PackPage::PackPage(QWidget *parent)

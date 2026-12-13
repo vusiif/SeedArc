@@ -1,18 +1,20 @@
-# SeedArc GUI（UI-1）
+# SeedArc GUI（UI-1 / UI-1b 阶段 A）
 
-SeedArc 轻量桌面界面（任务 `GUI-001`），基于 C++23 与 Qt 6 Widgets 实现。所有压缩、解压、校验、列举与约束计算均仅通过公共头文件 `core/include/seedarc/solid_archive.hpp` 与 `core/include/seedarc/error.hpp` 调用 `SeedArc::core`，核心库与 Qt 完全解耦。
+SeedArc 轻量桌面界面（任务 `GUI-001` 与 `GUI-002` 阶段 A），基于 C++23 与 Qt 6 Widgets 实现，面向 Windows 平台。所有压缩、解压、校验、列举、追加、整理与约束计算均仅通过公共头文件 `core/include/seedarc/solid_archive.hpp` 与 `core/include/seedarc/error.hpp` 调用 `SeedArc::core`，核心库与 Qt 完全解耦。
 
 ## 界面结构与核心能力
 
 ### 三区桌面布局
 
-- **左侧 60px 模块导航栏**：切换「浏览」（Browse）、「打包」（Pack）与「设置」（Settings），底部提供一键深浅主题切换（Dark / Light）。
+- **左侧 60px 模块导航栏**：切换「浏览」（Browse）、「打包」（Pack）、「追加」（Append）、「整理」（Consolidate）与底部「设置」（Settings）。
 - **中间控制区（固定顶部操作区 + 可滚动配置区）**：各模块的主操作按钮与当前摘要置顶固定，详细选项在下方独立滚动，不挤占右侧工作区。
 - **右侧通高画布区**：
-  - **浏览**：支持包内资源管理器式多级目录导航（面包屑折叠、双击进入、`..` / `Backspace` 返回上级）、全归档有界筛选（防抖）与数值排序（文件夹置顶、`..` 固定首行），支持选中单个或多个文件/目录进行选择性解压。
+  - **浏览（含代的历史视图）**：支持包内资源管理器式多级目录导航（面包屑折叠、双击进入、`..` / `Backspace` 返回上级）、全归档有界筛选（防抖）与数值排序（文件夹置顶、`..` 固定首行），支持选中单个或多个文件/目录进行选择性解压。文件表上方提供可折叠的**代的历史**面板（多代包自动展开，展示每代的代号、文件数、帧数、原始大小、规范 `0xSeed` 与规范配方）；点选某一代时文件表仅显示该代新增的文件，点击「全部代」或再次点击当前代恢复完整目录树。左侧操作区还提供「追加…」「整理…」快捷跳转，直接带入当前打开的归档路径。
   - **打包**：多输入打包队列（支持拖放、来源去重、可取消后台目录统计、归档内路径实时预览、Simple Case Folding 大小写冲突行内标记与 `Delete`/`Backspace` 快捷移除）。
+  - **追加（A1）**：选择一个已有 `.sarc` 包与待追加的文件/目录队列，写出**新的**归档文件（不修改原包，不覆盖已有文件）。默认勾选「沿用上一代压缩策略」（传空 `PackOptions::recipe` 并展示原包末代配方与规范 `0xSeed`），也可取消勾选改选档位、约束或自定义配方/Seed（全部经 `resolve_recipe` 规范化）。与原包已有条目的路径/大小写冲突由核心库拒绝（`ErrorCode::output_conflict`），GUI 完整展示核心返回的冲突信息。完成后显示新增代摘要（代号、文件数、帧数、配方、规范 Seed 及新旧包体积对比）。
+  - **整理（A2）**：将多代归档重新压缩为单代新包（原包不变，不覆盖已有文件）。默认「沿用最后一代压缩策略」，也可另选策略；整理始终保留归档原记录的修改时间（隐藏不适用的 `--exact-times` 项）。开始前明确提示输出目录旁需预留至少 `expanded_bytes` 的临时解压空间，以及全量重压的耗时特性；前置解压阶段核心不上报进度时，底栏严格保持不确定忙碌指示与已用时间（不估算百分比）。当 `ConsolidateSummary::leftover` 非空时视为成功并原样提示暂存目录残留信息。
   - **设置**：响应式双栏/单栏分区展示全局默认配置与外观主题选择（窗口窄于双栏阈值时自动堆叠为单栏防止裁剪）。
-- **底部状态进度栏与可折叠详情抽屉**：实时展示核心库回调进度（总量未知时显示不确定忙碌指示与已用时，未完成前不提前进位显示 100%，完成态保留总用时）、可随时取消，并按需展开操作摘要或错误详情。
+- **底部状态进度栏与可折叠详情抽屉**：实时展示核心库回调进度（总量未知或整理前置解压期显示不确定忙碌指示与已用时，未完成前不提前进位显示 100%，完成态保留总用时）、可随时取消，并按需展开操作摘要、警告或错误详情。
 
 ### 多输入打包（同步自 `origin/main` `aa4a416`）
 
@@ -36,12 +38,12 @@ SeedArc 轻量桌面界面（任务 `GUI-001`），基于 C++23 与 Qt 6 Widgets
 - 支持无侵入命令行预览参数（仅覆写当次启动状态，不写入 `QSettings`）：
   - `--palette=<cobalt|pine|amber|ink|nord>`
   - `--theme=<dark|light>`
-  - `--page=<browse|pack|settings>`
+  - `--page=<browse|pack|append|consolidate|settings>`
   - `--open=<archive.sarc>`（启动后直接切换至浏览页并打开指定归档）
 
 ## 架构边界与安全约束
 
-- **公共头文件边界**：`Recipe`、`encode_seed` 与 `decode_seed` 尚未在 `core/include/seedarc/solid_archive.hpp` 中公开。GUI 不包含任何 `core/solid/*` 内部头文件，也不硬编码 Seed 映射 revision 4 的位宽或索引公式；全部策略解析与内存估算通过 `tiers()`、`find_tier()`、`constrain_tier()`、`recipe_pack_memory()` 与 `recipe_decode_memory()` 完成，并支持直接输入规范配方文本或 `0xSeed`。界面已为 8 项精细参数双向编辑器预留入口，待核心库公开相关 API 后再接入。
+- **公共头文件边界**：`Recipe`、`encode_seed` 与 `decode_seed` 尚未在 `core/include/seedarc/solid_archive.hpp` 中公开。GUI 不包含任何 `core/solid/*` 内部头文件，也不硬编码任何 Seed 映射修订的位宽、配方数量或索引公式；全部策略解析与内存估算通过 `tiers()`、`find_tier()`、`constrain_tier()`、`resolve_recipe()`、`recipe_pack_memory()` 与 `recipe_decode_memory()` 完成，并支持直接输入规范配方文本或 `0xSeed`。界面已为 8 项精细参数双向编辑器预留入口，待核心库公开相关 API 后再接入。
 - **解压内容复检**：`ExtractOptions::recheck_contents` 保持核心库默认值 `true`（首版不提供关闭项）。
 - **安全与无残留**：不覆盖已有 `.sarc` 输出文件，解压目标必须为尚不存在的新目录；高膨胀归档（`expansion_is_suspicious`）写出前弹出非阻断确认框（同时允许点击底栏取消，若已超 `max_output_bytes` 则直接交由核心库拒绝）；取消或关闭窗口时异步等待工作线程安全退出并清理暂存文件。
 
@@ -90,9 +92,10 @@ Qt 采用动态链接，仓库内不保存任何 Qt DLL、插件或安装包。�
 
 Debug 构建可替换为 `--debug` 与 `build\msvc-vs2026-gui-debug\gui\Debug\seedarc_gui.exe`。
 
-## 已知限制（不在 UI-1 范围）
+## 已知限制（不在 UI-1 / UI-1b 阶段 A 范围）
 
-- 不包含追加（append）、合并整理（consolidate）、拼包 / 拆包与文件树导出界面。
-- 不包含 8 项参数双向 Seed 编辑器（待核心库公开 `Recipe` / `encode_seed` / `decode_seed` 后启用）。
+- 不包含拼包 / 拆包界面（`GUI-002` 阶段 B，待核心前置 `CORE-SPLICE` 合并并放行后接入）。
+- 不包含文件树导出、按预算搜索 Seed（UI-2）与其他格式压缩包支持。
+- 不包含 8 项参数双向 Seed 编辑器（待核心库公开字段查询 API 后启用）。
 - 不提供关闭 `ExtractOptions::recheck_contents` 的界面开关（保持默认 `true`）。
-- 不包含 Windows 资源管理器右键菜单 / 文件关联（涉及系统注册表）、安装包或自动更新。
+- 仅支持 Windows 构建与运行（Linux 侧仅提供 CLI）；不包含 Windows 资源管理器右键菜单 / 文件关联（涉及系统注册表）、安装包或自动更新。

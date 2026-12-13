@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "main_window.hpp"
 
+#include "append_page.hpp"
 #include "browse_page.hpp"
+#include "consolidate_page.hpp"
 #include "extract_target_dialog.hpp"
 #include "motion.hpp"
 #include "pack_page.hpp"
@@ -62,7 +64,9 @@ constexpr int kElapsedTimerIntervalMs = 250;
 
 constexpr int kModuleBrowse = 0;
 constexpr int kModulePack = 1;
-constexpr int kModuleSettings = 2;
+constexpr int kModuleAppend = 2;
+constexpr int kModuleConsolidate = 3;
+constexpr int kModuleSettings = 4;
 
 QString operationDisplayName(OperationKind kind) {
     switch (kind) {
@@ -74,6 +78,12 @@ QString operationDisplayName(OperationKind kind) {
         return QStringLiteral("校验归档");
     case OperationKind::Inspect:
         return QStringLiteral("读取归档列表");
+    case OperationKind::Describe:
+        return QStringLiteral("读取归档信息");
+    case OperationKind::Append:
+        return QStringLiteral("追加到归档");
+    case OperationKind::Consolidate:
+        return QStringLiteral("整理归档");
     case OperationKind::None:
         break;
     }
@@ -141,6 +151,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     settingsPage_->setSettings(settings_);
     packPage_->initializeDefaults(settings_);
+    appendPage_->initializeDefaults(settings_);
+    consolidatePage_->initializeDefaults(settings_);
     browsePage_->setRuntimeSummary(settings_.runtime);
     browsePage_->setRecentArchives(settingsStore_.loadRecentArchives());
 
@@ -168,11 +180,15 @@ void MainWindow::setupUi() {
     pageStack_->setFocusPolicy(Qt::ClickFocus);
     browsePage_ = new BrowsePage(pageStack_);
     packPage_ = new PackPage(pageStack_);
+    appendPage_ = new AppendPage(pageStack_);
+    consolidatePage_ = new ConsolidatePage(pageStack_);
     settingsPage_ = new SettingsPage(pageStack_);
 
-    pageStack_->addWidget(browsePage_);   // 0
-    pageStack_->addWidget(packPage_);     // 1
-    pageStack_->addWidget(settingsPage_); // 2
+    pageStack_->addWidget(browsePage_);      // 0
+    pageStack_->addWidget(packPage_);        // 1
+    pageStack_->addWidget(appendPage_);      // 2
+    pageStack_->addWidget(consolidatePage_); // 3
+    pageStack_->addWidget(settingsPage_);    // 4
     bodyLayout->addWidget(pageStack_, 1);
 
     rootLayout->addLayout(bodyLayout, 1);
@@ -313,6 +329,14 @@ QWidget *MainWindow::createModuleRail() {
     packRailBtn_->setToolTip(QStringLiteral("压缩打包文件与文件夹"));
     packRailBtn_->setAccessibleName(QStringLiteral("切换到压缩打包页面"));
 
+    appendRailBtn_ = makeRailButton(QStringLiteral("追加"), true, rail);
+    appendRailBtn_->setToolTip(QStringLiteral("向已有归档追加新世代（写出新包）"));
+    appendRailBtn_->setAccessibleName(QStringLiteral("切换到追加到归档页面"));
+
+    consolidateRailBtn_ = makeRailButton(QStringLiteral("整理"), true, rail);
+    consolidateRailBtn_->setToolTip(QStringLiteral("将多代归档重压整理为 1 代"));
+    consolidateRailBtn_->setAccessibleName(QStringLiteral("切换到整理归档页面"));
+
     auto *sep = new QFrame(rail);
     sep->setObjectName(QStringLiteral("RailSeparator"));
     sep->setFixedSize(32, 1);
@@ -325,12 +349,16 @@ QWidget *MainWindow::createModuleRail() {
     railGroup_->setExclusive(true);
     railGroup_->addButton(browseRailBtn_, kModuleBrowse);
     railGroup_->addButton(packRailBtn_, kModulePack);
+    railGroup_->addButton(appendRailBtn_, kModuleAppend);
+    railGroup_->addButton(consolidateRailBtn_, kModuleConsolidate);
     railGroup_->addButton(settingsRailBtn_, kModuleSettings);
 
     layout->addWidget(railBrandIcon_, 0, Qt::AlignHCenter);
     layout->addSpacing(6);
     layout->addWidget(browseRailBtn_, 0, Qt::AlignHCenter);
     layout->addWidget(packRailBtn_, 0, Qt::AlignHCenter);
+    layout->addWidget(appendRailBtn_, 0, Qt::AlignHCenter);
+    layout->addWidget(consolidateRailBtn_, 0, Qt::AlignHCenter);
     layout->addStretch(1);
     layout->addWidget(sep, 0, Qt::AlignHCenter);
     layout->addWidget(settingsRailBtn_, 0, Qt::AlignHCenter);
@@ -356,10 +384,37 @@ void MainWindow::connectSignals() {
     connect(packPage_, &PackPage::openArchiveRequested, this, &MainWindow::onOpenArchiveRequested);
     connect(packPage_, &PackPage::jobStateChanged, this, [this]() { updateFooterIdleSummary(); });
 
+    // AppendPage
+    connect(appendPage_, &AppendPage::describeArchiveRequested, this,
+            [this](const QString &archivePath) {
+                requestArchiveDescribe(archivePath, DescribeTarget::Append);
+            });
+    connect(appendPage_, &AppendPage::appendRequested, this, &MainWindow::onAppendRequested);
+    connect(appendPage_, &AppendPage::openArchiveRequested, this,
+            &MainWindow::onOpenArchiveRequested);
+    connect(appendPage_, &AppendPage::jobStateChanged, this,
+            [this]() { updateFooterIdleSummary(); });
+
+    // ConsolidatePage
+    connect(consolidatePage_, &ConsolidatePage::describeArchiveRequested, this,
+            [this](const QString &archivePath) {
+                requestArchiveDescribe(archivePath, DescribeTarget::Consolidate);
+            });
+    connect(consolidatePage_, &ConsolidatePage::consolidateRequested, this,
+            &MainWindow::onConsolidateRequested);
+    connect(consolidatePage_, &ConsolidatePage::openArchiveRequested, this,
+            &MainWindow::onOpenArchiveRequested);
+    connect(consolidatePage_, &ConsolidatePage::jobStateChanged, this,
+            [this]() { updateFooterIdleSummary(); });
+
     // BrowsePage
     connect(browsePage_, &BrowsePage::inspectRequested, this, &MainWindow::onInspectRequested);
     connect(browsePage_, &BrowsePage::verifyRequested, this, &MainWindow::onVerifyRequested);
     connect(browsePage_, &BrowsePage::extractRequested, this, &MainWindow::onExtractRequested);
+    connect(browsePage_, &BrowsePage::appendToArchiveRequested, this,
+            &MainWindow::onAppendToArchiveRequested);
+    connect(browsePage_, &BrowsePage::consolidateArchiveRequested, this,
+            &MainWindow::onConsolidateArchiveRequested);
     connect(browsePage_, &BrowsePage::archiveStateChanged, this,
             [this]() { updateFooterIdleSummary(); });
     connect(browsePage_, &BrowsePage::clearRecentArchivesRequested, this, [this]() {
@@ -379,9 +434,13 @@ void MainWindow::connectSignals() {
     connect(runner_, &OperationRunner::expansionConfirmationRequired, this,
             &MainWindow::onExpansionConfirmationRequired);
     connect(runner_, &OperationRunner::packFinished, this, &MainWindow::onPackFinished);
+    connect(runner_, &OperationRunner::appendFinished, this, &MainWindow::onAppendFinished);
+    connect(runner_, &OperationRunner::consolidateFinished, this,
+            &MainWindow::onConsolidateFinished);
     connect(runner_, &OperationRunner::extractFinished, this, &MainWindow::onExtractFinished);
     connect(runner_, &OperationRunner::verifyFinished, this, &MainWindow::onVerifyFinished);
     connect(runner_, &OperationRunner::inspectFinished, this, &MainWindow::onInspectFinished);
+    connect(runner_, &OperationRunner::describeFinished, this, &MainWindow::onDescribeFinished);
     connect(runner_, &OperationRunner::operationCancelled, this, &MainWindow::onOperationCancelled);
     connect(runner_, &OperationRunner::operationFailed, this, &MainWindow::onOperationFailed);
 }
@@ -618,6 +677,8 @@ void MainWindow::onSettingsChanged(const AppSettings &newSettings) {
     settingsStore_.save(settings_);
 
     packPage_->syncDefaults(prevSettings, settings_);
+    appendPage_->syncDefaults(prevSettings, settings_);
+    consolidatePage_->syncDefaults(prevSettings, settings_);
     browsePage_->setRuntimeSummary(settings_.runtime);
 
     if (appearanceEdited) {
@@ -665,6 +726,8 @@ void MainWindow::onResetToFactoryRequested() {
 
     settingsPage_->setSettings(settings_);
     packPage_->syncDefaults(prevSettings, settings_);
+    appendPage_->syncDefaults(prevSettings, settings_);
+    consolidatePage_->syncDefaults(prevSettings, settings_);
     browsePage_->setRuntimeSummary(settings_.runtime);
     browsePage_->setRecentArchives({});
     applyCurrentTheme();
@@ -687,6 +750,8 @@ void MainWindow::applyCurrentTheme() {
     }
     footerBar_->applyThemeColors(tokens);
     packPage_->applyThemeColors(tokens);
+    appendPage_->applyThemeColors(tokens);
+    consolidatePage_->applyThemeColors(tokens);
     browsePage_->applyThemeColors(tokens);
     settingsPage_->applyThemeColors(tokens);
 }
@@ -697,6 +762,11 @@ void MainWindow::updateRailIcons(const ThemeTokens &tokens) {
         IconKind::Browse, activeIdx == kModuleBrowse ? tokens.accentFg : tokens.iconMuted, 18));
     packRailBtn_->setIcon(makeIcon(
         IconKind::Pack, activeIdx == kModulePack ? tokens.accentFg : tokens.iconMuted, 18));
+    appendRailBtn_->setIcon(makeIcon(
+        IconKind::Append, activeIdx == kModuleAppend ? tokens.accentFg : tokens.iconMuted, 18));
+    consolidateRailBtn_->setIcon(
+        makeIcon(IconKind::Consolidate,
+                 activeIdx == kModuleConsolidate ? tokens.accentFg : tokens.iconMuted, 18));
     settingsRailBtn_->setIcon(makeIcon(
         IconKind::Settings, activeIdx == kModuleSettings ? tokens.accentFg : tokens.iconMuted, 18));
 }
@@ -705,6 +775,12 @@ void MainWindow::updateWindowTitle() {
     switch (pageStack_->currentIndex()) {
     case kModuleBrowse:
         setWindowTitle(QStringLiteral("SeedArc — 浏览归档"));
+        break;
+    case kModuleAppend:
+        setWindowTitle(QStringLiteral("SeedArc — 追加到归档"));
+        break;
+    case kModuleConsolidate:
+        setWindowTitle(QStringLiteral("SeedArc — 整理归档"));
         break;
     case kModuleSettings:
         setWindowTitle(QStringLiteral("SeedArc — 全局默认设置"));
@@ -722,7 +798,14 @@ void MainWindow::updateFooterIdleSummary(bool forceReset) {
     }
     hasStickyFooterOutcome_ = false;
 
-    const RuntimeConfig jobRuntime = packPage_->currentRuntimeConfig();
+    const int currentIdx = pageStack_->currentIndex();
+    RuntimeConfig jobRuntime = packPage_->currentRuntimeConfig();
+    if (currentIdx == kModuleAppend) {
+        jobRuntime = appendPage_->currentRuntimeConfig();
+    } else if (currentIdx == kModuleConsolidate) {
+        jobRuntime = consolidatePage_->currentRuntimeConfig();
+    }
+
     const QString jobsText = jobRuntime.packJobs.has_value() ? QString::number(*jobRuntime.packJobs)
                                                              : QStringLiteral("auto");
     const QString memText = jobRuntime.memoryBudgetBytes.has_value()
@@ -731,10 +814,32 @@ void MainWindow::updateFooterIdleSummary(bool forceReset) {
     const QString rightMeta = QStringLiteral("打包线程 %1 · 内存 %2").arg(jobsText, memText);
 
     QString leftText;
-    if (pageStack_->currentIndex() == kModuleBrowse && browsePage_->hasLoadedArchive()) {
+    if (currentIdx == kModuleBrowse && browsePage_->hasLoadedArchive()) {
         const QFileInfo fi(browsePage_->loadedArchivePath());
         leftText = QStringLiteral("已加载归档 %1 · %2 个文件")
                        .arg(fi.fileName(), QString::number(browsePage_->loadedFileCount()));
+    } else if (currentIdx == kModuleAppend) {
+        const CompressionResolution res = appendPage_->currentCompressionResolution();
+        if (appendPage_->isInheritingLastGeneration()) {
+            leftText = res.effectiveRecipe.isEmpty()
+                           ? QStringLiteral("追加策略：沿用上一代（待选择源归档）")
+                           : QStringLiteral("追加策略：沿用上一代 · %1").arg(res.effectiveRecipe);
+        } else if (res.valid) {
+            leftText = QStringLiteral("追加策略：%1").arg(res.effectiveRecipe);
+        } else {
+            leftText = QStringLiteral("追加压缩策略配置无效，请检查自定义 Seed 或约束条件");
+        }
+    } else if (currentIdx == kModuleConsolidate) {
+        const CompressionResolution res = consolidatePage_->currentCompressionResolution();
+        if (consolidatePage_->isInheritingLastGeneration()) {
+            leftText = res.effectiveRecipe.isEmpty()
+                           ? QStringLiteral("整理策略：沿用最后一代（待选择源归档）")
+                           : QStringLiteral("整理策略：沿用最后一代 · %1").arg(res.effectiveRecipe);
+        } else if (res.valid) {
+            leftText = QStringLiteral("整理策略：%1").arg(res.effectiveRecipe);
+        } else {
+            leftText = QStringLiteral("整理压缩策略配置无效，请检查自定义 Seed 或约束条件");
+        }
     } else {
         const CompressionResolution res = packPage_->currentCompressionResolution();
         if (res.valid) {
@@ -767,11 +872,59 @@ void MainWindow::onPackRequested(const PackRequest &request) {
     }
 }
 
+void MainWindow::onAppendRequested(const AppendRequest &request) {
+    if (closing_ || runner_->isRunning()) {
+        return;
+    }
+    activeAppendOutputPath_ = request.outputArchive;
+    if (!runner_->startAppend(request)) {
+        activeAppendOutputPath_.clear();
+    }
+}
+
+void MainWindow::onConsolidateRequested(const ConsolidateRequest &request) {
+    if (closing_ || runner_->isRunning()) {
+        return;
+    }
+    activeConsolidateOutputPath_ = request.outputArchive;
+    if (!runner_->startConsolidate(request)) {
+        activeConsolidateOutputPath_.clear();
+    }
+}
+
+void MainWindow::requestArchiveDescribe(const QString &archivePath, DescribeTarget target) {
+    if (closing_ || runner_->isRunning() || archivePath.trimmed().isEmpty()) {
+        return;
+    }
+    activeDescribeTarget_ = target;
+    activeDescribePath_ = archivePath;
+    if (!runner_->startDescribe(archivePath)) {
+        activeDescribeTarget_ = DescribeTarget::None;
+        activeDescribePath_.clear();
+    }
+}
+
 void MainWindow::onOpenArchiveRequested(const QString &archivePath) {
     if (closing_ || runner_->isRunning() || archivePath.isEmpty()) {
         return;
     }
     openArchiveInBrowse(archivePath);
+}
+
+void MainWindow::onAppendToArchiveRequested(const QString &archivePath) {
+    if (closing_ || runner_->isRunning() || archivePath.trimmed().isEmpty()) {
+        return;
+    }
+    selectModule(kModuleAppend);
+    appendPage_->setSourceArchivePath(archivePath, true);
+}
+
+void MainWindow::onConsolidateArchiveRequested(const QString &archivePath) {
+    if (closing_ || runner_->isRunning() || archivePath.trimmed().isEmpty()) {
+        return;
+    }
+    selectModule(kModuleConsolidate);
+    consolidatePage_->setSourceArchivePath(archivePath, true);
 }
 
 void MainWindow::onInspectRequested(const QString &archivePath) {
@@ -866,9 +1019,11 @@ void MainWindow::onRunningChanged(bool running) {
         hasStickyFooterOutcome_ = false;
         operationClock_.start();
         elapsedTimer_->start();
-        footerBar_->setRunningState(
-            runner_->currentOperation(),
-            QStringLiteral("正在%1…").arg(operationDisplayName(runner_->currentOperation())));
+        const OperationKind op = runner_->currentOperation();
+        const QString phaseText = (op == OperationKind::Consolidate)
+                                      ? QString()
+                                      : QStringLiteral("正在%1…").arg(operationDisplayName(op));
+        footerBar_->setRunningState(op, phaseText);
     } else {
         elapsedTimer_->stop();
         dismissActiveExpansionDialog();
@@ -878,6 +1033,8 @@ void MainWindow::onRunningChanged(bool running) {
     }
 
     packPage_->setRunning(running);
+    appendPage_->setRunning(running);
+    consolidatePage_->setRunning(running);
     browsePage_->setRunning(running);
     settingsPage_->setControlsEnabled(!running);
 
@@ -986,6 +1143,99 @@ void MainWindow::onPackFinished(const seedarc::experimental::PackSummary &summar
     footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
 }
 
+void MainWindow::onAppendFinished(const seedarc::experimental::AppendSummary &summary) {
+    const QString outputPath = activeAppendOutputPath_;
+    activeAppendOutputPath_.clear();
+
+    appendPage_->showAppendResult(outputPath, summary);
+    if (!outputPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(outputPath));
+    }
+
+    const QString seedText = formatSeedHex(summary.added.recipe_seed);
+    const QString recipeText = fromArchivePath(summary.added.recipe);
+    const QString strategySource =
+        summary.recipe_from_last ? QStringLiteral("沿用上一代") : QStringLiteral("指定配方");
+
+    QString workersText = QStringLiteral("%1 个工作线程").arg(summary.added.jobs.workers);
+    if (summary.added.jobs.automatic && !summary.added.jobs.limited_by.empty()) {
+        workersText.append(QStringLiteral("（自动，受限于 %1）")
+                               .arg(fromArchivePath(summary.added.jobs.limited_by)));
+    }
+
+    const QString headline =
+        QStringLiteral("追加完成：第 #%1 代 · 新增 %2 个文件 · 归档 %3 → %4 · Seed %5")
+            .arg(summary.generation)
+            .arg(summary.added.files)
+            .arg(formatBytes(summary.old_archive_bytes), formatBytes(summary.added.archive_bytes),
+                 seedText);
+    const QString detail =
+        QStringLiteral("输出归档：%1\n新增代号：第 #%2 代（%3）\n规范配方：%4\n规范 Seed：%5\n"
+                       "新增文件：%6，新增帧数：%7，归档空目录：%8\n"
+                       "旧包大小：%9 → 新包大小：%10\n工作线程：%11")
+            .arg(outputPath)
+            .arg(summary.generation)
+            .arg(strategySource, recipeText, seedText)
+            .arg(summary.added.files)
+            .arg(summary.added.frames)
+            .arg(summary.added.empty_directories)
+            .arg(formatBytesDetailed(summary.old_archive_bytes),
+                 formatBytesDetailed(summary.added.archive_bytes), workersText);
+
+    hasStickyFooterOutcome_ = true;
+    footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+}
+
+void MainWindow::onConsolidateFinished(const seedarc::experimental::ConsolidateSummary &summary) {
+    const QString outputPath = activeConsolidateOutputPath_;
+    activeConsolidateOutputPath_.clear();
+
+    consolidatePage_->showConsolidateResult(outputPath, summary);
+    if (!outputPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(outputPath));
+    }
+
+    const QString seedText = formatSeedHex(summary.packed.recipe_seed);
+    const QString recipeText = fromArchivePath(summary.packed.recipe);
+    const QString strategySource =
+        summary.recipe_from_last ? QStringLiteral("沿用最后一代") : QStringLiteral("指定配方");
+
+    QString workersText = QStringLiteral("%1 个工作线程").arg(summary.packed.jobs.workers);
+    if (summary.packed.jobs.automatic && !summary.packed.jobs.limited_by.empty()) {
+        workersText.append(QStringLiteral("（自动，受限于 %1）")
+                               .arg(fromArchivePath(summary.packed.jobs.limited_by)));
+    }
+
+    QString detail =
+        QStringLiteral("输出归档：%1\n代数变化：%2 代 → 1 代（%3）\n规范配方：%4\n规范 Seed：%5\n"
+                       "文件数：%6，空目录：%7，帧数：%8\n"
+                       "归档体积：%9 → %10\n工作线程：%11")
+            .arg(outputPath)
+            .arg(summary.generations_before)
+            .arg(strategySource, recipeText, seedText)
+            .arg(summary.packed.files)
+            .arg(summary.packed.empty_directories)
+            .arg(summary.packed.frames)
+            .arg(formatBytesDetailed(summary.archive_bytes_before),
+                 formatBytesDetailed(summary.packed.archive_bytes), workersText);
+
+    hasStickyFooterOutcome_ = true;
+    if (summary.leftover.empty()) {
+        const QString headline = QStringLiteral("整理完成：%1 代 → 1 代 · 归档 %2 → %3 · Seed %4")
+                                     .arg(summary.generations_before)
+                                     .arg(formatBytes(summary.archive_bytes_before),
+                                          formatBytes(summary.packed.archive_bytes), seedText);
+        footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+    } else {
+        const QString leftoverText = QString::fromUtf8(
+            summary.leftover.data(), static_cast<qsizetype>(summary.leftover.size()));
+        detail.append(QStringLiteral("\n\n注意：新归档已完整写出，但暂存目录未完全删除：\n%1")
+                          .arg(leftoverText));
+        footerBar_->setCompletedState(FooterBar::StatusTone::Warning,
+                                      QStringLiteral("整理完成（暂存目录有残留）"), detail, true);
+    }
+}
+
 void MainWindow::onExtractFinished(const seedarc::experimental::ExtractSummary &summary) {
     const QString headline = QStringLiteral("解压完成：%1 个文件，%2 个目录（%3）")
                                  .arg(summary.files)
@@ -1047,7 +1297,76 @@ void MainWindow::onInspectFinished(const seedarc::experimental::ArchiveDescripti
     footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
 }
 
+void MainWindow::onDescribeFinished(const QString &archivePath,
+                                    const seedarc::experimental::ArchiveDescription &description) {
+    const DescribeTarget target = activeDescribeTarget_;
+    const QString expectedPath = activeDescribePath_;
+    activeDescribeTarget_ = DescribeTarget::None;
+    activeDescribePath_.clear();
+
+    const QString normalized = QDir::toNativeSeparators(archivePath.trimmed());
+    auto matchesPage = [&](const QString &pagePath) {
+        return !pagePath.trimmed().isEmpty() &&
+               (normalizedArchivePathsEqual(pagePath, normalized) ||
+                (!expectedPath.isEmpty() && normalizedArchivePathsEqual(pagePath, expectedPath)));
+    };
+    if (matchesPage(appendPage_->sourceArchivePath())) {
+        appendPage_->setSourceArchiveDescription(normalized, description);
+    } else if (target == DescribeTarget::Append && appendPage_->sourceArchivePath().isEmpty()) {
+        appendPage_->clearSourceArchiveDescription();
+    }
+    if (matchesPage(consolidatePage_->sourceArchivePath())) {
+        consolidatePage_->setSourceArchiveDescription(normalized, description);
+    } else if (target == DescribeTarget::Consolidate &&
+               consolidatePage_->sourceArchivePath().isEmpty()) {
+        consolidatePage_->clearSourceArchiveDescription();
+    }
+
+    const QFileInfo fi(normalized);
+    const QString headline = QStringLiteral("已读取源归档：%1 · %2 代 / %3 个文件 · 末代 Seed %4")
+                                 .arg(fi.fileName().isEmpty() ? normalized : fi.fileName())
+                                 .arg(description.generations.size())
+                                 .arg(description.files)
+                                 .arg(formatSeedHex(description.recipe_seed));
+    const QString detail =
+        QStringLiteral("源归档：%1\n当前代数：%2 代，文件数：%3（空目录 %4），帧数：%5\n"
+                       "末代配方：%6\n末代 Seed：%7\n"
+                       "展开大小：%8，归档大小：%9")
+            .arg(normalized)
+            .arg(description.generations.size())
+            .arg(description.files)
+            .arg(description.empty_directories)
+            .arg(description.frames)
+            .arg(fromArchivePath(description.recipe), formatSeedHex(description.recipe_seed),
+                 formatBytesDetailed(description.expanded_bytes),
+                 formatBytesDetailed(description.archive_bytes));
+
+    hasStickyFooterOutcome_ = true;
+    footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+}
+
 void MainWindow::onOperationCancelled(OperationKind kind) {
+    if (kind == OperationKind::Describe) {
+        const DescribeTarget target = activeDescribeTarget_;
+        const QString expectedPath = activeDescribePath_;
+        activeDescribeTarget_ = DescribeTarget::None;
+        activeDescribePath_.clear();
+        if (target == DescribeTarget::Append &&
+            (expectedPath.isEmpty() ||
+             normalizedArchivePathsEqual(appendPage_->sourceArchivePath(), expectedPath))) {
+            appendPage_->clearSourceArchiveDescription();
+        } else if (target == DescribeTarget::Consolidate &&
+                   (expectedPath.isEmpty() ||
+                    normalizedArchivePathsEqual(consolidatePage_->sourceArchivePath(),
+                                                expectedPath))) {
+            consolidatePage_->clearSourceArchiveDescription();
+        }
+    } else if (kind == OperationKind::Append) {
+        activeAppendOutputPath_.clear();
+    } else if (kind == OperationKind::Consolidate) {
+        activeConsolidateOutputPath_.clear();
+    }
+
     const QString opName = operationDisplayName(kind);
     const QString headline = QStringLiteral("%1已取消，未留下不完整文件。").arg(opName);
     const QString detail =
@@ -1061,10 +1380,34 @@ void MainWindow::onOperationFailed(OperationKind kind, seedarc::ErrorCode code,
                                    const QString &title, const QString &message) {
     if (kind == OperationKind::Inspect) {
         browsePage_->clearArchiveView();
+    } else if (kind == OperationKind::Describe) {
+        const QString errHint =
+            message.isEmpty() ? title : QStringLiteral("%1：%2").arg(title, message);
+        const DescribeTarget target = activeDescribeTarget_;
+        const QString expectedPath = activeDescribePath_;
+        activeDescribeTarget_ = DescribeTarget::None;
+        activeDescribePath_.clear();
+        if (target == DescribeTarget::Append &&
+            (expectedPath.isEmpty() ||
+             normalizedArchivePathsEqual(appendPage_->sourceArchivePath(), expectedPath))) {
+            appendPage_->clearSourceArchiveDescription(errHint);
+        } else if (target == DescribeTarget::Consolidate &&
+                   (expectedPath.isEmpty() ||
+                    normalizedArchivePathsEqual(consolidatePage_->sourceArchivePath(),
+                                                expectedPath))) {
+            consolidatePage_->clearSourceArchiveDescription(errHint);
+        }
+    } else if (kind == OperationKind::Append) {
+        activeAppendOutputPath_.clear();
+    } else if (kind == OperationKind::Consolidate) {
+        activeConsolidateOutputPath_.clear();
     }
 
     const QString opName = operationDisplayName(kind);
-    const QString headline = QStringLiteral("%1失败：%2").arg(opName, title);
+    const QString headline = (kind == OperationKind::Append &&
+                              code == seedarc::ErrorCode::output_conflict && !message.isEmpty())
+                                 ? QStringLiteral("%1失败：%2 — %3").arg(opName, title, message)
+                                 : QStringLiteral("%1失败：%2").arg(opName, title);
     const QString fullDetail =
         QStringLiteral("操作：%1\n错误类型：%2\n核心库信息：%3")
             .arg(opName, title, message.isEmpty() ? QStringLiteral("（无附加信息）") : message);
@@ -1072,7 +1415,7 @@ void MainWindow::onOperationFailed(OperationKind kind, seedarc::ErrorCode code,
     hasStickyFooterOutcome_ = true;
     footerBar_->setCompletedState(FooterBar::StatusTone::Error, headline, fullDetail, true);
 
-    if (closing_) {
+    if (closing_ || kind == OperationKind::Describe) {
         return;
     }
 

@@ -23,6 +23,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
+#include <QIdentityProxyModel>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QLabel>
@@ -47,6 +48,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string_view>
 
 namespace seedarc::gui {
@@ -73,6 +75,15 @@ constexpr int kColModifiedWidth = 176;
 constexpr int kColGenerationWidth = 36;
 constexpr int kColFramesWidth = 56;
 constexpr int kColAliasWidth = 72;
+
+constexpr int kGenRowHeight = 28;
+constexpr int kGenTableMinHeight = 64;
+constexpr int kGenTableMaxHeight = 176;
+constexpr int kGenColIndexWidth = 52;
+constexpr int kGenColFilesWidth = 64;
+constexpr int kGenColFramesWidth = 56;
+constexpr int kGenColRawBytesWidth = 86;
+constexpr int kGenColSeedWidth = 104;
 
 QString tierLabelFromRecipe(std::string_view canonicalRecipe) {
     for (const auto &tier : seedarc::experimental::tiers()) {
@@ -149,9 +160,77 @@ class ExplorerSortProxyModel final : public ArchiveSortProxyModel {
     QColor accentFg_;
 };
 
+class GenerationDisplayProxyModel final : public QIdentityProxyModel {
+  public:
+    explicit GenerationDisplayProxyModel(QObject *parent = nullptr) : QIdentityProxyModel(parent) {}
+
+    void setThemeVisuals(const QColor &accentFg) {
+        accentFg_ = accentFg;
+        emitVisualsChanged();
+    }
+
+    void setActiveGeneration(std::optional<std::uint32_t> generation) {
+        if (activeGeneration_ == generation) {
+            return;
+        }
+        activeGeneration_ = generation;
+        emitVisualsChanged();
+    }
+
+    [[nodiscard]] QVariant data(const QModelIndex &proxyIndex,
+                                int role = Qt::DisplayRole) const override {
+        if (!proxyIndex.isValid()) {
+            return QIdentityProxyModel::data(proxyIndex, role);
+        }
+        if (role == Qt::DisplayRole &&
+            proxyIndex.column() == ArchiveGenerationsModel::ColumnIndex) {
+            const quint32 genIdx =
+                QIdentityProxyModel::data(proxyIndex, ArchiveGenerationsModel::RoleGenerationIndex)
+                    .toUInt();
+            return QStringLiteral("#%1").arg(genIdx);
+        }
+        if (role == Qt::FontRole) {
+            switch (proxyIndex.column()) {
+            case ArchiveGenerationsModel::ColumnIndex:
+            case ArchiveGenerationsModel::ColumnFiles:
+            case ArchiveGenerationsModel::ColumnFrames:
+            case ArchiveGenerationsModel::ColumnRawBytes:
+            case ArchiveGenerationsModel::ColumnSeed:
+            case ArchiveGenerationsModel::ColumnRecipe:
+                return monoFont(9.0);
+            default:
+                break;
+            }
+        }
+        if (role == Qt::ForegroundRole && activeGeneration_.has_value() &&
+            (proxyIndex.column() == ArchiveGenerationsModel::ColumnIndex ||
+             proxyIndex.column() == ArchiveGenerationsModel::ColumnSeed)) {
+            const quint32 genIdx =
+                QIdentityProxyModel::data(proxyIndex, ArchiveGenerationsModel::RoleGenerationIndex)
+                    .toUInt();
+            if (genIdx == *activeGeneration_) {
+                return QBrush(accentFg_);
+            }
+        }
+        return QIdentityProxyModel::data(proxyIndex, role);
+    }
+
+  private:
+    void emitVisualsChanged() {
+        if (rowCount() > 0 && columnCount() > 0) {
+            emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1),
+                             {Qt::ForegroundRole});
+        }
+    }
+
+    QColor accentFg_;
+    std::optional<std::uint32_t> activeGeneration_;
+};
+
 BrowsePage::BrowsePage(QWidget *parent)
     : QWidget(parent), browserModel_(new ArchiveBrowserModel(this)),
-      proxyModel_(new ExplorerSortProxyModel(this)), filterDebounceTimer_(new QTimer(this)),
+      proxyModel_(new ExplorerSortProxyModel(this)), genModel_(new ArchiveGenerationsModel(this)),
+      genProxyModel_(new GenerationDisplayProxyModel(this)), filterDebounceTimer_(new QTimer(this)),
       copyFeedbackTimer_(new QTimer(this)), tokens_(themeTokens(PaletteId::Cobalt, true)) {
     setAcceptDrops(true);
 
@@ -169,6 +248,7 @@ BrowsePage::BrowsePage(QWidget *parent)
 
     proxyModel_->setSourceModel(browserModel_);
     proxyModel_->setSortRole(ArchiveBrowserModel::RoleSort);
+    genProxyModel_->setSourceModel(genModel_);
 
     setupUi();
     applyThemeColors(tokens_);
@@ -276,9 +356,25 @@ QWidget *BrowsePage::createLeftControlPane() {
     verifyButton_->setProperty("variant", QStringLiteral("ghost"));
     verifyButton_->setMinimumHeight(32);
 
+    appendJumpButton_ = new QPushButton(QStringLiteral("追加…"), actionButtonsWidget_);
+    appendJumpButton_->setProperty("size", QStringLiteral("sm"));
+    appendJumpButton_->setIconSize(QSize(14, 14));
+    appendJumpButton_->setMinimumHeight(30);
+    appendJumpButton_->setToolTip(QStringLiteral("基于当前归档追加新文件并写出新归档"));
+    appendJumpButton_->setAccessibleName(QStringLiteral("向当前归档追加文件"));
+
+    consolidateJumpButton_ = new QPushButton(QStringLiteral("整理…"), actionButtonsWidget_);
+    consolidateJumpButton_->setProperty("size", QStringLiteral("sm"));
+    consolidateJumpButton_->setIconSize(QSize(14, 14));
+    consolidateJumpButton_->setMinimumHeight(30);
+    consolidateJumpButton_->setToolTip(QStringLiteral("将当前归档的多代重压整理为单代新归档"));
+    consolidateJumpButton_->setAccessibleName(QStringLiteral("整理当前归档"));
+
     btnGrid->addWidget(extractAllButton_, 0, 0);
     btnGrid->addWidget(extractSelectedButton_, 0, 1);
     btnGrid->addWidget(verifyButton_, 1, 0, 1, 2);
+    btnGrid->addWidget(appendJumpButton_, 2, 0);
+    btnGrid->addWidget(consolidateJumpButton_, 2, 1);
     topLayout->addWidget(actionButtonsWidget_);
 
     paneLayout->addWidget(ctrlTop, 0);
@@ -468,6 +564,9 @@ QWidget *BrowsePage::createLeftControlPane() {
     connect(extractSelectedButton_, &QPushButton::clicked, this,
             &BrowsePage::onExtractSelectedClicked);
     connect(verifyButton_, &QPushButton::clicked, this, &BrowsePage::onVerifyClicked);
+    connect(appendJumpButton_, &QPushButton::clicked, this, &BrowsePage::onAppendJumpClicked);
+    connect(consolidateJumpButton_, &QPushButton::clicked, this,
+            &BrowsePage::onConsolidateJumpClicked);
     connect(copySeedButton_, &QPushButton::clicked, this, &BrowsePage::onCopySeedClicked);
     connect(clearRecentButton_, &QPushButton::clicked, this,
             &BrowsePage::clearRecentArchivesRequested);
@@ -507,13 +606,107 @@ QWidget *BrowsePage::createRightCanvasPane() {
     filterEdit_->setMaximumWidth(kFilterEditMaxWidth);
     filterEdit_->setAccessibleName(QStringLiteral("筛选归档内路径"));
 
+    genHistoryToggleBtn_ = new QPushButton(QStringLiteral("代历史 (0)"), bar);
+    genHistoryToggleBtn_->setProperty("segButton", true);
+    genHistoryToggleBtn_->setCheckable(true);
+    genHistoryToggleBtn_->setIconSize(QSize(14, 14));
+    genHistoryToggleBtn_->setCursor(Qt::PointingHandCursor);
+    genHistoryToggleBtn_->setToolTip(QStringLiteral("展开或收起归档的代历史面板"));
+    genHistoryToggleBtn_->setAccessibleName(QStringLiteral("展开或收起代历史面板"));
+
     selectionCountLabel_ = new QLabel(QStringLiteral("未加载归档"), bar);
     selectionCountLabel_->setProperty("role", QStringLiteral("muted"));
 
     barLayout->addWidget(filterEdit_, 0, Qt::AlignVCenter);
+    barLayout->addWidget(genHistoryToggleBtn_, 0, Qt::AlignVCenter);
     barLayout->addWidget(selectionCountLabel_, 0, Qt::AlignVCenter);
     barLayout->addStretch(1);
     layout->addWidget(bar, 0);
+
+    // Collapsible Generation History panel (shown above nav bar and file table when loaded)
+    auto *genHistoryContainer = new QWidget(canvas);
+    auto *genContainerLayout = new QVBoxLayout(genHistoryContainer);
+    genContainerLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace2, metrics::kSpace3,
+                                           metrics::kSpace2);
+    genContainerLayout->setSpacing(0);
+
+    auto *genHistoryCard = new QFrame(genHistoryContainer);
+    genHistoryCard->setProperty("card", true);
+    auto *genCardLayout = new QVBoxLayout(genHistoryCard);
+    genCardLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace2, metrics::kSpace3,
+                                      metrics::kSpace2);
+    genCardLayout->setSpacing(metrics::kSpace2);
+
+    auto *genHeaderRow = new QHBoxLayout();
+    genHeaderRow->setContentsMargins(0, 0, 0, 0);
+    genHeaderRow->setSpacing(metrics::kSpace2);
+
+    auto *genTitleLabel = new QLabel(QStringLiteral("代的历史"), genHistoryCard);
+    genTitleLabel->setProperty("role", QStringLiteral("cardTitle"));
+
+    genCountBadge_ = new QLabel(QStringLiteral("共 0 代"), genHistoryCard);
+    genCountBadge_->setProperty("badge", QStringLiteral("neutral"));
+    genCountBadge_->setFont(monoFont(8.5));
+
+    auto *genHintLabel = new QLabel(QStringLiteral("点选某一代仅查看该代新增文件"), genHistoryCard);
+    genHintLabel->setProperty("role", QStringLiteral("muted"));
+
+    allGenerationsBtn_ = new QPushButton(QStringLiteral("全部代"), genHistoryCard);
+    allGenerationsBtn_->setProperty("variant", QStringLiteral("ghost"));
+    allGenerationsBtn_->setProperty("size", QStringLiteral("sm"));
+    allGenerationsBtn_->setEnabled(false);
+    allGenerationsBtn_->setToolTip(QStringLiteral("取消按代筛选，返回完整目录浏览"));
+    allGenerationsBtn_->setAccessibleName(QStringLiteral("显示全部代的文件"));
+
+    genHeaderRow->addWidget(genTitleLabel, 0, Qt::AlignVCenter);
+    genHeaderRow->addWidget(genCountBadge_, 0, Qt::AlignVCenter);
+    genHeaderRow->addWidget(genHintLabel, 0, Qt::AlignVCenter);
+    genHeaderRow->addStretch(1);
+    genHeaderRow->addWidget(allGenerationsBtn_, 0, Qt::AlignVCenter);
+    genCardLayout->addLayout(genHeaderRow);
+
+    genTableView_ = new QTableView(genHistoryCard);
+    genTableView_->setModel(genProxyModel_);
+    genTableView_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    genTableView_->setSelectionMode(QAbstractItemView::SingleSelection);
+    genTableView_->setSortingEnabled(false);
+    genTableView_->setAlternatingRowColors(true);
+    genTableView_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    genTableView_->setWordWrap(false);
+    genTableView_->setShowGrid(false);
+    genTableView_->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    genTableView_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    genTableView_->verticalHeader()->setVisible(false);
+    genTableView_->verticalHeader()->setDefaultSectionSize(kGenRowHeight);
+    genTableView_->setAccessibleName(QStringLiteral("归档代历史列表"));
+    genTableView_->installEventFilter(this);
+    installFullRowHover(genTableView_);
+
+    auto *genHeader = genTableView_->horizontalHeader();
+    genHeader->setStretchLastSection(false);
+    genHeader->setHighlightSections(false);
+    genHeader->setMinimumSectionSize(44);
+    genHeader->setSectionResizeMode(ArchiveGenerationsModel::ColumnIndex, QHeaderView::Interactive);
+    genHeader->setSectionResizeMode(ArchiveGenerationsModel::ColumnFiles, QHeaderView::Interactive);
+    genHeader->setSectionResizeMode(ArchiveGenerationsModel::ColumnFrames,
+                                    QHeaderView::Interactive);
+    genHeader->setSectionResizeMode(ArchiveGenerationsModel::ColumnRawBytes,
+                                    QHeaderView::Interactive);
+    genHeader->setSectionResizeMode(ArchiveGenerationsModel::ColumnSeed, QHeaderView::Interactive);
+    genHeader->setSectionResizeMode(ArchiveGenerationsModel::ColumnRecipe, QHeaderView::Stretch);
+
+    genTableView_->setColumnWidth(ArchiveGenerationsModel::ColumnIndex, kGenColIndexWidth);
+    genTableView_->setColumnWidth(ArchiveGenerationsModel::ColumnFiles, kGenColFilesWidth);
+    genTableView_->setColumnWidth(ArchiveGenerationsModel::ColumnFrames, kGenColFramesWidth);
+    genTableView_->setColumnWidth(ArchiveGenerationsModel::ColumnRawBytes, kGenColRawBytesWidth);
+    genTableView_->setColumnWidth(ArchiveGenerationsModel::ColumnSeed, kGenColSeedWidth);
+
+    genCardLayout->addWidget(genTableView_);
+    genContainerLayout->addWidget(genHistoryCard);
+
+    genHistorySection_ = new CollapsibleSection(genHistoryContainer, canvas);
+    genHistorySection_->setVisible(false);
+    layout->addWidget(genHistorySection_, 0);
 
     // Explorer breadcrumb navigation bar (shown when an archive is loaded)
     navBar_ = new QWidget(canvas);
@@ -728,6 +921,11 @@ QWidget *BrowsePage::createRightCanvasPane() {
     layout->addWidget(tableStack_, 1);
 
     connect(emptyOpenButton_, &QPushButton::clicked, this, &BrowsePage::onBrowseArchiveClicked);
+    connect(genHistoryToggleBtn_, &QPushButton::clicked, this,
+            &BrowsePage::onToggleGenHistoryClicked);
+    connect(allGenerationsBtn_, &QPushButton::clicked, this,
+            &BrowsePage::onShowAllGenerationsClicked);
+    connect(genTableView_, &QTableView::clicked, this, &BrowsePage::onGenerationRowClicked);
     connect(upButton_, &QPushButton::clicked, this, &BrowsePage::onUpClicked);
     connect(emptyDirUpButton_, &QPushButton::clicked, this, &BrowsePage::onUpClicked);
     connect(filterEdit_, &QLineEdit::textChanged, this, &BrowsePage::onFilterTextChanged);
@@ -801,6 +999,23 @@ void BrowsePage::setArchiveData(const QString &archivePath,
 
     recipeLineLabel_->setText(fromArchivePath(description.recipe));
 
+    genModel_->setGenerations(description.generations);
+    if (genCountBadge_ != nullptr) {
+        genCountBadge_->setText(QStringLiteral("共 %1 代").arg(description.generations.size()));
+    }
+    updateGenerationTableHeight();
+
+    const bool autoExpandHistory = description.generations.size() > 1;
+    genHistoryExpanded_ = autoExpandHistory;
+    if (genHistoryToggleBtn_ != nullptr) {
+        const QSignalBlocker blocker(genHistoryToggleBtn_);
+        genHistoryToggleBtn_->setChecked(autoExpandHistory);
+    }
+    if (genHistorySection_ != nullptr) {
+        genHistorySection_->setVisible(true);
+        genHistorySection_->setExpandedImmediate(autoExpandHistory);
+    }
+
     if (filterEdit_ != nullptr) {
         const QSignalBlocker blocker(filterEdit_);
         filterEdit_->clear();
@@ -834,6 +1049,20 @@ void BrowsePage::clearArchiveView() {
     decodeMemValue_->setText(QStringLiteral("—"));
     recipeLineLabel_->setText(QStringLiteral("—"));
 
+    genModel_->clear();
+    genHistoryExpanded_ = false;
+    if (genCountBadge_ != nullptr) {
+        genCountBadge_->setText(QStringLiteral("共 0 代"));
+    }
+    if (genHistoryToggleBtn_ != nullptr) {
+        const QSignalBlocker blocker(genHistoryToggleBtn_);
+        genHistoryToggleBtn_->setChecked(false);
+    }
+    if (genHistorySection_ != nullptr) {
+        genHistorySection_->setExpandedImmediate(false);
+        genHistorySection_->setVisible(false);
+    }
+
     if (filterEdit_ != nullptr) {
         const QSignalBlocker blocker(filterEdit_);
         filterEdit_->clear();
@@ -841,6 +1070,7 @@ void BrowsePage::clearArchiveView() {
 
     browserModel_->clear();
     syncArchiveChromeVisibility();
+    syncGenerationFilterUi();
     syncTableStack();
     updateSelectionCountLabel();
     updateActionStates();
@@ -910,10 +1140,20 @@ void BrowsePage::applyThemeColors(const ThemeTokens &tokens) {
     refreshButton_->setIcon(makeIcon(IconKind::Refresh, tokens_.iconMuted, 14));
     copySeedButton_->setIcon(copyFeedbackActive_ ? makeIcon(IconKind::Check, tokens_.ok, 14)
                                                  : makeIcon(IconKind::Copy, tokens_.iconMuted, 14));
+    if (appendJumpButton_ != nullptr) {
+        appendJumpButton_->setIcon(makeIcon(IconKind::Append, tokens_.iconMuted, 14));
+    }
+    if (consolidateJumpButton_ != nullptr) {
+        consolidateJumpButton_->setIcon(makeIcon(IconKind::Consolidate, tokens_.iconMuted, 14));
+    }
     updateUpButtonVisual();
 
     proxyModel_->setThemeVisuals(makeIcon(IconKind::Folder, tokens_.accentFg, 16),
                                  makeIcon(IconKind::File, tokens_.iconMuted, 16), tokens_.accentFg);
+    if (genProxyModel_ != nullptr) {
+        genProxyModel_->setThemeVisuals(tokens_.accentFg);
+    }
+    syncGenerationFilterUi();
 
     const qreal dpr = devicePixelRatioF();
     if (emptyIconLabel_ != nullptr) {
@@ -978,7 +1218,8 @@ bool BrowsePage::eventFilter(QObject *watched, QEvent *event) {
     if (watched == fileTableView_ && event != nullptr && event->type() == QEvent::KeyPress) {
         const auto *keyEvent = static_cast<QKeyEvent *>(event);
         if (keyEvent->key() == Qt::Key_Backspace) {
-            if (browserModel_->canGoUp() || browserModel_->isSearching()) {
+            if (browserModel_->canGoUp() || browserModel_->isSearching() ||
+                browserModel_->isGenerationFiltered()) {
                 onUpClicked();
                 return true;
             }
@@ -994,6 +1235,19 @@ bool BrowsePage::eventFilter(QObject *watched, QEvent *event) {
                     }
                 }
             }
+        }
+    } else if (watched == genTableView_ && event != nullptr && event->type() == QEvent::KeyPress) {
+        const auto *keyEvent = static_cast<QKeyEvent *>(event);
+        if (keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter ||
+            keyEvent->key() == Qt::Key_Space) {
+            const QModelIndex current = genTableView_->currentIndex();
+            if (current.isValid()) {
+                onGenerationRowClicked(current);
+                return true;
+            }
+        } else if (keyEvent->key() == Qt::Key_Escape && browserModel_->isGenerationFiltered()) {
+            browserModel_->setGenerationFilter(std::nullopt);
+            return true;
         }
     }
     return QWidget::eventFilter(watched, event);
@@ -1086,6 +1340,20 @@ void BrowsePage::onExtractSelectedClicked() {
     emit extractRequested(path, selected);
 }
 
+void BrowsePage::onAppendJumpClicked() {
+    if (running_ || !archiveLoaded_ || loadedArchivePath_.isEmpty()) {
+        return;
+    }
+    emit appendToArchiveRequested(loadedArchivePath_);
+}
+
+void BrowsePage::onConsolidateJumpClicked() {
+    if (running_ || !archiveLoaded_ || loadedArchivePath_.isEmpty()) {
+        return;
+    }
+    emit consolidateArchiveRequested(loadedArchivePath_);
+}
+
 void BrowsePage::onCopySeedClicked() {
     if (loadedSeedHex_.isEmpty()) {
         return;
@@ -1146,6 +1414,10 @@ void BrowsePage::onUpClicked() {
         filterEdit_->clear();
         return;
     }
+    if (browserModel_->isGenerationFiltered()) {
+        browserModel_->setGenerationFilter(std::nullopt);
+        return;
+    }
     browserModel_->goUp();
 }
 
@@ -1153,10 +1425,43 @@ void BrowsePage::onNavigationChanged() {
     if (fileTableView_ != nullptr && fileTableView_->selectionModel() != nullptr) {
         fileTableView_->selectionModel()->clearSelection();
     }
+    syncGenerationFilterUi();
     rebuildBreadcrumbs();
     syncTableStack();
     updateSelectionCountLabel();
     updateActionStates();
+}
+
+void BrowsePage::onToggleGenHistoryClicked(bool checked) {
+    if (!archiveLoaded_ || genHistorySection_ == nullptr) {
+        return;
+    }
+    genHistoryExpanded_ = checked;
+    genHistorySection_->setExpanded(genHistoryExpanded_);
+}
+
+void BrowsePage::onGenerationRowClicked(const QModelIndex &proxyIndex) {
+    if (!archiveLoaded_ || !proxyIndex.isValid() || genModel_ == nullptr ||
+        genProxyModel_ == nullptr) {
+        return;
+    }
+    const QModelIndex sourceIndex = genProxyModel_->mapToSource(proxyIndex);
+    const auto gen = genModel_->generationAt(sourceIndex.row());
+    if (!gen.has_value()) {
+        return;
+    }
+    if (browserModel_->generationFilter() == gen->index) {
+        browserModel_->setGenerationFilter(std::nullopt);
+    } else {
+        browserModel_->setGenerationFilter(gen->index);
+    }
+}
+
+void BrowsePage::onShowAllGenerationsClicked() {
+    if (!archiveLoaded_) {
+        return;
+    }
+    browserModel_->setGenerationFilter(std::nullopt);
 }
 
 void BrowsePage::rebuildBreadcrumbs() {
@@ -1175,11 +1480,52 @@ void BrowsePage::rebuildBreadcrumbs() {
     }
 
     const bool searching = browserModel_->isSearching();
-    upButton_->setEnabled(archiveLoaded_ && (browserModel_->canGoUp() || searching));
+    const bool genFiltered = browserModel_->isGenerationFiltered();
+    upButton_->setEnabled(archiveLoaded_ && (browserModel_->canGoUp() || searching || genFiltered));
     updateUpButtonVisual();
 
     if (!archiveLoaded_) {
         dirSummaryLabel_->clear();
+        return;
+    }
+
+    if (genFiltered) {
+        const std::uint32_t genIdx = *browserModel_->generationFilter();
+        auto *genBadge = new QLabel(QStringLiteral("第 #%1 代").arg(genIdx), breadcrumbContainer_);
+        genBadge->setProperty("badge", QStringLiteral("accent"));
+        genBadge->setFont(monoFont(8.5));
+        breadcrumbLayout_->addWidget(genBadge);
+
+        auto *genInfoLabel = new QLabel(
+            searching ? QStringLiteral("代内搜索：“%1”").arg(browserModel_->searchFilter())
+                      : QStringLiteral("仅显示第 #%1 代新增文件").arg(genIdx),
+            breadcrumbContainer_);
+        genInfoLabel->setProperty("role", QStringLiteral("secondary"));
+        breadcrumbLayout_->addWidget(genInfoLabel);
+
+        auto *returnAllBtn = new QPushButton(QStringLiteral("返回全部代"), breadcrumbContainer_);
+        returnAllBtn->setProperty("variant", QStringLiteral("ghost"));
+        returnAllBtn->setProperty("size", QStringLiteral("sm"));
+        returnAllBtn->setAccessibleName(QStringLiteral("返回全部代目录浏览"));
+        connect(returnAllBtn, &QPushButton::clicked, this,
+                &BrowsePage::onShowAllGenerationsClicked);
+        breadcrumbLayout_->addWidget(returnAllBtn);
+        breadcrumbLayout_->addStretch(1);
+
+        if (searching) {
+            const QString truncSuffix =
+                browserModel_->isSearchTruncated() ? QStringLiteral("+（已截断上限）") : QString();
+            dirSummaryLabel_->setText(QStringLiteral("命中 %1%2 个文件")
+                                          .arg(browserModel_->fileCount())
+                                          .arg(truncSuffix));
+        } else {
+            dirSummaryLabel_->setText(
+                QStringLiteral("共 %1 个文件").arg(browserModel_->fileCount()));
+        }
+
+        if (focusWasInBreadcrumbs) {
+            returnAllBtn->setFocus();
+        }
         return;
     }
 
@@ -1381,6 +1727,12 @@ void BrowsePage::syncArchiveChromeVisibility() {
     if (filterEdit_ != nullptr) {
         filterEdit_->setVisible(archiveLoaded_);
     }
+    if (genHistoryToggleBtn_ != nullptr) {
+        genHistoryToggleBtn_->setVisible(archiveLoaded_);
+    }
+    if (genHistorySection_ != nullptr && !archiveLoaded_) {
+        genHistorySection_->setVisible(false);
+    }
     if (selectionCountLabel_ != nullptr) {
         selectionCountLabel_->setVisible(archiveLoaded_);
     }
@@ -1389,15 +1741,87 @@ void BrowsePage::syncArchiveChromeVisibility() {
     }
 }
 
+void BrowsePage::syncGenerationFilterUi() {
+    const std::optional<std::uint32_t> activeGen = browserModel_->generationFilter();
+    const bool filtered = activeGen.has_value();
+
+    if (genProxyModel_ != nullptr) {
+        genProxyModel_->setActiveGeneration(activeGen);
+    }
+
+    if (genTableView_ != nullptr && genTableView_->selectionModel() != nullptr &&
+        genModel_ != nullptr && genProxyModel_ != nullptr) {
+        const QSignalBlocker blocker(genTableView_->selectionModel());
+        if (!filtered) {
+            genTableView_->selectionModel()->clearSelection();
+        } else {
+            int matchRow = -1;
+            const auto &gens = genModel_->generations();
+            for (std::size_t i = 0; i < gens.size(); ++i) {
+                if (gens[i].index == *activeGen) {
+                    matchRow = static_cast<int>(i);
+                    break;
+                }
+            }
+            if (matchRow >= 0 && matchRow < genProxyModel_->rowCount()) {
+                const QModelIndex idx = genProxyModel_->index(matchRow, 0);
+                genTableView_->selectionModel()->select(idx, QItemSelectionModel::ClearAndSelect |
+                                                                 QItemSelectionModel::Rows);
+                genTableView_->scrollTo(idx, QAbstractItemView::EnsureVisible);
+            } else {
+                genTableView_->selectionModel()->clearSelection();
+            }
+        }
+    }
+
+    if (allGenerationsBtn_ != nullptr) {
+        allGenerationsBtn_->setEnabled(archiveLoaded_ && filtered);
+        allGenerationsBtn_->setProperty("variant", filtered ? QString() : QStringLiteral("ghost"));
+        repolish(allGenerationsBtn_);
+    }
+
+    if (genHistoryToggleBtn_ != nullptr && genModel_ != nullptr) {
+        const std::size_t genCount = genModel_->generations().size();
+        if (filtered) {
+            genHistoryToggleBtn_->setText(QStringLiteral("第 #%1 代").arg(*activeGen));
+            genHistoryToggleBtn_->setIcon(makeIcon(IconKind::History, tokens_.accentFg, 14));
+            genHistoryToggleBtn_->setToolTip(
+                QStringLiteral("当前仅显示第 #%1 代新增文件，点击展开或收起代历史")
+                    .arg(*activeGen));
+        } else {
+            genHistoryToggleBtn_->setText(QStringLiteral("代历史 (%1)").arg(genCount));
+            genHistoryToggleBtn_->setIcon(makeIcon(IconKind::History, tokens_.iconMuted, 14));
+            genHistoryToggleBtn_->setToolTip(QStringLiteral("展开或收起归档的代历史面板"));
+        }
+    }
+}
+
+void BrowsePage::updateGenerationTableHeight() {
+    if (genTableView_ == nullptr || genModel_ == nullptr) {
+        return;
+    }
+    const int headerH = std::max(30, genTableView_->horizontalHeader()->sizeHint().height());
+    const int rowCount = std::max(1, genModel_->rowCount());
+    const int frameH = genTableView_->frameWidth() * 2 + 4;
+    const int desired = headerH + rowCount * kGenRowHeight + frameH;
+    genTableView_->setFixedHeight(std::clamp(desired, kGenTableMinHeight, kGenTableMaxHeight));
+}
+
 void BrowsePage::updateUpButtonVisual() {
     if (upButton_ == nullptr) {
         return;
     }
     const bool searching = browserModel_->isSearching();
+    const bool genFiltered = browserModel_->isGenerationFiltered();
     if (searching) {
         upButton_->setText(QStringLiteral("退出搜索"));
         upButton_->setIcon(makeIcon(IconKind::ArrowLeft, tokens_.iconMuted, 14));
-        upButton_->setToolTip(QStringLiteral("退出全归档搜索 (Backspace)"));
+        upButton_->setToolTip(genFiltered ? QStringLiteral("退出代内搜索 (Backspace)")
+                                          : QStringLiteral("退出全归档搜索 (Backspace)"));
+    } else if (genFiltered) {
+        upButton_->setText(QStringLiteral("全部代"));
+        upButton_->setIcon(makeIcon(IconKind::ArrowLeft, tokens_.iconMuted, 14));
+        upButton_->setToolTip(QStringLiteral("返回全部代目录浏览 (Backspace)"));
     } else {
         upButton_->setText(QStringLiteral("上一级"));
         upButton_->setIcon(makeIcon(IconKind::ArrowUp, tokens_.iconMuted, 14));
@@ -1411,18 +1835,35 @@ void BrowsePage::updateEmptyDirVisuals() {
         return;
     }
     const qreal dpr = devicePixelRatioF();
+    const bool genFiltered = browserModel_->isGenerationFiltered();
     if (browserModel_->isSearching()) {
         const QString query =
             filterEdit_ != nullptr ? filterEdit_->text().trimmed() : browserModel_->searchFilter();
         emptyDirIconLabel_->setPixmap(
             makeIcon(IconKind::Info, tokens_.iconMuted, 28).pixmap(QSize(28, 28), dpr));
-        emptyDirTitleLabel_->setText(QStringLiteral("未找到匹配的条目"));
+        emptyDirTitleLabel_->setText(genFiltered ? QStringLiteral("当前代内未找到匹配文件")
+                                                 : QStringLiteral("未找到匹配的条目"));
         setProseText(emptyDirSubLabel_,
-                     QStringLiteral("搜索条件 “%1” 未命中任何文件或文件夹。\n"
-                                    "请尝试更换关键词，或清空搜索以返回目录浏览。")
-                         .arg(query));
+                     genFiltered
+                         ? QStringLiteral("第 #%1 代中搜索条件 “%2” 未命中任何文件。\n"
+                                          "请尝试更换关键词，或清空搜索以查看该代全部文件。")
+                               .arg(*browserModel_->generationFilter())
+                               .arg(query)
+                         : QStringLiteral("搜索条件 “%1” 未命中任何文件或文件夹。\n"
+                                          "请尝试更换关键词，或清空搜索以返回目录浏览。")
+                               .arg(query));
         emptyDirUpButton_->setText(QStringLiteral("清空搜索"));
         emptyDirUpButton_->setIcon(makeIcon(IconKind::Close, tokens_.iconMuted, 14));
+        emptyDirUpButton_->setVisible(true);
+    } else if (genFiltered) {
+        const std::uint32_t genIdx = *browserModel_->generationFilter();
+        emptyDirIconLabel_->setPixmap(
+            makeIcon(IconKind::History, tokens_.iconMuted, 28).pixmap(QSize(28, 28), dpr));
+        emptyDirTitleLabel_->setText(QStringLiteral("第 #%1 代无新增文件").arg(genIdx));
+        setProseText(emptyDirSubLabel_,
+                     QStringLiteral("该代未包含可列出的文件条目，可返回查看全部代内容。"));
+        emptyDirUpButton_->setText(QStringLiteral("返回全部代"));
+        emptyDirUpButton_->setIcon(makeIcon(IconKind::ArrowLeft, tokens_.iconMuted, 14));
         emptyDirUpButton_->setVisible(true);
     } else {
         emptyDirIconLabel_->setPixmap(
@@ -1485,6 +1926,13 @@ void BrowsePage::updateActionStates() {
     extractAllButton_->setEnabled(!running_ && archiveLoaded_ && hasPath);
     extractSelectedButton_->setEnabled(!running_ && archiveLoaded_ && selectedCount > 0);
     copySeedButton_->setEnabled(archiveLoaded_ && !loadedSeedHex_.isEmpty());
+    const bool canJumpArchive = !running_ && archiveLoaded_ && !loadedArchivePath_.isEmpty();
+    if (appendJumpButton_ != nullptr) {
+        appendJumpButton_->setEnabled(canJumpArchive);
+    }
+    if (consolidateJumpButton_ != nullptr) {
+        consolidateJumpButton_->setEnabled(canJumpArchive);
+    }
 
     if (selectedCount > 0) {
         extractSelectedButton_->setText(QStringLiteral("解压所选 (%1)").arg(selectedCount));
@@ -1504,6 +1952,9 @@ void BrowsePage::updateSelectionCountLabel() {
     if (browserModel_->isSearching()) {
         selectionCountLabel_->setText(
             QStringLiteral("已选 %1 项 / 命中 %2 项").arg(selectedCount).arg(visibleEntries));
+    } else if (browserModel_->isGenerationFiltered()) {
+        selectionCountLabel_->setText(
+            QStringLiteral("已选 %1 项 / 本代 %2 项").arg(selectedCount).arg(visibleEntries));
     } else {
         selectionCountLabel_->setText(
             QStringLiteral("已选 %1 项 / 当前 %2 项").arg(selectedCount).arg(visibleEntries));

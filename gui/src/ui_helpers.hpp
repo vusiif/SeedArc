@@ -14,6 +14,7 @@ class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QMessageBox;
+class QMimeData;
 class QVBoxLayout;
 class QWidget;
 
@@ -52,5 +53,12 @@ void selectMemBudgetCombo(QComboBox *combo, std::optional<std::uint64_t> bytes);
 
 [[nodiscard]] bool fsPathExists(const QString &path);
 [[nodiscard]] bool fsPathIsDirectory(const QString &path);
+
+[[nodiscard]] QString ensureSarcExtension(QString path);
+[[nodiscard]] QString archiveStemFromPath(const QString &archivePath);
+[[nodiscard]] QString suggestDerivedArchivePath(const QString &sourcePath, const QString &suffix);
+[[nodiscard]] bool normalizedArchivePathsEqual(const QString &lhs, const QString &rhs);
+[[nodiscard]] bool pathsReferToSameFile(const QString &lhs, const QString &rhs);
+[[nodiscard]] std::optional<QString> extractSingleDroppedSarc(const QMimeData *mimeData);
 
 } // namespace seedarc::gui

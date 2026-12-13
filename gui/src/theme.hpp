@@ -124,6 +124,9 @@ enum class IconKind : std::uint8_t {
     WindowMinimize,
     WindowMaximize,
     WindowRestore,
+    Append,
+    Consolidate,
+    History,
 };
 
 [[nodiscard]] const std::vector<PaletteMeta> &allPalettes();

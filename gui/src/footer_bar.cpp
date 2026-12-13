@@ -56,7 +56,12 @@ constexpr int kDrawerMaxHeight = 140;
     case OperationKind::Verify:
         return QStringLiteral("校验中…");
     case OperationKind::Inspect:
+    case OperationKind::Describe:
         return QStringLiteral("读取中…");
+    case OperationKind::Append:
+        return QStringLiteral("追加中…");
+    case OperationKind::Consolidate:
+        return QStringLiteral("整理解压中…");
     case OperationKind::None:
         break;
     }
@@ -403,7 +408,9 @@ void FooterBar::setRunningState(OperationKind kind, const QString &phaseText) {
     const QString labelText =
         phaseText.trimmed().isEmpty() ? defaultRunningPhaseText(kind) : phaseText.trimmed();
     statusLabel_->setText(labelText);
-    messageLabel_->setFullText(QString());
+    messageLabel_->setFullText(kind == OperationKind::Consolidate
+                                   ? QStringLiteral("正在解压原归档，随后进入重压进度")
+                                   : QString());
 
     progressBar_->setRange(0, 0);
     animateProgressBar(progressBar_, 0, 0);
@@ -432,6 +439,7 @@ void FooterBar::updateProgress(seedarc::experimental::ProgressPhase phase, Opera
     }
 
     statusLabel_->setText(progressPhaseText(phase, kind));
+    messageLabel_->setFullText(QString());
 
     if (total == 0) {
         hasDeterminateProgress_ = false;

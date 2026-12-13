@@ -39,6 +39,23 @@ struct VerifyRequest {
     RuntimeConfig runtime;
 };
 
+struct AppendRequest {
+    QString archivePath;
+    QStringList inputPaths;
+    QString outputArchive;
+    bool inheritLastRecipe = true;
+    CompressionConfig compression;
+    RuntimeConfig runtime;
+};
+
+struct ConsolidateRequest {
+    QString archivePath;
+    QString outputArchive;
+    bool inheritLastRecipe = true;
+    CompressionConfig compression;
+    RuntimeConfig runtime;
+};
+
 class OperationRunner : public QObject {
     Q_OBJECT
 
@@ -62,6 +79,9 @@ class OperationRunner : public QObject {
     bool startExtract(const ExtractRequest &request);
     bool startVerify(const VerifyRequest &request);
     bool startInspect(const QString &archivePath);
+    bool startDescribe(const QString &archivePath);
+    bool startAppend(const AppendRequest &request);
+    bool startConsolidate(const ConsolidateRequest &request);
 
     void respondToExpansionPrompt(quint64 promptId, bool allow);
     void cancel();
@@ -76,6 +96,10 @@ class OperationRunner : public QObject {
     void verifyFinished(const seedarc::experimental::VerifySummary &summary);
     void inspectFinished(const seedarc::experimental::ArchiveDescription &description,
                          const seedarc::experimental::ArchiveListing &listing);
+    void describeFinished(const QString &archivePath,
+                          const seedarc::experimental::ArchiveDescription &description);
+    void appendFinished(const seedarc::experimental::AppendSummary &summary);
+    void consolidateFinished(const seedarc::experimental::ConsolidateSummary &summary);
 
     void operationCancelled(seedarc::gui::OperationKind kind);
     void operationFailed(seedarc::gui::OperationKind kind, seedarc::ErrorCode code,
@@ -116,6 +140,10 @@ Q_DECLARE_METATYPE(seedarc::experimental::ExtractSummary)
 Q_DECLARE_METATYPE(seedarc::experimental::VerifySummary)
 Q_DECLARE_METATYPE(seedarc::experimental::ArchiveDescription)
 Q_DECLARE_METATYPE(seedarc::experimental::ArchiveListing)
+Q_DECLARE_METATYPE(seedarc::experimental::AppendSummary)
+Q_DECLARE_METATYPE(seedarc::experimental::ConsolidateSummary)
 Q_DECLARE_METATYPE(seedarc::gui::PackRequest)
 Q_DECLARE_METATYPE(seedarc::gui::ExtractRequest)
 Q_DECLARE_METATYPE(seedarc::gui::VerifyRequest)
+Q_DECLARE_METATYPE(seedarc::gui::AppendRequest)
+Q_DECLARE_METATYPE(seedarc::gui::ConsolidateRequest)

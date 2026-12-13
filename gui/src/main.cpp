@@ -26,9 +26,10 @@ int main(int argc, char *argv[]) {
     const QCommandLineOption themeOpt(QStringLiteral("theme"),
                                       QStringLiteral("Preview theme mode (dark|light)"),
                                       QStringLiteral("mode"));
-    const QCommandLineOption pageOpt(QStringLiteral("page"),
-                                     QStringLiteral("Initial page (browse|pack|settings)"),
-                                     QStringLiteral("name"));
+    const QCommandLineOption pageOpt(
+        QStringLiteral("page"),
+        QStringLiteral("Initial page (browse|pack|append|consolidate|settings)"),
+        QStringLiteral("name"));
     const QCommandLineOption openOpt(QStringLiteral("open"),
                                      QStringLiteral("Open an archive in Browse page"),
                                      QStringLiteral("path"));
@@ -57,8 +58,12 @@ int main(int argc, char *argv[]) {
         window.selectModule(0);
     } else if (pageStr == QStringLiteral("pack")) {
         window.selectModule(1);
-    } else if (pageStr == QStringLiteral("settings")) {
+    } else if (pageStr == QStringLiteral("append")) {
         window.selectModule(2);
+    } else if (pageStr == QStringLiteral("consolidate")) {
+        window.selectModule(3);
+    } else if (pageStr == QStringLiteral("settings")) {
+        window.selectModule(4);
     }
 
     const QString openPath = parser.value(openOpt).trimmed();

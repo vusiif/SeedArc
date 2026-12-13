@@ -19,9 +19,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -29,17 +32,24 @@ namespace fs = std::filesystem;
 namespace {
 
 using seedarc::ErrorCode;
+using seedarc::experimental::append_tree;
 using seedarc::experimental::ArchiveListing;
 using seedarc::experimental::constrain_tier;
 using seedarc::experimental::default_max_files;
+using seedarc::experimental::describe_archive;
 using seedarc::experimental::find_tier;
+using seedarc::experimental::list_archive;
 using seedarc::experimental::ListedFile;
 using seedarc::experimental::max_archive_files;
+using seedarc::experimental::pack_tree;
+using seedarc::experimental::PackOptions;
 using seedarc::experimental::ProgressPhase;
+using seedarc::experimental::resolve_recipe;
 using seedarc::experimental::tiers;
 using seedarc::gui::AddPathsResult;
 using seedarc::gui::AppSettings;
 using seedarc::gui::ArchiveBrowserModel;
+using seedarc::gui::ArchiveGenerationsModel;
 using seedarc::gui::ArchiveSortProxyModel;
 using seedarc::gui::CompressionConfig;
 using seedarc::gui::CompressionResolution;
@@ -77,6 +87,7 @@ class GuiModelsTests : public QObject {
     void packQueueModelCancelAndDestroyDuringScan();
     void settingsStorePersistenceAndBadIniSanitization();
     void archiveBrowserModelNavigationSortingAndBoundedSearch();
+    void generationHistoryMatchesDescribeAndList();
 };
 
 void GuiModelsTests::pathUtilsAndFormatters() {
@@ -492,6 +503,245 @@ void GuiModelsTests::archiveBrowserModelNavigationSortingAndBoundedSearch() {
     model.setSearchFilter(QStringLiteral("item_"));
     QVERIFY(model.isSearchTruncated());
     QCOMPARE(static_cast<std::size_t>(model.rowCount()), ArchiveBrowserModel::kMaxSearchResults);
+}
+
+void GuiModelsTests::generationHistoryMatchesDescribeAndList() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    std::error_code ec;
+
+    // 1. Build a real 3-generation archive with distinct tiers/recipes, Chinese names, and nested
+    //    subdirectories.
+    const QString g0Dir = temp.filePath(QStringLiteral("hist_g0"));
+    QVERIFY(writeUtf8Text(toFsPath(g0Dir) / toFsPath(QStringLiteral("第一代/说明.txt")),
+                          "Gen 0 Chinese readme.\n第一代内容。\n"));
+    QVERIFY(writeBytes(toFsPath(g0Dir) / toFsPath(QStringLiteral("第一代/嵌套/数据0.bin")),
+                       makeDeterministicBytes(16 * 1024 + 13, 1001)));
+    QVERIFY(writeUtf8Text(toFsPath(g0Dir) / "shared/alpha.txt", "Gen 0 shared alpha.\n"));
+    fs::create_directories(toFsPath(g0Dir) / toFsPath(QStringLiteral("第一代/空目录")), ec);
+    QVERIFY(!ec);
+
+    const QString g1Dir = temp.filePath(QStringLiteral("hist_g1"));
+    QVERIFY(writeUtf8Text(toFsPath(g1Dir) / toFsPath(QStringLiteral("第二代/中文报告.md")),
+                          "# 第二代报告\n内容。\n"));
+    QVERIFY(writeUtf8Text(toFsPath(g1Dir) / "shared/beta.txt", "Gen 1 shared beta.\n"));
+    QVERIFY(writeBytes(toFsPath(g1Dir) / toFsPath(QStringLiteral("第二代/子目录/负载1.bin")),
+                       makeDeterministicBytes(20 * 1024 + 37, 2002)));
+
+    const QString g2Dir = temp.filePath(QStringLiteral("hist_g2"));
+    QVERIFY(writeUtf8Text(toFsPath(g2Dir) / toFsPath(QStringLiteral("第三代/最终清单.txt")),
+                          "Gen 2 manifest.\n"));
+    QVERIFY(writeUtf8Text(toFsPath(g2Dir) / toFsPath(QStringLiteral("shared/gamma_中文.txt")),
+                          "Gen 2 shared Chinese gamma.\n"));
+
+    const auto tier0 = find_tier("fastest");
+    QVERIFY(tier0.has_value());
+    const auto tier1 = find_tier("faster");
+    QVERIFY(tier1.has_value());
+    const auto mediumTier = find_tier("medium");
+    QVERIFY(mediumTier.has_value());
+    seedarc::experimental::Constraints fastDec;
+    fastDec.fast_decode = true;
+    const auto constrained2 = constrain_tier(*mediumTier, fastDec);
+    QVERIFY(constrained2.has_value());
+
+    const auto expected0 = resolve_recipe(tier0->recipe);
+    const auto expected1 = resolve_recipe(tier1->recipe);
+    const auto expected2 = resolve_recipe(constrained2->recipe);
+    QVERIFY(expected0.has_value() && expected1.has_value() && expected2.has_value());
+
+    const fs::path arc0 = toFsPath(temp.filePath(QStringLiteral("hist_0.sarc")));
+    const fs::path arc1 = toFsPath(temp.filePath(QStringLiteral("hist_1.sarc")));
+    const fs::path arc2 = toFsPath(temp.filePath(QStringLiteral("hist_2.sarc")));
+
+    {
+        PackOptions opts;
+        opts.recipe = expected0->recipe;
+        const auto r = pack_tree(toFsPath(g0Dir), arc0, opts);
+        QVERIFY2(r.has_value(), r ? "" : r.error().message.c_str());
+    }
+    {
+        PackOptions opts;
+        opts.recipe = expected1->recipe;
+        const auto r = append_tree(arc0, toFsPath(g1Dir), arc1, opts);
+        QVERIFY2(r.has_value(), r ? "" : r.error().message.c_str());
+    }
+    {
+        PackOptions opts;
+        opts.recipe = expected2->recipe;
+        const auto r = append_tree(arc1, toFsPath(g2Dir), arc2, opts);
+        QVERIFY2(r.has_value(), r ? "" : r.error().message.c_str());
+    }
+
+    // 2. Describe and list the real 3-generation archive
+    const auto desc = describe_archive(arc2);
+    QVERIFY2(desc.has_value(), desc ? "" : desc.error().message.c_str());
+    QCOMPARE(desc->generations.size(), std::size_t{3});
+
+    const auto listing = list_archive(arc2);
+    QVERIFY2(listing.has_value(), listing ? "" : listing.error().message.c_str());
+    QCOMPARE(listing->files.size(), std::size_t{8});
+
+    // 3. Verify ArchiveGenerationsModel DisplayRole and custom roles match describe_archive exactly
+    ArchiveGenerationsModel genModel;
+    QCOMPARE(genModel.rowCount(), 0);
+    QCOMPARE(genModel.columnCount(), static_cast<int>(ArchiveGenerationsModel::ColumnCount));
+    for (int col = 0; col < ArchiveGenerationsModel::ColumnCount; ++col) {
+        QVERIFY(!genModel.headerData(col, Qt::Horizontal, Qt::DisplayRole).toString().isEmpty());
+    }
+
+    genModel.setGenerations(desc->generations);
+    QCOMPARE(genModel.rowCount(), 3);
+    QVERIFY(!genModel.generationAt(-1).has_value());
+    QVERIFY(!genModel.generationAt(3).has_value());
+
+    const std::vector<seedarc::experimental::ResolvedRecipe> expectedRecipes{*expected0, *expected1,
+                                                                             *expected2};
+
+    for (int i = 0; i < 3; ++i) {
+        const auto &gd = desc->generations[static_cast<std::size_t>(i)];
+        QCOMPARE(gd.recipe, expectedRecipes[static_cast<std::size_t>(i)].recipe);
+        QCOMPARE(gd.recipe_seed, expectedRecipes[static_cast<std::size_t>(i)].recipe_seed);
+
+        const auto at = genModel.generationAt(i);
+        QVERIFY(at.has_value());
+        QCOMPARE(at->index, gd.index);
+        QCOMPARE(at->files, gd.files);
+        QCOMPARE(at->frames, gd.frames);
+        QCOMPARE(at->raw_bytes, gd.raw_bytes);
+        QCOMPARE(at->recipe, gd.recipe);
+        QCOMPARE(at->recipe_seed, gd.recipe_seed);
+
+        const QModelIndex idx0 = genModel.index(i, ArchiveGenerationsModel::ColumnIndex);
+        QCOMPARE(idx0.data(Qt::DisplayRole).toString(), QString::number(gd.index));
+        QCOMPARE(genModel.index(i, ArchiveGenerationsModel::ColumnFiles)
+                     .data(Qt::DisplayRole)
+                     .toString(),
+                 QString::number(gd.files));
+        QCOMPARE(genModel.index(i, ArchiveGenerationsModel::ColumnFrames)
+                     .data(Qt::DisplayRole)
+                     .toString(),
+                 QString::number(gd.frames));
+        QCOMPARE(genModel.index(i, ArchiveGenerationsModel::ColumnRawBytes)
+                     .data(Qt::DisplayRole)
+                     .toString(),
+                 formatBytes(gd.raw_bytes));
+        QCOMPARE(
+            genModel.index(i, ArchiveGenerationsModel::ColumnSeed).data(Qt::DisplayRole).toString(),
+            formatSeedHex(gd.recipe_seed));
+        QCOMPARE(genModel.index(i, ArchiveGenerationsModel::ColumnRecipe)
+                     .data(Qt::DisplayRole)
+                     .toString(),
+                 fromArchivePath(gd.recipe));
+
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleGenerationIndex).toUInt(),
+                 static_cast<quint32>(gd.index));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleFileCount).toULongLong(),
+                 static_cast<quint64>(gd.files));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleFrameCount).toULongLong(),
+                 static_cast<quint64>(gd.frames));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleRawBytes).toULongLong(),
+                 static_cast<quint64>(gd.raw_bytes));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleSeedValue).toUInt(),
+                 static_cast<quint32>(gd.recipe_seed));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleRecipeText).toString(),
+                 fromArchivePath(gd.recipe));
+    }
+
+    // 4. Verify ArchiveBrowserModel generation filtering matches list_archive() 1-to-1
+    ArchiveBrowserModel browser;
+    ArchiveSortProxyModel proxy;
+    proxy.setSourceModel(&browser);
+    browser.setListing(*listing);
+
+    QVERIFY(!browser.isGenerationFiltered());
+    QCOMPARE(browser.headerData(ArchiveBrowserModel::ColumnName, Qt::Horizontal, Qt::DisplayRole)
+                 .toString(),
+             QStringLiteral("名称"));
+
+    const int initialRootFolders = browser.folderCount();
+    const int initialRootFiles = browser.fileCount();
+    std::vector<QString> initialRootPaths;
+    for (int r = 0; r < browser.rowCount(); ++r) {
+        initialRootPaths.push_back(browser.archivePathAt(r));
+    }
+    QCOMPARE(initialRootFolders, 4); // shared, 第一代, 第二代, 第三代
+    QCOMPARE(initialRootFiles, 0);
+
+    using RowInfo = std::tuple<std::uint64_t, std::uint32_t>;
+    for (std::uint32_t g = 0; g < 3; ++g) {
+        browser.setGenerationFilter(g);
+        QVERIFY(browser.isGenerationFiltered());
+        QCOMPARE(browser.generationFilter(), std::optional<std::uint32_t>{g});
+        QCOMPARE(browser.folderCount(), 0);
+        QCOMPARE(
+            browser.headerData(ArchiveBrowserModel::ColumnName, Qt::Horizontal, Qt::DisplayRole)
+                .toString(),
+            QStringLiteral("路径"));
+
+        std::map<QString, RowInfo> expectedRows;
+        for (const auto &lf : listing->files) {
+            if (lf.generation == g) {
+                expectedRows.emplace(fromArchivePath(lf.path), RowInfo{lf.size, lf.generation});
+            }
+        }
+        QVERIFY(!expectedRows.empty());
+
+        std::map<QString, RowInfo> observedRows;
+        QCOMPARE(browser.rowCount(), static_cast<int>(expectedRows.size()));
+        QCOMPARE(browser.fileCount(), static_cast<int>(expectedRows.size()));
+        for (int r = 0; r < browser.rowCount(); ++r) {
+            QVERIFY(!browser.isParentNavAt(r));
+            QVERIFY(!browser.isDirectoryAt(r));
+            const QString path = browser.archivePathAt(r);
+            const quint64 size = browser.index(r, ArchiveBrowserModel::ColumnSize)
+                                     .data(ArchiveBrowserModel::RoleSort)
+                                     .toULongLong();
+            const QString genText = browser.index(r, ArchiveBrowserModel::ColumnGeneration)
+                                        .data(Qt::DisplayRole)
+                                        .toString();
+            QCOMPARE(genText, QString::number(g));
+            observedRows.emplace(path, RowInfo{static_cast<std::uint64_t>(size), g});
+        }
+        QCOMPARE(observedRows, expectedRows);
+
+        // Proxy sort works cleanly in generation-filtered mode
+        proxy.sort(ArchiveBrowserModel::ColumnSize, Qt::DescendingOrder);
+        QCOMPARE(proxy.rowCount(), static_cast<int>(expectedRows.size()));
+    }
+
+    // 5. Combined generation filter + search filter (ASCII & Chinese)
+    browser.setGenerationFilter(std::uint32_t{1});
+    browser.setSearchFilter(QStringLiteral("SHARED"));
+    QCOMPARE(browser.rowCount(), 1);
+    QCOMPARE(browser.archivePathAt(0), QStringLiteral("shared/beta.txt"));
+
+    browser.setGenerationFilter(std::uint32_t{2});
+    browser.setSearchFilter(QStringLiteral("中文"));
+    QCOMPARE(browser.rowCount(), 1);
+    QCOMPARE(browser.archivePathAt(0), QStringLiteral("shared/gamma_中文.txt"));
+
+    // Clear search while keeping generation filter -> shows all gen 2 files
+    browser.setSearchFilter(QString{});
+    QCOMPARE(browser.rowCount(), 2);
+
+    // 6. Clearing generation filter restores full root directory tree
+    browser.setGenerationFilter(std::nullopt);
+    QVERIFY(!browser.isGenerationFiltered());
+    QVERIFY(!browser.generationFilter().has_value());
+    QCOMPARE(browser.headerData(ArchiveBrowserModel::ColumnName, Qt::Horizontal, Qt::DisplayRole)
+                 .toString(),
+             QStringLiteral("名称"));
+    QCOMPARE(browser.folderCount(), initialRootFolders);
+    QCOMPARE(browser.fileCount(), initialRootFiles);
+    std::vector<QString> restoredRootPaths;
+    for (int r = 0; r < browser.rowCount(); ++r) {
+        restoredRootPaths.push_back(browser.archivePathAt(r));
+    }
+    QCOMPARE(restoredRootPaths, initialRootPaths);
+
+    genModel.clear();
+    QCOMPARE(genModel.rowCount(), 0);
 }
 
 QTEST_GUILESS_MAIN(GuiModelsTests)

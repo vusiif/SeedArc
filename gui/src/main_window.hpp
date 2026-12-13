@@ -33,7 +33,9 @@ class QToolButton;
 namespace seedarc::gui {
 
 class AnimatedRailIndicator;
+class AppendPage;
 class BrowsePage;
+class ConsolidatePage;
 class PackPage;
 class SettingsPage;
 
@@ -64,7 +66,11 @@ class MainWindow : public QMainWindow {
     void onResetToFactoryRequested();
 
     void onPackRequested(const seedarc::gui::PackRequest &request);
+    void onAppendRequested(const seedarc::gui::AppendRequest &request);
+    void onConsolidateRequested(const seedarc::gui::ConsolidateRequest &request);
     void onOpenArchiveRequested(const QString &archivePath);
+    void onAppendToArchiveRequested(const QString &archivePath);
+    void onConsolidateArchiveRequested(const QString &archivePath);
     void onInspectRequested(const QString &archivePath);
     void onVerifyRequested(const QString &archivePath);
     void onExtractRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
@@ -78,15 +84,26 @@ class MainWindow : public QMainWindow {
                                          quint64 archiveBytes);
 
     void onPackFinished(const seedarc::experimental::PackSummary &summary);
+    void onAppendFinished(const seedarc::experimental::AppendSummary &summary);
+    void onConsolidateFinished(const seedarc::experimental::ConsolidateSummary &summary);
     void onExtractFinished(const seedarc::experimental::ExtractSummary &summary);
     void onVerifyFinished(const seedarc::experimental::VerifySummary &summary);
     void onInspectFinished(const seedarc::experimental::ArchiveDescription &description,
                            const seedarc::experimental::ArchiveListing &listing);
+    void onDescribeFinished(const QString &archivePath,
+                            const seedarc::experimental::ArchiveDescription &description);
     void onOperationCancelled(seedarc::gui::OperationKind kind);
     void onOperationFailed(seedarc::gui::OperationKind kind, seedarc::ErrorCode code,
                            const QString &title, const QString &message);
 
   private:
+    enum class DescribeTarget : std::uint8_t {
+        None,
+        Append,
+        Consolidate,
+    };
+
+    void requestArchiveDescribe(const QString &archivePath, DescribeTarget target);
     void setupUi();
     QWidget *createModuleRail();
     void createWindowCaptionControls(QWidget *parent);
@@ -128,6 +145,8 @@ class MainWindow : public QMainWindow {
     AnimatedRailIndicator *railIndicator_ = nullptr;
     QToolButton *browseRailBtn_ = nullptr;
     QToolButton *packRailBtn_ = nullptr;
+    QToolButton *appendRailBtn_ = nullptr;
+    QToolButton *consolidateRailBtn_ = nullptr;
     QToolButton *settingsRailBtn_ = nullptr;
     QLabel *railBrandIcon_ = nullptr;
 
@@ -139,6 +158,8 @@ class MainWindow : public QMainWindow {
     QStackedWidget *pageStack_ = nullptr;
     BrowsePage *browsePage_ = nullptr;
     PackPage *packPage_ = nullptr;
+    AppendPage *appendPage_ = nullptr;
+    ConsolidatePage *consolidatePage_ = nullptr;
     SettingsPage *settingsPage_ = nullptr;
     FooterBar *footerBar_ = nullptr;
 
@@ -146,6 +167,10 @@ class MainWindow : public QMainWindow {
     QString activeInspectPath_;
     QString activeExtractTargetDir_;
     QString activePackOutputPath_;
+    QString activeAppendOutputPath_;
+    QString activeConsolidateOutputPath_;
+    QString activeDescribePath_;
+    DescribeTarget activeDescribeTarget_ = DescribeTarget::None;
 };
 
 } // namespace seedarc::gui

@@ -6,13 +6,18 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QComboBox>
+#include <QDir>
+#include <QFileInfo>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QList>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QStyle>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QVariant>
 #include <QWidget>
@@ -218,6 +223,111 @@ bool fsPathIsDirectory(const QString &path) {
     std::error_code ec;
     const bool isDir = std::filesystem::is_directory(toFsPath(path), ec);
     return !ec && isDir;
+}
+
+QString ensureSarcExtension(QString path) {
+    path = path.trimmed();
+    if (path.isEmpty()) {
+        return path;
+    }
+    if (!path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
+        path.append(QStringLiteral(".sarc"));
+    }
+    return path;
+}
+
+QString archiveStemFromPath(const QString &archivePath) {
+    const QFileInfo fi(archivePath);
+    QString fileName = fi.fileName();
+    if (fileName.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
+        fileName.chop(5);
+    } else if (!fi.completeBaseName().isEmpty()) {
+        fileName = fi.completeBaseName();
+    }
+    return fileName.isEmpty() ? QStringLiteral("archive") : fileName;
+}
+
+QString suggestDerivedArchivePath(const QString &sourcePath, const QString &suffix) {
+    const QFileInfo fi(sourcePath);
+    const QString parentDir = fi.absolutePath();
+    if (parentDir.isEmpty()) {
+        return {};
+    }
+    const QString stem = archiveStemFromPath(sourcePath);
+    const std::filesystem::path dirFs = toFsPath(parentDir);
+
+    const QString firstCandidate = QDir::toNativeSeparators(
+        fromFsPath(dirFs / toFsPath(QStringLiteral("%1%2.sarc").arg(stem, suffix))));
+    if (!fsPathExists(firstCandidate)) {
+        return firstCandidate;
+    }
+    for (int i = 2; i <= 99; ++i) {
+        const QString numbered = QDir::toNativeSeparators(
+            fromFsPath(dirFs / toFsPath(QStringLiteral("%1%2-%3.sarc").arg(stem, suffix).arg(i))));
+        if (!fsPathExists(numbered)) {
+            return numbered;
+        }
+    }
+    return {};
+}
+
+bool normalizedArchivePathsEqual(const QString &lhs, const QString &rhs) {
+    const QString a = lhs.trimmed();
+    const QString b = rhs.trimmed();
+    if (a.isEmpty() || b.isEmpty()) {
+        return a.isEmpty() && b.isEmpty();
+    }
+    const QString cleanA = QDir::cleanPath(QDir::fromNativeSeparators(a));
+    const QString cleanB = QDir::cleanPath(QDir::fromNativeSeparators(b));
+#ifdef _WIN32
+    return cleanA.compare(cleanB, Qt::CaseInsensitive) == 0;
+#else
+    return cleanA == cleanB;
+#endif
+}
+
+bool pathsReferToSameFile(const QString &lhs, const QString &rhs) {
+    const QString a = lhs.trimmed();
+    const QString b = rhs.trimmed();
+    if (a.isEmpty() || b.isEmpty()) {
+        return false;
+    }
+    const QString cleanA = QDir::cleanPath(QFileInfo(a).absoluteFilePath());
+    const QString cleanB = QDir::cleanPath(QFileInfo(b).absoluteFilePath());
+#ifdef _WIN32
+    if (cleanA.compare(cleanB, Qt::CaseInsensitive) == 0) {
+        return true;
+    }
+#else
+    if (cleanA == cleanB) {
+        return true;
+    }
+#endif
+    std::error_code ec;
+    const auto pA = toFsPath(a);
+    const auto pB = toFsPath(b);
+    if (std::filesystem::exists(pA, ec) && !ec && std::filesystem::exists(pB, ec) && !ec) {
+        const bool eq = std::filesystem::equivalent(pA, pB, ec);
+        if (!ec && eq) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::optional<QString> extractSingleDroppedSarc(const QMimeData *mimeData) {
+    if (mimeData == nullptr || !mimeData->hasUrls()) {
+        return std::nullopt;
+    }
+    const QList<QUrl> urls = mimeData->urls();
+    if (urls.size() != 1 || !urls[0].isLocalFile()) {
+        return std::nullopt;
+    }
+    const QString local = QDir::toNativeSeparators(urls[0].toLocalFile());
+    if (!local.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive) || fsPathIsDirectory(local)) {
+        return std::nullopt;
+    }
+    return local;
 }
 
 } // namespace seedarc::gui

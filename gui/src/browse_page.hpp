@@ -30,7 +30,9 @@ class QVBoxLayout;
 
 namespace seedarc::gui {
 
+class CollapsibleSection;
 class ExplorerSortProxyModel;
+class GenerationDisplayProxyModel;
 
 class BrowsePage : public QWidget {
     Q_OBJECT
@@ -58,6 +60,8 @@ class BrowsePage : public QWidget {
     void inspectRequested(const QString &archivePath);
     void verifyRequested(const QString &archivePath);
     void extractRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
+    void appendToArchiveRequested(const QString &archivePath);
+    void consolidateArchiveRequested(const QString &archivePath);
     void archiveStateChanged();
     void clearRecentArchivesRequested();
     void openSettingsRequested();
@@ -79,18 +83,25 @@ class BrowsePage : public QWidget {
     void onVerifyClicked();
     void onExtractAllClicked();
     void onExtractSelectedClicked();
+    void onAppendJumpClicked();
+    void onConsolidateJumpClicked();
     void onCopySeedClicked();
     void onFilterTextChanged(const QString &text);
     void onTableSelectionChanged();
     void onRowActivated(const QModelIndex &proxyIndex);
     void onUpClicked();
     void onNavigationChanged();
+    void onToggleGenHistoryClicked(bool checked);
+    void onGenerationRowClicked(const QModelIndex &proxyIndex);
+    void onShowAllGenerationsClicked();
 
     void rebuildBreadcrumbs();
     void rebuildRecentList();
     void resetCopySeedFeedback();
     void setDragActive(bool active);
     void syncArchiveChromeVisibility();
+    void syncGenerationFilterUi();
+    void updateGenerationTableHeight();
     void updateUpButtonVisual();
     void updateEmptyDirVisuals();
     void updateLoadingVisuals(const QString &archivePath = {});
@@ -103,6 +114,8 @@ class BrowsePage : public QWidget {
 
     ArchiveBrowserModel *browserModel_ = nullptr;
     ExplorerSortProxyModel *proxyModel_ = nullptr;
+    ArchiveGenerationsModel *genModel_ = nullptr;
+    GenerationDisplayProxyModel *genProxyModel_ = nullptr;
     QTimer *filterDebounceTimer_ = nullptr;
     QTimer *copyFeedbackTimer_ = nullptr;
     ThemeTokens tokens_;
@@ -112,6 +125,7 @@ class BrowsePage : public QWidget {
     bool archiveLoaded_ = false;
     bool copyFeedbackActive_ = false;
     bool dragActive_ = false;
+    bool genHistoryExpanded_ = false;
     QString loadedArchivePath_;
     QString loadedSeedHex_;
     QStringList recentArchivePaths_;
@@ -126,6 +140,8 @@ class BrowsePage : public QWidget {
     QPushButton *extractAllButton_ = nullptr;
     QPushButton *extractSelectedButton_ = nullptr;
     QPushButton *verifyButton_ = nullptr;
+    QPushButton *appendJumpButton_ = nullptr;
+    QPushButton *consolidateJumpButton_ = nullptr;
 
     // Left scroll cards
     QFrame *ratioCard_ = nullptr;
@@ -157,7 +173,12 @@ class BrowsePage : public QWidget {
 
     // Right canvas
     QLineEdit *filterEdit_ = nullptr;
+    QPushButton *genHistoryToggleBtn_ = nullptr;
     QLabel *selectionCountLabel_ = nullptr;
+    CollapsibleSection *genHistorySection_ = nullptr;
+    QLabel *genCountBadge_ = nullptr;
+    QPushButton *allGenerationsBtn_ = nullptr;
+    QTableView *genTableView_ = nullptr;
     QWidget *navBar_ = nullptr;
     QPushButton *upButton_ = nullptr;
     QWidget *breadcrumbContainer_ = nullptr;

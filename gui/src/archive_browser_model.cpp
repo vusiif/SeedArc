@@ -240,7 +240,8 @@ QVariant ArchiveBrowserModel::headerData(int section, Qt::Orientation orientatio
     }
     switch (section) {
     case ColumnName:
-        return isSearching() ? QStringLiteral("路径") : QStringLiteral("名称");
+        return (isSearching() || isGenerationFiltered()) ? QStringLiteral("路径")
+                                                         : QStringLiteral("名称");
     case ColumnSize:
         return QStringLiteral("大小");
     case ColumnModified:
@@ -368,6 +369,7 @@ void ArchiveBrowserModel::setListing(seedarc::experimental::ArchiveListing listi
     computeSubtreeStatsIterative();
     currentNode_ = 0;
     searchQuery_.clear();
+    generationFilter_.reset();
     searchTruncated_ = false;
     rebuildVisibleRows();
     emit navigationChanged();
@@ -382,6 +384,7 @@ void ArchiveBrowserModel::clear() {
     pathToNode_.insert(QString{}, 0);
     currentNode_ = 0;
     searchQuery_.clear();
+    generationFilter_.reset();
     searchTruncated_ = false;
     rows_.clear();
     currentFolderCount_ = 0;
@@ -396,11 +399,12 @@ bool ArchiveBrowserModel::enterDirectory(const QString &archiveDirPath) {
     if (it == pathToNode_.constEnd()) {
         return false;
     }
-    if (currentNode_ == it.value() && searchQuery_.isEmpty()) {
+    if (currentNode_ == it.value() && searchQuery_.isEmpty() && !generationFilter_.has_value()) {
         return true;
     }
     currentNode_ = it.value();
     searchQuery_.clear();
+    generationFilter_.reset();
     searchTruncated_ = false;
     rebuildVisibleRows();
     emit navigationChanged();
@@ -418,7 +422,7 @@ bool ArchiveBrowserModel::goUp() {
 }
 
 bool ArchiveBrowserModel::canGoUp() const noexcept {
-    return currentNode_ != 0 && searchQuery_.isEmpty();
+    return currentNode_ != 0 && searchQuery_.isEmpty() && !generationFilter_.has_value();
 }
 
 QString ArchiveBrowserModel::currentPath() const {
@@ -442,6 +446,15 @@ void ArchiveBrowserModel::setSearchFilter(const QString &query) {
         return;
     }
     searchQuery_ = trimmed;
+    rebuildVisibleRows();
+    emit navigationChanged();
+}
+
+void ArchiveBrowserModel::setGenerationFilter(std::optional<std::uint32_t> generation) {
+    if (generationFilter_ == generation) {
+        return;
+    }
+    generationFilter_ = generation;
     rebuildVisibleRows();
     emit navigationChanged();
 }
@@ -474,7 +487,48 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
     currentFileCount_ = 0;
     searchTruncated_ = false;
 
-    if (searchQuery_.isEmpty()) {
+    if (generationFilter_.has_value()) {
+        // Flat file-only view for the selected generation (1-to-1 with list_archive() entries
+        // for that generation when searchQuery_ is empty; bounded search within the generation
+        // when searchQuery_ is non-empty).
+        const std::uint32_t targetGen = *generationFilter_;
+        const bool hasQuery = !searchQuery_.isEmpty();
+        const bool asciiQuery = hasQuery && isPureAscii(searchQuery_);
+        const QByteArray lowerAsciiQuery =
+            asciiQuery ? searchQuery_.toLower().toLatin1() : QByteArray{};
+        const std::string_view lowerNeedle(lowerAsciiQuery.constData(),
+                                           static_cast<std::size_t>(lowerAsciiQuery.size()));
+
+        for (const auto &file : files_) {
+            if (file.generation != targetGen) {
+                continue;
+            }
+            if (hasQuery && asciiQuery && !asciiContainsI(file.path, lowerNeedle)) {
+                continue;
+            }
+            const QString fullPath = normalizeArchiveDirPath(fromArchivePath(file.path));
+            if (hasQuery && !asciiQuery && !fullPath.contains(searchQuery_, Qt::CaseInsensitive)) {
+                continue;
+            }
+            if (hasQuery && rows_.size() >= kMaxSearchResults) {
+                searchTruncated_ = true;
+                break;
+            }
+            ViewRow vr;
+            vr.isDirectory = false;
+            vr.displayName = fullPath;
+            vr.sortName = fullPath.toCaseFolded();
+            vr.archivePath = fullPath;
+            vr.size = file.size;
+            vr.hasModified = true;
+            vr.modified = file.modified;
+            vr.generation = file.generation;
+            vr.frames = file.frames;
+            vr.alias = file.alias;
+            rows_.push_back(std::move(vr));
+            ++currentFileCount_;
+        }
+    } else if (searchQuery_.isEmpty()) {
         const DirNode &dir = nodes_[currentNode_];
         const bool showParent = currentNode_ != 0;
         rows_.reserve((showParent ? 1u : 0u) + dir.childDirs.size() + dir.fileIndices.size());
@@ -609,6 +663,162 @@ bool ArchiveSortProxyModel::lessThan(const QModelIndex &sourceLeft,
         return sortOrder() == Qt::AscendingOrder ? leftIsDir : !leftIsDir;
     }
     return QSortFilterProxyModel::lessThan(sourceLeft, sourceRight);
+}
+
+ArchiveGenerationsModel::ArchiveGenerationsModel(QObject *parent) : QAbstractTableModel(parent) {}
+
+int ArchiveGenerationsModel::rowCount(const QModelIndex &parent) const {
+    if (parent.isValid()) {
+        return 0;
+    }
+    return static_cast<int>(generations_.size());
+}
+
+int ArchiveGenerationsModel::columnCount(const QModelIndex &parent) const {
+    if (parent.isValid()) {
+        return 0;
+    }
+    return ColumnCount;
+}
+
+QVariant ArchiveGenerationsModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() < 0 ||
+        static_cast<std::size_t>(index.row()) >= generations_.size() || index.column() < 0 ||
+        index.column() >= ColumnCount) {
+        return {};
+    }
+
+    const auto &gen = generations_[static_cast<std::size_t>(index.row())];
+
+    if (role == RoleGenerationIndex) {
+        return QVariant::fromValue(static_cast<quint32>(gen.index));
+    }
+    if (role == RoleFileCount) {
+        return QVariant::fromValue(static_cast<quint64>(gen.files));
+    }
+    if (role == RoleFrameCount) {
+        return QVariant::fromValue(static_cast<quint64>(gen.frames));
+    }
+    if (role == RoleRawBytes) {
+        return QVariant::fromValue(static_cast<quint64>(gen.raw_bytes));
+    }
+    if (role == RoleSeedValue) {
+        return QVariant::fromValue(static_cast<quint32>(gen.recipe_seed));
+    }
+    if (role == RoleRecipeText) {
+        return fromArchivePath(gen.recipe);
+    }
+
+    if (role == Qt::DisplayRole) {
+        switch (index.column()) {
+        case ColumnIndex:
+            return QString::number(gen.index);
+        case ColumnFiles:
+            return QString::number(gen.files);
+        case ColumnFrames:
+            return QString::number(gen.frames);
+        case ColumnRawBytes:
+            return formatBytes(gen.raw_bytes);
+        case ColumnSeed:
+            return formatSeedHex(gen.recipe_seed);
+        case ColumnRecipe:
+            return fromArchivePath(gen.recipe);
+        default:
+            return {};
+        }
+    }
+
+    if (role == Qt::TextAlignmentRole) {
+        switch (index.column()) {
+        case ColumnIndex:
+        case ColumnFiles:
+        case ColumnFrames:
+        case ColumnRawBytes:
+            return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
+        case ColumnSeed:
+        case ColumnRecipe:
+        default:
+            return static_cast<int>(Qt::AlignLeft | Qt::AlignVCenter);
+        }
+    }
+
+    if (role == Qt::ToolTipRole) {
+        switch (index.column()) {
+        case ColumnIndex:
+            return QStringLiteral("第 %1 代").arg(gen.index);
+        case ColumnRawBytes:
+            return formatBytesDetailed(gen.raw_bytes);
+        case ColumnSeed:
+            return formatSeedHex(gen.recipe_seed);
+        case ColumnRecipe:
+            return fromArchivePath(gen.recipe);
+        default:
+            return {};
+        }
+    }
+
+    return {};
+}
+
+QVariant ArchiveGenerationsModel::headerData(int section, Qt::Orientation orientation,
+                                             int role) const {
+    if (orientation != Qt::Horizontal) {
+        return {};
+    }
+    if (role == Qt::TextAlignmentRole) {
+        switch (section) {
+        case ColumnIndex:
+        case ColumnFiles:
+        case ColumnFrames:
+        case ColumnRawBytes:
+            return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
+        case ColumnSeed:
+        case ColumnRecipe:
+            return static_cast<int>(Qt::AlignLeft | Qt::AlignVCenter);
+        default:
+            return {};
+        }
+    }
+    if (role != Qt::DisplayRole) {
+        return {};
+    }
+    switch (section) {
+    case ColumnIndex:
+        return QStringLiteral("代号");
+    case ColumnFiles:
+        return QStringLiteral("文件数");
+    case ColumnFrames:
+        return QStringLiteral("帧数");
+    case ColumnRawBytes:
+        return QStringLiteral("原始大小");
+    case ColumnSeed:
+        return QStringLiteral("规范 Seed");
+    case ColumnRecipe:
+        return QStringLiteral("配方");
+    default:
+        return {};
+    }
+}
+
+void ArchiveGenerationsModel::setGenerations(
+    std::vector<seedarc::experimental::GenerationDescription> generations) {
+    beginResetModel();
+    generations_ = std::move(generations);
+    endResetModel();
+}
+
+void ArchiveGenerationsModel::clear() {
+    beginResetModel();
+    generations_.clear();
+    endResetModel();
+}
+
+std::optional<seedarc::experimental::GenerationDescription>
+ArchiveGenerationsModel::generationAt(int row) const {
+    if (row < 0 || static_cast<std::size_t>(row) >= generations_.size()) {
+        return std::nullopt;
+    }
+    return generations_[static_cast<std::size_t>(row)];
 }
 
 } // namespace seedarc::gui

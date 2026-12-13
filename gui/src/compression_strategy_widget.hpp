@@ -4,7 +4,11 @@
 #include "settings_store.hpp"
 #include "theme.hpp"
 
+#include <QString>
 #include <QWidget>
+
+#include <cstdint>
+#include <optional>
 
 class QCheckBox;
 class QComboBox;
@@ -29,8 +33,18 @@ class CompressionStrategyWidget : public QWidget {
     void setControlsEnabled(bool enabled);
     void applyThemeColors(const ThemeTokens &tokens);
 
+    void setInheritModeEnabled(bool enabled,
+                               const QString &checkboxText = QStringLiteral("沿用上一代压缩策略"));
+    void setInheritLastGeneration(bool inherit);
+    [[nodiscard]] bool isInheritingLastGeneration() const noexcept;
+    void setInheritedRecipePreview(
+        const QString &canonicalRecipe, std::optional<std::uint32_t> canonicalSeed,
+        const QString &emptyHint = QStringLiteral("请先选择源归档以查看上一代配方"));
+    void setExactTimesVisible(bool visible);
+
   signals:
     void configChanged(const seedarc::gui::CompressionConfig &config);
+    void inheritLastGenerationChanged(bool inherit);
 
   private:
     void setupUi();
@@ -47,12 +61,20 @@ class CompressionStrategyWidget : public QWidget {
     bool detailsExpanded_ = false;
     bool controlsEnabled_ = true;
     bool updatingUi_ = false;
+    bool inheritModeEnabled_ = false;
+    bool inheritLastGeneration_ = false;
+    bool exactTimesVisible_ = true;
     qreal chevronProgress_ = 0.0;
 
     QString lastPresetTierName_;
+    QString inheritBadgeText_ = QStringLiteral("沿用上一代");
+    QString inheritedRecipe_;
+    std::optional<std::uint32_t> inheritedCanonicalSeed_;
+    QString inheritedEmptyHint_ = QStringLiteral("请先选择源归档以查看上一代配方");
     ThemeTokens tokens_;
     CompressionResolution lastResolution_;
 
+    QCheckBox *inheritCheck_ = nullptr;
     QLabel *presetBadge_ = nullptr;
     QComboBox *tierCombo_ = nullptr;
     QLineEdit *seedEdit_ = nullptr;

@@ -571,6 +571,70 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         p.drawPath(back);
         break;
     }
+    case IconKind::Append: {
+        // Archive box with open bottom-right corner and a crisp '+' badge.
+        QPainterPath lid;
+        lid.moveTo(2.2, 5.0);
+        lid.lineTo(3.8, 2.5);
+        lid.lineTo(11.2, 2.5);
+        lid.lineTo(12.8, 5.0);
+        p.drawPath(lid);
+
+        QPainterPath box;
+        box.moveTo(12.8, 6.8);
+        box.lineTo(12.8, 5.0);
+        box.lineTo(2.2, 5.0);
+        box.lineTo(2.2, 11.6);
+        box.quadTo(2.2, 12.8, 3.4, 12.8);
+        box.lineTo(7.0, 12.8);
+        p.drawPath(box);
+
+        p.drawLine(QPointF(5.2, 8.0), QPointF(7.8, 8.0));
+
+        p.drawLine(QPointF(11.4, 9.1), QPointF(11.4, 13.7));
+        p.drawLine(QPointF(9.1, 11.4), QPointF(13.7, 11.4));
+        break;
+    }
+    case IconKind::Consolidate: {
+        // Converging vertical arrows compressing multiple generations into a single bar.
+        p.drawLine(QPointF(8.0, 1.8), QPointF(8.0, 5.4));
+        QPainterPath topHead;
+        topHead.moveTo(5.4, 3.4);
+        topHead.lineTo(8.0, 5.6);
+        topHead.lineTo(10.6, 3.4);
+        p.drawPath(topHead);
+
+        p.drawLine(QPointF(2.4, 8.0), QPointF(13.6, 8.0));
+
+        p.drawLine(QPointF(8.0, 14.2), QPointF(8.0, 10.6));
+        QPainterPath bottomHead;
+        bottomHead.moveTo(5.4, 12.6);
+        bottomHead.lineTo(8.0, 10.4);
+        bottomHead.lineTo(10.6, 12.6);
+        p.drawPath(bottomHead);
+        break;
+    }
+    case IconKind::History: {
+        // Counter-clockwise history arc with clock hands inside.
+        QPainterPath arc;
+        const QRectF r(2.6, 2.6, 10.8, 10.8);
+        arc.arcMoveTo(r, 154.0);
+        arc.arcTo(r, 154.0, -319.0);
+        p.drawPath(arc);
+
+        QPainterPath arrow;
+        arrow.moveTo(3.1, 3.2);
+        arrow.lineTo(3.1, 5.7);
+        arrow.lineTo(5.6, 5.7);
+        p.drawPath(arrow);
+
+        QPainterPath hands;
+        hands.moveTo(8.0, 5.2);
+        hands.lineTo(8.0, 8.0);
+        hands.lineTo(10.2, 9.4);
+        p.drawPath(hands);
+        break;
+    }
     }
 
     p.restore();

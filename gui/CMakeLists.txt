@@ -37,6 +37,10 @@ add_executable(seedarc_gui WIN32
     src/compression_strategy_widget.cpp
     src/pack_page.hpp
     src/pack_page.cpp
+    src/append_page.hpp
+    src/append_page.cpp
+    src/consolidate_page.hpp
+    src/consolidate_page.cpp
     src/browse_page.hpp
     src/browse_page.cpp
     src/settings_page.hpp

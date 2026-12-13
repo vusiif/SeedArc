@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -63,6 +64,14 @@ class ArchiveBrowserModel : public QAbstractTableModel {
     [[nodiscard]] QString searchFilter() const { return searchQuery_; }
     [[nodiscard]] bool isSearching() const noexcept { return !searchQuery_.isEmpty(); }
     [[nodiscard]] bool isSearchTruncated() const noexcept { return searchTruncated_; }
+
+    void setGenerationFilter(std::optional<std::uint32_t> generation);
+    [[nodiscard]] std::optional<std::uint32_t> generationFilter() const noexcept {
+        return generationFilter_;
+    }
+    [[nodiscard]] bool isGenerationFiltered() const noexcept {
+        return generationFilter_.has_value();
+    }
 
     [[nodiscard]] bool isParentNavAt(int row) const noexcept;
     [[nodiscard]] bool isDirectoryAt(int row) const noexcept;
@@ -116,10 +125,58 @@ class ArchiveBrowserModel : public QAbstractTableModel {
 
     std::size_t currentNode_ = 0;
     QString searchQuery_;
+    std::optional<std::uint32_t> generationFilter_;
     bool searchTruncated_ = false;
     std::vector<ViewRow> rows_;
     int currentFolderCount_ = 0;
     int currentFileCount_ = 0;
+};
+
+// Flat read-only table model exposing per-generation metadata from ArchiveDescription::generations.
+class ArchiveGenerationsModel : public QAbstractTableModel {
+    Q_OBJECT
+
+  public:
+    enum Column : int {
+        ColumnIndex = 0,
+        ColumnFiles = 1,
+        ColumnFrames = 2,
+        ColumnRawBytes = 3,
+        ColumnSeed = 4,
+        ColumnRecipe = 5,
+        ColumnCount = 6,
+    };
+
+    enum Role : int {
+        RoleGenerationIndex = Qt::UserRole,
+        RoleFileCount = Qt::UserRole + 1,
+        RoleFrameCount = Qt::UserRole + 2,
+        RoleRawBytes = Qt::UserRole + 3,
+        RoleSeedValue = Qt::UserRole + 4,
+        RoleRecipeText = Qt::UserRole + 5,
+    };
+
+    explicit ArchiveGenerationsModel(QObject *parent = nullptr);
+
+    [[nodiscard]] int rowCount(const QModelIndex &parent = {}) const override;
+    [[nodiscard]] int columnCount(const QModelIndex &parent = {}) const override;
+    [[nodiscard]] QVariant data(const QModelIndex &index,
+                                int role = Qt::DisplayRole) const override;
+    [[nodiscard]] QVariant headerData(int section, Qt::Orientation orientation,
+                                      int role = Qt::DisplayRole) const override;
+
+    void setGenerations(std::vector<seedarc::experimental::GenerationDescription> generations);
+    void clear();
+
+    [[nodiscard]] std::optional<seedarc::experimental::GenerationDescription>
+    generationAt(int row) const;
+    [[nodiscard]] const std::vector<seedarc::experimental::GenerationDescription> &
+    generations() const noexcept {
+        return generations_;
+    }
+
+  private:
+    std::vector<seedarc::experimental::GenerationDescription> generations_;
 };
 
 // Sorts ArchiveBrowserModel rows using precomputed RoleSort keys while keeping ".." pinned at row

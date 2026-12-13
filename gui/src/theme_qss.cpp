@@ -228,6 +228,13 @@ QFrame[dropWell="true"][dragActive="true"] {
     border: 2px dashed @ACCENT_FG@;
 }
 
+QFrame[noticeBanner="warn"] {
+    background-color: @WARN_SOFT@;
+    border: 1px solid @BORDER_SUBTLE@;
+    border-left: 3px solid @WARN@;
+    border-radius: 6px;
+}
+
 QFrame[segContainer="true"] {
     background-color: @BG_SUNKEN@;
     border: 1px solid @BORDER_SUBTLE@;
@@ -536,6 +543,11 @@ QLineEdit[invalid="true"], QComboBox[invalid="true"] {
     padding: 3px 7px;
 }
 
+QLineEdit[dragActive="true"] {
+    border: 2px dashed @ACCENT_FG@;
+    padding: 3px 7px;
+}
+
 QComboBox {
     combobox-popup: 0;
     padding-right: 26px;
@@ -634,6 +646,12 @@ QLabel[badge="warn"] {
     padding: 1px 6px;
     font-size: 8.5pt;
     font-weight: 600;
+}
+
+QFrame[noticeBanner="warn"] QLabel[badge="warn"] {
+    background-color: @BG_RAISED@;
+    color: @WARN@;
+    border: 1px solid @WARN@;
 }
 
 QLabel[badge="err"] {
