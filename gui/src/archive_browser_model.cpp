@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "archive_browser_model.hpp"
+
+#include "path_utils.hpp"
+
+#include <QByteArray>
+
+#include <algorithm>
+#include <limits>
+#include <string_view>
+#include <utility>
+
+namespace seedarc::gui {
+
+namespace {
+
+[[nodiscard]] QString normalizeArchiveDirPath(QString path) {
+    path.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    while (path.startsWith(QLatin1Char('/'))) {
+        path.remove(0, 1);
+    }
+    while (path.endsWith(QLatin1Char('/'))) {
+        path.chop(1);
+    }
+    return path;
+}
+
+[[nodiscard]] std::uint64_t saturatingAdd(std::uint64_t a, std::uint64_t b) noexcept {
+    if (a > std::numeric_limits<std::uint64_t>::max() - b) {
+        return std::numeric_limits<std::uint64_t>::max();
+    }
+    return a + b;
+}
+
+[[nodiscard]] bool isPureAscii(const QString &text) noexcept {
+    for (const QChar ch : text) {
+        if (ch.unicode() > 0x7FU) {
+            return false;
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] char asciiLower(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+// Fast zero-allocation ASCII case-insensitive substring search over raw UTF-8 archive paths.
+[[nodiscard]] bool asciiContainsI(std::string_view haystack,
+                                  std::string_view lowerNeedle) noexcept {
+    if (lowerNeedle.empty()) {
+        return true;
+    }
+    if (lowerNeedle.size() > haystack.size()) {
+        return false;
+    }
+    const char first = lowerNeedle[0];
+    const std::size_t limit = haystack.size() - lowerNeedle.size();
+    for (std::size_t i = 0; i <= limit; ++i) {
+        if (asciiLower(haystack[i]) != first) {
+            continue;
+        }
+        std::size_t j = 1;
+        while (j < lowerNeedle.size() && asciiLower(haystack[i + j]) == lowerNeedle[j]) {
+            ++j;
+        }
+        if (j == lowerNeedle.size()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+ArchiveBrowserModel::ArchiveBrowserModel(QObject *parent) : QAbstractTableModel(parent) {
+    DirNode root;
+    nodes_.push_back(std::move(root));
+    pathToNode_.insert(QString{}, 0);
+}
+
+int ArchiveBrowserModel::rowCount(const QModelIndex &parent) const {
+    if (parent.isValid()) {
+        return 0;
+    }
+    return static_cast<int>(rows_.size());
+}
+
+int ArchiveBrowserModel::columnCount(const QModelIndex &parent) const {
+    if (parent.isValid()) {
+        return 0;
+    }
+    return ColumnCount;
+}
+
+QVariant ArchiveBrowserModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.row() < 0 ||
+        static_cast<std::size_t>(index.row()) >= rows_.size() || index.column() < 0 ||
+        index.column() >= ColumnCount) {
+        return {};
+    }
+
+    const ViewRow &row = rows_[static_cast<std::size_t>(index.row())];
+
+    if (role == RoleIsParentNav) {
+        return row.isParentNav;
+    }
+    if (role == RoleIsDirectory) {
+        return row.isDirectory;
+    }
+    if (role == RoleArchivePath) {
+        return row.archivePath;
+    }
+
+    if (role == Qt::DisplayRole) {
+        if (row.isParentNav) {
+            switch (index.column()) {
+            case ColumnName:
+                return QStringLiteral("..");
+            case ColumnAlias:
+                return QStringLiteral("上级目录");
+            default:
+                return QStringLiteral("—");
+            }
+        }
+        switch (index.column()) {
+        case ColumnName:
+            return row.displayName;
+        case ColumnSize:
+            if (row.isDirectory && row.recursiveFiles == 0 && row.recursiveDirs == 0) {
+                return QStringLiteral("0 B");
+            }
+            return formatBytes(row.size);
+        case ColumnModified:
+            return row.hasModified ? formatTimestampNs(row.modified) : QStringLiteral("—");
+        case ColumnGeneration:
+            return row.isDirectory ? QStringLiteral("—") : QString::number(row.generation);
+        case ColumnFrames:
+            if (row.isDirectory) {
+                return row.directItems == 0 ? QStringLiteral("空")
+                                            : QStringLiteral("%1 项").arg(row.directItems);
+            }
+            return QString::number(row.frames);
+        case ColumnAlias:
+            if (row.isDirectory) {
+                return QStringLiteral("文件夹");
+            }
+            return row.alias ? QStringLiteral("去重副本") : QStringLiteral("文件");
+        default:
+            return {};
+        }
+    }
+
+    if (role == RoleSort) {
+        switch (index.column()) {
+        case ColumnName:
+            return row.sortName;
+        case ColumnSize:
+            return QVariant::fromValue(static_cast<quint64>(row.size));
+        case ColumnModified:
+            return QVariant::fromValue(static_cast<qint64>(
+                row.hasModified ? row.modified : std::numeric_limits<std::int64_t>::min()));
+        case ColumnGeneration:
+            return QVariant::fromValue(static_cast<quint32>(row.isDirectory ? 0u : row.generation));
+        case ColumnFrames:
+            return QVariant::fromValue(static_cast<quint64>(
+                row.isDirectory ? row.directItems : static_cast<std::uint64_t>(row.frames)));
+        case ColumnAlias:
+            return row.isDirectory ? 0 : (row.alias ? 2 : 1);
+        default:
+            return {};
+        }
+    }
+
+    if (role == Qt::TextAlignmentRole) {
+        switch (index.column()) {
+        case ColumnSize:
+        case ColumnGeneration:
+        case ColumnFrames:
+            return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
+        case ColumnAlias:
+            return static_cast<int>(Qt::AlignCenter);
+        default:
+            return static_cast<int>(Qt::AlignLeft | Qt::AlignVCenter);
+        }
+    }
+
+    if (role == Qt::ToolTipRole) {
+        if (row.isParentNav) {
+            return QStringLiteral("返回上一级文件夹");
+        }
+        switch (index.column()) {
+        case ColumnName:
+            return row.isDirectory ? QStringLiteral("%1/").arg(row.archivePath) : row.archivePath;
+        case ColumnSize:
+            if (row.isDirectory) {
+                return QStringLiteral("共 %1 个文件，%2 个子文件夹（%3）")
+                    .arg(row.recursiveFiles)
+                    .arg(row.recursiveDirs)
+                    .arg(formatBytesDetailed(row.size));
+            }
+            return formatBytesDetailed(row.size);
+        case ColumnAlias:
+            if (row.isDirectory) {
+                return QStringLiteral("归档内文件夹");
+            }
+            if (row.alias) {
+                return QStringLiteral("整文件去重副本：内容与归档内另一文件完全相同，共享存储字节");
+            }
+            return QStringLiteral("普通文件");
+        default:
+            return {};
+        }
+    }
+
+    return {};
+}
+
+QVariant ArchiveBrowserModel::headerData(int section, Qt::Orientation orientation, int role) const {
+    if (role != Qt::DisplayRole || orientation != Qt::Horizontal) {
+        return {};
+    }
+    switch (section) {
+    case ColumnName:
+        return isSearching() ? QStringLiteral("路径") : QStringLiteral("名称");
+    case ColumnSize:
+        return QStringLiteral("大小");
+    case ColumnModified:
+        return QStringLiteral("修改时间 (UTC)");
+    case ColumnGeneration:
+        return QStringLiteral("代");
+    case ColumnFrames:
+        return QStringLiteral("项 / 帧");
+    case ColumnAlias:
+        return QStringLiteral("类型");
+    default:
+        return {};
+    }
+}
+
+std::size_t ArchiveBrowserModel::ensureDirectoryChain(const QString &dirPath) {
+    const QString normalized = normalizeArchiveDirPath(dirPath);
+    if (normalized.isEmpty()) {
+        return 0;
+    }
+    if (const auto it = pathToNode_.constFind(normalized); it != pathToNode_.constEnd()) {
+        return it.value();
+    }
+
+    const QStringList parts = normalized.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    std::size_t cur = 0;
+    QString prefix;
+    prefix.reserve(normalized.size());
+    for (const QString &part : parts) {
+        if (!prefix.isEmpty()) {
+            prefix.append(QLatin1Char('/'));
+        }
+        prefix.append(part);
+
+        if (const auto it = pathToNode_.constFind(prefix); it != pathToNode_.constEnd()) {
+            cur = it.value();
+            continue;
+        }
+
+        const std::size_t nextIdx = nodes_.size();
+        DirNode child;
+        child.name = part;
+        child.archivePath = prefix;
+        child.parentIndex = cur;
+        nodes_.push_back(std::move(child));
+        nodes_[cur].childDirs.push_back(nextIdx);
+        pathToNode_.insert(prefix, nextIdx);
+        cur = nextIdx;
+    }
+    return cur;
+}
+
+void ArchiveBrowserModel::computeSubtreeStatsIterative() {
+    // Accumulate direct files for each node first.
+    for (DirNode &node : nodes_) {
+        std::uint64_t bytes = 0;
+        bool hasMod = false;
+        std::int64_t latestMod = 0;
+        for (const std::size_t fileIdx : node.fileIndices) {
+            const auto &file = files_[fileIdx];
+            bytes = saturatingAdd(bytes, file.size);
+            if (!hasMod || file.modified > latestMod) {
+                hasMod = true;
+                latestMod = file.modified;
+            }
+        }
+        node.recursiveBytes = bytes;
+        node.recursiveFiles = static_cast<std::uint64_t>(node.fileIndices.size());
+        node.recursiveDirs = 0;
+        node.hasLatestModified = hasMod;
+        node.latestModified = latestMod;
+    }
+
+    // Children are always appended after their parent (idx > parentIndex), so a single reverse pass
+    // propagates all subtree totals upward with zero recursion.
+    for (std::size_t i = nodes_.size(); i-- > 1;) {
+        const DirNode &child = nodes_[i];
+        DirNode &parent = nodes_[child.parentIndex];
+        parent.recursiveBytes = saturatingAdd(parent.recursiveBytes, child.recursiveBytes);
+        parent.recursiveFiles += child.recursiveFiles;
+        parent.recursiveDirs += 1 + child.recursiveDirs;
+        if (child.hasLatestModified &&
+            (!parent.hasLatestModified || child.latestModified > parent.latestModified)) {
+            parent.hasLatestModified = true;
+            parent.latestModified = child.latestModified;
+        }
+    }
+}
+
+void ArchiveBrowserModel::setListing(seedarc::experimental::ArchiveListing listing) {
+    files_ = std::move(listing.files);
+    nodes_.clear();
+    pathToNode_.clear();
+    const std::size_t estimatedDirs =
+        std::min<std::size_t>(listing.empty_directories.size() + files_.size() / 4 + 16, 262'144);
+    nodes_.reserve(estimatedDirs);
+    pathToNode_.reserve(static_cast<qsizetype>(estimatedDirs));
+
+    nodes_.push_back(DirNode{});
+    pathToNode_.insert(QString{}, 0);
+
+    for (const std::string &emptyDir : listing.empty_directories) {
+        (void)ensureDirectoryChain(fromArchivePath(emptyDir));
+    }
+
+    for (std::size_t i = 0; i < files_.size(); ++i) {
+        const std::string &rawPath = files_[i].path;
+        const std::size_t slash = rawPath.find_last_of("/\\");
+        std::size_t dirIdx = 0;
+        if (slash != std::string::npos && slash > 0) {
+            dirIdx = ensureDirectoryChain(fromArchivePath(std::string_view{rawPath.data(), slash}));
+        }
+        nodes_[dirIdx].fileIndices.push_back(i);
+    }
+
+    // Keep child directories in deterministic name order for direct browsing.
+    for (DirNode &node : nodes_) {
+        if (node.childDirs.size() > 1) {
+            std::sort(
+                node.childDirs.begin(), node.childDirs.end(),
+                [this](std::size_t a, std::size_t b) { return nodes_[a].name < nodes_[b].name; });
+        }
+    }
+
+    computeSubtreeStatsIterative();
+    currentNode_ = 0;
+    searchQuery_.clear();
+    searchTruncated_ = false;
+    rebuildVisibleRows();
+    emit navigationChanged();
+}
+
+void ArchiveBrowserModel::clear() {
+    beginResetModel();
+    files_.clear();
+    nodes_.clear();
+    pathToNode_.clear();
+    nodes_.push_back(DirNode{});
+    pathToNode_.insert(QString{}, 0);
+    currentNode_ = 0;
+    searchQuery_.clear();
+    searchTruncated_ = false;
+    rows_.clear();
+    currentFolderCount_ = 0;
+    currentFileCount_ = 0;
+    endResetModel();
+    emit navigationChanged();
+}
+
+bool ArchiveBrowserModel::enterDirectory(const QString &archiveDirPath) {
+    const QString normalized = normalizeArchiveDirPath(archiveDirPath);
+    const auto it = pathToNode_.constFind(normalized);
+    if (it == pathToNode_.constEnd()) {
+        return false;
+    }
+    if (currentNode_ == it.value() && searchQuery_.isEmpty()) {
+        return true;
+    }
+    currentNode_ = it.value();
+    searchQuery_.clear();
+    searchTruncated_ = false;
+    rebuildVisibleRows();
+    emit navigationChanged();
+    return true;
+}
+
+bool ArchiveBrowserModel::goUp() {
+    if (!canGoUp()) {
+        return false;
+    }
+    currentNode_ = nodes_[currentNode_].parentIndex;
+    rebuildVisibleRows();
+    emit navigationChanged();
+    return true;
+}
+
+bool ArchiveBrowserModel::canGoUp() const noexcept {
+    return currentNode_ != 0 && searchQuery_.isEmpty();
+}
+
+QString ArchiveBrowserModel::currentPath() const {
+    if (currentNode_ >= nodes_.size()) {
+        return {};
+    }
+    return nodes_[currentNode_].archivePath;
+}
+
+QStringList ArchiveBrowserModel::breadcrumbSegments() const {
+    const QString cur = currentPath();
+    if (cur.isEmpty()) {
+        return {};
+    }
+    return cur.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+}
+
+void ArchiveBrowserModel::setSearchFilter(const QString &query) {
+    const QString trimmed = query.trimmed();
+    if (trimmed == searchQuery_) {
+        return;
+    }
+    searchQuery_ = trimmed;
+    rebuildVisibleRows();
+    emit navigationChanged();
+}
+
+bool ArchiveBrowserModel::isParentNavAt(int row) const noexcept {
+    if (row < 0 || static_cast<std::size_t>(row) >= rows_.size()) {
+        return false;
+    }
+    return rows_[static_cast<std::size_t>(row)].isParentNav;
+}
+
+bool ArchiveBrowserModel::isDirectoryAt(int row) const noexcept {
+    if (row < 0 || static_cast<std::size_t>(row) >= rows_.size()) {
+        return false;
+    }
+    return rows_[static_cast<std::size_t>(row)].isDirectory;
+}
+
+QString ArchiveBrowserModel::archivePathAt(int row) const {
+    if (row < 0 || static_cast<std::size_t>(row) >= rows_.size()) {
+        return {};
+    }
+    return rows_[static_cast<std::size_t>(row)].archivePath;
+}
+
+void ArchiveBrowserModel::rebuildVisibleRows() {
+    beginResetModel();
+    rows_.clear();
+    currentFolderCount_ = 0;
+    currentFileCount_ = 0;
+    searchTruncated_ = false;
+
+    if (searchQuery_.isEmpty()) {
+        const DirNode &dir = nodes_[currentNode_];
+        const bool showParent = currentNode_ != 0;
+        rows_.reserve((showParent ? 1u : 0u) + dir.childDirs.size() + dir.fileIndices.size());
+
+        if (showParent) {
+            ViewRow parentRow;
+            parentRow.isParentNav = true;
+            parentRow.isDirectory = true;
+            parentRow.displayName = QStringLiteral("..");
+            parentRow.sortName = QStringLiteral("..");
+            rows_.push_back(std::move(parentRow));
+        }
+
+        for (const std::size_t childIdx : dir.childDirs) {
+            const DirNode &child = nodes_[childIdx];
+            ViewRow vr;
+            vr.isDirectory = true;
+            vr.displayName = child.name;
+            vr.sortName = child.name.toCaseFolded();
+            vr.archivePath = child.archivePath;
+            vr.size = child.recursiveBytes;
+            vr.hasModified = child.hasLatestModified;
+            vr.modified = child.latestModified;
+            vr.directItems =
+                static_cast<std::uint64_t>(child.childDirs.size() + child.fileIndices.size());
+            vr.recursiveFiles = child.recursiveFiles;
+            vr.recursiveDirs = child.recursiveDirs;
+            rows_.push_back(std::move(vr));
+            ++currentFolderCount_;
+        }
+
+        for (const std::size_t fileIdx : dir.fileIndices) {
+            const auto &file = files_[fileIdx];
+            const QString fullPath = normalizeArchiveDirPath(fromArchivePath(file.path));
+            const qsizetype slash = fullPath.lastIndexOf(QLatin1Char('/'));
+            ViewRow vr;
+            vr.isDirectory = false;
+            vr.displayName = slash >= 0 ? fullPath.mid(slash + 1) : fullPath;
+            vr.sortName = vr.displayName.toCaseFolded();
+            vr.archivePath = fullPath;
+            vr.size = file.size;
+            vr.hasModified = true;
+            vr.modified = file.modified;
+            vr.generation = file.generation;
+            vr.frames = file.frames;
+            vr.alias = file.alias;
+            rows_.push_back(std::move(vr));
+            ++currentFileCount_;
+        }
+    } else {
+        // Bounded global case-insensitive search across folders and files.
+        const bool asciiQuery = isPureAscii(searchQuery_);
+        const QByteArray lowerAsciiQuery =
+            asciiQuery ? searchQuery_.toLower().toLatin1() : QByteArray{};
+        const std::string_view lowerNeedle(lowerAsciiQuery.constData(),
+                                           static_cast<std::size_t>(lowerAsciiQuery.size()));
+
+        for (std::size_t i = 1; i < nodes_.size(); ++i) {
+            const DirNode &node = nodes_[i];
+            if (!node.archivePath.contains(searchQuery_, Qt::CaseInsensitive)) {
+                continue;
+            }
+            if (rows_.size() >= kMaxSearchResults) {
+                searchTruncated_ = true;
+                break;
+            }
+            ViewRow vr;
+            vr.isDirectory = true;
+            vr.displayName = node.archivePath;
+            vr.sortName = node.archivePath.toCaseFolded();
+            vr.archivePath = node.archivePath;
+            vr.size = node.recursiveBytes;
+            vr.hasModified = node.hasLatestModified;
+            vr.modified = node.latestModified;
+            vr.directItems =
+                static_cast<std::uint64_t>(node.childDirs.size() + node.fileIndices.size());
+            vr.recursiveFiles = node.recursiveFiles;
+            vr.recursiveDirs = node.recursiveDirs;
+            rows_.push_back(std::move(vr));
+            ++currentFolderCount_;
+        }
+
+        if (!searchTruncated_) {
+            for (const auto &file : files_) {
+                if (asciiQuery) {
+                    if (!asciiContainsI(file.path, lowerNeedle)) {
+                        continue;
+                    }
+                }
+                const QString fullPath = normalizeArchiveDirPath(fromArchivePath(file.path));
+                if (!asciiQuery && !fullPath.contains(searchQuery_, Qt::CaseInsensitive)) {
+                    continue;
+                }
+                if (rows_.size() >= kMaxSearchResults) {
+                    searchTruncated_ = true;
+                    break;
+                }
+                ViewRow vr;
+                vr.isDirectory = false;
+                vr.displayName = fullPath;
+                vr.sortName = fullPath.toCaseFolded();
+                vr.archivePath = fullPath;
+                vr.size = file.size;
+                vr.hasModified = true;
+                vr.modified = file.modified;
+                vr.generation = file.generation;
+                vr.frames = file.frames;
+                vr.alias = file.alias;
+                rows_.push_back(std::move(vr));
+                ++currentFileCount_;
+            }
+        }
+    }
+
+    endResetModel();
+}
+
+ArchiveSortProxyModel::ArchiveSortProxyModel(QObject *parent) : QSortFilterProxyModel(parent) {
+    setSortRole(ArchiveBrowserModel::RoleSort);
+}
+
+bool ArchiveSortProxyModel::lessThan(const QModelIndex &sourceLeft,
+                                     const QModelIndex &sourceRight) const {
+    const bool leftIsParent = sourceLeft.data(ArchiveBrowserModel::RoleIsParentNav).toBool();
+    const bool rightIsParent = sourceRight.data(ArchiveBrowserModel::RoleIsParentNav).toBool();
+    if (leftIsParent != rightIsParent) {
+        return sortOrder() == Qt::AscendingOrder ? leftIsParent : !leftIsParent;
+    }
+    const bool leftIsDir = sourceLeft.data(ArchiveBrowserModel::RoleIsDirectory).toBool();
+    const bool rightIsDir = sourceRight.data(ArchiveBrowserModel::RoleIsDirectory).toBool();
+    if (leftIsDir != rightIsDir) {
+        return sortOrder() == Qt::AscendingOrder ? leftIsDir : !leftIsDir;
+    }
+    return QSortFilterProxyModel::lessThan(sourceLeft, sourceRight);
+}
+
+} // namespace seedarc::gui

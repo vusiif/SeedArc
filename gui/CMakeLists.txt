@@ -6,10 +6,14 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 add_library(seedarc_gui_core STATIC
     src/path_utils.hpp
     src/path_utils.cpp
+    src/settings_store.hpp
+    src/settings_store.cpp
+    src/pack_queue_model.hpp
+    src/pack_queue_model.cpp
     src/operation_runner.hpp
     src/operation_runner.cpp
-    src/archive_table_model.hpp
-    src/archive_table_model.cpp
+    src/archive_browser_model.hpp
+    src/archive_browser_model.cpp
 )
 set_target_properties(seedarc_gui_core PROPERTIES AUTOMOC ON)
 target_include_directories(seedarc_gui_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -17,6 +21,24 @@ target_link_libraries(seedarc_gui_core PUBLIC SeedArc::core Qt6::Core)
 seedarc_target_defaults(seedarc_gui_core)
 
 add_executable(seedarc_gui WIN32
+    src/theme.hpp
+    src/theme_palettes.cpp
+    src/theme_icons.cpp
+    src/theme_qss.cpp
+    src/ui_helpers.hpp
+    src/ui_helpers.cpp
+    src/extract_target_dialog.hpp
+    src/extract_target_dialog.cpp
+    src/footer_bar.hpp
+    src/footer_bar.cpp
+    src/compression_strategy_widget.hpp
+    src/compression_strategy_widget.cpp
+    src/pack_page.hpp
+    src/pack_page.cpp
+    src/browse_page.hpp
+    src/browse_page.cpp
+    src/settings_page.hpp
+    src/settings_page.cpp
     src/main_window.hpp
     src/main_window.cpp
     src/main.cpp

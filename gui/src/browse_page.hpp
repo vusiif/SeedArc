@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "archive_browser_model.hpp"
+#include "seedarc/solid_archive.hpp"
+#include "theme.hpp"
+
+#include <QString>
+#include <QStringList>
+#include <QWidget>
+
+#include <cstdint>
+
+class QDragEnterEvent;
+class QDropEvent;
+class QEvent;
+class QHBoxLayout;
+class QLabel;
+class QLineEdit;
+class QModelIndex;
+class QProgressBar;
+class QPushButton;
+class QStackedWidget;
+class QTableView;
+class QTimer;
+
+namespace seedarc::gui {
+
+class ExplorerSortProxyModel;
+
+class BrowsePage : public QWidget {
+    Q_OBJECT
+
+  public:
+    explicit BrowsePage(QWidget *parent = nullptr);
+
+    void openArchivePath(const QString &archivePath, bool triggerInspect = true);
+    void setArchiveData(const QString &archivePath,
+                        const seedarc::experimental::ArchiveDescription &description,
+                        const seedarc::experimental::ArchiveListing &listing);
+    void clearArchiveView();
+
+    void setRunning(bool running);
+    void applyThemeColors(const ThemeTokens &tokens);
+
+    [[nodiscard]] bool hasLoadedArchive() const noexcept { return archiveLoaded_; }
+    [[nodiscard]] QString loadedArchivePath() const { return loadedArchivePath_; }
+    [[nodiscard]] std::uint64_t loadedFileCount() const noexcept { return loadedFileCount_; }
+
+  signals:
+    void inspectRequested(const QString &archivePath);
+    void verifyRequested(const QString &archivePath);
+    void extractRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
+    void archiveStateChanged();
+
+  protected:
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+  private:
+    void setupUi();
+    QWidget *createLeftControlPane();
+    QWidget *createRightCanvasPane();
+
+    void onBrowseArchiveClicked();
+    void onArchivePathEdited();
+    void onRefreshClicked();
+    void onVerifyClicked();
+    void onExtractAllClicked();
+    void onExtractSelectedClicked();
+    void onCopySeedClicked();
+    void onFilterTextChanged(const QString &text);
+    void onTableSelectionChanged();
+    void onRowActivated(const QModelIndex &proxyIndex);
+    void onUpClicked();
+    void onNavigationChanged();
+
+    void rebuildBreadcrumbs();
+    void updateActionStates();
+    void updateSelectionCountLabel();
+    void syncTableStack();
+
+    [[nodiscard]] int selectedRowCount() const;
+    [[nodiscard]] QStringList selectedArchivePaths() const;
+
+    ArchiveBrowserModel *browserModel_ = nullptr;
+    ExplorerSortProxyModel *proxyModel_ = nullptr;
+    QTimer *filterDebounceTimer_ = nullptr;
+    ThemeTokens tokens_;
+
+    bool running_ = false;
+    bool archiveLoaded_ = false;
+    QString loadedArchivePath_;
+    QString loadedSeedHex_;
+    std::uint64_t loadedFileCount_ = 0;
+
+    // Left fixed header
+    QLabel *versionBadge_ = nullptr;
+    QLineEdit *archivePathEdit_ = nullptr;
+    QPushButton *browseButton_ = nullptr;
+    QPushButton *refreshButton_ = nullptr;
+    QPushButton *extractAllButton_ = nullptr;
+    QPushButton *extractSelectedButton_ = nullptr;
+    QPushButton *verifyButton_ = nullptr;
+
+    // Left scroll cards
+    QLabel *ratioBadge_ = nullptr;
+    QLabel *sizeRatioValue_ = nullptr;
+    QProgressBar *ratioBar_ = nullptr;
+
+    QLabel *seedBadge_ = nullptr;
+    QPushButton *copySeedButton_ = nullptr;
+    QLabel *tierValue_ = nullptr;
+    QLabel *countsValue_ = nullptr;
+    QLabel *genFramesValue_ = nullptr;
+    QLabel *decodeMemValue_ = nullptr;
+    QLabel *recipeLineLabel_ = nullptr;
+
+    // Right canvas
+    QLineEdit *filterEdit_ = nullptr;
+    QLabel *selectionCountLabel_ = nullptr;
+    QWidget *navBar_ = nullptr;
+    QPushButton *upButton_ = nullptr;
+    QWidget *breadcrumbContainer_ = nullptr;
+    QHBoxLayout *breadcrumbLayout_ = nullptr;
+    QLabel *dirSummaryLabel_ = nullptr;
+    QStackedWidget *tableStack_ = nullptr;
+    QPushButton *emptyDirUpButton_ = nullptr;
+    QTableView *fileTableView_ = nullptr;
+};
+
+} // namespace seedarc::gui

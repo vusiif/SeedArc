@@ -1,0 +1,435 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "archive_browser_model.hpp"
+#include "pack_queue_model.hpp"
+#include "path_utils.hpp"
+#include "seedarc/error.hpp"
+#include "seedarc/solid_archive.hpp"
+#include "settings_store.hpp"
+#include "test_support.hpp"
+
+#include <QDir>
+#include <QObject>
+#include <QProcess>
+#include <QSettings>
+#include <QSignalSpy>
+#include <QString>
+#include <QStringList>
+#include <QtTest/QtTest>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+using seedarc::ErrorCode;
+using seedarc::experimental::ArchiveListing;
+using seedarc::experimental::constrain_tier;
+using seedarc::experimental::default_max_files;
+using seedarc::experimental::find_tier;
+using seedarc::experimental::ListedFile;
+using seedarc::experimental::max_archive_files;
+using seedarc::experimental::ProgressPhase;
+using seedarc::experimental::tiers;
+using seedarc::gui::AddPathsResult;
+using seedarc::gui::AppSettings;
+using seedarc::gui::ArchiveBrowserModel;
+using seedarc::gui::ArchiveSortProxyModel;
+using seedarc::gui::CompressionConfig;
+using seedarc::gui::CompressionResolution;
+using seedarc::gui::defaultParallelJobs;
+using seedarc::gui::errorTitle;
+using seedarc::gui::formatBytes;
+using seedarc::gui::formatBytesDetailed;
+using seedarc::gui::formatCompactByteLimit;
+using seedarc::gui::formatElapsedMs;
+using seedarc::gui::formatSeedHex;
+using seedarc::gui::formatTimestampNs;
+using seedarc::gui::fromArchivePath;
+using seedarc::gui::fromFsPath;
+using seedarc::gui::OperationKind;
+using seedarc::gui::PackItemKind;
+using seedarc::gui::PackQueueModel;
+using seedarc::gui::parseByteSize;
+using seedarc::gui::progressPhaseText;
+using seedarc::gui::resolveCompressionConfig;
+using seedarc::gui::RuntimeConfig;
+using seedarc::gui::SettingsStore;
+using seedarc::gui::tierDisplayName;
+using seedarc::gui::tierLabel;
+using seedarc::gui::toFsPath;
+using namespace seedarc::gui::test_support;
+
+} // namespace
+
+class GuiModelsTests : public QObject {
+    Q_OBJECT
+
+  private slots:
+    void pathUtilsAndFormatters();
+    void packQueueModelAsyncScanAndCoreRules();
+    void packQueueModelCancelAndDestroyDuringScan();
+    void settingsStorePersistenceAndBadIniSanitization();
+    void archiveBrowserModelNavigationSortingAndBoundedSearch();
+};
+
+void GuiModelsTests::pathUtilsAndFormatters() {
+    // formatTimestampNs (epoch, positive, sub-second, pre-1970)
+    QCOMPARE(formatTimestampNs(0LL), QStringLiteral("1970-01-01 00:00:00"));
+    QCOMPARE(formatTimestampNs(1577934245000000000LL), QStringLiteral("2020-01-02 03:04:05"));
+    QCOMPARE(formatTimestampNs(-100LL), QStringLiteral("1969-12-31 23:59:59"));
+    QCOMPARE(formatTimestampNs(-1'000'000'100LL), QStringLiteral("1969-12-31 23:59:58"));
+    QCOMPARE(formatTimestampNs(-631'152'000'000'000'000LL), QStringLiteral("1950-01-01 00:00:00"));
+
+    // formatBytes & formatBytesDetailed
+    QCOMPARE(formatBytes(0), QStringLiteral("0 B"));
+    QCOMPARE(formatBytes(1024), QStringLiteral("1.00 KiB"));
+    QCOMPARE(formatBytes(1536), QStringLiteral("1.50 KiB"));
+    QCOMPARE(formatBytes(1024ULL * 1024ULL), QStringLiteral("1.00 MiB"));
+    QCOMPARE(formatBytes(1024ULL * 1024ULL * 1024ULL), QStringLiteral("1.00 GiB"));
+    QCOMPARE(formatBytesDetailed(1024), QStringLiteral("1.00 KiB (1024 B)"));
+
+    // formatSeedHex
+    QCOMPARE(formatSeedHex(0x0u), QStringLiteral("0x00000000"));
+    QCOMPARE(formatSeedHex(0xdeadbeefu), QStringLiteral("0xdeadbeef"));
+
+    // parseByteSize & formatCompactByteLimit & formatElapsedMs
+    QCOMPARE(*parseByteSize(QStringLiteral("512 MiB")), std::uint64_t{512} << 20);
+    QCOMPARE(*parseByteSize(QStringLiteral("  1.5 KiB  ")), std::uint64_t{1536});
+    QCOMPARE(*parseByteSize(QStringLiteral("2gb")), std::uint64_t{2'000'000'000});
+    QVERIFY(!parseByteSize(QStringLiteral("-10 MiB")).has_value());
+    QVERIFY(!parseByteSize(QStringLiteral("1.5 B")).has_value());
+    QVERIFY(!parseByteSize(QStringLiteral("999999999999 TiB")).has_value());
+    QCOMPARE(formatCompactByteLimit(std::uint64_t{2} << 30), QStringLiteral("2 GiB"));
+    QCOMPARE(formatElapsedMs(-500), QStringLiteral("00:00"));
+    QCOMPARE(formatElapsedMs(65000), QStringLiteral("01:05"));
+    QCOMPARE(formatElapsedMs(3725000), QStringLiteral("1:02:05"));
+
+    // errorTitle distinctness
+    const std::vector<ErrorCode> allCodes{
+        ErrorCode::invalid_argument,    ErrorCode::arithmetic_overflow,
+        ErrorCode::not_implemented,     ErrorCode::malformed_archive,
+        ErrorCode::unsupported_feature, ErrorCode::resource_limit,
+        ErrorCode::unsafe_path,         ErrorCode::io_error,
+        ErrorCode::output_conflict,     ErrorCode::integrity_error,
+        ErrorCode::cancelled,
+    };
+    std::set<QString> seenTitles;
+    for (ErrorCode code : allCodes) {
+        const QString title = errorTitle(code);
+        QVERIFY(!title.isEmpty());
+        QVERIFY(seenTitles.insert(title).second);
+    }
+
+    QCOMPARE(progressPhaseText(ProgressPhase::decoding, OperationKind::Verify),
+             QStringLiteral("校验中…"));
+    QCOMPARE(progressPhaseText(ProgressPhase::decoding, OperationKind::Extract),
+             QStringLiteral("解压中…"));
+
+    for (const auto &tier : tiers()) {
+        QVERIFY(tierDisplayName(tier.name).contains(fromArchivePath(tier.name)));
+        QVERIFY(tierLabel(tier.name).contains(fromArchivePath(tier.name)));
+    }
+    const QString chinesePath = QStringLiteral("C:/测试目录/子文件夹/你好世界_Grüße_種.sarc");
+    QCOMPARE(fromFsPath(toFsPath(chinesePath)), chinesePath);
+    QVERIFY(defaultParallelJobs() >= 1 && defaultParallelJobs() <= 8);
+}
+
+void GuiModelsTests::packQueueModelAsyncScanAndCoreRules() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+
+    const QString dirOne = temp.filePath(QStringLiteral("队列目录"));
+    QVERIFY(writeBytes(toFsPath(dirOne) / "a.bin", std::vector<std::uint8_t>(100, 0x11)));
+    QVERIFY(writeBytes(toFsPath(dirOne) / "sub/b.bin", std::vector<std::uint8_t>(250, 0x22)));
+
+    const QString standaloneFile = temp.filePath(QStringLiteral("extra/独立文档.txt"));
+    QVERIFY(writeBytes(toFsPath(standaloneFile), std::vector<std::uint8_t>(512, 0x33)));
+
+    const QString reportUpper = temp.filePath(QStringLiteral("folder_one/Report.txt"));
+    const QString reportLower = temp.filePath(QStringLiteral("folder_two/report.txt"));
+    QVERIFY(writeBytes(toFsPath(reportUpper), std::vector<std::uint8_t>(64, 0x44)));
+    QVERIFY(writeBytes(toFsPath(reportLower), std::vector<std::uint8_t>(128, 0x55)));
+
+    // Simple Case Folding check: "straße.txt" vs "strasse.txt" must NOT falsely collide (R2).
+    const QString sharpS = temp.filePath(QStringLiteral("german_a/straße.txt"));
+    const QString doubleS = temp.filePath(QStringLiteral("german_b/strasse.txt"));
+    QVERIFY(writeBytes(toFsPath(sharpS), std::vector<std::uint8_t>(16, 0x66)));
+    QVERIFY(writeBytes(toFsPath(doubleS), std::vector<std::uint8_t>(16, 0x77)));
+
+    PackQueueModel model;
+    QSignalSpy spy(&model, &PackQueueModel::queueChanged);
+    QVERIFY(spy.isValid());
+
+    // 1. Adding a directory inserts placeholder immediately and finishes async scan cleanly.
+    QCOMPARE(model.addPaths(QStringList{dirOne}), 1);
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.items()[0].archivePathPreview, QStringLiteral("(目录内容作为归档根)"));
+    QTRY_VERIFY_WITH_TIMEOUT(!model.isScanning(), 10000);
+    QCOMPARE(model.items()[0].fileCount, std::uint64_t{2});
+    QCOMPARE(model.totalSizeBytes(), std::uint64_t{350});
+    QCOMPARE(model.suggestedArchiveName(), QStringLiteral("队列目录.sarc"));
+
+    // 2. Adding sharp-s & double-s must NOT trigger false collision.
+    QCOMPARE(model.addPaths(QStringList{sharpS, doubleS}), 2);
+    QVERIFY(!model.hasCollisions());
+
+    // 3. Adding standalone + case-colliding Report.txt / report.txt marks inline "[冲突]" badge.
+    QCOMPARE(model.addPaths(QStringList{standaloneFile, reportUpper, reportLower}), 3);
+    QVERIFY(model.hasCollisions());
+    const int reportRow = 4;
+    QVERIFY(model.items()[static_cast<std::size_t>(reportRow)].hasNameCollision);
+    QVERIFY(model.data(model.index(reportRow, PackQueueModel::ColumnArchivePath), Qt::DisplayRole)
+                .toString()
+                .startsWith(QStringLiteral("[冲突] ")));
+    QVERIFY(model
+                .data(model.index(reportRow, PackQueueModel::ColumnArchivePath),
+                      PackQueueModel::RoleHasCollision)
+                .toBool());
+
+    // 4. Duplicate & missing path reporting via addPathsDetailed
+    const AddPathsResult dupRes = model.addPathsDetailed(
+        QStringList{standaloneFile, temp.filePath(QStringLiteral("missing_file.txt"))});
+    QCOMPARE(dupRes.added, 0);
+    QCOMPARE(dupRes.skippedDuplicates, 1);
+    QCOMPARE(dupRes.skippedMissingOrUnsupported, 1);
+
+#ifdef _WIN32
+    // 5. Windows NTFS junction (reparse point) must be rejected and reported as
+    // skippedReparseOrSymlink
+    const QString junctionPath = temp.filePath(QStringLiteral("junction_dir"));
+    const int rc = QProcess::execute(
+        QStringLiteral("cmd.exe"),
+        QStringList{QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
+                    QDir::toNativeSeparators(junctionPath), QDir::toNativeSeparators(dirOne)});
+    if (rc == 0) {
+        const AddPathsResult jRes = model.addPathsDetailed(QStringList{junctionPath});
+        QCOMPARE(jRes.added, 0);
+        QCOMPARE(jRes.skippedReparseOrSymlink, 1);
+        // Clean up junction before temp teardown.
+        QProcess::execute(QStringLiteral("cmd.exe"),
+                          QStringList{QStringLiteral("/c"), QStringLiteral("rmdir"),
+                                      QDir::toNativeSeparators(junctionPath)});
+    }
+#endif
+
+    // 6. Remove colliding row resolves collision cleanly
+    model.removeRowsByIndices(QList<int>{5});
+    QVERIFY(!model.hasCollisions());
+
+    model.clear();
+    QCOMPARE(model.rowCount(), 0);
+    QCOMPARE(model.totalSizeBytes(), std::uint64_t{0});
+}
+
+void GuiModelsTests::packQueueModelCancelAndDestroyDuringScan() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+
+    const QString busyDir = temp.filePath(QStringLiteral("scan_cancel_dir"));
+    for (int i = 0; i < 60; ++i) {
+        QVERIFY(writeBytes(toFsPath(busyDir) / ("sub_" + std::to_string(i % 6)) /
+                               ("f_" + std::to_string(i) + ".bin"),
+                           std::vector<std::uint8_t>(64, 0xAB)));
+    }
+
+    // Remove and clear while scanning is queued/running, then destroy cleanly
+    auto model = std::make_unique<PackQueueModel>();
+    QCOMPARE(model->addPaths(QStringList{busyDir}), 1);
+    model->clear();
+    QVERIFY(!model->isScanning());
+    QCOMPARE(model->rowCount(), 0);
+
+    QCOMPARE(model->addPaths(QStringList{busyDir}), 1);
+    model.reset(); // destructor must cancel and join scanThread_ without hanging
+}
+
+void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+
+    const QString iniPath = temp.filePath(QStringLiteral("settings.ini"));
+    const SettingsStore store(iniPath);
+    const AppSettings defaults = SettingsStore::factoryDefaults();
+    QVERIFY(store.load() == defaults);
+
+    // 1. Round-trip valid custom settings
+    AppSettings custom;
+    custom.appearance.paletteId = QStringLiteral("pine");
+    custom.appearance.darkMode = false;
+    custom.compression.tierName = QStringLiteral("faster");
+    custom.compression.exactTimes = true;
+    custom.compression.fastDecode = true;
+    custom.compression.maxExtractBytes = std::uint64_t{64} << 20;
+    custom.compression.maxDecodeMemory = std::uint64_t{256} << 20;
+    custom.compression.maxPackMemory = std::uint64_t{1} << 30;
+    custom.runtime.packJobs = 4u;
+    custom.runtime.extractJobs = std::size_t{2};
+    custom.runtime.memoryBudgetBytes = std::uint64_t{2} << 30;
+    custom.runtime.maxFiles = 50'000;
+    custom.runtime.maxOutputBytes = std::uint64_t{512} << 20;
+    store.save(custom);
+    QVERIFY(SettingsStore(iniPath).load() == custom);
+
+    // 2. Untrusted / corrupted INI values (R10): zero byte limits, oversized recipe, garbage bools
+    {
+        QSettings rawIni(iniPath, QSettings::IniFormat);
+        rawIni.setValue(QStringLiteral("appearance/paletteId"), QStringLiteral("nonexistent"));
+        rawIni.setValue(QStringLiteral("appearance/darkMode"), QStringLiteral("maybe"));
+        rawIni.setValue(QStringLiteral("compression/tierName"), QStringLiteral("invalid_tier"));
+        rawIni.setValue(QStringLiteral("compression/customRecipeOrSeed"),
+                        QString(500, QLatin1Char('A')));
+        rawIni.setValue(QStringLiteral("compression/exactTimes"), QStringLiteral("not_a_bool"));
+        rawIni.setValue(QStringLiteral("compression/fastDecode"), QStringLiteral("2"));
+        rawIni.setValue(QStringLiteral("compression/maxExtractBytes"), 0);
+        rawIni.setValue(QStringLiteral("compression/maxDecodeMemory"), 0);
+        rawIni.setValue(QStringLiteral("compression/maxPackMemory"), 0);
+        rawIni.setValue(QStringLiteral("runtime/packJobs"), 99);
+        rawIni.setValue(QStringLiteral("runtime/extractJobs"), 0);
+        rawIni.setValue(QStringLiteral("runtime/memoryBudgetBytes"), 0);
+        rawIni.setValue(QStringLiteral("runtime/maxOutputBytes"), 0);
+        rawIni.setValue(QStringLiteral("runtime/maxFiles"),
+                        QVariant::fromValue(static_cast<qulonglong>(max_archive_files + 1000)));
+        rawIni.sync();
+    }
+
+    const AppSettings sanitized = SettingsStore(iniPath).load();
+    QCOMPARE(sanitized.appearance.paletteId, QStringLiteral("cobalt"));
+    QCOMPARE(sanitized.appearance.darkMode, defaults.appearance.darkMode);
+    QCOMPARE(sanitized.compression.tierName, QStringLiteral("medium"));
+    QVERIFY(sanitized.compression.customRecipeOrSeed.isEmpty());
+    QCOMPARE(sanitized.compression.exactTimes, defaults.compression.exactTimes);
+    QCOMPARE(sanitized.compression.fastDecode, defaults.compression.fastDecode);
+    QVERIFY(!sanitized.compression.maxExtractBytes.has_value());
+    QVERIFY(!sanitized.compression.maxDecodeMemory.has_value());
+    QVERIFY(!sanitized.compression.maxPackMemory.has_value());
+    QCOMPARE(*sanitized.runtime.packJobs, 16u);
+    QCOMPARE(*sanitized.runtime.extractJobs, std::size_t{1});
+    QVERIFY(!sanitized.runtime.memoryBudgetBytes.has_value());
+    QVERIFY(!sanitized.runtime.maxOutputBytes.has_value());
+    QCOMPARE(sanitized.runtime.maxFiles, max_archive_files);
+
+    // 3. resolveCompressionConfig valid & invalid cases
+    {
+        CompressionConfig cfg;
+        cfg.tierName = QStringLiteral("medium");
+        cfg.fastDecode = true;
+        cfg.maxExtractBytes = std::uint64_t{16} << 20;
+        const CompressionResolution res = resolveCompressionConfig(cfg);
+        const auto coreTier = find_tier("medium");
+        QVERIFY(coreTier.has_value());
+        const auto direct = constrain_tier(*coreTier, cfg.toConstraints());
+        QVERIFY(direct.has_value());
+        QVERIFY(res.valid);
+        QCOMPARE(res.effectiveRecipe, fromArchivePath(direct->recipe));
+    }
+    {
+        CompressionConfig seedCfg;
+        seedCfg.customRecipeOrSeed = QStringLiteral("0x00000000");
+        QVERIFY(resolveCompressionConfig(seedCfg).valid);
+    }
+    {
+        CompressionConfig badCfg;
+        badCfg.customRecipeOrSeed = QStringLiteral("0xZZZ");
+        QVERIFY(!resolveCompressionConfig(badCfg).valid);
+    }
+
+    store.resetToFactory();
+    QVERIFY(SettingsStore(iniPath).load() == defaults);
+}
+
+void GuiModelsTests::archiveBrowserModelNavigationSortingAndBoundedSearch() {
+    ArchiveBrowserModel model;
+    ArchiveSortProxyModel proxy;
+    proxy.setSourceModel(&model);
+
+    ArchiveListing listing;
+    ListedFile rootFile;
+    rootFile.path = "readme.txt";
+    rootFile.size = 128;
+    rootFile.modified = 1'700'000'000'000'000'000LL;
+    rootFile.generation = 0;
+    rootFile.frames = 1;
+    listing.files.push_back(rootFile);
+
+    ListedFile nestedA;
+    nestedA.path = "docs/guide/intro.md";
+    nestedA.size = 1024;
+    nestedA.modified = 1'700'000'100'000'000'000LL;
+    nestedA.generation = 0;
+    nestedA.frames = 1;
+    listing.files.push_back(nestedA);
+
+    ListedFile nestedB;
+    nestedB.path = "docs/notes.txt";
+    nestedB.size = 256;
+    nestedB.modified = 1'700'000'200'000'000'000LL;
+    nestedB.generation = 1;
+    nestedB.frames = 2;
+    nestedB.alias = true;
+    listing.files.push_back(nestedB);
+
+    listing.empty_directories.push_back("empty_root");
+    listing.empty_directories.push_back("docs/empty_sub");
+    model.setListing(std::move(listing));
+
+    // Root: 2 folders + 1 file, folders stay above files in BOTH asc & desc sort orders!
+    QCOMPARE(model.folderCount(), 2);
+    QCOMPARE(model.fileCount(), 1);
+    proxy.sort(ArchiveBrowserModel::ColumnName, Qt::AscendingOrder);
+    QVERIFY(proxy.index(0, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+    QVERIFY(proxy.index(1, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+    QVERIFY(!proxy.index(2, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+
+    proxy.sort(ArchiveBrowserModel::ColumnName, Qt::DescendingOrder);
+    QVERIFY(proxy.index(0, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+    QVERIFY(proxy.index(1, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+    QVERIFY(!proxy.index(2, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+
+    // Enter "docs": ".." pinned at row 0 in BOTH asc & desc orders
+    QVERIFY(model.enterDirectory(QStringLiteral("docs")));
+    proxy.sort(ArchiveBrowserModel::ColumnSize, Qt::AscendingOrder);
+    QVERIFY(proxy.index(0, 0).data(ArchiveBrowserModel::RoleIsParentNav).toBool());
+    proxy.sort(ArchiveBrowserModel::ColumnSize, Qt::DescendingOrder);
+    QVERIFY(proxy.index(0, 0).data(ArchiveBrowserModel::RoleIsParentNav).toBool());
+
+    // Enter empty subdir -> folderCount == 0 && fileCount == 0
+    QVERIFY(model.enterDirectory(QStringLiteral("docs/empty_sub")));
+    QCOMPARE(model.folderCount(), 0);
+    QCOMPARE(model.fileCount(), 0);
+    QVERIFY(model.goUp());
+
+    // Global ASCII search & restore
+    model.setSearchFilter(QStringLiteral("INTRO"));
+    QVERIFY(model.isSearching());
+    QVERIFY(!model.isSearchTruncated());
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.archivePathAt(0), QStringLiteral("docs/guide/intro.md"));
+    model.setSearchFilter(QString{});
+    QCOMPARE(model.currentPath(), QStringLiteral("docs"));
+
+    // Bounded search truncation check on a large listing (> kMaxSearchResults)
+    ArchiveListing bigListing;
+    const std::size_t kBigCount = ArchiveBrowserModel::kMaxSearchResults + 50;
+    bigListing.files.reserve(kBigCount);
+    for (std::size_t i = 0; i < kBigCount; ++i) {
+        ListedFile lf;
+        lf.path = "dir_" + std::to_string(i % 20) + "/item_" + std::to_string(i) + ".txt";
+        lf.size = 10;
+        bigListing.files.push_back(std::move(lf));
+    }
+    model.setListing(std::move(bigListing));
+    model.setSearchFilter(QStringLiteral("item_"));
+    QVERIFY(model.isSearchTruncated());
+    QCOMPARE(static_cast<std::size_t>(model.rowCount()), ArchiveBrowserModel::kMaxSearchResults);
+}
+
+QTEST_GUILESS_MAIN(GuiModelsTests)
+
+#include "gui_models_tests.moc"

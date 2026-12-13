@@ -4,6 +4,7 @@
 #include "path_utils.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
+#include "settings_store.hpp"
 
 #include <QMetaType>
 #include <QObject>
@@ -18,6 +19,25 @@
 #include <thread>
 
 namespace seedarc::gui {
+
+struct PackRequest {
+    QStringList inputPaths;
+    QString outputArchive;
+    CompressionConfig compression;
+    RuntimeConfig runtime;
+};
+
+struct ExtractRequest {
+    QString archivePath;
+    QString targetDir;
+    QStringList selectedArchivePaths;
+    RuntimeConfig runtime;
+};
+
+struct VerifyRequest {
+    QString archivePath;
+    RuntimeConfig runtime;
+};
 
 class OperationRunner : public QObject {
     Q_OBJECT
@@ -38,19 +58,18 @@ class OperationRunner : public QObject {
     void setExpansionPredicate(ExpansionPredicate predicate);
 
   public slots:
-    bool startPack(const QString &inputDir, const QString &outputArchive, const QString &tierName);
-    bool startExtract(const QString &archivePath, const QString &targetDir,
-                      const QStringList &selectedArchivePaths = {});
-    bool startVerify(const QString &archivePath);
+    bool startPack(const PackRequest &request);
+    bool startExtract(const ExtractRequest &request);
+    bool startVerify(const VerifyRequest &request);
     bool startInspect(const QString &archivePath);
 
-    void respondToExpansionPrompt(bool allow);
+    void respondToExpansionPrompt(quint64 promptId, bool allow);
     void cancel();
 
   signals:
     void runningChanged(bool running);
     void progressChanged(seedarc::experimental::ProgressPhase phase, quint64 done, quint64 total);
-    void expansionConfirmationRequired(quint64 outputBytes, quint64 archiveBytes);
+    void expansionConfirmationRequired(quint64 promptId, quint64 outputBytes, quint64 archiveBytes);
 
     void packFinished(const seedarc::experimental::PackSummary &summary);
     void extractFinished(const seedarc::experimental::ExtractSummary &summary);
@@ -84,6 +103,7 @@ class OperationRunner : public QObject {
 
     std::mutex promptMutex_;
     std::condition_variable promptCv_;
+    std::uint64_t promptId_ = 0;
     bool promptPending_ = false;
     bool promptResolved_ = false;
     bool promptAllowed_ = false;
@@ -96,3 +116,6 @@ Q_DECLARE_METATYPE(seedarc::experimental::ExtractSummary)
 Q_DECLARE_METATYPE(seedarc::experimental::VerifySummary)
 Q_DECLARE_METATYPE(seedarc::experimental::ArchiveDescription)
 Q_DECLARE_METATYPE(seedarc::experimental::ArchiveListing)
+Q_DECLARE_METATYPE(seedarc::gui::PackRequest)
+Q_DECLARE_METATYPE(seedarc::gui::ExtractRequest)
+Q_DECLARE_METATYPE(seedarc::gui::VerifyRequest)

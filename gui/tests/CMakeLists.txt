@@ -1,22 +1,28 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
-add_executable(seedarc_gui_tests
-    gui_controller_tests.cpp
-)
-set_target_properties(seedarc_gui_tests PROPERTIES AUTOMOC ON)
-target_link_libraries(seedarc_gui_tests PRIVATE seedarc_gui_core Qt6::Test)
-seedarc_target_defaults(seedarc_gui_tests)
-target_compile_definitions(seedarc_gui_tests PRIVATE
-    SEEDARC_BAD_SAMPLES_DIR="${PROJECT_SOURCE_DIR}/tests/golden/v1-bad"
-)
-
-add_test(NAME gui.controller COMMAND seedarc_gui_tests)
-set_tests_properties(gui.controller PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-)
-if(WIN32)
-    set_property(TEST gui.controller APPEND PROPERTY ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+function(seedarc_add_gui_test target_name test_name source_file)
+    add_executable(${target_name}
+        test_support.hpp
+        ${source_file}
     )
-endif()
+    set_target_properties(${target_name} PROPERTIES AUTOMOC ON)
+    target_link_libraries(${target_name} PRIVATE seedarc_gui_core Qt6::Test)
+    seedarc_target_defaults(${target_name})
+    target_compile_definitions(${target_name} PRIVATE
+        SEEDARC_BAD_SAMPLES_DIR="${PROJECT_SOURCE_DIR}/tests/golden/v1-bad"
+    )
+
+    add_test(NAME ${test_name} COMMAND ${target_name})
+    set_tests_properties(${test_name} PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    )
+    if(WIN32)
+        set_property(TEST ${test_name} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+        )
+    endif()
+endfunction()
+
+seedarc_add_gui_test(seedarc_gui_tests gui.controller gui_controller_tests.cpp)
+seedarc_add_gui_test(seedarc_gui_models_tests gui.models gui_models_tests.cpp)

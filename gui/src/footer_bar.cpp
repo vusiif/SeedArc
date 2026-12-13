@@ -1,0 +1,461 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "footer_bar.hpp"
+
+#include "ui_helpers.hpp"
+
+#include <QEvent>
+#include <QFont>
+#include <QFontMetrics>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPaintEvent>
+#include <QPainter>
+#include <QPlainTextEdit>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QRectF>
+#include <QResizeEvent>
+#include <QSize>
+#include <QSizePolicy>
+#include <QStyle>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+
+namespace seedarc::gui {
+
+namespace {
+
+constexpr int kFooterBarHeight = 38;
+constexpr int kStatusDotSize = 8;
+constexpr int kProgressBarWidth = 200;
+constexpr int kProgressBarHeight = 10;
+constexpr int kProgressScale = 1000;
+constexpr int kDrawerMinHeight = 84;
+constexpr int kDrawerMaxHeight = 140;
+
+[[nodiscard]] QString defaultRunningPhaseText(OperationKind kind) {
+    switch (kind) {
+    case OperationKind::Pack:
+        return QStringLiteral("压缩中…");
+    case OperationKind::Extract:
+        return QStringLiteral("解压中…");
+    case OperationKind::Verify:
+        return QStringLiteral("校验中…");
+    case OperationKind::Inspect:
+        return QStringLiteral("读取中…");
+    case OperationKind::None:
+        break;
+    }
+    return QStringLiteral("处理中…");
+}
+
+[[nodiscard]] QString completedToneLabel(FooterBar::StatusTone tone, const QString &headline) {
+    switch (tone) {
+    case FooterBar::StatusTone::Idle:
+        return QStringLiteral("就绪");
+    case FooterBar::StatusTone::Running:
+        return QStringLiteral("处理中…");
+    case FooterBar::StatusTone::Success:
+        return QStringLiteral("完成");
+    case FooterBar::StatusTone::Warning:
+        if (headline.contains(QStringLiteral("取消"))) {
+            return QStringLiteral("已取消");
+        }
+        return QStringLiteral("注意");
+    case FooterBar::StatusTone::Error:
+        return QStringLiteral("失败");
+    }
+    return QStringLiteral("就绪");
+}
+
+} // namespace
+
+class FooterBar::StatusDotWidget final : public QWidget {
+  public:
+    explicit StatusDotWidget(QWidget *parent = nullptr) : QWidget(parent) {
+        setFixedSize(kStatusDotSize, kStatusDotSize);
+    }
+
+    void setColor(const QColor &color) {
+        if (color_ == color) {
+            return;
+        }
+        color_ = color;
+        update();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent *event) override {
+        Q_UNUSED(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(color_);
+        painter.drawEllipse(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
+    }
+
+  private:
+    QColor color_;
+};
+
+class FooterBar::ElidedLabel final : public QLabel {
+  public:
+    explicit ElidedLabel(QWidget *parent = nullptr) : QLabel(parent) {
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        setMinimumWidth(0);
+    }
+
+    void setFullText(const QString &text) {
+        if (fullText_ == text) {
+            return;
+        }
+        fullText_ = text;
+        updateElidedText();
+    }
+
+    [[nodiscard]] QSize minimumSizeHint() const override {
+        return QSize(0, QLabel::minimumSizeHint().height());
+    }
+
+  protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QLabel::resizeEvent(event);
+        updateElidedText();
+    }
+
+    void changeEvent(QEvent *event) override {
+        QLabel::changeEvent(event);
+        if (event != nullptr && event->type() == QEvent::FontChange) {
+            updateElidedText();
+        }
+    }
+
+  private:
+    void updateElidedText() {
+        const int availableWidth = std::max(0, contentsRect().width());
+        if (availableWidth <= 0) {
+            QLabel::setText(fullText_);
+            setToolTip(QString());
+            return;
+        }
+        const QString elided = fontMetrics().elidedText(fullText_, Qt::ElideRight, availableWidth);
+        QLabel::setText(elided);
+        setToolTip(elided != fullText_ ? fullText_ : QString());
+    }
+
+    QString fullText_;
+};
+
+FooterBar::FooterBar(QWidget *parent)
+    : QWidget(parent), tokens_(themeTokens(PaletteId::Cobalt, true)) {
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+
+    auto *rootLayout = new QVBoxLayout(this);
+    rootLayout->setContentsMargins(0, 0, 0, 0);
+    rootLayout->setSpacing(0);
+
+    auto *barWidget = new QWidget(this);
+    barWidget->setObjectName(QStringLiteral("FooterBar"));
+    barWidget->setAttribute(Qt::WA_StyledBackground, true);
+    barWidget->setMinimumHeight(kFooterBarHeight);
+
+    auto *barLayout = new QHBoxLayout(barWidget);
+    barLayout->setContentsMargins(12, 0, 12, 0);
+    barLayout->setSpacing(8);
+
+    statusDot_ = new StatusDotWidget(barWidget);
+    barLayout->addWidget(statusDot_, 0, Qt::AlignVCenter);
+
+    statusLabel_ = new QLabel(QStringLiteral("就绪"), barWidget);
+    QFont statusFont = statusLabel_->font();
+    statusFont.setWeight(QFont::DemiBold);
+    statusLabel_->setFont(statusFont);
+    barLayout->addWidget(statusLabel_, 0, Qt::AlignVCenter);
+
+    messageLabel_ = new ElidedLabel(barWidget);
+    messageLabel_->setProperty("role", QStringLiteral("secondary"));
+    barLayout->addWidget(messageLabel_, 1, Qt::AlignVCenter);
+
+    progressBar_ = new QProgressBar(barWidget);
+    progressBar_->setFixedWidth(kProgressBarWidth);
+    progressBar_->setFixedHeight(kProgressBarHeight);
+    progressBar_->setTextVisible(false);
+    progressBar_->setRange(0, 0);
+    progressBar_->setVisible(false);
+    progressBar_->setAccessibleName(QStringLiteral("当前任务进度"));
+    barLayout->addWidget(progressBar_, 0, Qt::AlignVCenter);
+
+    const QFont kMono = monoFont(8.5);
+
+    metricsLabel_ = new QLabel(barWidget);
+    metricsLabel_->setFont(kMono);
+    metricsLabel_->setProperty("role", QStringLiteral("muted"));
+    metricsLabel_->setVisible(false);
+    barLayout->addWidget(metricsLabel_, 0, Qt::AlignVCenter);
+
+    metaLabel_ = new QLabel(barWidget);
+    metaLabel_->setFont(kMono);
+    metaLabel_->setProperty("role", QStringLiteral("muted"));
+    metaLabel_->setVisible(false);
+    barLayout->addWidget(metaLabel_, 0, Qt::AlignVCenter);
+
+    detailsButton_ = new QPushButton(QStringLiteral("详情"), barWidget);
+    detailsButton_->setCheckable(true);
+    detailsButton_->setProperty("variant", QStringLiteral("ghost"));
+    detailsButton_->setProperty("size", QStringLiteral("sm"));
+    detailsButton_->setVisible(false);
+    detailsButton_->setIconSize(QSize(12, 12));
+    detailsButton_->setAccessibleName(QStringLiteral("展开或收起任务详情抽屉"));
+    connect(detailsButton_, &QPushButton::clicked, this,
+            [this](bool checked) { setDetailsExpanded(checked); });
+    barLayout->addWidget(detailsButton_, 0, Qt::AlignVCenter);
+
+    cancelButton_ = new QPushButton(QStringLiteral("取消"), barWidget);
+    cancelButton_->setProperty("size", QStringLiteral("sm"));
+    cancelButton_->setVisible(false);
+    cancelButton_->setEnabled(false);
+    cancelButton_->setAccessibleName(QStringLiteral("取消当前执行中的任务"));
+    connect(cancelButton_, &QPushButton::clicked, this, &FooterBar::handleCancelClicked);
+    barLayout->addWidget(cancelButton_, 0, Qt::AlignVCenter);
+
+    drawerWidget_ = new QWidget(this);
+    drawerWidget_->setObjectName(QStringLiteral("FooterDrawer"));
+    drawerWidget_->setAttribute(Qt::WA_StyledBackground, true);
+    drawerWidget_->setVisible(false);
+
+    auto *drawerLayout = new QVBoxLayout(drawerWidget_);
+    drawerLayout->setContentsMargins(12, 6, 12, 8);
+    drawerLayout->setSpacing(0);
+
+    detailEdit_ = new QPlainTextEdit(drawerWidget_);
+    detailEdit_->setReadOnly(true);
+    detailEdit_->setFrameShape(QFrame::NoFrame);
+    detailEdit_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    detailEdit_->setFont(kMono);
+    detailEdit_->setAccessibleName(QStringLiteral("任务详情输出"));
+    detailEdit_->setMinimumHeight(kDrawerMinHeight);
+    detailEdit_->setMaximumHeight(kDrawerMaxHeight);
+    drawerLayout->addWidget(detailEdit_);
+
+    rootLayout->addWidget(barWidget);
+    rootLayout->addWidget(drawerWidget_);
+
+    applyThemeColors(tokens_);
+}
+
+void FooterBar::setIdleSummary(const QString &leftText, const QString &rightMetaText) {
+    idleLeftText_ = leftText;
+    rightMetaText_ = rightMetaText;
+    metaLabel_->setText(rightMetaText_);
+
+    if (running_) {
+        return;
+    }
+
+    tone_ = StatusTone::Idle;
+    hasElapsed_ = false;
+    statusLabel_->setText(QStringLiteral("就绪"));
+    messageLabel_->setFullText(idleLeftText_);
+    progressBar_->setVisible(false);
+    metricsLabel_->setVisible(false);
+    cancelButton_->setVisible(false);
+    cancelButton_->setEnabled(false);
+    metaLabel_->setVisible(!rightMetaText_.isEmpty());
+
+    detailEdit_->clear();
+    detailsButton_->setVisible(false);
+    setDetailsExpanded(false);
+
+    updateStatusDotColor();
+}
+
+void FooterBar::setRunningState(OperationKind kind, const QString &phaseText) {
+    running_ = true;
+    cancelling_ = false;
+    tone_ = StatusTone::Running;
+    hasDeterminateProgress_ = false;
+    hasElapsed_ = true;
+    progressDone_ = 0;
+    progressTotal_ = 0;
+    elapsedMs_ = 0;
+
+    const QString labelText =
+        phaseText.trimmed().isEmpty() ? defaultRunningPhaseText(kind) : phaseText.trimmed();
+    statusLabel_->setText(labelText);
+    messageLabel_->setFullText(QString());
+
+    progressBar_->setRange(0, 0);
+    progressBar_->setVisible(true);
+
+    metaLabel_->setVisible(false);
+    metricsLabel_->setVisible(true);
+    updateMetricsLabel();
+
+    detailEdit_->clear();
+    detailsButton_->setVisible(false);
+    setDetailsExpanded(false);
+
+    cancelButton_->setText(QStringLiteral("取消"));
+    cancelButton_->setEnabled(true);
+    cancelButton_->setVisible(true);
+
+    updateStatusDotColor();
+}
+
+void FooterBar::updateProgress(seedarc::experimental::ProgressPhase phase, OperationKind kind,
+                               quint64 done, quint64 total) {
+    if (!running_) {
+        return;
+    }
+
+    statusLabel_->setText(progressPhaseText(phase, kind));
+
+    if (total == 0) {
+        hasDeterminateProgress_ = false;
+        progressDone_ = done;
+        progressTotal_ = 0;
+        if (progressBar_->minimum() != 0 || progressBar_->maximum() != 0) {
+            progressBar_->setRange(0, 0);
+        }
+    } else {
+        const quint64 clampedDone = std::min(done, total);
+        hasDeterminateProgress_ = true;
+        progressDone_ = clampedDone;
+        progressTotal_ = total;
+
+        int scaled = kProgressScale;
+        if (clampedDone < total) {
+            const double ratio = static_cast<double>(clampedDone) / static_cast<double>(total);
+            scaled = std::clamp(
+                static_cast<int>(std::floor(ratio * static_cast<double>(kProgressScale))), 0,
+                kProgressScale - 1);
+        }
+
+        if (progressBar_->minimum() != 0 || progressBar_->maximum() != kProgressScale) {
+            progressBar_->setRange(0, kProgressScale);
+        }
+        progressBar_->setValue(scaled);
+    }
+
+    updateMetricsLabel();
+}
+
+void FooterBar::setCompletedState(StatusTone tone, const QString &headline,
+                                  const QString &detailText, bool autoExpandDrawer) {
+    running_ = false;
+    cancelling_ = false;
+    tone_ = tone;
+
+    statusLabel_->setText(completedToneLabel(tone, headline));
+    messageLabel_->setFullText(headline);
+
+    progressBar_->setVisible(false);
+    if (hasElapsed_) {
+        metricsLabel_->setText(QStringLiteral("用时 %1").arg(formatElapsedMs(elapsedMs_)));
+        metricsLabel_->setVisible(true);
+    } else {
+        metricsLabel_->setVisible(false);
+    }
+    cancelButton_->setVisible(false);
+    cancelButton_->setEnabled(false);
+    metaLabel_->setVisible(!rightMetaText_.isEmpty());
+
+    const QString trimmedDetail = detailText.trimmed();
+    detailEdit_->setPlainText(detailText);
+    const bool hasDetails = !trimmedDetail.isEmpty();
+    detailsButton_->setVisible(hasDetails);
+    setDetailsExpanded(hasDetails && autoExpandDrawer);
+
+    updateStatusDotColor();
+}
+
+void FooterBar::setElapsedMs(qint64 elapsedMs) {
+    elapsedMs_ = std::max<qint64>(0, elapsedMs);
+    hasElapsed_ = true;
+    if (running_) {
+        updateMetricsLabel();
+    } else if (tone_ != StatusTone::Idle) {
+        metricsLabel_->setText(QStringLiteral("用时 %1").arg(formatElapsedMs(elapsedMs_)));
+        metricsLabel_->setVisible(true);
+    }
+}
+
+void FooterBar::setDetailsExpanded(bool expanded) {
+    const bool canExpand = !detailEdit_->toPlainText().trimmed().isEmpty();
+    detailsExpanded_ = expanded && canExpand;
+    drawerWidget_->setVisible(detailsExpanded_);
+    detailsButton_->setChecked(detailsExpanded_);
+    updateDetailsToggleVisual();
+}
+
+void FooterBar::applyThemeColors(const ThemeTokens &tokens) {
+    tokens_ = tokens;
+    updateStatusDotColor();
+    updateDetailsToggleVisual();
+}
+
+void FooterBar::updateStatusDotColor() {
+    QColor dotColor = tokens_.ok;
+    switch (tone_) {
+    case StatusTone::Idle:
+    case StatusTone::Success:
+        dotColor = tokens_.ok;
+        break;
+    case StatusTone::Running:
+        dotColor = tokens_.accent;
+        break;
+    case StatusTone::Warning:
+        dotColor = tokens_.warn;
+        break;
+    case StatusTone::Error:
+        dotColor = tokens_.err;
+        break;
+    }
+    statusDot_->setColor(dotColor);
+}
+
+void FooterBar::updateMetricsLabel() {
+    const QString elapsed = formatElapsedMs(elapsedMs_);
+    if (hasDeterminateProgress_ && progressTotal_ > 0) {
+        int percent = 100;
+        if (progressDone_ < progressTotal_) {
+            const double ratio =
+                static_cast<double>(progressDone_) / static_cast<double>(progressTotal_);
+            percent = std::clamp(static_cast<int>(std::floor(ratio * 100.0)), 0, 99);
+        }
+        metricsLabel_->setText(
+            QStringLiteral("%1% · %2 / %3 · %4")
+                .arg(percent)
+                .arg(formatBytes(progressDone_), formatBytes(progressTotal_), elapsed));
+        return;
+    }
+
+    if (progressDone_ > 0) {
+        metricsLabel_->setText(QStringLiteral("%1 · %2").arg(formatBytes(progressDone_), elapsed));
+        return;
+    }
+
+    metricsLabel_->setText(elapsed);
+}
+
+void FooterBar::updateDetailsToggleVisual() {
+    detailsButton_->setText(detailsExpanded_ ? QStringLiteral("收起") : QStringLiteral("详情"));
+    detailsButton_->setIcon(
+        makeIcon(detailsExpanded_ ? IconKind::ChevronDown : IconKind::ChevronRight,
+                 tokens_.textSecondary, 12));
+}
+
+void FooterBar::handleCancelClicked() {
+    if (!running_ || cancelling_) {
+        return;
+    }
+    cancelling_ = true;
+    cancelButton_->setEnabled(false);
+    cancelButton_->setText(QStringLiteral("正在取消…"));
+    emit cancelRequested();
+}
+
+} // namespace seedarc::gui

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <string>
 #include <thread>
 
@@ -97,6 +98,181 @@ QString tierDisplayName(std::string_view tierName) {
         return QStringLiteral("极速 (fastest)");
     }
     return fromArchivePath(tierName);
+}
+
+QString tierLabel(std::string_view tierName) {
+    if (tierName == "smallest") {
+        return QStringLiteral("最小 (smallest) — 极限体积 · 整帧");
+    }
+    if (tierName == "smaller") {
+        return QStringLiteral("较小 (smaller) — 高压缩率 · 256 MiB");
+    }
+    if (tierName == "medium") {
+        return QStringLiteral("常规 (medium) — 默认平衡 · 32 MiB");
+    }
+    if (tierName == "faster") {
+        return QStringLiteral("较快 (faster) — Zstd-15 · 快速");
+    }
+    if (tierName == "fastest") {
+        return QStringLiteral("最快 (fastest) — Zstd-3 · 极速");
+    }
+    return fromArchivePath(tierName);
+}
+
+QString formatElapsedMs(qint64 elapsedMs) {
+    const qint64 totalSeconds = elapsedMs > 0 ? (elapsedMs / 1000) : 0;
+    const qint64 hours = totalSeconds / 3600;
+    const qint64 minutes = (totalSeconds % 3600) / 60;
+    const qint64 seconds = totalSeconds % 60;
+    if (hours > 0) {
+        return QStringLiteral("%1:%2:%3")
+            .arg(hours)
+            .arg(minutes, 2, 10, QLatin1Char('0'))
+            .arg(seconds, 2, 10, QLatin1Char('0'));
+    }
+    return QStringLiteral("%1:%2")
+        .arg(minutes, 2, 10, QLatin1Char('0'))
+        .arg(seconds, 2, 10, QLatin1Char('0'));
+}
+
+std::optional<std::uint64_t> parseByteSize(const QString &text) {
+    const QString trimmed = text.trimmed();
+    if (trimmed.isEmpty()) {
+        return std::nullopt;
+    }
+
+    qsizetype pos = 0;
+    const qsizetype len = trimmed.size();
+
+    std::uint64_t whole = 0;
+    qsizetype intDigits = 0;
+    while (pos < len) {
+        const char16_t ch = trimmed[pos].unicode();
+        if (ch < u'0' || ch > u'9') {
+            break;
+        }
+        const auto digit = static_cast<std::uint64_t>(ch - u'0');
+        if (whole > (std::numeric_limits<std::uint64_t>::max() - digit) / 10ULL) {
+            return std::nullopt;
+        }
+        whole = whole * 10ULL + digit;
+        ++intDigits;
+        ++pos;
+    }
+    if (intDigits == 0) {
+        return std::nullopt;
+    }
+
+    bool hasFraction = false;
+    std::uint64_t fracNum = 0;
+    std::uint64_t fracDen = 1;
+    if (pos < len && trimmed[pos] == QLatin1Char('.')) {
+        hasFraction = true;
+        ++pos;
+        qsizetype fracDigits = 0;
+        while (pos < len) {
+            const char16_t ch = trimmed[pos].unicode();
+            if (ch < u'0' || ch > u'9') {
+                break;
+            }
+            // Keep up to 6 fractional digits: 10^6 * 1 TiB < 2^61 < UINT64_MAX.
+            if (fracDen < 1'000'000ULL) {
+                fracNum = fracNum * 10ULL + static_cast<std::uint64_t>(ch - u'0');
+                fracDen *= 10ULL;
+            }
+            ++fracDigits;
+            ++pos;
+        }
+        if (fracDigits == 0) {
+            return std::nullopt;
+        }
+    }
+
+    while (pos < len && trimmed[pos].isSpace()) {
+        ++pos;
+    }
+
+    const QString suffix = trimmed.mid(pos).toLower();
+    std::uint64_t multiplier = 1ULL;
+    if (suffix.isEmpty() || suffix == QStringLiteral("b")) {
+        multiplier = 1ULL;
+    } else if (suffix == QStringLiteral("kib")) {
+        multiplier = 1024ULL;
+    } else if (suffix == QStringLiteral("mib")) {
+        multiplier = 1024ULL * 1024ULL;
+    } else if (suffix == QStringLiteral("gib")) {
+        multiplier = 1024ULL * 1024ULL * 1024ULL;
+    } else if (suffix == QStringLiteral("tib")) {
+        multiplier = 1024ULL * 1024ULL * 1024ULL * 1024ULL;
+    } else if (suffix == QStringLiteral("kb")) {
+        multiplier = 1000ULL;
+    } else if (suffix == QStringLiteral("mb")) {
+        multiplier = 1000ULL * 1000ULL;
+    } else if (suffix == QStringLiteral("gb")) {
+        multiplier = 1000ULL * 1000ULL * 1000ULL;
+    } else if (suffix == QStringLiteral("tb")) {
+        multiplier = 1000ULL * 1000ULL * 1000ULL * 1000ULL;
+    } else {
+        return std::nullopt;
+    }
+
+    if (hasFraction && multiplier == 1ULL) {
+        return std::nullopt;
+    }
+
+    if (whole > std::numeric_limits<std::uint64_t>::max() / multiplier) {
+        return std::nullopt;
+    }
+    const std::uint64_t wholeBytes = whole * multiplier;
+    const std::uint64_t fracBytes = hasFraction ? (fracNum * multiplier) / fracDen : 0ULL;
+    if (wholeBytes > std::numeric_limits<std::uint64_t>::max() - fracBytes) {
+        return std::nullopt;
+    }
+    return wholeBytes + fracBytes;
+}
+
+QString formatCompactByteLimit(std::uint64_t bytes) {
+    if (bytes == 0) {
+        return QStringLiteral("0 B");
+    }
+
+    constexpr std::uint64_t kKiB = 1024ULL;
+    constexpr std::uint64_t kMiB = 1024ULL * kKiB;
+    constexpr std::uint64_t kGiB = 1024ULL * kMiB;
+    constexpr std::uint64_t kTiB = 1024ULL * kGiB;
+
+    if (bytes % kTiB == 0) {
+        return QStringLiteral("%1 TiB").arg(bytes / kTiB);
+    }
+    if (bytes % kGiB == 0) {
+        return QStringLiteral("%1 GiB").arg(bytes / kGiB);
+    }
+    if (bytes % kMiB == 0) {
+        return QStringLiteral("%1 MiB").arg(bytes / kMiB);
+    }
+    if (bytes % kKiB == 0) {
+        return QStringLiteral("%1 KiB").arg(bytes / kKiB);
+    }
+
+    constexpr std::uint64_t kKB = 1000ULL;
+    constexpr std::uint64_t kMB = 1000ULL * kKB;
+    constexpr std::uint64_t kGB = 1000ULL * kMB;
+    constexpr std::uint64_t kTB = 1000ULL * kGB;
+
+    if (bytes % kTB == 0) {
+        return QStringLiteral("%1 TB").arg(bytes / kTB);
+    }
+    if (bytes % kGB == 0) {
+        return QStringLiteral("%1 GB").arg(bytes / kGB);
+    }
+    if (bytes % kMB == 0) {
+        return QStringLiteral("%1 MB").arg(bytes / kMB);
+    }
+    if (bytes % kKB == 0) {
+        return QStringLiteral("%1 KB").arg(bytes / kKB);
+    }
+
+    return QStringLiteral("%1 B").arg(bytes);
 }
 
 QString errorTitle(seedarc::ErrorCode code) {

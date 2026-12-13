@@ -1,0 +1,356 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "settings_store.hpp"
+
+#include <QSettings>
+#include <QVariant>
+
+#include <algorithm>
+#include <array>
+#include <string>
+#include <utility>
+
+namespace seedarc::gui {
+
+namespace {
+
+constexpr unsigned kMinJobs = 1;
+constexpr unsigned kMaxJobs = 16;
+constexpr qsizetype kMaxCustomRecipeLength = 256;
+
+constexpr std::array<const char *, 5> kValidPalettes{"cobalt", "pine", "amber", "ink", "nord"};
+
+constexpr auto kKeyTierName = "compression/tierName";
+constexpr auto kKeyCustomRecipeOrSeed = "compression/customRecipeOrSeed";
+constexpr auto kKeyExactTimes = "compression/exactTimes";
+constexpr auto kKeyFastDecode = "compression/fastDecode";
+constexpr auto kKeyMaxExtractBytes = "compression/maxExtractBytes";
+constexpr auto kKeyMaxDecodeMemory = "compression/maxDecodeMemory";
+constexpr auto kKeyMaxPackMemory = "compression/maxPackMemory";
+
+constexpr auto kKeyPackJobs = "runtime/packJobs";
+constexpr auto kKeyExtractJobs = "runtime/extractJobs";
+constexpr auto kKeyMemoryBudgetBytes = "runtime/memoryBudgetBytes";
+constexpr auto kKeyMaxFiles = "runtime/maxFiles";
+constexpr auto kKeyMaxOutputBytes = "runtime/maxOutputBytes";
+
+constexpr auto kKeyPaletteId = "appearance/paletteId";
+constexpr auto kKeyDarkMode = "appearance/darkMode";
+
+[[nodiscard]] QString fromUtf8String(const std::string &text) {
+    if (text.empty()) {
+        return {};
+    }
+    return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+}
+
+[[nodiscard]] QString defaultTierQString() {
+    return QString::fromUtf8(seedarc::experimental::default_tier.data(),
+                             static_cast<qsizetype>(seedarc::experimental::default_tier.size()));
+}
+
+[[nodiscard]] QString sanitizeTierName(const QString &raw) {
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty()) {
+        return defaultTierQString();
+    }
+    const std::string utf8 = trimmed.toUtf8().toStdString();
+    if (seedarc::experimental::find_tier(utf8).has_value()) {
+        return trimmed;
+    }
+    return defaultTierQString();
+}
+
+[[nodiscard]] QString sanitizePaletteId(const QString &raw) {
+    const QString normalized = raw.trimmed().toLower();
+    for (const char *candidate : kValidPalettes) {
+        if (normalized == QLatin1StringView(candidate)) {
+            return normalized;
+        }
+    }
+    return QStringLiteral("cobalt");
+}
+
+[[nodiscard]] std::uint64_t sanitizeMaxFiles(std::uint64_t value) noexcept {
+    return std::clamp<std::uint64_t>(value, 1, seedarc::experimental::max_archive_files);
+}
+
+[[nodiscard]] QString sanitizeCustomRecipeOrSeed(const QString &raw) {
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty() || trimmed.size() > kMaxCustomRecipeLength) {
+        return {};
+    }
+    for (const QChar ch : trimmed) {
+        if (ch.unicode() < 0x20U || ch.unicode() == 0x7FU) {
+            return {};
+        }
+    }
+    return trimmed;
+}
+
+[[nodiscard]] bool readStrictBool(const QSettings &settings, const char *key, bool fallback) {
+    if (!settings.contains(QLatin1StringView(key))) {
+        return fallback;
+    }
+    const QVariant val = settings.value(QLatin1StringView(key));
+    if (val.metaType().id() == QMetaType::Bool) {
+        return val.toBool();
+    }
+    const QString text = val.toString().trimmed().toLower();
+    if (text == QStringLiteral("true") || text == QStringLiteral("1") ||
+        text == QStringLiteral("yes")) {
+        return true;
+    }
+    if (text == QStringLiteral("false") || text == QStringLiteral("0") ||
+        text == QStringLiteral("no")) {
+        return false;
+    }
+    return fallback;
+}
+
+[[nodiscard]] std::optional<std::uint64_t> readOptionalU64(const QSettings &settings,
+                                                           const char *key) {
+    if (!settings.contains(QLatin1StringView(key))) {
+        return std::nullopt;
+    }
+    const QString raw = settings.value(QLatin1StringView(key)).toString().trimmed();
+    if (raw.isEmpty()) {
+        return std::nullopt;
+    }
+    bool ok = false;
+    const qulonglong value = raw.toULongLong(&ok);
+    if (!ok || value == 0) {
+        return std::nullopt;
+    }
+    return static_cast<std::uint64_t>(value);
+}
+
+[[nodiscard]] std::optional<unsigned> readOptionalJobs(const QSettings &settings, const char *key) {
+    if (!settings.contains(QLatin1StringView(key))) {
+        return std::nullopt;
+    }
+    const QString raw = settings.value(QLatin1StringView(key)).toString().trimmed();
+    if (raw.isEmpty() || raw.compare(QStringLiteral("auto"), Qt::CaseInsensitive) == 0) {
+        return std::nullopt;
+    }
+    bool ok = false;
+    const qlonglong value = raw.toLongLong(&ok);
+    if (!ok) {
+        return std::nullopt;
+    }
+    return static_cast<unsigned>(std::clamp<qlonglong>(value, static_cast<qlonglong>(kMinJobs),
+                                                       static_cast<qlonglong>(kMaxJobs)));
+}
+
+[[nodiscard]] std::uint64_t readMaxFiles(const QSettings &settings, const char *key,
+                                         std::uint64_t fallback) {
+    if (!settings.contains(QLatin1StringView(key))) {
+        return fallback;
+    }
+    const QString raw = settings.value(QLatin1StringView(key)).toString().trimmed();
+    if (raw.isEmpty()) {
+        return fallback;
+    }
+    bool uOk = false;
+    const qulonglong uValue = raw.toULongLong(&uOk);
+    if (uOk) {
+        return sanitizeMaxFiles(static_cast<std::uint64_t>(uValue));
+    }
+    bool sOk = false;
+    const qlonglong sValue = raw.toLongLong(&sOk);
+    if (sOk && sValue <= 0) {
+        return 1;
+    }
+    return fallback;
+}
+
+void writeOptionalU64(QSettings &settings, const char *key, std::optional<std::uint64_t> value) {
+    if (value.has_value() && *value > 0) {
+        settings.setValue(QLatin1StringView(key),
+                          QVariant::fromValue(static_cast<qulonglong>(*value)));
+    } else {
+        settings.remove(QLatin1StringView(key));
+    }
+}
+
+} // namespace
+
+bool CompressionConfig::hasConstraints() const noexcept {
+    return fastDecode || maxExtractBytes.has_value() || maxDecodeMemory.has_value() ||
+           maxPackMemory.has_value();
+}
+
+seedarc::experimental::Constraints CompressionConfig::toConstraints() const noexcept {
+    seedarc::experimental::Constraints c;
+    c.max_extract_bytes = maxExtractBytes;
+    c.max_decode_memory = maxDecodeMemory;
+    c.max_pack_memory = maxPackMemory;
+    c.fast_decode = fastDecode;
+    return c;
+}
+
+bool RuntimeConfig::packRuntimeEquals(const RuntimeConfig &other) const noexcept {
+    return packJobs == other.packJobs && memoryBudgetBytes == other.memoryBudgetBytes &&
+           maxFiles == other.maxFiles;
+}
+
+CompressionResolution resolveCompressionConfig(const CompressionConfig &config) {
+    CompressionResolution resolution;
+
+    const QString custom = config.customRecipeOrSeed.trimmed();
+    if (!custom.isEmpty()) {
+        resolution.isCustomRecipe = true;
+        const std::string customUtf8 = custom.toUtf8().toStdString();
+
+        const auto packMem = seedarc::experimental::recipe_pack_memory(customUtf8);
+        if (!packMem) {
+            resolution.errorMessage = fromUtf8String(packMem.error().message);
+            return resolution;
+        }
+        const auto decodeMem = seedarc::experimental::recipe_decode_memory(customUtf8);
+        if (!decodeMem) {
+            resolution.errorMessage = fromUtf8String(decodeMem.error().message);
+            return resolution;
+        }
+
+        resolution.valid = true;
+        resolution.effectiveRecipe = custom;
+        resolution.packMemoryBytes = *packMem;
+        resolution.decodeMemoryBytes = *decodeMem;
+        return resolution;
+    }
+
+    const std::string tierUtf8 = config.tierName.trimmed().toUtf8().toStdString();
+    const auto tier = seedarc::experimental::find_tier(tierUtf8);
+    if (!tier) {
+        resolution.errorMessage = fromUtf8String(tier.error().message);
+        return resolution;
+    }
+
+    resolution.memoryBudgetPercent = tier->memory_budget_percent;
+
+    std::string effectiveUtf8;
+    if (config.hasConstraints()) {
+        auto constrained = seedarc::experimental::constrain_tier(*tier, config.toConstraints());
+        if (!constrained) {
+            resolution.errorMessage = fromUtf8String(constrained.error().message);
+            return resolution;
+        }
+        effectiveUtf8 = std::move(constrained->recipe);
+        resolution.constraintChanges = std::move(constrained->changes);
+    } else {
+        effectiveUtf8 = std::string{tier->recipe};
+    }
+
+    const auto packMem = seedarc::experimental::recipe_pack_memory(effectiveUtf8);
+    if (!packMem) {
+        resolution.errorMessage = fromUtf8String(packMem.error().message);
+        return resolution;
+    }
+    const auto decodeMem = seedarc::experimental::recipe_decode_memory(effectiveUtf8);
+    if (!decodeMem) {
+        resolution.errorMessage = fromUtf8String(decodeMem.error().message);
+        return resolution;
+    }
+
+    resolution.valid = true;
+    resolution.effectiveRecipe = fromUtf8String(effectiveUtf8);
+    resolution.packMemoryBytes = *packMem;
+    resolution.decodeMemoryBytes = *decodeMem;
+    return resolution;
+}
+
+SettingsStore::SettingsStore() = default;
+
+SettingsStore::SettingsStore(const QString &iniFilePath) : iniFilePath_(iniFilePath) {}
+
+AppSettings SettingsStore::factoryDefaults() { return AppSettings{}; }
+
+std::unique_ptr<QSettings> SettingsStore::openSettings() const {
+    if (iniFilePath_.isEmpty()) {
+        return std::make_unique<QSettings>(QStringLiteral("SeedArc"), QStringLiteral("SeedArc"));
+    }
+    return std::make_unique<QSettings>(iniFilePath_, QSettings::IniFormat);
+}
+
+AppSettings SettingsStore::load() const {
+    AppSettings out = factoryDefaults();
+    const auto settings = openSettings();
+
+    out.compression.tierName = sanitizeTierName(
+        settings->value(QLatin1StringView(kKeyTierName), out.compression.tierName).toString());
+    out.compression.customRecipeOrSeed = sanitizeCustomRecipeOrSeed(
+        settings
+            ->value(QLatin1StringView(kKeyCustomRecipeOrSeed), out.compression.customRecipeOrSeed)
+            .toString());
+    out.compression.exactTimes =
+        readStrictBool(*settings, kKeyExactTimes, out.compression.exactTimes);
+    out.compression.fastDecode =
+        readStrictBool(*settings, kKeyFastDecode, out.compression.fastDecode);
+    out.compression.maxExtractBytes = readOptionalU64(*settings, kKeyMaxExtractBytes);
+    out.compression.maxDecodeMemory = readOptionalU64(*settings, kKeyMaxDecodeMemory);
+    out.compression.maxPackMemory = readOptionalU64(*settings, kKeyMaxPackMemory);
+
+    out.runtime.packJobs = readOptionalJobs(*settings, kKeyPackJobs);
+    if (const auto extractJobs = readOptionalJobs(*settings, kKeyExtractJobs);
+        extractJobs.has_value()) {
+        out.runtime.extractJobs = static_cast<std::size_t>(*extractJobs);
+    } else {
+        out.runtime.extractJobs = std::nullopt;
+    }
+    out.runtime.memoryBudgetBytes = readOptionalU64(*settings, kKeyMemoryBudgetBytes);
+    out.runtime.maxFiles = readMaxFiles(*settings, kKeyMaxFiles, out.runtime.maxFiles);
+    out.runtime.maxOutputBytes = readOptionalU64(*settings, kKeyMaxOutputBytes);
+
+    out.appearance.paletteId = sanitizePaletteId(
+        settings->value(QLatin1StringView(kKeyPaletteId), out.appearance.paletteId).toString());
+    out.appearance.darkMode = readStrictBool(*settings, kKeyDarkMode, out.appearance.darkMode);
+
+    return out;
+}
+
+void SettingsStore::save(const AppSettings &settings) const {
+    const auto store = openSettings();
+
+    store->setValue(QLatin1StringView(kKeyTierName),
+                    sanitizeTierName(settings.compression.tierName));
+    store->setValue(QLatin1StringView(kKeyCustomRecipeOrSeed),
+                    sanitizeCustomRecipeOrSeed(settings.compression.customRecipeOrSeed));
+    store->setValue(QLatin1StringView(kKeyExactTimes), settings.compression.exactTimes);
+    store->setValue(QLatin1StringView(kKeyFastDecode), settings.compression.fastDecode);
+    writeOptionalU64(*store, kKeyMaxExtractBytes, settings.compression.maxExtractBytes);
+    writeOptionalU64(*store, kKeyMaxDecodeMemory, settings.compression.maxDecodeMemory);
+    writeOptionalU64(*store, kKeyMaxPackMemory, settings.compression.maxPackMemory);
+
+    if (settings.runtime.packJobs.has_value()) {
+        store->setValue(QLatin1StringView(kKeyPackJobs),
+                        std::clamp(*settings.runtime.packJobs, kMinJobs, kMaxJobs));
+    } else {
+        store->remove(QLatin1StringView(kKeyPackJobs));
+    }
+    if (settings.runtime.extractJobs.has_value()) {
+        const auto clamped =
+            std::clamp<std::size_t>(*settings.runtime.extractJobs, kMinJobs, kMaxJobs);
+        store->setValue(QLatin1StringView(kKeyExtractJobs), static_cast<unsigned>(clamped));
+    } else {
+        store->remove(QLatin1StringView(kKeyExtractJobs));
+    }
+    writeOptionalU64(*store, kKeyMemoryBudgetBytes, settings.runtime.memoryBudgetBytes);
+    store->setValue(
+        QLatin1StringView(kKeyMaxFiles),
+        QVariant::fromValue(static_cast<qulonglong>(sanitizeMaxFiles(settings.runtime.maxFiles))));
+    writeOptionalU64(*store, kKeyMaxOutputBytes, settings.runtime.maxOutputBytes);
+
+    store->setValue(QLatin1StringView(kKeyPaletteId),
+                    sanitizePaletteId(settings.appearance.paletteId));
+    store->setValue(QLatin1StringView(kKeyDarkMode), settings.appearance.darkMode);
+
+    store->sync();
+}
+
+void SettingsStore::resetToFactory() const {
+    const auto store = openSettings();
+    store->clear();
+    store->sync();
+}
+
+} // namespace seedarc::gui

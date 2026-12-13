@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "operation_runner.hpp"
 
+#include <QMetaMethod>
 #include <QMetaObject>
 
 #include <exception>
+#include <filesystem>
 #include <new>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -95,10 +98,21 @@ bool OperationRunner::launchOperation(OperationKind kind, WorkerFn &&workerFn) {
 
     try {
         worker_ = std::thread(std::forward<WorkerFn>(workerFn), opId, std::move(opStopSource));
+    } catch (const std::exception &ex) {
+        running_ = false;
+        currentOp_ = OperationKind::None;
+        const seedarc::Error err = errorFromException(ex);
+        emit operationFailed(
+            kind, err.code, errorTitle(err.code),
+            QString::fromUtf8(err.message.data(), static_cast<qsizetype>(err.message.size())));
+        return false;
     } catch (...) {
         running_ = false;
         currentOp_ = OperationKind::None;
-        throw;
+        emit operationFailed(kind, seedarc::ErrorCode::resource_limit,
+                             errorTitle(seedarc::ErrorCode::resource_limit),
+                             QStringLiteral("无法启动后台工作线程"));
+        return false;
     }
 
     emit runningChanged(true);
@@ -148,33 +162,60 @@ void OperationRunner::emitErrorOrCancel(OperationKind kind, const seedarc::Error
     }
 }
 
-bool OperationRunner::startPack(const QString &inputDir, const QString &outputArchive,
-                                const QString &tierName) {
+bool OperationRunner::startPack(const PackRequest &request) {
     if (running_) {
         return false;
     }
 
-    auto inputPath = toFsPath(inputDir);
-    auto outputPath = toFsPath(outputArchive);
-    auto tierUtf8 = tierName.toUtf8().toStdString();
+    std::vector<std::filesystem::path> fsInputs;
+    fsInputs.reserve(static_cast<std::size_t>(request.inputPaths.size()));
+    for (const QString &input : request.inputPaths) {
+        if (!input.isEmpty()) {
+            fsInputs.push_back(toFsPath(input));
+        }
+    }
+    auto outputPath = toFsPath(request.outputArchive);
+    CompressionConfig compression = request.compression;
+    RuntimeConfig runtime = request.runtime;
 
     return launchOperation(
-        OperationKind::Pack, [this, inputPath = std::move(inputPath),
-                              outputPath = std::move(outputPath), tierUtf8 = std::move(tierUtf8)](
-                                 std::uint64_t opId, std::stop_source opStopSource) mutable {
+        OperationKind::Pack,
+        [this, fsInputs = std::move(fsInputs), outputPath = std::move(outputPath),
+         compression = std::move(compression),
+         runtime = std::move(runtime)](std::uint64_t opId, std::stop_source opStopSource) mutable {
             std::expected<seedarc::experimental::PackSummary, seedarc::Error> result =
                 std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
             try {
-                const auto tier = seedarc::experimental::find_tier(tierUtf8);
-                if (!tier) {
-                    result = std::unexpected(tier.error());
+                if (fsInputs.empty()) {
+                    result = std::unexpected(seedarc::Error{seedarc::ErrorCode::invalid_argument,
+                                                            "未选择待压缩的文件或目录"});
                 } else {
-                    seedarc::experimental::PackOptions options;
-                    options.recipe = std::string{tier->recipe};
-                    options.memory_budget_percent = tier->memory_budget_percent;
-                    options.on_progress = makeProgressCallback(opId);
-                    result = seedarc::experimental::pack_tree(inputPath, outputPath, options,
-                                                              opStopSource.get_token());
+                    const CompressionResolution resolved = resolveCompressionConfig(compression);
+                    if (!resolved.valid) {
+                        result = std::unexpected(
+                            seedarc::Error{seedarc::ErrorCode::invalid_argument,
+                                           resolved.errorMessage.toUtf8().toStdString()});
+                    } else {
+                        seedarc::experimental::PackOptions options;
+                        options.recipe = resolved.effectiveRecipe.toUtf8().toStdString();
+                        options.jobs = runtime.packJobs;
+                        options.memory_budget = runtime.memoryBudgetBytes;
+                        if (!options.memory_budget.has_value() && !resolved.isCustomRecipe &&
+                            compression.maxPackMemory.has_value()) {
+                            options.memory_budget = compression.maxPackMemory;
+                        }
+                        options.memory_budget_percent = resolved.memoryBudgetPercent;
+                        options.max_files = runtime.maxFiles;
+                        options.time_resolution_ns =
+                            compression.exactTimes
+                                ? seedarc::experimental::exact_time_resolution_ns
+                                : seedarc::experimental::default_time_resolution_ns;
+                        options.on_progress = makeProgressCallback(opId);
+
+                        result = seedarc::experimental::pack_tree(
+                            std::span<const std::filesystem::path>{fsInputs}, outputPath, options,
+                            opStopSource.get_token());
+                    }
                 }
             } catch (const std::exception &ex) {
                 result = std::unexpected(errorFromException(ex));
@@ -193,38 +234,48 @@ bool OperationRunner::startPack(const QString &inputDir, const QString &outputAr
         });
 }
 
-bool OperationRunner::startExtract(const QString &archivePath, const QString &targetDir,
-                                   const QStringList &selectedArchivePaths) {
+bool OperationRunner::startExtract(const ExtractRequest &request) {
     if (running_) {
         return false;
     }
 
-    auto archiveFs = toFsPath(archivePath);
-    auto targetFs = toFsPath(targetDir);
+    auto archiveFs = toFsPath(request.archivePath);
+    auto targetFs = toFsPath(request.targetDir);
     std::vector<std::string> selectedPaths;
-    selectedPaths.reserve(static_cast<std::size_t>(selectedArchivePaths.size()));
-    for (const QString &entry : selectedArchivePaths) {
+    selectedPaths.reserve(static_cast<std::size_t>(request.selectedArchivePaths.size()));
+    for (const QString &entry : request.selectedArchivePaths) {
         selectedPaths.push_back(entry.toUtf8().toStdString());
     }
+    RuntimeConfig runtime = request.runtime;
     ExpansionPredicate predicate = expansionPredicate_;
 
     return launchOperation(OperationKind::Extract, [this, archiveFs = std::move(archiveFs),
                                                     targetFs = std::move(targetFs),
                                                     selectedPaths = std::move(selectedPaths),
+                                                    runtime = std::move(runtime),
                                                     predicate = std::move(predicate)](
                                                        std::uint64_t opId,
                                                        std::stop_source opStopSource) mutable {
         std::expected<seedarc::experimental::ExtractSummary, seedarc::Error> result =
             std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
         try {
-            const std::size_t jobs = defaultParallelJobs();
+            const std::size_t jobs = runtime.extractJobs.value_or(defaultParallelJobs());
             seedarc::experimental::ExtractOptions options;
             options.decode_jobs = jobs;
             options.write_jobs = jobs;
+            options.memory_budget = runtime.memoryBudgetBytes;
+            options.max_output_bytes = runtime.maxOutputBytes;
+            options.recheck_contents = true;
             options.on_progress = makeProgressCallback(opId);
-            options.on_plan = [this, opId, planStopSource = opStopSource,
+            options.on_plan = [this, opId, maxOut = runtime.maxOutputBytes,
+                               planStopSource = opStopSource,
                                checkExpansion = std::move(predicate)](
                                   std::uint64_t outputBytes, std::uint64_t archiveBytes) mutable {
+                // If the declared output already exceeds max_output_bytes, let core refuse
+                // with resource_limit directly without showing a pointless confirmation dialog.
+                if (maxOut.has_value() && outputBytes > *maxOut) {
+                    return;
+                }
                 if (!checkExpansion || !checkExpansion(outputBytes, archiveBytes)) {
                     return;
                 }
@@ -232,34 +283,49 @@ bool OperationRunner::startExtract(const QString &archivePath, const QString &ta
                 if (token.stop_requested()) {
                     return;
                 }
+                std::uint64_t activePromptId = 0;
                 {
                     std::lock_guard<std::mutex> lock(promptMutex_);
+                    activePromptId = ++promptId_;
                     promptPending_ = true;
                     promptResolved_ = false;
                     promptAllowed_ = false;
                 }
-                QMetaObject::invokeMethod(
+                const bool posted = QMetaObject::invokeMethod(
                     this,
-                    [this, opId, output = static_cast<quint64>(outputBytes),
+                    [this, opId, activePromptId, output = static_cast<quint64>(outputBytes),
                      archive = static_cast<quint64>(archiveBytes)]() {
-                        if (opId != opId_ || !running_ || stopSource_.stop_requested()) {
+                        const bool connected = isSignalConnected(QMetaMethod::fromSignal(
+                            &OperationRunner::expansionConfirmationRequired));
+                        if (!connected || opId != opId_ || !running_ ||
+                            stopSource_.stop_requested()) {
+                            respondToExpansionPrompt(activePromptId, false);
                             return;
                         }
                         {
                             std::lock_guard<std::mutex> lock(promptMutex_);
-                            if (!promptPending_ || promptResolved_) {
+                            if (!promptPending_ || promptResolved_ || promptId_ != activePromptId) {
                                 return;
                             }
                         }
-                        emit expansionConfirmationRequired(output, archive);
+                        emit expansionConfirmationRequired(static_cast<quint64>(activePromptId),
+                                                           output, archive);
                     },
                     Qt::QueuedConnection);
+                if (!posted) {
+                    respondToExpansionPrompt(activePromptId, false);
+                }
 
                 std::unique_lock<std::mutex> lock(promptMutex_);
-                promptCv_.wait(
-                    lock, [this, &token]() { return promptResolved_ || token.stop_requested(); });
-                const bool allowed = promptResolved_ && promptAllowed_ && !token.stop_requested();
-                promptPending_ = false;
+                promptCv_.wait(lock, [this, &token, activePromptId]() {
+                    return (promptId_ == activePromptId && promptResolved_) ||
+                           token.stop_requested();
+                });
+                const bool allowed = (promptId_ == activePromptId) && promptResolved_ &&
+                                     promptAllowed_ && !token.stop_requested();
+                if (promptId_ == activePromptId) {
+                    promptPending_ = false;
+                }
                 lock.unlock();
 
                 if (!allowed) {
@@ -286,39 +352,42 @@ bool OperationRunner::startExtract(const QString &archivePath, const QString &ta
     });
 }
 
-bool OperationRunner::startVerify(const QString &archivePath) {
+bool OperationRunner::startVerify(const VerifyRequest &request) {
     if (running_) {
         return false;
     }
 
-    auto archiveFs = toFsPath(archivePath);
+    auto archiveFs = toFsPath(request.archivePath);
+    RuntimeConfig runtime = request.runtime;
 
-    return launchOperation(OperationKind::Verify, [this, archiveFs = std::move(archiveFs)](
-                                                      std::uint64_t opId,
-                                                      std::stop_source opStopSource) mutable {
-        std::expected<seedarc::experimental::VerifySummary, seedarc::Error> result =
-            std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
-        try {
-            seedarc::experimental::VerifyOptions options;
-            options.jobs = defaultParallelJobs();
-            options.on_progress = makeProgressCallback(opId);
-            result =
-                seedarc::experimental::verify_archive(archiveFs, options, opStopSource.get_token());
-        } catch (const std::exception &ex) {
-            result = std::unexpected(errorFromException(ex));
-        } catch (...) {
-            result = std::unexpected(
-                seedarc::Error{seedarc::ErrorCode::io_error, "unexpected non-standard exception"});
-        }
-
-        finishOnUiThread(opId, [this, result = std::move(result)](OperationKind kind) {
-            if (result) {
-                emit verifyFinished(*result);
-            } else {
-                emitErrorOrCancel(kind, result.error());
+    return launchOperation(
+        OperationKind::Verify,
+        [this, archiveFs = std::move(archiveFs),
+         runtime = std::move(runtime)](std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::VerifySummary, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                seedarc::experimental::VerifyOptions options;
+                options.jobs = runtime.extractJobs.value_or(defaultParallelJobs());
+                options.memory_budget = runtime.memoryBudgetBytes;
+                options.on_progress = makeProgressCallback(opId);
+                result = seedarc::experimental::verify_archive(archiveFs, options,
+                                                               opStopSource.get_token());
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
             }
+
+            finishOnUiThread(opId, [this, result = std::move(result)](OperationKind kind) {
+                if (result) {
+                    emit verifyFinished(*result);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
         });
-    });
 }
 
 bool OperationRunner::startInspect(const QString &archivePath) {
@@ -379,10 +448,10 @@ bool OperationRunner::startInspect(const QString &archivePath) {
     });
 }
 
-void OperationRunner::respondToExpansionPrompt(bool allow) {
+void OperationRunner::respondToExpansionPrompt(quint64 promptId, bool allow) {
     {
         std::lock_guard<std::mutex> lock(promptMutex_);
-        if (!promptPending_) {
+        if (!promptPending_ || promptResolved_ || promptId != static_cast<quint64>(promptId_)) {
             return;
         }
         promptAllowed_ = allow;

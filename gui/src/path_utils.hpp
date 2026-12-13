@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string_view>
 
 namespace seedarc::gui {
@@ -32,6 +33,10 @@ enum class OperationKind : std::uint8_t {
 [[nodiscard]] QString formatSeedHex(std::uint32_t seed);
 
 [[nodiscard]] QString tierDisplayName(std::string_view tierName);
+[[nodiscard]] QString tierLabel(std::string_view tierName);
+[[nodiscard]] QString formatElapsedMs(qint64 elapsedMs);
+[[nodiscard]] std::optional<std::uint64_t> parseByteSize(const QString &text);
+[[nodiscard]] QString formatCompactByteLimit(std::uint64_t bytes);
 [[nodiscard]] QString errorTitle(seedarc::ErrorCode code);
 [[nodiscard]] QString progressPhaseText(seedarc::experimental::ProgressPhase phase,
                                         OperationKind kind);

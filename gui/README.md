@@ -1,30 +1,77 @@
 # SeedArc GUI（UI-1）
 
-SeedArc 首版轻量桌面界面（任务 `GUI-001`），基于 C++23 与 Qt 6 Widgets 实现，核心压缩/解压/校验/列举逻辑全部通过公共头文件 `core/include/seedarc/solid_archive.hpp` 与 `core/include/seedarc/error.hpp` 调用 `SeedArc::core`（核心库与 Qt 完全解耦）。
+SeedArc 轻量桌面界面（任务 `GUI-001`），基于 C++23 与 Qt 6 Widgets 实现。所有压缩、解压、校验、列举与约束计算均仅通过公共头文件 `core/include/seedarc/solid_archive.hpp` 与 `core/include/seedarc/error.hpp` 调用 `SeedArc::core`，核心库与 Qt 完全解耦。
 
-## 环境与 Qt 版本
+## 界面结构与核心能力
 
-- **工具链**：Windows x64，MSVC（Visual Studio 18 2026，与项目 `msvc-vs2026-*` 预设一致），C++23，`/W4 /permissive- /Zc:__cplusplus /utf-8`。
-- **Qt 版本**：Qt 6.12.0 `msvc2022_64`（通过环境变量 `SEEDARC_QT_ROOT` 传入，不硬编码本机路径）。
+### 三区桌面布局
+
+- **左侧 60px 模块导航栏**：切换「浏览」（Browse）、「打包」（Pack）与「设置」（Settings），底部提供一键深浅主题切换（Dark / Light）。
+- **中间控制区（固定顶部操作区 + 可滚动配置区）**：各模块的主操作按钮与当前摘要置顶固定，详细选项在下方独立滚动，不挤占右侧工作区。
+- **右侧通高画布区**：
+  - **浏览**：支持包内资源管理器式多级目录导航（面包屑折叠、双击进入、`..` / `Backspace` 返回上级）、全归档有界筛选（防抖）与数值排序（文件夹置顶、`..` 固定首行），支持选中单个或多个文件/目录进行选择性解压。
+  - **打包**：多输入打包队列（支持拖放、来源去重、可取消后台目录统计、归档内路径实时预览、Simple Case Folding 大小写冲突行内标记与 `Delete`/`Backspace` 快捷移除）。
+  - **设置**：响应式双栏/单栏分区展示全局默认配置与外观主题选择（窗口窄于双栏阈值时自动堆叠为单栏防止裁剪）。
+- **底部状态进度栏与可折叠详情抽屉**：实时展示核心库回调进度（总量未知时显示不确定忙碌指示与已用时，未完成前不提前进位显示 100%，完成态保留总用时）、可随时取消，并按需展开操作摘要或错误详情。
+
+### 多输入打包（同步自 `origin/main` `aa4a416`）
+
+- 支持单文件、多文件、单目录及文件与目录混合打包，支持按钮选择与直接拖放，底层调用 `pack_tree(std::span<const std::filesystem::path>, ...)`。
+- 队列实时预览与核心库命名规则一致：
+  - 仅选单个目录时，以其目录内容作为归档根；
+  - 选单个文件或多个输入时，各自以自身名称归档（目录内容位于 `<目录名>/` 下）；
+  - 符号链接与 Windows 重解析点（junction 等）在入队时显式跳过并给出行内提示；不区分大小写的顶层重名冲突会在队列中预先标出 `[冲突]`，并由核心库最终校验拒绝（`ErrorCode::invalid_argument`）。
+
+### 全局默认与单次覆写 · 决定种子与运行配置物理分离
+
+- **全局默认 vs 单次覆写**：全局默认配置通过 `QSettings` 持久化（加载时对不可信 INI 做零值、长度、范围与严格布尔消毒，非法输入不持久化）；打包页启动时继承全局默认，在打包页做的局部修改仅作用于本次任务并高亮提示「本次已覆盖默认」；修改全局默认或确认恢复出厂默认时，仅同步打包页中尚未覆写的部分，保留已手动覆写的参数。
+- **物理分离**：
+  - **决定种子与归档字节的压缩配置（`CompressionConfig`）**：档位（`tiers()`）、自定义配方文本或 `0xSeed`、显式约束（`fast-decode`、`max-extract`、`max-decode-memory`、`max-pack-memory`）与修改时间精度（`--exact-times`：1 ns vs 默认 100 ns）。
+  - **不影响种子的运行配置与安全限额（`RuntimeConfig`）**：打包线程数（`auto` 或 1–16）、解压/校验线程数（`auto ≤ 8` 或 1–16）、内存预算（`--memory-budget`）、最大文件数（`max_files`）与解压输出字节上限（`max_output_bytes`）。
+
+### 主题配色与命令行预览参数
+
+- 内置 **5 套 QSS 配色方案 × 深色 / 浅色** 共 10 套主题（全套通过 WCAG 2.1 AA 对比度校准），默认为 **曜石蓝深色（Cobalt Dark）**：
+  - `cobalt`（曜石蓝）、`pine`（森林松青）、`amber`（暖岩琥珀）、`ink`（极简水墨）、`nord`（深海青蓝）。
+- 支持无侵入命令行预览参数（仅覆写当次启动状态，不写入 `QSettings`）：
+  - `--palette=<cobalt|pine|amber|ink|nord>`
+  - `--theme=<dark|light>`
+  - `--page=<browse|pack|settings>`
+  - `--open=<archive.sarc>`（启动后直接切换至浏览页并打开指定归档）
+
+## 架构边界与安全约束
+
+- **公共头文件边界**：`Recipe`、`encode_seed` 与 `decode_seed` 尚未在 `core/include/seedarc/solid_archive.hpp` 中公开。GUI 不包含任何 `core/solid/*` 内部头文件，也不硬编码 Seed 映射 revision 4 的位宽或索引公式；全部策略解析与内存估算通过 `tiers()`、`find_tier()`、`constrain_tier()`、`recipe_pack_memory()` 与 `recipe_decode_memory()` 完成，并支持直接输入规范配方文本或 `0xSeed`。界面已为 8 项精细参数双向编辑器预留入口，待核心库公开相关 API 后再接入。
+- **解压内容复检**：`ExtractOptions::recheck_contents` 保持核心库默认值 `true`（首版不提供关闭项）。
+- **安全与无残留**：不覆盖已有 `.sarc` 输出文件，解压目标必须为尚不存在的新目录；高膨胀归档（`expansion_is_suspicious`）写出前弹出非阻断确认框（同时允许点击底栏取消，若已超 `max_output_bytes` 则直接交由核心库拒绝）；取消或关闭窗口时异步等待工作线程安全退出并清理暂存文件。
+
+## 环境、Qt 版本与许可
+
+- **工具链**：Windows x64，MSVC（Visual Studio 18 2026，C++23，`/W4 /permissive- /Zc:__cplusplus /utf-8`）。
+- **Qt 版本**：Qt `6.12.0` `msvc2022_64`（通过环境变量 `SEEDARC_QT_ROOT` 传入，不硬编码本机路径）。
 - **使用的 Qt 模块**：
   - `Qt6::Core`
   - `Qt6::Gui`
   - `Qt6::Widgets`
-  - `Qt6::Test`（仅在 `BUILD_TESTING=ON` 且非 fuzz 构建时用于 `gui/tests/`）
+  - `Qt6::Test`（仅在 `BUILD_TESTING=ON` 且非 fuzz 构建时用于 `gui/tests/`；`seedarc_gui_tests` 与 `seedarc_gui_models_tests` 仅链接 `seedarc_gui_core` 与 `Qt6::Test`，不依赖 `Qt6::Widgets`）
+- **许可说明**：
+  - SeedArc 本体采用 **GPL-3.0-or-later** 许可；
+  - GUI 动态链接 Qt 6 开源版本（**LGPLv3 / GPL**），与 GPL-3.0-or-later 兼容。
 
 ## 构建与测试
 
-GUI 默认关闭（`SEEDARC_BUILD_GUI=OFF`），不影响现有 CLI 与核心库的构建和测试。使用预设开启 GUI 构建前，请先设置 `VCPKG_ROOT` 与 `SEEDARC_QT_ROOT`：
+GUI 默认关闭（`SEEDARC_BUILD_GUI=OFF`），不影响现有 CLI 与核心库构建及测试。使用预设构建前设置 `VCPKG_ROOT` 与 `SEEDARC_QT_ROOT`：
 
 ```powershell
 $env:VCPKG_ROOT = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\vcpkg'
 $env:SEEDARC_QT_ROOT = 'C:\Qt\6.12.0\msvc2022_64'
 
-# Release 构建
+# Release 构建与 GUI Qt Test（CTest：gui.controller + gui.models）
 cmake --preset msvc-vs2026-gui-release
-cmake --build --preset msvc-vs2026-gui-release --target seedarc_gui --parallel
+cmake --build --preset msvc-vs2026-gui-release --parallel
+ctest --preset msvc-vs2026-gui-release -R "^gui\." --output-on-failure
 
-# Debug 构建与 Qt Test（CTest）
+# Debug 构建与 GUI Qt Test
 cmake --preset msvc-vs2026-gui-debug
 cmake --build --preset msvc-vs2026-gui-debug --parallel
 ctest --preset msvc-vs2026-gui-debug -R "^gui\." --output-on-failure
@@ -32,7 +79,7 @@ ctest --preset msvc-vs2026-gui-debug -R "^gui\." --output-on-failure
 
 ## 本地运行时部署（不提交 DLL）
 
-Qt 以动态链接方式使用，仓库内不保存任何 Qt DLL、插件或安装包。本地运行编译出的 `seedarc_gui.exe` 时，请在 `build/` 输出目录中执行 `windeployqt`：
+Qt 采用动态链接，仓库内不保存任何 Qt DLL、插件或安装包。本地运行 `seedarc_gui.exe` 前，仅在 `build/` 输出目录中执行 `windeployqt`：
 
 ```powershell
 # Release 示例（仅部署到 build/ 目录下）
@@ -42,24 +89,9 @@ Qt 以动态链接方式使用，仓库内不保存任何 Qt DLL、插件或安�
 
 Debug 构建可替换为 `--debug` 与 `build\msvc-vs2026-gui-debug\gui\Debug\seedarc_gui.exe`。
 
-## 许可说明
+## 已知限制（不在 UI-1 范围）
 
-- SeedArc 本体采用 **GPL-3.0-or-later** 许可。
-- GUI 链接 Qt 6 开源版本（**LGPLv3 / GPL**），与 GPL-3.0-or-later 兼容。
-
-## UI-1 功能范围与已知限制
-
-### 已包含（基础五项）
-
-1. **浏览与列表**：读取归档摘要（档位/配方、规范 Seed、格式版本、文件/空目录/别名数、代数、帧数、展开与归档大小及压缩比）与可排序、可按路径筛选的文件表。
-2. **压缩目录**：选择源目录、输出 `.sarc` 路径（不覆盖已有文件）与来自 `seedarc::experimental::tiers()` 的压缩档位（默认 `medium`），完成后展示 `PackSummary`。
-3. **安全解压**：支持全部解压与按表内选中项部分解压；目标目录必须为尚不存在的新目录（GUI 与核心库双重校验）；遇到可疑高膨胀率（`expansion_is_suspicious`）时弹窗确认，拒绝即取消。
-4. **校验归档**：执行完整帧解码与文件 CRC32C 校验并显示 `VerifySummary`。
-5. **后台执行、真实进度、取消与报错**：所有耗时操作均在后台线程执行，界面不卡顿；进度严格来自核心库进度回调（总量未知时显示不确定忙碌指示与已用时，不伪造百分比）；取消后清理临时目录并显示“已取消”（非失败）；错误按 `ErrorCode` 显示中文标题与核心库原始信息。
-
-### UI-1 已知限制（不在本版范围）
-
-- 不包含包内目录树/浏览器式导航。
-- 不包含追加（append）、合并整理（consolidate）、拼包/拆包、Seed 调试界面与文件树导出。
-- 不包含自定义约束高级参数面板、资源管理器右键菜单/文件关联（涉及系统注册表）、安装包、自动更新或主题定制。
-- 解压与校验并发度默认采用 `std::clamp(hardware_concurrency, 1, 8)`，暂未提供 UI 线程数调节项。
+- 不包含追加（append）、合并整理（consolidate）、拼包 / 拆包与文件树导出界面。
+- 不包含 8 项参数双向 Seed 编辑器（待核心库公开 `Recipe` / `encode_seed` / `decode_seed` 后启用）。
+- 不提供关闭 `ExtractOptions::recheck_contents` 的界面开关（保持默认 `true`）。
+- 不包含 Windows 资源管理器右键菜单 / 文件关联（涉及系统注册表）、安装包或自动更新。
