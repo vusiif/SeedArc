@@ -41,6 +41,7 @@ class CompressionStrategyWidget : public QWidget {
     void updateDetailsToggleVisual();
     void updateConstraintEnablement();
     void onUserEdited();
+    [[nodiscard]] bool isCustomMode() const;
 
     bool collapsible_ = true;
     bool detailsExpanded_ = false;
@@ -48,6 +49,7 @@ class CompressionStrategyWidget : public QWidget {
     bool updatingUi_ = false;
     qreal chevronProgress_ = 0.0;
 
+    QString lastPresetTierName_;
     ThemeTokens tokens_;
     CompressionResolution lastResolution_;
 
@@ -57,6 +59,7 @@ class CompressionStrategyWidget : public QWidget {
     QPushButton *clearSeedButton_ = nullptr;
     QLabel *recipeLineLabel_ = nullptr;
     QLabel *statusHintLabel_ = nullptr;
+    QLabel *canonicalNoteLabel_ = nullptr;
 
     QPushButton *foldButton_ = nullptr;
     QLabel *foldSummaryLabel_ = nullptr;

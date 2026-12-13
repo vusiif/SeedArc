@@ -34,6 +34,7 @@ namespace {
 
 constexpr std::uint64_t kMiB = 1024ULL * 1024ULL;
 constexpr std::uint64_t kGiB = 1024ULL * kMiB;
+constexpr QLatin1StringView kCustomTierKey("__custom__");
 
 constexpr std::array<std::uint64_t, 5> kMaxExtractPresets{
     16ULL * kMiB, 32ULL * kMiB, 64ULL * kMiB, 128ULL * kMiB, 256ULL * kMiB,
@@ -103,7 +104,9 @@ void selectByteLimitCombo(QComboBox *combo, std::optional<std::uint64_t> value) 
 
 CompressionStrategyWidget::CompressionStrategyWidget(bool collapsible, QWidget *parent)
     : QWidget(parent), collapsible_(collapsible), detailsExpanded_(!collapsible),
-      chevronProgress_(collapsible ? 0.0 : 1.0), tokens_(themeTokens(PaletteId::Cobalt, true)) {
+      chevronProgress_(collapsible ? 0.0 : 1.0),
+      lastPresetTierName_(fromArchivePath(seedarc::experimental::default_tier)),
+      tokens_(themeTokens(PaletteId::Cobalt, true)) {
     setupUi();
     populateTierCombo();
     populateConstraintCombos();
@@ -121,7 +124,7 @@ void CompressionStrategyWidget::setupUi() {
     tierCombo_ = makeComboBox(this);
     tierCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     tierCombo_->setMinimumWidth(0);
-    tierCombo_->setAccessibleName(QStringLiteral("偏好档位预设"));
+    tierCombo_->setAccessibleName(QStringLiteral("偏好档位"));
 
     auto *tierGroup = new QVBoxLayout();
     tierGroup->setContentsMargins(0, 0, 0, 0);
@@ -130,7 +133,7 @@ void CompressionStrategyWidget::setupUi() {
     auto *tierHeader = new QHBoxLayout();
     tierHeader->setContentsMargins(0, 0, 0, 0);
     tierHeader->setSpacing(metrics::kSpace2);
-    tierHeader->addWidget(makeFieldLabel(QStringLiteral("偏好档位预设"), this, tierCombo_));
+    tierHeader->addWidget(makeFieldLabel(QStringLiteral("偏好档位"), this, tierCombo_));
     tierHeader->addStretch(1);
 
     presetBadge_ = new QLabel(QStringLiteral("匹配预设"), this);
@@ -140,11 +143,11 @@ void CompressionStrategyWidget::setupUi() {
     tierGroup->addWidget(tierCombo_);
     root->addLayout(tierGroup);
 
-    // 2. Custom 0xSeed / canonical recipe group (inner = 4px)
+    // 2. Active Seed / canonical recipe group (auto-synced with preset tier, editable for custom)
     seedEdit_ = new QLineEdit(this);
     seedEdit_->setFont(monoFont());
-    seedEdit_->setPlaceholderText(QStringLiteral("可选：0xSeed 或配方文本"));
-    seedEdit_->setAccessibleName(QStringLiteral("自定义 Seed 或配方"));
+    seedEdit_->setPlaceholderText(QStringLiteral("输入 0xSeed 或配方文本"));
+    seedEdit_->setAccessibleName(QStringLiteral("压缩种子 (Seed / 配方)"));
 
     auto *seedGroup = new QVBoxLayout();
     seedGroup->setContentsMargins(0, 0, 0, 0);
@@ -153,20 +156,21 @@ void CompressionStrategyWidget::setupUi() {
     auto *seedHeader = new QHBoxLayout();
     seedHeader->setContentsMargins(0, 0, 0, 0);
     seedHeader->setSpacing(metrics::kSpace2);
-    seedHeader->addWidget(makeFieldLabel(QStringLiteral("自定义 Seed 或配方"), this, seedEdit_));
+    seedHeader->addWidget(
+        makeFieldLabel(QStringLiteral("压缩种子 (Seed / 配方)"), this, seedEdit_));
     seedHeader->addStretch(1);
 
-    clearSeedButton_ = new QPushButton(QStringLiteral("清空"), this);
+    clearSeedButton_ = new QPushButton(QStringLiteral("恢复预设"), this);
     clearSeedButton_->setProperty("variant", QStringLiteral("ghost"));
     clearSeedButton_->setProperty("size", QStringLiteral("sm"));
     clearSeedButton_->setVisible(false);
-    clearSeedButton_->setAccessibleName(QStringLiteral("清空自定义 Seed 或配方"));
+    clearSeedButton_->setAccessibleName(QStringLiteral("恢复为偏好档位预设种子"));
     seedHeader->addWidget(clearSeedButton_);
     seedGroup->addLayout(seedHeader);
     seedGroup->addWidget(seedEdit_);
     root->addLayout(seedGroup);
 
-    // 3. Live effective recipe line + hint (tightly coupled preview group)
+    // 3. Live effective recipe line + memory/constraint hint + seed canonicalization note
     auto *previewGroup = new QVBoxLayout();
     previewGroup->setContentsMargins(0, 0, 0, 0);
     previewGroup->setSpacing(metrics::kSpace1);
@@ -179,6 +183,12 @@ void CompressionStrategyWidget::setupUi() {
     statusHintLabel_->setWordWrap(true);
     statusHintLabel_->setMinimumWidth(0);
     previewGroup->addWidget(statusHintLabel_);
+
+    canonicalNoteLabel_ = new QLabel(this);
+    canonicalNoteLabel_->setProperty("role", QStringLiteral("muted"));
+    canonicalNoteLabel_->setWordWrap(true);
+    canonicalNoteLabel_->setMinimumWidth(0);
+    previewGroup->addWidget(canonicalNoteLabel_);
     root->addLayout(previewGroup);
 
     // 4. Optional collapsible toggle bar
@@ -299,28 +309,50 @@ void CompressionStrategyWidget::setupUi() {
     }
 
     // Wire signals
-    connect(tierCombo_, &QComboBox::activated, this, [this](int) {
+    connect(tierCombo_, &QComboBox::activated, this, [this](int index) {
         if (updatingUi_) {
             return;
         }
-        // Picking a preset tier clears any custom seed/recipe override so the tier takes effect.
-        if (!seedEdit_->text().trimmed().isEmpty()) {
-            updatingUi_ = true;
-            seedEdit_->clear();
-            updatingUi_ = false;
+        const QString selectedKey = tierCombo_->itemData(index, Qt::UserRole).toString();
+        if (selectedKey == kCustomTierKey) {
+            // Keep the currently displayed canonical Seed ready for editing.
+            onUserEdited();
+            seedEdit_->setFocus(Qt::OtherFocusReason);
+            seedEdit_->selectAll();
+            return;
+        }
+        if (!selectedKey.isEmpty()) {
+            lastPresetTierName_ = selectedKey;
         }
         onUserEdited();
     });
 
     connect(seedEdit_, &QLineEdit::textChanged, this, [this](const QString &) {
-        if (!updatingUi_) {
-            onUserEdited();
+        if (updatingUi_) {
+            return;
         }
+        if (!isCustomMode()) {
+            const int customIdx = tierCombo_->findData(QString(kCustomTierKey), Qt::UserRole);
+            if (customIdx >= 0) {
+                updatingUi_ = true;
+                tierCombo_->setCurrentIndex(customIdx);
+                updatingUi_ = false;
+            }
+        }
+        onUserEdited();
     });
 
     connect(clearSeedButton_, &QPushButton::clicked, this, [this]() {
-        if (!seedEdit_->text().isEmpty()) {
-            seedEdit_->clear();
+        int presetIdx = tierCombo_->findData(lastPresetTierName_, Qt::UserRole);
+        if (presetIdx < 0) {
+            presetIdx = tierCombo_->findData(fromArchivePath(seedarc::experimental::default_tier),
+                                             Qt::UserRole);
+        }
+        if (presetIdx >= 0) {
+            updatingUi_ = true;
+            tierCombo_->setCurrentIndex(presetIdx);
+            updatingUi_ = false;
+            onUserEdited();
         }
     });
 
@@ -363,6 +395,15 @@ void CompressionStrategyWidget::populateTierCombo() {
                                 .arg(tier.memory_budget_percent);
         tierCombo_->setItemData(static_cast<int>(i), tip, Qt::ToolTipRole);
     }
+    const int customIdx = tierCombo_->count();
+    tierCombo_->addItem(QStringLiteral("自定义 (custom)"), QString(kCustomTierKey));
+    tierCombo_->setItemData(customIdx, QStringLiteral("手动输入任意合法 0xSeed 或规范配方文本"),
+                            Qt::ToolTipRole);
+}
+
+bool CompressionStrategyWidget::isCustomMode() const {
+    return tierCombo_ != nullptr &&
+           tierCombo_->currentData(Qt::UserRole).toString() == kCustomTierKey;
 }
 
 void CompressionStrategyWidget::populateConstraintCombos() {
@@ -380,16 +421,31 @@ void CompressionStrategyWidget::setConfig(const CompressionConfig &config) {
 }
 
 void CompressionStrategyWidget::applyConfigToWidgets(const CompressionConfig &config) {
-    int tierIdx = tierCombo_->findData(config.tierName.trimmed(), Qt::UserRole);
-    if (tierIdx < 0) {
-        tierIdx = tierCombo_->findData(fromArchivePath(seedarc::experimental::default_tier),
-                                       Qt::UserRole);
+    int presetIdx = tierCombo_->findData(config.tierName.trimmed(), Qt::UserRole);
+    if (presetIdx < 0) {
+        presetIdx = tierCombo_->findData(fromArchivePath(seedarc::experimental::default_tier),
+                                         Qt::UserRole);
     }
-    if (tierIdx >= 0) {
-        tierCombo_->setCurrentIndex(tierIdx);
+    if (presetIdx >= 0) {
+        lastPresetTierName_ = tierCombo_->itemData(presetIdx, Qt::UserRole).toString();
+    } else {
+        lastPresetTierName_ = fromArchivePath(seedarc::experimental::default_tier);
     }
 
-    seedEdit_->setText(config.customRecipeOrSeed);
+    const QString custom = config.customRecipeOrSeed.trimmed();
+    if (!custom.isEmpty()) {
+        const int customIdx = tierCombo_->findData(QString(kCustomTierKey), Qt::UserRole);
+        if (customIdx >= 0) {
+            tierCombo_->setCurrentIndex(customIdx);
+        }
+        seedEdit_->setText(custom);
+    } else {
+        if (presetIdx >= 0) {
+            tierCombo_->setCurrentIndex(presetIdx);
+        }
+        seedEdit_->clear();
+    }
+
     fastDecodeCheck_->setChecked(config.fastDecode);
     selectByteLimitCombo(maxExtractCombo_, config.maxExtractBytes);
     selectByteLimitCombo(maxDecodeMemCombo_, config.maxDecodeMemory);
@@ -399,10 +455,15 @@ void CompressionStrategyWidget::applyConfigToWidgets(const CompressionConfig &co
 
 CompressionConfig CompressionStrategyWidget::config() const {
     CompressionConfig cfg;
-    const QString tierKey = tierCombo_->currentData(Qt::UserRole).toString();
-    cfg.tierName =
-        tierKey.isEmpty() ? fromArchivePath(seedarc::experimental::default_tier) : tierKey;
-    cfg.customRecipeOrSeed = seedEdit_->text().trimmed();
+    const QString fallbackTier = fromArchivePath(seedarc::experimental::default_tier);
+    if (isCustomMode()) {
+        cfg.tierName = lastPresetTierName_.isEmpty() ? fallbackTier : lastPresetTierName_;
+        cfg.customRecipeOrSeed = seedEdit_->text().trimmed();
+    } else {
+        const QString tierKey = tierCombo_->currentData(Qt::UserRole).toString();
+        cfg.tierName = tierKey.isEmpty() ? fallbackTier : tierKey;
+        cfg.customRecipeOrSeed.clear();
+    }
     cfg.exactTimes = exactTimesCheck_->isChecked();
     cfg.fastDecode = fastDecodeCheck_->isChecked();
     cfg.maxExtractBytes = readByteLimitCombo(maxExtractCombo_);
@@ -419,7 +480,7 @@ void CompressionStrategyWidget::setControlsEnabled(bool enabled) {
     controlsEnabled_ = enabled;
     tierCombo_->setEnabled(enabled);
     seedEdit_->setEnabled(enabled);
-    clearSeedButton_->setEnabled(enabled && !seedEdit_->text().isEmpty());
+    clearSeedButton_->setEnabled(enabled && isCustomMode());
     exactTimesCheck_->setEnabled(enabled);
     if (foldButton_ != nullptr) {
         foldButton_->setEnabled(true);
@@ -433,50 +494,74 @@ void CompressionStrategyWidget::applyThemeColors(const ThemeTokens &tokens) {
 }
 
 void CompressionStrategyWidget::updateConstraintEnablement() {
-    const bool hasCustom = !seedEdit_->text().trimmed().isEmpty();
-    const bool constraintsInteractive = controlsEnabled_ && !hasCustom;
+    const bool customMode = isCustomMode();
+    const bool constraintsInteractive = controlsEnabled_ && !customMode;
     fastDecodeCheck_->setEnabled(constraintsInteractive);
     maxExtractCombo_->setEnabled(constraintsInteractive);
     maxDecodeMemCombo_->setEnabled(constraintsInteractive);
     maxPackMemCombo_->setEnabled(constraintsInteractive);
 
     const QString disabledTip =
-        hasCustom ? QStringLiteral("已输入自定义 Seed / 配方，档位约束当前不生效") : QString();
+        customMode ? QStringLiteral("当前为自定义种子模式，档位约束不生效") : QString();
     maxExtractCombo_->setToolTip(disabledTip);
     maxDecodeMemCombo_->setToolTip(disabledTip);
     maxPackMemCombo_->setToolTip(disabledTip);
 
-    clearSeedButton_->setVisible(!seedEdit_->text().isEmpty());
-    clearSeedButton_->setEnabled(controlsEnabled_ && !seedEdit_->text().isEmpty());
+    clearSeedButton_->setVisible(customMode);
+    clearSeedButton_->setEnabled(controlsEnabled_ && customMode);
 }
 
 void CompressionStrategyWidget::updateResolutionDisplay() {
+    const bool customMode = isCustomMode();
     const CompressionConfig cfg = config();
-    lastResolution_ = resolveCompressionConfig(cfg);
+
+    if (customMode && cfg.customRecipeOrSeed.isEmpty()) {
+        lastResolution_ = CompressionResolution{};
+        lastResolution_.valid = false;
+        lastResolution_.isCustomRecipe = true;
+        lastResolution_.errorMessage =
+            QStringLiteral("自定义模式下请输入 0xSeed 或配方文本，或切换回上方偏好档位。");
+    } else {
+        lastResolution_ = resolveCompressionConfig(cfg);
+    }
     updateConstraintEnablement();
 
-    const bool hasCustom = !cfg.customRecipeOrSeed.isEmpty();
-    if (hasCustom) {
-        setBadge(presetBadge_, QStringLiteral("自定义策略"), "accent");
+    if (customMode) {
+        setBadge(presetBadge_, QStringLiteral("自定义种子"), "accent");
     } else if (cfg.hasConstraints()) {
         setBadge(presetBadge_, QStringLiteral("带约束预设"), "accent");
     } else {
         setBadge(presetBadge_, QStringLiteral("匹配预设"), "neutral");
     }
 
+    const QString kDefaultCanonicalNote =
+        QStringLiteral("种子规范化：同一配方对应多个等价 Seed，归档与复现统一记录最小规范 Seed。");
+
     if (!lastResolution_.valid) {
         recipeLineLabel_->setText(QStringLiteral("—"));
-        seedEdit_->setProperty("invalid", hasCustom);
+        seedEdit_->setProperty("invalid", customMode);
         repolish(seedEdit_);
 
         statusHintLabel_->setProperty("role", QStringLiteral("errorHint"));
         repolish(statusHintLabel_);
         statusHintLabel_->setText(
             lastResolution_.errorMessage.isEmpty()
-                ? QStringLiteral("当前压缩配置无效，请检查自定义 Seed / 配方或约束条件。")
+                ? QStringLiteral("当前压缩配置无效，请检查种子 / 配方或约束条件。")
                 : lastResolution_.errorMessage);
         statusHintLabel_->setVisible(true);
+
+        canonicalNoteLabel_->setText(kDefaultCanonicalNote);
         return;
+    }
+
+    // In preset mode, keep the Seed input box synced with the preset's canonical 0xSeed.
+    if (!customMode && lastResolution_.canonicalSeed.has_value()) {
+        const QString expectedSeed = formatSeedHex(*lastResolution_.canonicalSeed);
+        if (seedEdit_->text() != expectedSeed) {
+            updatingUi_ = true;
+            seedEdit_->setText(expectedSeed);
+            updatingUi_ = false;
+        }
     }
 
     seedEdit_->setProperty("invalid", false);
@@ -510,6 +595,24 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
     repolish(statusHintLabel_);
     statusHintLabel_->setText(hint);
     statusHintLabel_->setVisible(!hint.isEmpty());
+
+    if (customMode && lastResolution_.canonicalSeed.has_value()) {
+        const QString canonicalHex = formatSeedHex(*lastResolution_.canonicalSeed);
+        if (lastResolution_.givenSeed.has_value() &&
+            *lastResolution_.givenSeed != *lastResolution_.canonicalSeed) {
+            canonicalNoteLabel_->setText(
+                QStringLiteral("种子规范化：%1 → 规范 Seed %2（等价配方统一记录最小规范 Seed）")
+                    .arg(formatSeedHex(*lastResolution_.givenSeed), canonicalHex));
+        } else if (!lastResolution_.givenSeed.has_value()) {
+            canonicalNoteLabel_->setText(
+                QStringLiteral("种子规范化：对应规范 Seed %1（等价配方统一记录最小规范 Seed）")
+                    .arg(canonicalHex));
+        } else {
+            canonicalNoteLabel_->setText(kDefaultCanonicalNote);
+        }
+    } else {
+        canonicalNoteLabel_->setText(kDefaultCanonicalNote);
+    }
 }
 
 void CompressionStrategyWidget::updateDetailsToggleVisual() {

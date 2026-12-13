@@ -10,6 +10,7 @@
 #include <QFontDatabase>
 #include <QIconEngine>
 #include <QLinearGradient>
+#include <QListView>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -200,6 +201,27 @@ class StyledComboBox final : public QComboBox {
         // Prevent long combo items from pushing narrow scroll-area cards past viewport width.
         setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         setMinimumContentsLength(4);
+
+        auto *popupView = new QListView(this);
+        popupView->setUniformItemSizes(true);
+        popupView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        popupView->setTextElideMode(Qt::ElideRight);
+        popupView->setFrameShape(QFrame::NoFrame);
+        setView(popupView);
+        setItemDelegate(new QStyledItemDelegate(this));
+    }
+
+    void showPopup() override {
+        if (QAbstractItemView *popupView = view(); popupView != nullptr) {
+            popupView->setMinimumWidth(width());
+        }
+        QComboBox::showPopup();
+        update();
+    }
+
+    void hidePopup() override {
+        QComboBox::hidePopup();
+        update();
     }
 
   protected:
@@ -221,6 +243,7 @@ class StyledComboBox final : public QComboBox {
 
         const ThemeTokens &t = activeThemeTokens();
         const QColor color = isEnabled() ? t.iconMuted : t.textMuted;
+        const bool popupOpen = (view() != nullptr && view()->isVisible());
 
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
@@ -231,9 +254,15 @@ class StyledComboBox final : public QComboBox {
         const qreal cx = dropRect.center().x() + 0.5;
         const qreal cy = dropRect.center().y() + 0.5;
         QPainterPath chevron;
-        chevron.moveTo(cx - 3.5, cy - 1.6);
-        chevron.lineTo(cx, cy + 2.0);
-        chevron.lineTo(cx + 3.5, cy - 1.6);
+        if (popupOpen) {
+            chevron.moveTo(cx - 3.5, cy + 1.6);
+            chevron.lineTo(cx, cy - 2.0);
+            chevron.lineTo(cx + 3.5, cy + 1.6);
+        } else {
+            chevron.moveTo(cx - 3.5, cy - 1.6);
+            chevron.lineTo(cx, cy + 2.0);
+            chevron.lineTo(cx + 3.5, cy - 1.6);
+        }
         p.drawPath(chevron);
     }
 };

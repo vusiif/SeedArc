@@ -748,9 +748,14 @@ void SettingsPage::onUserEdited(bool fromAppearance) {
 void SettingsPage::updateSummaryCard() {
     const CompressionResolution res = resolveCompressionConfig(currentSettings_.compression);
     if (!currentSettings_.compression.customRecipeOrSeed.trimmed().isEmpty()) {
-        summaryTierValue_->setText(res.valid
-                                       ? QStringLiteral("自定义 (%1)").arg(res.effectiveRecipe)
-                                       : QStringLiteral("自定义（无效）"));
+        if (res.valid && res.canonicalSeed.has_value()) {
+            summaryTierValue_->setText(
+                QStringLiteral("自定义 (%1)").arg(formatSeedHex(*res.canonicalSeed)));
+        } else {
+            summaryTierValue_->setText(res.valid
+                                           ? QStringLiteral("自定义 (%1)").arg(res.effectiveRecipe)
+                                           : QStringLiteral("自定义（无效）"));
+        }
     } else {
         const QString tierName =
             tierDisplayName(currentSettings_.compression.tierName.toUtf8().toStdString());

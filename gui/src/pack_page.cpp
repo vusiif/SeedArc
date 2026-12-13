@@ -213,15 +213,10 @@ QWidget *PackPage::createLeftControlPane() {
     strategyOverrideBadge_->setProperty("badge", QStringLiteral("warn"));
     strategyOverrideBadge_->setVisible(false);
 
-    auto *revLabel = new QLabel(QStringLiteral("映射修订 4"), strategyCard_);
-    revLabel->setProperty("role", QStringLiteral("muted"));
-    revLabel->setFont(uiFont(8.5));
-
     card1Header->addWidget(card1Title);
     card1Header->addWidget(seedBadge);
     card1Header->addWidget(strategyOverrideBadge_);
     card1Header->addStretch(1);
-    card1Header->addWidget(revLabel);
     card1Layout->addLayout(card1Header);
 
     strategyWidget_ = new CompressionStrategyWidget(true, strategyCard_);

@@ -468,7 +468,6 @@ QLineEdit, QComboBox {
     background-color: @BG_INPUT@;
     color: @TEXT@;
     border: 1px solid @BORDER@;
-    border-top-color: @INPUT_TOP_BORDER@;
     border-radius: 4px;
     padding: 4px 8px;
     min-height: 20px;
@@ -477,7 +476,11 @@ QLineEdit, QComboBox {
     selection-color: @TEXT@;
 }
 
-QLineEdit:focus, QComboBox:focus {
+QComboBox:hover {
+    background-color: @BG_HOVER@;
+}
+
+QLineEdit:focus, QComboBox:focus, QComboBox:on {
     border: 2px solid @ACCENT_FG@;
     padding: 3px 7px;
 }
@@ -494,17 +497,18 @@ QLineEdit[invalid="true"], QComboBox[invalid="true"] {
 }
 
 QComboBox {
-    padding-right: 24px;
+    combobox-popup: 0;
+    padding-right: 26px;
 }
 
-QComboBox:focus {
-    padding-right: 23px;
+QComboBox:focus, QComboBox:on {
+    padding-right: 25px;
 }
 
 QComboBox::drop-down {
-    subcontrol-origin: padding;
+    subcontrol-origin: border;
     subcontrol-position: top right;
-    width: 22px;
+    width: 26px;
     border: none;
     border-top-right-radius: 4px;
     border-bottom-right-radius: 4px;
@@ -512,7 +516,7 @@ QComboBox::drop-down {
 }
 
 QComboBox::drop-down:hover {
-    background-color: @BG_HOVER@;
+    background-color: transparent;
 }
 
 QComboBox::down-arrow {
@@ -526,10 +530,25 @@ QComboBox QAbstractItemView {
     background-color: @BG_OVERLAY@;
     color: @TEXT@;
     border: 1px solid @BORDER@;
-    border-bottom: 2px solid @BORDER@;
+    outline: 0px;
     selection-background-color: @BG_SELECTED@;
     selection-color: @TEXT@;
-    padding: 2px;
+    padding: 4px;
+}
+
+QComboBox QAbstractItemView::item {
+    min-height: 28px;
+    padding: 4px 10px;
+    border-radius: 4px;
+}
+
+QComboBox QAbstractItemView::item:hover {
+    background-color: @BG_HOVER@;
+}
+
+QComboBox QAbstractItemView::item:selected {
+    background-color: @BG_SELECTED@;
+    color: @TEXT@;
 }
 
 /* Labels & Semantic Badges */
@@ -814,7 +833,6 @@ QPlainTextEdit:focus {
 )QSS");
 
     const QColor progressFill = t.darkMode ? t.accentFg : t.accent;
-    const QColor inputTopBorder = t.darkMode ? t.borderSubtle : t.border;
 
     qss.replace(QStringLiteral("@BG_WINDOW@"), toCssRgba(t.bgWindow));
     qss.replace(QStringLiteral("@BG_RAIL@"), toCssRgba(t.bgRail));
@@ -830,7 +848,6 @@ QPlainTextEdit:focus {
     qss.replace(QStringLiteral("@BG_STRIPE@"), toCssRgba(t.bgStripe));
     qss.replace(QStringLiteral("@BG_SELECTED@"), toCssRgba(t.bgSelected));
     qss.replace(QStringLiteral("@BORDER_SUBTLE@"), toCssRgba(t.borderSubtle));
-    qss.replace(QStringLiteral("@INPUT_TOP_BORDER@"), toCssRgba(inputTopBorder));
     qss.replace(QStringLiteral("@BORDER@"), toCssRgba(t.border));
     qss.replace(QStringLiteral("@SCROLL_HANDLE@"), toCssRgba(t.scrollHandle));
     qss.replace(QStringLiteral("@TEXT_SECONDARY@"), toCssRgba(t.textSecondary));

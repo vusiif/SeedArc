@@ -102,19 +102,19 @@ QString tierDisplayName(std::string_view tierName) {
 
 QString tierLabel(std::string_view tierName) {
     if (tierName == "smallest") {
-        return QStringLiteral("最小 (smallest) — 极限体积 · 整帧");
+        return QStringLiteral("极限压缩 (smallest)");
     }
     if (tierName == "smaller") {
-        return QStringLiteral("较小 (smaller) — 高压缩率 · 256 MiB");
+        return QStringLiteral("高压缩 (smaller)");
     }
     if (tierName == "medium") {
-        return QStringLiteral("常规 (medium) — 默认平衡 · 32 MiB");
+        return QStringLiteral("常规均衡 (medium)");
     }
     if (tierName == "faster") {
-        return QStringLiteral("较快 (faster) — Zstd-15 · 快速");
+        return QStringLiteral("较快 (faster)");
     }
     if (tierName == "fastest") {
-        return QStringLiteral("最快 (fastest) — Zstd-3 · 极速");
+        return QStringLiteral("极速 (fastest)");
     }
     return fromArchivePath(tierName);
 }

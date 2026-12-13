@@ -326,13 +326,32 @@ void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
         QVERIFY(coreTier.has_value());
         const auto direct = constrain_tier(*coreTier, cfg.toConstraints());
         QVERIFY(direct.has_value());
+        const auto directResolved = seedarc::experimental::resolve_recipe(direct->recipe);
+        QVERIFY(directResolved.has_value());
         QVERIFY(res.valid);
-        QCOMPARE(res.effectiveRecipe, fromArchivePath(direct->recipe));
+        QCOMPARE(res.effectiveRecipe, fromArchivePath(directResolved->recipe));
+        QVERIFY(res.canonicalSeed.has_value());
+        QCOMPARE(*res.canonicalSeed, directResolved->recipe_seed);
     }
     {
         CompressionConfig seedCfg;
         seedCfg.customRecipeOrSeed = QStringLiteral("0x00000000");
-        QVERIFY(resolveCompressionConfig(seedCfg).valid);
+        const CompressionResolution res = resolveCompressionConfig(seedCfg);
+        QVERIFY(res.valid);
+        QVERIFY(res.canonicalSeed.has_value());
+        QCOMPARE(*res.canonicalSeed, std::uint32_t{0});
+        QVERIFY(res.givenSeed.has_value());
+        QCOMPARE(*res.givenSeed, std::uint32_t{0});
+    }
+    {
+        CompressionConfig nonCanonicalCfg;
+        nonCanonicalCfg.customRecipeOrSeed = QStringLiteral("0xffffffff");
+        const CompressionResolution res = resolveCompressionConfig(nonCanonicalCfg);
+        QVERIFY(res.valid);
+        QVERIFY(res.givenSeed.has_value());
+        QCOMPARE(*res.givenSeed, std::uint32_t{0xffffffffU});
+        QVERIFY(res.canonicalSeed.has_value());
+        QVERIFY(*res.canonicalSeed != *res.givenSeed);
     }
     {
         CompressionConfig badCfg;

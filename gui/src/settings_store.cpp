@@ -201,19 +201,26 @@ CompressionResolution resolveCompressionConfig(const CompressionConfig &config) 
         resolution.isCustomRecipe = true;
         const std::string customUtf8 = custom.toUtf8().toStdString();
 
-        const auto packMem = seedarc::experimental::recipe_pack_memory(customUtf8);
+        const auto resolved = seedarc::experimental::resolve_recipe(customUtf8);
+        if (!resolved) {
+            resolution.errorMessage = fromUtf8String(resolved.error().message);
+            return resolution;
+        }
+        const auto packMem = seedarc::experimental::recipe_pack_memory(resolved->recipe);
         if (!packMem) {
             resolution.errorMessage = fromUtf8String(packMem.error().message);
             return resolution;
         }
-        const auto decodeMem = seedarc::experimental::recipe_decode_memory(customUtf8);
+        const auto decodeMem = seedarc::experimental::recipe_decode_memory(resolved->recipe);
         if (!decodeMem) {
             resolution.errorMessage = fromUtf8String(decodeMem.error().message);
             return resolution;
         }
 
         resolution.valid = true;
-        resolution.effectiveRecipe = custom;
+        resolution.effectiveRecipe = fromUtf8String(resolved->recipe);
+        resolution.canonicalSeed = resolved->recipe_seed;
+        resolution.givenSeed = resolved->given_seed;
         resolution.packMemoryBytes = *packMem;
         resolution.decodeMemoryBytes = *decodeMem;
         return resolution;
@@ -241,19 +248,26 @@ CompressionResolution resolveCompressionConfig(const CompressionConfig &config) 
         effectiveUtf8 = std::string{tier->recipe};
     }
 
-    const auto packMem = seedarc::experimental::recipe_pack_memory(effectiveUtf8);
+    const auto resolved = seedarc::experimental::resolve_recipe(effectiveUtf8);
+    if (!resolved) {
+        resolution.errorMessage = fromUtf8String(resolved.error().message);
+        return resolution;
+    }
+    const auto packMem = seedarc::experimental::recipe_pack_memory(resolved->recipe);
     if (!packMem) {
         resolution.errorMessage = fromUtf8String(packMem.error().message);
         return resolution;
     }
-    const auto decodeMem = seedarc::experimental::recipe_decode_memory(effectiveUtf8);
+    const auto decodeMem = seedarc::experimental::recipe_decode_memory(resolved->recipe);
     if (!decodeMem) {
         resolution.errorMessage = fromUtf8String(decodeMem.error().message);
         return resolution;
     }
 
     resolution.valid = true;
-    resolution.effectiveRecipe = fromUtf8String(effectiveUtf8);
+    resolution.effectiveRecipe = fromUtf8String(resolved->recipe);
+    resolution.canonicalSeed = resolved->recipe_seed;
+    resolution.givenSeed = resolved->given_seed;
     resolution.packMemoryBytes = *packMem;
     resolution.decodeMemoryBytes = *decodeMem;
     return resolution;

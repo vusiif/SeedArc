@@ -63,6 +63,8 @@ struct CompressionResolution {
     bool valid = false;
     bool isCustomRecipe = false;
     QString effectiveRecipe;
+    std::optional<std::uint32_t> canonicalSeed;
+    std::optional<std::uint32_t> givenSeed;
     std::uint32_t memoryBudgetPercent = 50;
     std::optional<std::uint64_t> packMemoryBytes;
     std::optional<std::uint64_t> decodeMemoryBytes;
