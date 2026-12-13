@@ -63,8 +63,9 @@ SeedArc 轻量桌面界面（任务 `GUI-001`），基于 C++23 与 Qt 6 Widgets
 GUI 默认关闭（`SEEDARC_BUILD_GUI=OFF`），不影响现有 CLI 与核心库构建及测试。使用预设构建前设置 `VCPKG_ROOT` 与 `SEEDARC_QT_ROOT`：
 
 ```powershell
-$env:VCPKG_ROOT = 'C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\VC\vcpkg'
-$env:SEEDARC_QT_ROOT = 'C:\Qt\6.12.0\msvc2022_64'
+# Set both to your own install locations (not recorded in the repository):
+$env:VCPKG_ROOT = '<vcpkg root>'
+$env:SEEDARC_QT_ROOT = '<Qt 6.12.0 msvc2022_64 root>'
 
 # Release 构建与 GUI Qt Test（CTest：gui.controller + gui.models）
 cmake --preset msvc-vs2026-gui-release
