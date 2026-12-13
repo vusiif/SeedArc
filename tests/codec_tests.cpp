@@ -354,6 +354,31 @@ void solid_frame_tests() {
                "SDK preset 0 rejected");
     check_code(codec::compress_lzma2_sdk(6, false, 0, {}), ErrorCode::invalid_argument,
                "SDK rejects empty input");
+    // Research-only blocks (block-split-r0): the default is the one-block stream; blocks give a
+    // stream liblzma decodes, whose bytes do not depend on the block threads.
+    {
+        std::vector<std::byte> big;
+        for (std::uint32_t i = 0; big.size() < (3U << 20); ++i) {
+            const auto line = "line " + std::to_string(i % 5000) + " of a repeated text\n";
+            for (const char c : line) {
+                big.push_back(static_cast<std::byte>(c));
+            }
+        }
+        std::vector<std::byte> back(big.size());
+        const auto one = codec::compress_lzma2_sdk(6, false, 0, big);
+        const auto zero = codec::compress_lzma2_sdk(6, false, 0, big, 0, 4);
+        const auto b1 = codec::compress_lzma2_sdk(6, false, 0, big, 1U << 20, 1);
+        const auto b3 = codec::compress_lzma2_sdk(6, false, 0, big, 1U << 20, 3);
+        check(one && zero && *one == *zero, "SDK block threads without blocks change nothing");
+        check(b1 && b3 && *b1 == *b3 && one && *b1 != *one,
+              "SDK blocks change the bytes, the block threads do not");
+        check(b3 && codec::decompress_solid_codec(codec::solid_lzma2, *b3, back) && back == big,
+              "SDK block stream decodes with liblzma");
+        check_code(codec::compress_lzma2_sdk(6, false, 0, big, 4096, 1),
+                   ErrorCode::invalid_argument, "SDK blocks below 1 MiB rejected");
+        check_code(codec::compress_lzma2_sdk(6, false, 0, big, 1U << 20, 0),
+                   ErrorCode::invalid_argument, "SDK zero block threads rejected");
+    }
     const auto sdk_memory = codec::lzma2_sdk_encoder_memory(6, false, 0, text.size());
     check(sdk_memory && *sdk_memory > text.size(), "SDK encoder memory estimate");
 }

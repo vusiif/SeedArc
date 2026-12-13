@@ -99,9 +99,15 @@ std::optional<std::uint64_t> resident_bytes() {
 }
 
 std::expected<std::vector<std::byte>, Error> compress(const RecipeFields &f,
-                                                      std::span<const std::byte> joined) {
+                                                      std::span<const std::byte> joined,
+                                                      const EncodeOptions &options) {
     if (f.encoder == encoder_sdk) {
-        return codec::compress_lzma2_sdk(f.level, f.extreme, dict_size(f), joined);
+        return codec::compress_lzma2_sdk(f.level, f.extreme, dict_size(f), joined,
+                                         options.lzma2_block_bytes, options.lzma2_block_threads);
+    }
+    if (options.lzma2_block_bytes != 0) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "LZMA2 blocks need the LZMA SDK encoder"});
     }
     return codec::compress_solid_codec(f.codec, f.level, joined, f.extreme, dict_size(f));
 }
@@ -197,7 +203,7 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
             if (joined.empty()) {
                 joined.push_back(std::byte{0}); // retain a frame for all-empty files
             }
-            auto out = compress(recipe, joined);
+            auto out = compress(recipe, joined, options);
             if (!out) {
                 encoded[f] = std::unexpected(out.error());
                 return;

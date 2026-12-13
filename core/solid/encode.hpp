@@ -28,6 +28,11 @@ struct EncodeOptions {
     std::optional<unsigned> jobs; // unset: automatic (ADR-0009)
     std::optional<std::uint64_t> memory_budget;
     std::uint32_t memory_budget_percent = 50;
+    // Research only (block-split-r0, codec/lzma_sdk.hpp): LZMA2 SDK frames in blocks of this
+    // many bytes, 0 = one block as every Seed means. Not reachable from a Seed, the CLI or the
+    // public API; the automatic worker count does not account for the block threads.
+    std::uint64_t lzma2_block_bytes = 0;
+    unsigned lzma2_block_threads = 1;
 };
 
 // Called once per frame, in frame order, with the encoded bytes.

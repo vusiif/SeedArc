@@ -19,6 +19,10 @@ struct PackHooks {
     std::function<std::expected<void, Error>(Index &)> adjust;
     // On the index read back from the written bytes, before the archive is published.
     std::function<std::expected<void, Error>(const Index &)> before_commit;
+    // Research only (block-split-r0, solid/encode.hpp EncodeOptions): the archive's frames do
+    // not then match its Seed, so such an archive is a measurement, never a product output.
+    std::uint64_t lzma2_block_bytes = 0;
+    unsigned lzma2_block_threads = 1;
 };
 
 [[nodiscard]] std::expected<PackSummary, Error>

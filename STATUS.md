@@ -8,11 +8,12 @@
 
 ## 当前基线
 
+- **LZMA2 切块真实归档测量（2026-12-13，主 Agent / Claude；用户"Block split on archives""Yes, run India"；研究开关与工具未提交）**：[记录](research/experiments/20261213-block-split-archives-main-001/record.md)。新研究工具 `seedarc_block_pack` 走产品管线、只把 SDK 帧切块；开关在内部 `PackHooks`，种子 / CLI / 公共 API 碰不到，默认字节不变（MSVC 26/26，含金样本与核心身份）。本机 dev 三棵树 24 个包全部 verify 通过：128 MiB 块 +1.8–8.6%；256 MiB 块只在 all 上生效，smallest +1.31%、dict 128 整帧 +0.66%，后者（65 176 493 B）比现行 smaller（65 269 639 B）还小。印度计时 `20261213T044553Z-6236acef` 完成（1 h 29 min，exit 0，已取回，已 clean）：smallest 加 256 MiB 块 × 2 线程时间减半（all 250→144 s，big 501→226 s），体积 +1.3% / +0.4%，但 RSS 5.2–5.4 GiB；现行 smaller 靠帧级并行同样快、内存 3.2–3.3 GiB；dict 128 整帧 + 块不比 smaller 更好。建议暂不开映射修订 5，待用户定。本机与印度的 all 归档差约 55 KB（比值一致，原因未查，推测是修改时间）。
 - **服务器批次 servers-1213（2026-12-13，主 Agent / Claude；用户"本机暂时不跑长测试了，可以构建"，三批都开）**：都测 `main` `c56790b`，2026-12-12 17:21 UTC 起，**三台都通过，结果已取回，三个任务已 clean**，[记录](research/experiments/20261213-servers-main-001/record.md)。
   - us2 `20261212T172116Z-d4d30b92`：GCC 全量 CTest、Clang ASan+UBSan、TSan（补进度回调和多输入的 sanitizer 检查）：48/48、35/35、7/7，警告与 sanitizer 报告都是 0。
   - 印度 `20261212T172142Z-d1a1c44c`：编码器释放修复的正式复测（old `0739678` / new，3 轮），再做切块前置测量：old / new 逐字节相同，smaller / smallest 峰值降约一个归档大小，时间无回归；切块在可压数据上 256 MiB 块 +3.4%、128 MiB 块 +9.4%，在一半不可压的数据上 +0.2–1.1%。
   - hk1 `20261212T172151Z-10d88a0d`：fuzz solid 4 h（158 万次）+ frame 4 h（1.76 亿次），产物 0。
-  - 本机：长测试再次暂停（用户 2026-12-13），只做构建；fuzz 程序在 WSL 从干净的 `git archive c56790b` 编译（`~/seedarc-c56790b`）。WSL 的 `~/SeedArc-tune` 与 `main` 已有大量漂移，这次没有动它。
+  - 本机：长测试再次暂停（用户 2026-12-13），只做构建；同日批次结束后用户"先解除本机的那条限制吧"，本机又可跑几小时以内的任务，多小时的任务和正式计时仍上服务器；fuzz 程序在 WSL 从干净的 `git archive c56790b` 编译（`~/seedarc-c56790b`）。WSL 的 `~/SeedArc-tune` 与 `main` 已有大量漂移，这次没有动它。
 - **单文件与多输入压缩（2026-12-13，主 Agent / Claude；用户问"是不是没有做多个文件或者单个文件压缩"，选方案 B；B 级公共 API 扩展，未提交）**：以前 `compress` / `append` 只收一个目录。现在：
   - 规则（方案 B）：只给一个目录时照旧，存目录里面的内容；只给一个文件，或给多个输入（文件、目录混合）时，每个输入以自己的名字放在顶层，目录的内容在 `名字/` 下，空目录作为空目录保留。同名或只差大小写拒绝（`invalid_argument`，不留输出）；没有名字的输入（盘符根、`/`）在遍历前拒绝。输入顺序不影响字节。格式、种子都不变。
   - 实现：`InputTree` 加 `is_directory()`、`root_name()`；`solid_archive.cpp` 的 `list_input` 收多个输入，合并后按路径排序并记住每个文件来自哪棵树，带名字时用 `solid::check_paths` 查合并后的路径；`TreeFiles` 按树分开目录缓存。公共 API 新增 `pack_tree` / `append_tree` 的 `std::span<const std::filesystem::path>` 重载，原单路径版本保留（单个文件现在也能打）；`pack_tree_with` 改收 span。CLI `compress <输入>...`、`append <归档> <输入>...`，帮助和 README 已改；[GUI 任务说明](docs/gui-ui1-brief.md) 第 1 项改为可选文件和目录、多选、拖放。

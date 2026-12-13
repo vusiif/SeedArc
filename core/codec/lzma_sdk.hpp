@@ -25,9 +25,15 @@ namespace seedarc::experimental::codec {
 // finder, nice length, depth, lc / lp / pb), mapped one to one; `dict_size` as for
 // compress_solid_codec (0 = the preset's, then capped at the input size). Preset 0 uses liblzma's
 // HC3 match finder, which the SDK lacks, and is rejected (unsupported_feature).
+//
+// Research only (block-split-r0): `block_bytes` > 0 splits the stream into LZMA2 blocks of that
+// many input bytes, each starting with a dictionary reset, encoded by up to `block_threads`
+// threads. The bytes depend on `block_bytes` and not on `block_threads`. Every Seed means
+// block_bytes = 0 (one block); nothing in the product passes anything else.
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
 compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size,
-                   std::span<const std::byte> input);
+                   std::span<const std::byte> input, std::uint64_t block_bytes = 0,
+                   unsigned block_threads = 1);
 // Budget estimate for --jobs auto: liblzma's encoder-state estimate for the same settings (above
 // the SDK's measured peak, DEV-054 / DEV-057) plus the output buffer. Not a hard limit.
 [[nodiscard]] std::expected<std::uint64_t, Error>

@@ -407,7 +407,8 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
                                                   const solid::FileSource &source,
                                                   const PackOptions &options,
                                                   solid::ProgressReporter &progress,
-                                                  std::stop_token stop) {
+                                                  std::stop_token stop,
+                                                  const solid::PackHooks *research = nullptr) {
     auto &gen = index.generations.back();
     const auto g = static_cast<std::uint32_t>(index.generations.size() - 1);
     gen.record_offset = out.bytes_written();
@@ -452,8 +453,12 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
         }
         return r;
     };
-    const solid::EncodeOptions encode{options.jobs, options.memory_budget,
-                                      options.memory_budget_percent};
+    solid::EncodeOptions encode{options.jobs, options.memory_budget,
+                                options.memory_budget_percent};
+    if (research) {
+        encode.lzma2_block_bytes = research->lzma2_block_bytes;
+        encode.lzma2_block_threads = research->lzma2_block_threads;
+    }
     auto jobs = solid::encode_frames(gen.recipe.fields, *plan, entries, source, encode, deliver, stop);
     if (!jobs) {
         return std::unexpected(jobs.error());
@@ -662,7 +667,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     if (auto r = out->append(header(index.trailer_level)); !r) {
         return std::unexpected(r.error());
     }
-    auto jobs = write_generation(*out, index, source, options, progress, stop);
+    auto jobs = write_generation(*out, index, source, options, progress, stop, &hooks);
     if (!jobs) {
         return std::unexpected(jobs.error());
     }

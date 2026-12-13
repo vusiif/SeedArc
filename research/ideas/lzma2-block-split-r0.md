@@ -1,5 +1,7 @@
 # LZMA2 帧内分块编码（block-split-r0）——方案草稿
 
+> **2026-12-13 测量结果**：[block-split-archives](../experiments/20261213-block-split-archives-main-001/record.md)。在 dev 数据上切块没有胜过现行档位（smaller 靠帧级并行已经一样快、内存更低），建议暂不开映射修订 5，待用户定。
+
 - 日期：2026-12-12；主 Agent（Claude）。用户："切块可以考虑一下了，因为它的代价比较小，但收益却很高"。
 - 性质：**方案草稿，未实施**。改种子映射属 C 级（AGENTS.md §3、§6），实施前要用户明确授权并写 ADR。
 - 依据：[lzma2-mt-india](../experiments/20261212-lzma2-mt-india-main-001/record.md)。那次的规则是"体积 ≤ 1.01 倍"，所以没有提方案；这里按用户的新取舍重新考虑。
