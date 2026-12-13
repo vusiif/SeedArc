@@ -18,6 +18,8 @@ class QPushButton;
 
 namespace seedarc::gui {
 
+class CollapsibleSection;
+
 class FooterBar : public QWidget {
     Q_OBJECT
 
@@ -88,7 +90,9 @@ class FooterBar : public QWidget {
     QPushButton *cancelButton_ = nullptr;
 
     QWidget *drawerWidget_ = nullptr;
+    CollapsibleSection *drawerSection_ = nullptr;
     QPlainTextEdit *detailEdit_ = nullptr;
+    qreal drawerChevronProgress_ = 0.0;
 };
 
 } // namespace seedarc::gui

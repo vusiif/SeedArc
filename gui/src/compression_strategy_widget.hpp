@@ -14,6 +14,8 @@ class QPushButton;
 
 namespace seedarc::gui {
 
+class CollapsibleSection;
+
 class CompressionStrategyWidget : public QWidget {
     Q_OBJECT
 
@@ -44,6 +46,7 @@ class CompressionStrategyWidget : public QWidget {
     bool detailsExpanded_ = false;
     bool controlsEnabled_ = true;
     bool updatingUi_ = false;
+    qreal chevronProgress_ = 0.0;
 
     ThemeTokens tokens_;
     CompressionResolution lastResolution_;
@@ -57,6 +60,7 @@ class CompressionStrategyWidget : public QWidget {
 
     QPushButton *foldButton_ = nullptr;
     QLabel *foldSummaryLabel_ = nullptr;
+    CollapsibleSection *detailsSection_ = nullptr;
     QWidget *detailsContainer_ = nullptr;
 
     QCheckBox *fastDecodeCheck_ = nullptr;

@@ -2,6 +2,7 @@
 #include "pack_page.hpp"
 
 #include "compression_strategy_widget.hpp"
+#include "motion.hpp"
 #include "path_utils.hpp"
 #include "ui_helpers.hpp"
 
@@ -9,6 +10,7 @@
 #include <QComboBox>
 #include <QDir>
 #include <QDragEnterEvent>
+#include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QEvent>
 #include <QFileDialog>
@@ -268,11 +270,15 @@ QWidget *PackPage::createLeftControlPane() {
     card2Header->addWidget(runtimeOverrideBadge_, 0, Qt::AlignVCenter);
     card2Layout->addLayout(card2Header);
 
+    auto *runtimeStack = new QVBoxLayout();
+    runtimeStack->setContentsMargins(0, 0, 0, 0);
+    runtimeStack->setSpacing(0);
+
     runtimeCollapsedHint_ = new QLabel(runtimeCard_);
     runtimeCollapsedHint_->setProperty("role", QStringLiteral("muted"));
     runtimeCollapsedHint_->setWordWrap(true);
     runtimeCollapsedHint_->setMinimumWidth(0);
-    card2Layout->addWidget(runtimeCollapsedHint_);
+    runtimeStack->addWidget(runtimeCollapsedHint_);
 
     runtimeBody_ = new QWidget(runtimeCard_);
     auto *runtimeBodyLayout = new QVBoxLayout(runtimeBody_);
@@ -328,8 +334,21 @@ QWidget *PackPage::createLeftControlPane() {
     maxFilesGroup->addWidget(maxFilesHintLabel_);
     runtimeBodyLayout->addLayout(maxFilesGroup);
 
-    runtimeBody_->setVisible(false);
-    card2Layout->addWidget(runtimeBody_);
+    runtimeSection_ = new CollapsibleSection(runtimeBody_, runtimeCard_);
+    connect(runtimeSection_, &CollapsibleSection::progressChanged, this, [this](qreal progress) {
+        runtimeChevronProgress_ = progress;
+        if (runtimeFoldButton_ != nullptr) {
+            runtimeFoldButton_->setIcon(
+                makeRotatedChevronIcon(runtimeChevronProgress_, tokens_.iconMuted, 12));
+        }
+        if (runtimeCollapsedHint_ != nullptr && !runtimeExpanded_ && progress <= 0.001) {
+            runtimeCollapsedHint_->setVisible(true);
+        }
+    });
+    runtimeSection_->setExpandedImmediate(runtimeExpanded_);
+    runtimeCollapsedHint_->setVisible(!runtimeExpanded_);
+    runtimeStack->addWidget(runtimeSection_);
+    card2Layout->addLayout(runtimeStack);
     scrollLayout->addWidget(runtimeCard_);
 
     // Card 3: Compact result summary (hidden until pack completes)
@@ -398,8 +417,14 @@ QWidget *PackPage::createLeftControlPane() {
 
     connect(runtimeFoldButton_, &QPushButton::clicked, this, [this]() {
         runtimeExpanded_ = !runtimeExpanded_;
-        runtimeBody_->setVisible(runtimeExpanded_);
-        runtimeCollapsedHint_->setVisible(!runtimeExpanded_);
+        if (runtimeExpanded_) {
+            runtimeCollapsedHint_->setVisible(false);
+        }
+        if (runtimeSection_ != nullptr) {
+            runtimeSection_->setExpanded(runtimeExpanded_);
+        } else {
+            runtimeCollapsedHint_->setVisible(!runtimeExpanded_);
+        }
         updateRuntimeToggleVisual();
     });
 
@@ -499,24 +524,25 @@ QWidget *PackPage::createRightCanvasPane() {
     emptyLayout->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
                                     metrics::kSpace8);
 
-    auto *dropFrame = new QFrame(emptyPage);
-    dropFrame->setProperty("dropWell", true);
-    dropFrame->setMinimumWidth(360);
-    dropFrame->setMaximumWidth(460);
-    auto *dropInner = new QVBoxLayout(dropFrame);
+    dropFrame_ = new QFrame(emptyPage);
+    dropFrame_->setProperty("dropWell", true);
+    dropFrame_->setProperty("dragActive", false);
+    dropFrame_->setMinimumWidth(360);
+    dropFrame_->setMaximumWidth(460);
+    auto *dropInner = new QVBoxLayout(dropFrame_);
     dropInner->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
                                   metrics::kSpace8);
     dropInner->setSpacing(metrics::kSpace3);
 
-    emptyDropIconLabel_ = new QLabel(dropFrame);
+    emptyDropIconLabel_ = new QLabel(dropFrame_);
     emptyDropIconLabel_->setAlignment(Qt::AlignCenter);
     emptyDropIconLabel_->setFixedSize(36, 36);
 
-    auto *emptyTitle = new QLabel(QStringLiteral("拖放文件或文件夹到此处"), dropFrame);
-    emptyTitle->setAlignment(Qt::AlignCenter);
-    emptyTitle->setProperty("role", QStringLiteral("title"));
+    emptyDropTitle_ = new QLabel(QStringLiteral("拖放文件或文件夹到此处"), dropFrame_);
+    emptyDropTitle_->setAlignment(Qt::AlignCenter);
+    emptyDropTitle_->setProperty("role", QStringLiteral("title"));
 
-    auto *emptySub = new QLabel(dropFrame);
+    auto *emptySub = new QLabel(dropFrame_);
     emptySub->setAlignment(Qt::AlignCenter);
     emptySub->setProperty("role", QStringLiteral("muted"));
     emptySub->setWordWrap(true);
@@ -527,11 +553,11 @@ QWidget *PackPage::createRightCanvasPane() {
     ctaRow->setContentsMargins(0, metrics::kSpace1, 0, 0);
     ctaRow->setSpacing(metrics::kSpace2);
 
-    emptyAddFilesButton_ = new QPushButton(QStringLiteral("添加文件…"), dropFrame);
+    emptyAddFilesButton_ = new QPushButton(QStringLiteral("添加文件…"), dropFrame_);
     emptyAddFilesButton_->setProperty("variant", QStringLiteral("primary"));
     emptyAddFilesButton_->setIconSize(QSize(14, 14));
 
-    emptyAddFolderButton_ = new QPushButton(QStringLiteral("添加文件夹…"), dropFrame);
+    emptyAddFolderButton_ = new QPushButton(QStringLiteral("添加文件夹…"), dropFrame_);
     emptyAddFolderButton_->setIconSize(QSize(14, 14));
 
     ctaRow->addStretch(1);
@@ -540,15 +566,16 @@ QWidget *PackPage::createRightCanvasPane() {
     ctaRow->addStretch(1);
 
     dropInner->addWidget(emptyDropIconLabel_, 0, Qt::AlignCenter);
-    dropInner->addWidget(emptyTitle);
+    dropInner->addWidget(emptyDropTitle_);
     dropInner->addWidget(emptySub);
     dropInner->addLayout(ctaRow);
 
     emptyLayout->addStretch(1);
-    emptyLayout->addWidget(dropFrame, 0, Qt::AlignCenter);
+    emptyLayout->addWidget(dropFrame_, 0, Qt::AlignCenter);
     emptyLayout->addStretch(1);
 
     queueTable_ = new QTableView(canvasStack_);
+    queueTable_->setProperty("dragActive", false);
     queueTable_->setModel(queueModel_);
     queueTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
     queueTable_->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -680,6 +707,9 @@ void PackPage::resetJobToDefaults() {
 
 void PackPage::setRunning(bool running) {
     running_ = running;
+    if (running) {
+        setDragActive(false);
+    }
     outputPathEdit_->setEnabled(!running);
     browseOutputButton_->setEnabled(!running);
     resetJobButton_->setEnabled(!running);
@@ -790,24 +820,52 @@ std::optional<std::uint64_t> PackPage::parsedMaxFiles() const {
     return static_cast<std::uint64_t>(val);
 }
 
+void PackPage::setDragActive(bool active) {
+    if (dragActive_ == active) {
+        return;
+    }
+    dragActive_ = active;
+    if (dropFrame_ != nullptr) {
+        dropFrame_->setProperty("dragActive", active);
+        repolish(dropFrame_);
+    }
+    if (queueTable_ != nullptr) {
+        queueTable_->setProperty("dragActive", active);
+        repolish(queueTable_);
+    }
+    if (emptyDropTitle_ != nullptr) {
+        emptyDropTitle_->setText(active ? QStringLiteral("松开即可添加到待压缩清单")
+                                        : QStringLiteral("拖放文件或文件夹到此处"));
+    }
+}
+
 void PackPage::dragEnterEvent(QDragEnterEvent *event) {
     if (event == nullptr) {
         return;
     }
     if (running_ || !event->mimeData()->hasUrls()) {
+        setDragActive(false);
         event->ignore();
         return;
     }
     for (const QUrl &url : event->mimeData()->urls()) {
         if (url.isLocalFile()) {
             event->acceptProposedAction();
+            setDragActive(true);
             return;
         }
     }
+    setDragActive(false);
     event->ignore();
 }
 
+void PackPage::dragLeaveEvent(QDragLeaveEvent *event) {
+    setDragActive(false);
+    QWidget::dragLeaveEvent(event);
+}
+
 void PackPage::dropEvent(QDropEvent *event) {
+    setDragActive(false);
     if (running_ || event == nullptr || !event->mimeData()->hasUrls()) {
         return;
     }
@@ -908,8 +966,8 @@ void PackPage::updateOverrideVisuals() {
 }
 
 void PackPage::updateRuntimeToggleVisual() {
-    runtimeFoldButton_->setIcon(makeIcon(
-        runtimeExpanded_ ? IconKind::ChevronDown : IconKind::ChevronRight, tokens_.iconMuted, 12));
+    runtimeFoldButton_->setIcon(
+        makeRotatedChevronIcon(runtimeChevronProgress_, tokens_.iconMuted, 12));
 
     const RuntimeConfig rt = currentRuntimeConfig();
     const QString jobsText =

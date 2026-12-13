@@ -27,6 +27,8 @@ add_executable(seedarc_gui WIN32
     src/theme_qss.cpp
     src/ui_helpers.hpp
     src/ui_helpers.cpp
+    src/motion.hpp
+    src/motion.cpp
     src/extract_target_dialog.hpp
     src/extract_target_dialog.cpp
     src/footer_bar.hpp

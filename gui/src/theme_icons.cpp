@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "theme.hpp"
 
+#include "motion.hpp"
 #include "pack_queue_model.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QEasingCurve>
 #include <QFontDatabase>
 #include <QIconEngine>
 #include <QLinearGradient>
@@ -23,6 +25,7 @@
 #include <QStyleOptionComboBox>
 #include <QStyledItemDelegate>
 #include <QTableView>
+#include <QVariantAnimation>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -66,7 +69,29 @@ namespace {
 
 class FullRowHoverDelegate final : public QStyledItemDelegate {
   public:
-    explicit FullRowHoverDelegate(QTableView *view) : QStyledItemDelegate(view), view_(view) {}
+    explicit FullRowHoverDelegate(QTableView *view)
+        : QStyledItemDelegate(view), view_(view), hoverAnim_(new QVariantAnimation(this)) {
+        hoverAnim_->setEasingCurve(QEasingCurve::OutCubic);
+        connect(hoverAnim_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+            hoverAlpha_ = std::clamp(v.toReal(), 0.0, 1.0);
+            repaintRow(hoveredRow_);
+            repaintRow(fadingOutRow_);
+        });
+        connect(hoverAnim_, &QVariantAnimation::finished, this, [this]() {
+            if (hoveredRow_ < 0) {
+                const int old = fadingOutRow_;
+                fadingOutRow_ = -1;
+                hoverAlpha_ = 0.0;
+                repaintRow(old);
+            } else {
+                const int old = fadingOutRow_;
+                fadingOutRow_ = -1;
+                hoverAlpha_ = 1.0;
+                repaintRow(old);
+                repaintRow(hoveredRow_);
+            }
+        });
+    }
 
     void setHoveredRow(int row) {
         if (hoveredRow_ == row) {
@@ -74,6 +99,21 @@ class FullRowHoverDelegate final : public QStyledItemDelegate {
         }
         const int prev = hoveredRow_;
         hoveredRow_ = row;
+        const int dur = animDuration(row >= 0 ? 85 : 110);
+        if (dur <= 0) {
+            hoverAnim_->stop();
+            fadingOutRow_ = -1;
+            hoverAlpha_ = (row >= 0) ? 1.0 : 0.0;
+            repaintRow(prev);
+            repaintRow(hoveredRow_);
+            return;
+        }
+        fadingOutRow_ = prev;
+        hoverAnim_->stop();
+        hoverAnim_->setDuration(dur);
+        hoverAnim_->setStartValue(row >= 0 ? 0.0 : hoverAlpha_);
+        hoverAnim_->setEndValue(row >= 0 ? 1.0 : 0.0);
+        hoverAnim_->start();
         repaintRow(prev);
         repaintRow(hoveredRow_);
     }
@@ -83,9 +123,19 @@ class FullRowHoverDelegate final : public QStyledItemDelegate {
         QStyleOptionViewItem opt(option);
         opt.state &= ~QStyle::State_MouseOver;
         const ThemeTokens &t = activeThemeTokens();
-        if (hoveredRow_ >= 0 && index.row() == hoveredRow_ &&
-            !(opt.state & QStyle::State_Selected)) {
-            painter->fillRect(opt.rect, t.bgHover);
+        if (!(opt.state & QStyle::State_Selected)) {
+            if (hoveredRow_ >= 0 && index.row() == hoveredRow_ && hoverAlpha_ > 0.01) {
+                QColor fill = t.bgHover;
+                fill.setAlphaF(hoverAlpha_);
+                painter->fillRect(opt.rect, fill);
+            } else if (fadingOutRow_ >= 0 && index.row() == fadingOutRow_) {
+                const qreal outAlpha = (hoveredRow_ >= 0) ? (1.0 - hoverAlpha_) : hoverAlpha_;
+                if (outAlpha > 0.01) {
+                    QColor fill = t.bgHover;
+                    fill.setAlphaF(outAlpha);
+                    painter->fillRect(opt.rect, fill);
+                }
+            }
         }
         // Format PackQueueModel size column in tabular mono font and highlight collision rows.
         if (qobject_cast<const PackQueueModel *>(index.model()) != nullptr) {
@@ -114,7 +164,10 @@ class FullRowHoverDelegate final : public QStyledItemDelegate {
     }
 
     QTableView *view_ = nullptr;
+    QVariantAnimation *hoverAnim_ = nullptr;
     int hoveredRow_ = -1;
+    int fadingOutRow_ = -1;
+    qreal hoverAlpha_ = 0.0;
 };
 
 class FullRowHoverFilter final : public QObject {
@@ -188,12 +241,35 @@ class StyledComboBox final : public QComboBox {
 class StyledCheckBox final : public QCheckBox {
   public:
     explicit StyledCheckBox(const QString &text, QWidget *parent = nullptr)
-        : QCheckBox(text, parent) {}
+        : QCheckBox(text, parent), tickAnim_(new QVariantAnimation(this)) {
+        tickAnim_->setEasingCurve(QEasingCurve::OutCubic);
+        connect(tickAnim_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+            tickProgress_ = std::clamp(v.toReal(), 0.0, 1.0);
+            update();
+        });
+        connect(this, &QCheckBox::toggled, this, [this](bool checked) {
+            const int dur = animDuration(120);
+            if (dur <= 0 || !isVisible()) {
+                tickAnim_->stop();
+                tickProgress_ = checked ? 1.0 : 0.0;
+                update();
+                return;
+            }
+            tickAnim_->stop();
+            tickAnim_->setDuration(dur);
+            tickAnim_->setStartValue(tickProgress_);
+            tickAnim_->setEndValue(checked ? 1.0 : 0.0);
+            tickAnim_->start();
+        });
+    }
 
   protected:
     void paintEvent(QPaintEvent *event) override {
         QCheckBox::paintEvent(event);
-        if (!isChecked()) {
+        const qreal progress = (tickAnim_->state() == QAbstractAnimation::Running)
+                                   ? tickProgress_
+                                   : (isChecked() ? 1.0 : 0.0);
+        if (progress <= 0.01) {
             return;
         }
 
@@ -209,17 +285,32 @@ class StyledCheckBox final : public QCheckBox {
 
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
+        p.setOpacity(progress);
         QPen pen(tickColor, 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         p.setPen(pen);
         p.setBrush(Qt::NoBrush);
 
         const QRectF r(ind);
+        const QPointF p0(r.left() + r.width() * 0.23, r.top() + r.height() * 0.52);
+        const QPointF p1(r.left() + r.width() * 0.43, r.top() + r.height() * 0.72);
+        const QPointF p2(r.left() + r.width() * 0.78, r.top() + r.height() * 0.29);
+
         QPainterPath tick;
-        tick.moveTo(r.left() + r.width() * 0.23, r.top() + r.height() * 0.52);
-        tick.lineTo(r.left() + r.width() * 0.43, r.top() + r.height() * 0.72);
-        tick.lineTo(r.left() + r.width() * 0.78, r.top() + r.height() * 0.29);
+        tick.moveTo(p0);
+        if (progress < 0.45) {
+            const qreal seg = progress / 0.45;
+            tick.lineTo(p0 + (p1 - p0) * seg);
+        } else {
+            tick.lineTo(p1);
+            const qreal seg = (progress - 0.45) / 0.55;
+            tick.lineTo(p1 + (p2 - p1) * seg);
+        }
         p.drawPath(tick);
     }
+
+  private:
+    QVariantAnimation *tickAnim_ = nullptr;
+    qreal tickProgress_ = 0.0;
 };
 
 void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRectF &target) {
@@ -436,6 +527,14 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         p.drawPoint(QPointF(8.0, 5.1));
         break;
     }
+    case IconKind::Check: {
+        QPainterPath check;
+        check.moveTo(3.2, 8.4);
+        check.lineTo(6.5, 11.6);
+        check.lineTo(12.8, 4.6);
+        p.drawPath(check);
+        break;
+    }
     }
 
     p.restore();
@@ -611,8 +710,74 @@ QCheckBox *makeCheckBox(const QString &text, QWidget *parent) {
     return new StyledCheckBox(text, parent);
 }
 
+class RotatedChevronIconEngine final : public QIconEngine {
+  public:
+    RotatedChevronIconEngine(qreal angleDeg, QColor color, int nominalSizePx)
+        : angleDeg_(angleDeg), color_(std::move(color)),
+          nominalSizePx_(std::max(10, nominalSizePx)) {}
+
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State) override {
+        if (painter == nullptr || !rect.isValid()) {
+            return;
+        }
+        const qreal side = std::min(rect.width(), rect.height());
+        if (side <= 0.0) {
+            return;
+        }
+        const QColor ink = (mode == QIcon::Disabled) ? activeThemeTokens().textMuted : color_;
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        const qreal cx = rect.x() + rect.width() * 0.5;
+        const qreal cy = rect.y() + rect.height() * 0.5;
+        painter->translate(cx, cy);
+        painter->rotate(angleDeg_);
+        const qreal s = side / 16.0;
+        painter->scale(s, s);
+
+        QPen pen(ink, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        painter->setPen(pen);
+        painter->setBrush(Qt::NoBrush);
+        QPainterPath chevron;
+        chevron.moveTo(-2.0, -4.0);
+        chevron.lineTo(2.2, 0.0);
+        chevron.lineTo(-2.0, 4.0);
+        painter->drawPath(chevron);
+        painter->restore();
+    }
+
+    [[nodiscard]] QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override {
+        return scaledPixmap(size, mode, state, 1.0);
+    }
+
+    [[nodiscard]] QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state,
+                                       qreal scale) override {
+        const QSize target = size.isValid() ? size : QSize(nominalSizePx_, nominalSizePx_);
+        const qreal dpr = std::max(1.0, scale);
+        QPixmap pm(qRound(target.width() * dpr), qRound(target.height() * dpr));
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter painter(&pm);
+        paint(&painter, QRect(QPoint(0, 0), target), mode, state);
+        return pm;
+    }
+
+    [[nodiscard]] QIconEngine *clone() const override {
+        return new RotatedChevronIconEngine(angleDeg_, color_, nominalSizePx_);
+    }
+
+  private:
+    qreal angleDeg_;
+    QColor color_;
+    int nominalSizePx_;
+};
+
 QIcon makeIcon(IconKind kind, const QColor &color, int sizePx) {
     return QIcon(new VectorIconEngine(kind, color, sizePx));
+}
+
+QIcon makeRotatedChevronIcon(qreal progress01, const QColor &color, int sizePx) {
+    const qreal clamped = std::clamp(progress01, 0.0, 1.0);
+    return QIcon(new RotatedChevronIconEngine(clamped * 90.0, color, sizePx));
 }
 
 QIcon makeAppIcon() { return QIcon(new AppIconEngine()); }

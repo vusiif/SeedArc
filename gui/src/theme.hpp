@@ -117,6 +117,7 @@ enum class IconKind : std::uint8_t {
     Archive,
     Warning,
     Info,
+    Check,
 };
 
 [[nodiscard]] const std::vector<PaletteMeta> &allPalettes();
@@ -141,6 +142,7 @@ void installFullRowHover(QTableView *view);
 [[nodiscard]] QCheckBox *makeCheckBox(const QString &text, QWidget *parent = nullptr);
 
 [[nodiscard]] QIcon makeIcon(IconKind kind, const QColor &color, int sizePx = 16);
+[[nodiscard]] QIcon makeRotatedChevronIcon(qreal progress01, const QColor &color, int sizePx = 12);
 [[nodiscard]] QIcon makeAppIcon();
 
 } // namespace seedarc::gui

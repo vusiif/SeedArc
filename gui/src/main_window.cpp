@@ -3,6 +3,7 @@
 
 #include "browse_page.hpp"
 #include "extract_target_dialog.hpp"
+#include "motion.hpp"
 #include "pack_page.hpp"
 #include "settings_page.hpp"
 #include "ui_helpers.hpp"
@@ -16,6 +17,7 @@
 #include <QHBoxLayout>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QShowEvent>
 #include <QSize>
 #include <QStackedWidget>
 #include <QTimer>
@@ -167,6 +169,8 @@ QWidget *MainWindow::createModuleRail() {
     layout->addWidget(settingsRailBtn_, 0, Qt::AlignHCenter);
     layout->addWidget(themeToggleBtn_, 0, Qt::AlignHCenter);
 
+    railIndicator_ = new AnimatedRailIndicator(rail);
+
     return rail;
 }
 
@@ -301,8 +305,30 @@ void MainWindow::closeEvent(QCloseEvent *event) {
     box->open();
 }
 
+void MainWindow::showEvent(QShowEvent *event) {
+    QMainWindow::showEvent(event);
+    if (railIndicator_ != nullptr) {
+        railIndicator_->snapToCurrentTarget();
+        if (!initialRailSynced_) {
+            initialRailSynced_ = true;
+            QTimer::singleShot(0, railIndicator_, &AnimatedRailIndicator::snapToCurrentTarget);
+        }
+    }
+}
+
 void MainWindow::onModuleSelected(int index) {
+    QWidget *outgoing = (pageStack_->currentIndex() != index && isVisible())
+                            ? pageStack_->currentWidget()
+                            : nullptr;
     pageStack_->setCurrentIndex(index);
+    if (outgoing != nullptr) {
+        CrossfadeOverlay::start(pageStack_, outgoing, 130);
+    }
+    if (railIndicator_ != nullptr) {
+        if (auto *activeBtn = railGroup_->button(index); activeBtn != nullptr) {
+            railIndicator_->moveToTarget(activeBtn, isVisible());
+        }
+    }
     updateWindowTitle();
     updateRailIcons(themeTokens(activePalette_, activeDarkMode_));
     footerBar_->setMetaVisible(index != kModuleBrowse);
@@ -390,6 +416,9 @@ void MainWindow::applyCurrentTheme() {
     }
 
     const ThemeTokens tokens = themeTokens(activePalette_, activeDarkMode_);
+    if (railIndicator_ != nullptr) {
+        railIndicator_->setAccentColor(tokens.accentFg);
+    }
     updateRailIcons(tokens);
     footerBar_->applyThemeColors(tokens);
     packPage_->applyThemeColors(tokens);

@@ -1,25 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "footer_bar.hpp"
 
+#include "motion.hpp"
 #include "ui_helpers.hpp"
 
+#include <QEasingCurve>
 #include <QEvent>
 #include <QFont>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QLabel>
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointF>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QRectF>
 #include <QResizeEvent>
+#include <QShowEvent>
 #include <QSize>
 #include <QSizePolicy>
 #include <QStyle>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
 
 #include <algorithm>
 #include <cmath>
@@ -29,10 +34,16 @@ namespace seedarc::gui {
 namespace {
 
 constexpr int kFooterBarHeight = 38;
-constexpr int kStatusDotSize = 8;
+constexpr int kStatusDotBoxSize = 16;
+constexpr qreal kStatusDotCoreRadius = 4.0;
+constexpr qreal kStatusDotHaloMinRadius = 4.5;
+constexpr qreal kStatusDotHaloMaxRadius = 7.5;
+constexpr qreal kStatusDotHaloMaxAlpha = 0.35;
+constexpr int kStatusDotPulseDurationMs = 1400;
 constexpr int kProgressBarWidth = 200;
 constexpr int kProgressBarHeight = 10;
 constexpr int kProgressScale = 1000;
+constexpr int kProgressAnimDurationMs = 140;
 constexpr int kDrawerMinHeight = 84;
 constexpr int kDrawerMaxHeight = 140;
 
@@ -75,8 +86,19 @@ constexpr int kDrawerMaxHeight = 140;
 
 class FooterBar::StatusDotWidget final : public QWidget {
   public:
-    explicit StatusDotWidget(QWidget *parent = nullptr) : QWidget(parent) {
-        setFixedSize(kStatusDotSize, kStatusDotSize);
+    explicit StatusDotWidget(QWidget *parent = nullptr)
+        : QWidget(parent), pulseAnim_(new QVariantAnimation(this)) {
+        setFixedSize(kStatusDotBoxSize, kStatusDotBoxSize);
+
+        pulseAnim_->setDuration(kStatusDotPulseDurationMs);
+        pulseAnim_->setStartValue(0.0);
+        pulseAnim_->setEndValue(1.0);
+        pulseAnim_->setEasingCurve(QEasingCurve::InOutSine);
+        pulseAnim_->setLoopCount(-1);
+        connect(pulseAnim_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
+            pulsePhase_ = std::clamp(v.toReal(), 0.0, 1.0);
+            update();
+        });
     }
 
     void setColor(const QColor &color) {
@@ -87,18 +109,72 @@ class FooterBar::StatusDotWidget final : public QWidget {
         update();
     }
 
+    void setRunning(bool running) {
+        if (running_ == running) {
+            syncPulseState();
+            return;
+        }
+        running_ = running;
+        syncPulseState();
+    }
+
   protected:
+    void showEvent(QShowEvent *event) override {
+        QWidget::showEvent(event);
+        syncPulseState();
+    }
+
+    void hideEvent(QHideEvent *event) override {
+        QWidget::hideEvent(event);
+        syncPulseState();
+    }
+
     void paintEvent(QPaintEvent *event) override {
         Q_UNUSED(event);
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing, true);
         painter.setPen(Qt::NoPen);
+
+        const QPointF center(static_cast<qreal>(width()) * 0.5, static_cast<qreal>(height()) * 0.5);
+        if (running_ && pulseAnim_->state() == QAbstractAnimation::Running) {
+            constexpr qreal kPi = 3.14159265358979323846;
+            const qreal wave = std::sin(kPi * pulsePhase_);
+            const qreal haloRadius = kStatusDotHaloMinRadius +
+                                     (kStatusDotHaloMaxRadius - kStatusDotHaloMinRadius) * wave;
+            const qreal haloAlpha = kStatusDotHaloMaxAlpha * (1.0 - wave);
+            if (haloAlpha > 0.005) {
+                QColor haloColor = color_;
+                haloColor.setAlphaF(static_cast<float>(haloAlpha));
+                painter.setBrush(haloColor);
+                painter.drawEllipse(center, haloRadius, haloRadius);
+            }
+        }
+
         painter.setBrush(color_);
-        painter.drawEllipse(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5));
+        painter.drawEllipse(center, kStatusDotCoreRadius, kStatusDotCoreRadius);
     }
 
   private:
+    void syncPulseState() {
+        const bool shouldPulse = running_ && isVisible() && animationsEnabled();
+        if (shouldPulse) {
+            if (pulseAnim_->state() != QAbstractAnimation::Running) {
+                pulsePhase_ = 0.0;
+                pulseAnim_->start();
+            }
+        } else {
+            if (pulseAnim_->state() == QAbstractAnimation::Running) {
+                pulseAnim_->stop();
+            }
+            pulsePhase_ = 0.0;
+            update();
+        }
+    }
+
     QColor color_;
+    QVariantAnimation *pulseAnim_ = nullptr;
+    bool running_ = false;
+    qreal pulsePhase_ = 0.0;
 };
 
 class FooterBar::ElidedLabel final : public QLabel {
@@ -242,7 +318,6 @@ FooterBar::FooterBar(QWidget *parent)
     drawerWidget_ = new QWidget(this);
     drawerWidget_->setObjectName(QStringLiteral("FooterDrawer"));
     drawerWidget_->setAttribute(Qt::WA_StyledBackground, true);
-    drawerWidget_->setVisible(false);
 
     auto *drawerLayout = new QVBoxLayout(drawerWidget_);
     drawerLayout->setContentsMargins(12, 6, 12, 8);
@@ -258,8 +333,18 @@ FooterBar::FooterBar(QWidget *parent)
     detailEdit_->setMaximumHeight(kDrawerMaxHeight);
     drawerLayout->addWidget(detailEdit_);
 
+    drawerSection_ = new CollapsibleSection(drawerWidget_, this);
+    drawerSection_->setExpandedImmediate(false);
+    connect(drawerSection_, &CollapsibleSection::progressChanged, this, [this](qreal progress) {
+        drawerChevronProgress_ = std::clamp(progress, 0.0, 1.0);
+        if (detailsButton_ != nullptr) {
+            detailsButton_->setIcon(
+                makeRotatedChevronIcon(drawerChevronProgress_, tokens_.iconMuted, 12));
+        }
+    });
+
     rootLayout->addWidget(barWidget);
-    rootLayout->addWidget(drawerWidget_);
+    rootLayout->addWidget(drawerSection_);
 
     applyThemeColors(tokens_);
 }
@@ -279,13 +364,19 @@ void FooterBar::setIdleSummary(const QString &leftText, const QString &rightMeta
     statusLabel_->setText(QStringLiteral("就绪"));
     messageLabel_->setFullText(idleLeftText_);
     progressBar_->setVisible(false);
+    animateProgressBar(progressBar_, 0, 0);
     cancelButton_->setVisible(false);
     cancelButton_->setEnabled(false);
     updateMetaVisibility();
 
     detailEdit_->clear();
     detailsButton_->setVisible(false);
-    setDetailsExpanded(false);
+    detailsExpanded_ = false;
+    if (drawerSection_ != nullptr) {
+        drawerSection_->setExpandedImmediate(false);
+    }
+    detailsButton_->setChecked(false);
+    updateDetailsToggleVisual();
 
     updateStatusDotColor();
     updateDrawerSeverity();
@@ -315,6 +406,7 @@ void FooterBar::setRunningState(OperationKind kind, const QString &phaseText) {
     messageLabel_->setFullText(QString());
 
     progressBar_->setRange(0, 0);
+    animateProgressBar(progressBar_, 0, 0);
     progressBar_->setVisible(true);
 
     metricsVisible_ = true;
@@ -348,6 +440,7 @@ void FooterBar::updateProgress(seedarc::experimental::ProgressPhase phase, Opera
         if (progressBar_->minimum() != 0 || progressBar_->maximum() != 0) {
             progressBar_->setRange(0, 0);
         }
+        animateProgressBar(progressBar_, 0, 0);
     } else {
         const quint64 clampedDone = std::min(done, total);
         hasDeterminateProgress_ = true;
@@ -364,8 +457,9 @@ void FooterBar::updateProgress(seedarc::experimental::ProgressPhase phase, Opera
 
         if (progressBar_->minimum() != 0 || progressBar_->maximum() != kProgressScale) {
             progressBar_->setRange(0, kProgressScale);
+            progressBar_->setValue(0);
         }
-        progressBar_->setValue(scaled);
+        animateProgressBar(progressBar_, scaled, kProgressAnimDurationMs);
     }
 
     updateMetricsLabel();
@@ -381,6 +475,7 @@ void FooterBar::setCompletedState(StatusTone tone, const QString &headline,
     messageLabel_->setFullText(headline);
 
     progressBar_->setVisible(false);
+    animateProgressBar(progressBar_, 0, 0);
     if (hasElapsed_) {
         metricsLabel_->setText(QStringLiteral("用时 %1").arg(formatElapsedMs(elapsedMs_)));
         metricsVisible_ = true;
@@ -416,7 +511,13 @@ void FooterBar::setElapsedMs(qint64 elapsedMs) {
 void FooterBar::setDetailsExpanded(bool expanded) {
     const bool canExpand = !detailEdit_->toPlainText().trimmed().isEmpty();
     detailsExpanded_ = expanded && canExpand;
-    drawerWidget_->setVisible(detailsExpanded_);
+    if (drawerSection_ != nullptr) {
+        if (isVisible()) {
+            drawerSection_->setExpanded(detailsExpanded_);
+        } else {
+            drawerSection_->setExpandedImmediate(detailsExpanded_);
+        }
+    }
     detailsButton_->setChecked(detailsExpanded_);
     updateDetailsToggleVisual();
 }
@@ -445,6 +546,7 @@ void FooterBar::updateStatusDotColor() {
         break;
     }
     statusDot_->setColor(dotColor);
+    statusDot_->setRunning(running_);
 }
 
 void FooterBar::updateMetricsLabel() {
@@ -502,8 +604,7 @@ void FooterBar::updateDrawerSeverity() {
 
 void FooterBar::updateDetailsToggleVisual() {
     detailsButton_->setText(detailsExpanded_ ? QStringLiteral("收起") : QStringLiteral("详情"));
-    detailsButton_->setIcon(makeIcon(
-        detailsExpanded_ ? IconKind::ChevronDown : IconKind::ChevronRight, tokens_.iconMuted, 12));
+    detailsButton_->setIcon(makeRotatedChevronIcon(drawerChevronProgress_, tokens_.iconMuted, 12));
 }
 
 void FooterBar::handleCancelClicked() {

@@ -114,12 +114,12 @@ QToolButton[railButton="true"]:checked {
     background-color: @ACCENT_SOFT@;
     color: @TEXT@;
     font-weight: 600;
-    border-left: 3px solid @ACCENT_FG@;
+    border-left: 3px solid transparent;
 }
 
 QToolButton[railButton="true"]:checked:focus {
     border: 1px solid @ACCENT_FG@;
-    border-left: 3px solid @ACCENT_FG@;
+    border-left: 3px solid transparent;
 }
 
 #CtrlPane {
@@ -221,6 +221,11 @@ QFrame[dropWell="true"] {
     background-color: @BG_SUNKEN@;
     border: 1px dashed @BORDER@;
     border-radius: 6px;
+}
+
+QFrame[dropWell="true"][dragActive="true"] {
+    background-color: @ACCENT_SOFT@;
+    border: 2px dashed @ACCENT_FG@;
 }
 
 QFrame[segContainer="true"] {
@@ -333,6 +338,13 @@ QPushButton[variant="ghost"]:disabled {
     background-color: transparent;
     border-color: transparent;
     color: @TEXT_MUTED@;
+}
+
+QPushButton[copyFeedback="true"] {
+    background-color: @OK_SOFT@;
+    border-color: transparent;
+    color: @OK@;
+    font-weight: 600;
 }
 
 QPushButton[size="sm"] {
@@ -609,6 +621,10 @@ QTableView {
 
 QTableView:focus {
     border: 1px solid @ACCENT_FG@;
+}
+
+QTableView[dragActive="true"] {
+    border: 2px solid @ACCENT_FG@;
 }
 
 QTableView::item {

@@ -13,6 +13,7 @@
 
 class QComboBox;
 class QDragEnterEvent;
+class QDragLeaveEvent;
 class QDropEvent;
 class QEvent;
 class QFrame;
@@ -24,6 +25,7 @@ class QTableView;
 
 namespace seedarc::gui {
 
+class CollapsibleSection;
 class CompressionStrategyWidget;
 
 class PackPage : public QWidget {
@@ -55,6 +57,7 @@ class PackPage : public QWidget {
 
   protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -71,6 +74,7 @@ class PackPage : public QWidget {
     void updateRuntimeToggleVisual();
     void updateQueueVisuals();
     void updateActionStates();
+    void setDragActive(bool active);
 
     void onBrowseOutputClicked();
     void onAddFilesClicked();
@@ -90,6 +94,8 @@ class PackPage : public QWidget {
     bool running_ = false;
     bool runtimeExpanded_ = false;
     bool updatingUi_ = false;
+    bool dragActive_ = false;
+    qreal runtimeChevronProgress_ = 0.0;
     QString lastPackedArchivePath_;
     QString queueNotice_;
 
@@ -110,6 +116,7 @@ class PackPage : public QWidget {
     QLabel *runtimeTitleLabel_ = nullptr;
     QLabel *runtimeOverrideBadge_ = nullptr;
     QLabel *runtimeCollapsedHint_ = nullptr;
+    CollapsibleSection *runtimeSection_ = nullptr;
     QWidget *runtimeBody_ = nullptr;
     QComboBox *packJobsCombo_ = nullptr;
     QComboBox *memBudgetCombo_ = nullptr;
@@ -135,7 +142,9 @@ class PackPage : public QWidget {
     QPushButton *clearQueueButton_ = nullptr;
 
     QStackedWidget *canvasStack_ = nullptr;
+    QFrame *dropFrame_ = nullptr;
     QLabel *emptyDropIconLabel_ = nullptr;
+    QLabel *emptyDropTitle_ = nullptr;
     QPushButton *emptyAddFilesButton_ = nullptr;
     QPushButton *emptyAddFolderButton_ = nullptr;
     QTableView *queueTable_ = nullptr;

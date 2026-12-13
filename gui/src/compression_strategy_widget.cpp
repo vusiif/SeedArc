@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "compression_strategy_widget.hpp"
 
+#include "motion.hpp"
 #include "path_utils.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "ui_helpers.hpp"
@@ -102,7 +103,7 @@ void selectByteLimitCombo(QComboBox *combo, std::optional<std::uint64_t> value) 
 
 CompressionStrategyWidget::CompressionStrategyWidget(bool collapsible, QWidget *parent)
     : QWidget(parent), collapsible_(collapsible), detailsExpanded_(!collapsible),
-      tokens_(themeTokens(PaletteId::Cobalt, true)) {
+      chevronProgress_(collapsible ? 0.0 : 1.0), tokens_(themeTokens(PaletteId::Cobalt, true)) {
     setupUi();
     populateTierCombo();
     populateConstraintCombos();
@@ -181,7 +182,12 @@ void CompressionStrategyWidget::setupUi() {
     root->addLayout(previewGroup);
 
     // 4. Optional collapsible toggle bar
+    QVBoxLayout *foldGroup = nullptr;
     if (collapsible_) {
+        foldGroup = new QVBoxLayout();
+        foldGroup->setContentsMargins(0, 0, 0, 0);
+        foldGroup->setSpacing(0);
+
         auto *foldRow = new QHBoxLayout();
         foldRow->setContentsMargins(0, 0, 0, 0);
         foldRow->setSpacing(metrics::kSpace2);
@@ -201,11 +207,14 @@ void CompressionStrategyWidget::setupUi() {
         foldRow->addWidget(foldButton_, 0, Qt::AlignLeft);
         foldRow->addStretch(1);
         foldRow->addWidget(foldSummaryLabel_);
-        root->addLayout(foldRow);
+        foldGroup->addLayout(foldRow);
+        root->addLayout(foldGroup);
 
         connect(foldButton_, &QPushButton::clicked, this, [this]() {
             detailsExpanded_ = !detailsExpanded_;
-            detailsContainer_->setVisible(detailsExpanded_);
+            if (detailsSection_ != nullptr) {
+                detailsSection_->setExpanded(detailsExpanded_);
+            }
             updateDetailsToggleVisual();
         });
     }
@@ -213,7 +222,7 @@ void CompressionStrategyWidget::setupUi() {
     // 5. Details box (constraints + exact-times, no inner hairline separator)
     detailsContainer_ = new QWidget(this);
     auto *detailsLayout = new QVBoxLayout(detailsContainer_);
-    detailsLayout->setContentsMargins(0, 0, 0, 0);
+    detailsLayout->setContentsMargins(0, collapsible_ ? metrics::kSpace3 : 0, 0, 0);
     detailsLayout->setSpacing(metrics::kSpace3);
 
     fastDecodeCheck_ =
@@ -272,8 +281,22 @@ void CompressionStrategyWidget::setupUi() {
         QStringLiteral("默认按 100 ns（NTFS 精度）截断以保持跨平台一致；勾选后保留 1 ns 精度"));
     detailsLayout->addWidget(exactTimesCheck_);
 
-    detailsContainer_->setVisible(detailsExpanded_);
-    root->addWidget(detailsContainer_);
+    if (collapsible_) {
+        detailsSection_ = new CollapsibleSection(detailsContainer_, this);
+        connect(detailsSection_, &CollapsibleSection::progressChanged, this,
+                [this](qreal progress) {
+                    chevronProgress_ = progress;
+                    if (foldButton_ != nullptr) {
+                        foldButton_->setIcon(
+                            makeRotatedChevronIcon(chevronProgress_, tokens_.iconMuted, 12));
+                    }
+                });
+        detailsSection_->setExpandedImmediate(detailsExpanded_);
+        foldGroup->addWidget(detailsSection_);
+    } else {
+        detailsContainer_->setVisible(true);
+        root->addWidget(detailsContainer_);
+    }
 
     // Wire signals
     connect(tierCombo_, &QComboBox::activated, this, [this](int) {
@@ -494,8 +517,7 @@ void CompressionStrategyWidget::updateDetailsToggleVisual() {
         return;
     }
 
-    foldButton_->setIcon(makeIcon(detailsExpanded_ ? IconKind::ChevronDown : IconKind::ChevronRight,
-                                  tokens_.iconMuted, 12));
+    foldButton_->setIcon(makeRotatedChevronIcon(chevronProgress_, tokens_.iconMuted, 12));
 
     const CompressionConfig cfg = config();
     int activeExtras = 0;

@@ -21,12 +21,14 @@
 class QButtonGroup;
 class QCloseEvent;
 class QMessageBox;
+class QShowEvent;
 class QStackedWidget;
 class QTimer;
 class QToolButton;
 
 namespace seedarc::gui {
 
+class AnimatedRailIndicator;
 class BrowsePage;
 class PackPage;
 class SettingsPage;
@@ -44,6 +46,7 @@ class MainWindow : public QMainWindow {
 
   protected:
     void closeEvent(QCloseEvent *event) override;
+    void showEvent(QShowEvent *event) override;
 
   private slots:
     void onModuleSelected(int index);
@@ -96,6 +99,7 @@ class MainWindow : public QMainWindow {
     bool startupDarkOverridden_ = false;
     bool closing_ = false;
     bool hasStickyFooterOutcome_ = false;
+    bool initialRailSynced_ = false;
     std::uint64_t activeExpansionPromptId_ = 0;
 
     QPointer<QMessageBox> activeCloseDialog_;
@@ -108,6 +112,7 @@ class MainWindow : public QMainWindow {
 
     // Shell widgets
     QButtonGroup *railGroup_ = nullptr;
+    AnimatedRailIndicator *railIndicator_ = nullptr;
     QToolButton *browseRailBtn_ = nullptr;
     QToolButton *packRailBtn_ = nullptr;
     QToolButton *settingsRailBtn_ = nullptr;

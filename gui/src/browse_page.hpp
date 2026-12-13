@@ -12,6 +12,7 @@
 #include <cstdint>
 
 class QDragEnterEvent;
+class QDragLeaveEvent;
 class QDropEvent;
 class QEvent;
 class QFrame;
@@ -57,6 +58,7 @@ class BrowsePage : public QWidget {
 
   protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
@@ -79,6 +81,8 @@ class BrowsePage : public QWidget {
     void onNavigationChanged();
 
     void rebuildBreadcrumbs();
+    void resetCopySeedFeedback();
+    void setDragActive(bool active);
     void syncArchiveChromeVisibility();
     void updateUpButtonVisual();
     void updateEmptyDirVisuals();
@@ -93,11 +97,14 @@ class BrowsePage : public QWidget {
     ArchiveBrowserModel *browserModel_ = nullptr;
     ExplorerSortProxyModel *proxyModel_ = nullptr;
     QTimer *filterDebounceTimer_ = nullptr;
+    QTimer *copyFeedbackTimer_ = nullptr;
     ThemeTokens tokens_;
 
     bool running_ = false;
     bool loading_ = false;
     bool archiveLoaded_ = false;
+    bool copyFeedbackActive_ = false;
+    bool dragActive_ = false;
     QString loadedArchivePath_;
     QString loadedSeedHex_;
     std::uint64_t loadedFileCount_ = 0;
@@ -136,7 +143,9 @@ class BrowsePage : public QWidget {
     QHBoxLayout *breadcrumbLayout_ = nullptr;
     QLabel *dirSummaryLabel_ = nullptr;
     QStackedWidget *tableStack_ = nullptr;
+    QFrame *emptyFrame_ = nullptr;
     QLabel *emptyIconLabel_ = nullptr;
+    QLabel *emptyTitleLabel_ = nullptr;
     QPushButton *emptyOpenButton_ = nullptr;
     QLabel *emptyDirIconLabel_ = nullptr;
     QLabel *emptyDirTitleLabel_ = nullptr;

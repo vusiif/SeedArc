@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "browse_page.hpp"
 
+#include "motion.hpp"
 #include "path_utils.hpp"
 #include "ui_helpers.hpp"
 
@@ -11,6 +12,7 @@
 #include <QColor>
 #include <QDir>
 #include <QDragEnterEvent>
+#include <QDragLeaveEvent>
 #include <QDropEvent>
 #include <QEvent>
 #include <QFileDialog>
@@ -29,7 +31,6 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QModelIndex>
-#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
@@ -151,7 +152,7 @@ class ExplorerSortProxyModel final : public ArchiveSortProxyModel {
 BrowsePage::BrowsePage(QWidget *parent)
     : QWidget(parent), browserModel_(new ArchiveBrowserModel(this)),
       proxyModel_(new ExplorerSortProxyModel(this)), filterDebounceTimer_(new QTimer(this)),
-      tokens_(themeTokens(PaletteId::Cobalt, true)) {
+      copyFeedbackTimer_(new QTimer(this)), tokens_(themeTokens(PaletteId::Cobalt, true)) {
     setAcceptDrops(true);
 
     filterDebounceTimer_->setSingleShot(true);
@@ -161,6 +162,10 @@ BrowsePage::BrowsePage(QWidget *parent)
             browserModel_->setSearchFilter(filterEdit_->text());
         }
     });
+
+    copyFeedbackTimer_->setSingleShot(true);
+    copyFeedbackTimer_->setInterval(1500);
+    connect(copyFeedbackTimer_, &QTimer::timeout, this, &BrowsePage::resetCopySeedFeedback);
 
     proxyModel_->setSourceModel(browserModel_);
     proxyModel_->setSortRole(ArchiveBrowserModel::RoleSort);
@@ -475,24 +480,24 @@ QWidget *BrowsePage::createRightCanvasPane() {
     emptyLayout->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
                                     metrics::kSpace8);
 
-    auto *emptyFrame = new QFrame(emptyPage);
-    emptyFrame->setProperty("dropWell", true);
-    emptyFrame->setMinimumWidth(380);
-    emptyFrame->setMaximumWidth(460);
-    auto *emptyInner = new QVBoxLayout(emptyFrame);
+    emptyFrame_ = new QFrame(emptyPage);
+    emptyFrame_->setProperty("dropWell", true);
+    emptyFrame_->setMinimumWidth(380);
+    emptyFrame_->setMaximumWidth(460);
+    auto *emptyInner = new QVBoxLayout(emptyFrame_);
     emptyInner->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
                                    metrics::kSpace8);
     emptyInner->setSpacing(metrics::kSpace3);
 
-    emptyIconLabel_ = new QLabel(emptyFrame);
+    emptyIconLabel_ = new QLabel(emptyFrame_);
     emptyIconLabel_->setAlignment(Qt::AlignCenter);
     emptyIconLabel_->setFixedSize(36, 36);
 
-    auto *emptyTitle = new QLabel(QStringLiteral("选择或拖放 .sarc 归档"), emptyFrame);
-    emptyTitle->setAlignment(Qt::AlignCenter);
-    emptyTitle->setProperty("role", QStringLiteral("pageTitle"));
+    emptyTitleLabel_ = new QLabel(QStringLiteral("选择或拖放 .sarc 归档"), emptyFrame_);
+    emptyTitleLabel_->setAlignment(Qt::AlignCenter);
+    emptyTitleLabel_->setProperty("role", QStringLiteral("pageTitle"));
 
-    auto *emptySub = new QLabel(emptyFrame);
+    auto *emptySub = new QLabel(emptyFrame_);
     emptySub->setAlignment(Qt::AlignCenter);
     emptySub->setProperty("role", QStringLiteral("muted"));
     emptySub->setWordWrap(true);
@@ -500,19 +505,19 @@ QWidget *BrowsePage::createRightCanvasPane() {
     setProseText(emptySub, QStringLiteral("查看压缩摘要、规范 Seed 与目录树，\n"
                                           "支持按路径搜索、按需解压与完整性校验。"));
 
-    emptyOpenButton_ = new QPushButton(QStringLiteral("选择 .sarc 归档…"), emptyFrame);
+    emptyOpenButton_ = new QPushButton(QStringLiteral("选择 .sarc 归档…"), emptyFrame_);
     emptyOpenButton_->setProperty("variant", QStringLiteral("primary"));
     emptyOpenButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
     emptyOpenButton_->setAccessibleName(QStringLiteral("选择要打开的归档文件"));
 
     emptyInner->addWidget(emptyIconLabel_, 0, Qt::AlignCenter);
-    emptyInner->addWidget(emptyTitle);
+    emptyInner->addWidget(emptyTitleLabel_);
     emptyInner->addWidget(emptySub);
     emptyInner->addSpacing(metrics::kSpace1);
     emptyInner->addWidget(emptyOpenButton_, 0, Qt::AlignCenter);
 
     emptyLayout->addStretch(1);
-    emptyLayout->addWidget(emptyFrame, 0, Qt::AlignCenter);
+    emptyLayout->addWidget(emptyFrame_, 0, Qt::AlignCenter);
     emptyLayout->addStretch(1);
 
     // Index 1: Archive explorer table
@@ -680,6 +685,7 @@ void BrowsePage::setArchiveData(const QString &archivePath,
                                 const seedarc::experimental::ArchiveDescription &description,
                                 const seedarc::experimental::ArchiveListing &listing) {
     filterDebounceTimer_->stop();
+    resetCopySeedFeedback();
     loading_ = false;
     archiveLoaded_ = true;
     loadedArchivePath_ = archivePath;
@@ -693,16 +699,15 @@ void BrowsePage::setArchiveData(const QString &archivePath,
     ratioBadge_->setText(ratioText);
     sizeRatioValue_->setText(QStringLiteral("%1 / %2").arg(
         formatBytes(description.archive_bytes), formatBytes(description.expanded_bytes)));
+    int ratioBarTarget = 0;
     if (description.expanded_bytes > 0) {
         const double ratio = static_cast<double>(description.archive_bytes) /
                              static_cast<double>(description.expanded_bytes);
-        const int barVal =
+        ratioBarTarget =
             std::clamp(static_cast<int>(std::lround(ratio * static_cast<double>(kRatioScale))), 0,
                        kRatioScale);
-        ratioBar_->setValue(barVal);
-    } else {
-        ratioBar_->setValue(0);
     }
+    ratioBar_->setRange(0, kRatioScale);
 
     seedBadge_->setText(loadedSeedHex_);
     tierValue_->setText(tierLabelFromRecipe(description.recipe));
@@ -725,12 +730,14 @@ void BrowsePage::setArchiveData(const QString &archivePath,
     }
     browserModel_->setListing(listing);
     syncArchiveChromeVisibility();
+    animateProgressBar(ratioBar_, ratioBarTarget, 240);
     onNavigationChanged();
     emit archiveStateChanged();
 }
 
 void BrowsePage::clearArchiveView() {
     filterDebounceTimer_->stop();
+    resetCopySeedFeedback();
     loading_ = false;
     archiveLoaded_ = false;
     loadedArchivePath_.clear();
@@ -740,7 +747,8 @@ void BrowsePage::clearArchiveView() {
     versionBadge_->setText(QStringLiteral("未加载"));
     ratioBadge_->setText(QStringLiteral("—"));
     sizeRatioValue_->setText(QStringLiteral("—"));
-    ratioBar_->setValue(0);
+    ratioBar_->setRange(0, kRatioScale);
+    animateProgressBar(ratioBar_, 0, 0);
 
     seedBadge_->setText(QStringLiteral("—"));
     tierValue_->setText(QStringLiteral("—"));
@@ -790,7 +798,8 @@ void BrowsePage::applyThemeColors(const ThemeTokens &tokens) {
     configureLineEditClearIcon(filterEdit_, tokens_);
 
     refreshButton_->setIcon(makeIcon(IconKind::Refresh, tokens_.iconMuted, 14));
-    copySeedButton_->setIcon(makeIcon(IconKind::Copy, tokens_.iconMuted, 14));
+    copySeedButton_->setIcon(copyFeedbackActive_ ? makeIcon(IconKind::Check, tokens_.ok, 14)
+                                                 : makeIcon(IconKind::Copy, tokens_.iconMuted, 14));
     updateUpButtonVisual();
 
     proxyModel_->setThemeVisuals(makeIcon(IconKind::Folder, tokens_.accentFg, 16),
@@ -820,13 +829,20 @@ void BrowsePage::dragEnterEvent(QDragEnterEvent *event) {
         if (url.isLocalFile() &&
             url.toLocalFile().endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
             event->acceptProposedAction();
+            setDragActive(true);
             return;
         }
     }
     event->ignore();
 }
 
+void BrowsePage::dragLeaveEvent(QDragLeaveEvent *event) {
+    setDragActive(false);
+    QWidget::dragLeaveEvent(event);
+}
+
 void BrowsePage::dropEvent(QDropEvent *event) {
+    setDragActive(false);
     if (running_ || event == nullptr || !event->mimeData()->hasUrls()) {
         return;
     }
@@ -961,13 +977,12 @@ void BrowsePage::onCopySeedClicked() {
     if (QClipboard *cb = QApplication::clipboard(); cb != nullptr) {
         cb->setText(loadedSeedHex_);
     }
+    copyFeedbackActive_ = true;
     copySeedButton_->setText(QStringLiteral("已复制"));
-    QPointer<QPushButton> btn(copySeedButton_);
-    QTimer::singleShot(1500, this, [btn]() {
-        if (btn != nullptr) {
-            btn->setText(QStringLiteral("复制 Seed"));
-        }
-    });
+    copySeedButton_->setIcon(makeIcon(IconKind::Check, tokens_.ok, 14));
+    copySeedButton_->setProperty("copyFeedback", true);
+    repolish(copySeedButton_);
+    copyFeedbackTimer_->start();
 }
 
 void BrowsePage::onFilterTextChanged(const QString &text) {
@@ -1147,6 +1162,38 @@ void BrowsePage::rebuildBreadcrumbs() {
     dirSummaryLabel_->setText(QStringLiteral("%1 个文件夹 · %2 个文件")
                                   .arg(browserModel_->folderCount())
                                   .arg(browserModel_->fileCount()));
+}
+
+void BrowsePage::resetCopySeedFeedback() {
+    if (copyFeedbackTimer_ != nullptr) {
+        copyFeedbackTimer_->stop();
+    }
+    copyFeedbackActive_ = false;
+    if (copySeedButton_ != nullptr) {
+        copySeedButton_->setText(QStringLiteral("复制 Seed"));
+        copySeedButton_->setIcon(makeIcon(IconKind::Copy, tokens_.iconMuted, 14));
+        copySeedButton_->setProperty("copyFeedback", false);
+        repolish(copySeedButton_);
+    }
+}
+
+void BrowsePage::setDragActive(bool active) {
+    if (dragActive_ == active) {
+        return;
+    }
+    dragActive_ = active;
+    if (emptyFrame_ != nullptr) {
+        emptyFrame_->setProperty("dragActive", active);
+        repolish(emptyFrame_);
+    }
+    if (fileTableView_ != nullptr) {
+        fileTableView_->setProperty("dragActive", active);
+        repolish(fileTableView_);
+    }
+    if (emptyTitleLabel_ != nullptr) {
+        emptyTitleLabel_->setText(active ? QStringLiteral("松开即可打开归档")
+                                         : QStringLiteral("选择或拖放 .sarc 归档"));
+    }
 }
 
 void BrowsePage::syncArchiveChromeVisibility() {
