@@ -1,0 +1,3 @@
+hk1-pkg.tgz: OK
+50ded3f125bbba36ea3f1b79d9e39bbe16ef25eceef762ee2f92b628d7348c9a  pkg/bin/seedarc_fuzz_frame
+fb1db72a0a96370862d1f625ba8c598e3f494f8e77ad0d9a0537b56cdb92683d  pkg/bin/seedarc_fuzz_solid
