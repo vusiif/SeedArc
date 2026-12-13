@@ -890,6 +890,11 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
                                          " bytes, more than the limit of " +
                                          std::to_string(*options.max_output_bytes)});
     }
+    // A front end refuses the plan by requesting a stop from on_plan (GUI-001), or the user
+    // cancelled meanwhile: return before the staging directory exists, so nothing is created.
+    if (stop.stop_requested()) {
+        return std::unexpected(cancelled());
+    }
     auto staging_dir = staging_for(target);
     if (!staging_dir) {
         return std::unexpected(staging_dir.error());

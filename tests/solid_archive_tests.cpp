@@ -378,6 +378,27 @@ void dedup_tests(const fs::path &work) {
     options.max_output_bytes = std::nullopt;
     check(extract_archive(a1, work / "dedup-one", one_file, options).has_value() && planned == x.size(),
           "a selection plans only its own bytes");
+    // A front end refuses the plan by requesting a stop from on_plan (GUI-001): cancelled, and
+    // neither the target nor a staging directory is created next to it.
+    const auto refuse_parent = work / "plan-refused";
+    fs::create_directories(refuse_parent);
+    std::stop_source refuse;
+    ExtractOptions refusing;
+    refusing.on_plan = [&](std::uint64_t, std::uint64_t) { refuse.request_stop(); };
+    int reports = 0;
+    refusing.on_progress = [&](const Progress &) { ++reports; };
+    check_code(extract_archive(a1, refuse_parent / "out", std::span<const std::string>{}, refusing,
+                               refuse.get_token()),
+               ErrorCode::cancelled, "a stop requested from on_plan cancels");
+    check(fs::is_empty(refuse_parent) && reports == 0,
+          "a refused plan creates nothing and starts no phase (no staging directory, no decoding)");
+    // It returns before touching the file system at all: even a target whose parent does not
+    // exist reports the refusal, not the missing parent (the staging directory is never opened).
+    std::stop_source refuse_again;
+    refusing.on_plan = [&](std::uint64_t, std::uint64_t) { refuse_again.request_stop(); };
+    check_code(extract_archive(a1, work / "plan-no-parent" / "out", std::span<const std::string>{},
+                               refusing, refuse_again.get_token()),
+               ErrorCode::cancelled, "a refused plan is reported before the target's parent is opened");
 
     const auto plain = work / "dedup-off.sarc";
     const bool off = pack_tree(tree, plain, pack_options("solid/zstd-3/g1-r0/frame-16MiB", 2u))

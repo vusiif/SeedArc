@@ -325,7 +325,9 @@ struct ExtractOptions {
     // more than this many bytes, as the index declares them.
     std::optional<std::uint64_t> max_output_bytes;
     // Called once the selection is known and before anything is created, with the bytes the
-    // selected files will write and the archive's size.
+    // selected files will write and the archive's size. To refuse the plan, request a stop on
+    // the operation's stop_token from here: extraction then fails with cancelled before it opens
+    // the target's parent or creates anything (max_output_bytes is checked first).
     std::function<void(std::uint64_t output_bytes, std::uint64_t archive_bytes)> on_plan;
     // DES-003: threads that decode frames and threads that write files, each 1..16 (other values
     // are clamped; 1 and 1 work as before). Only the speed changes: the files written, and the
