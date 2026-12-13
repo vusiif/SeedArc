@@ -2,7 +2,7 @@
 
 - 日期：2026-12-13，约 09:46 UTC 起；主 Agent（Claude）。用户："可以在服务器上测试"；hk1 上传与运行另由用户确认（"Upload and run"）。
 - 被测代码：`main` `fdd0591`（ADR-0019 映射修订 5，逐文件 x86 过滤，五档都用）。上次服务器全量（`c56790b`）之后还包括 `aa4a416`（解压前重读）和 `a3fa647`（切块研究开关），两者此前没有跑过 Sanitizer。
-- 状态：us2 **完成，判定不通过**（1 项研究测试失败，已在本机修复，待重跑）；hk1 运行中。
+- 状态：us2 **完成，判定不通过**（1 项研究测试失败，已在本机修复，待重跑）；hk1 **完成，判定通过**（0 个崩溃、超时、内存超限产物，见下文"hk1：判定通过"）。
 
 ## 输入
 
@@ -65,3 +65,21 @@
 - 验证：MSVC Release 构建 0 警告；WSL GCC 15.2 构建 0 警告，该测试通过；**本机 MSVC 全量 47/47 通过**（`ctest -C Release --parallel 4`，496 s）。
 - us2 上没有重跑。GCC 全量里其余 47 项都过了，这次修复只改了研究工具里的一个函数和它的测试。是否在 us2 上重跑，由用户决定。
 
+### hk1：判定通过
+
+- 2026-12-13 09:48:32–16:48:55 UTC（7.0 h），任务退出码 0。
+- 结果取回：用户同意后（"Download it"）用任务客户端 `fetch` 取回，50 255 B，3.2 s，哈希核对通过，已记入传输日志。完整的取回包和回执（含服务器地址）在 git 忽略的 `research/local/hk1-task/rev5/fetch/`。
+- `received.sha256`：上传的 `hk1-pkg.tgz` 核对通过。
+- 留在本目录的文件：[fuzz-solid.log.gz](results/hk1/fuzz-solid.log.gz)、[fuzz-frame.log.gz](results/hk1/fuzz-frame.log.gz)、[merge-solid.log](results/hk1/merge-solid.log)、[merge-frame.log](results/hk1/merge-frame.log)、合并后的语料 [corpus-min-solid.tar.gz](results/hk1/corpus-min-solid.tar.gz)、[corpus-min-frame.tar.gz](results/hk1/corpus-min-frame.tar.gz)，以及 [machine.txt](results/hk1/machine.txt)、[ldd.txt](results/hk1/ldd.txt)、[received.sha256](results/hk1/received.sha256)。两个合并日志里服务器上的任务目录换成了 `<task-root>/`，其余原样。
+
+| 目标 | 时长 | 执行次数 | 平均 exec/s | 覆盖（边 / 特征），开始 → 结束 | 新增单元 | 峰值 RSS | 语料：种子 → 结束 → 合并后 |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | --- |
+| solid | 21 601 s | 3 182 840 | 147 | 1417 / 3262 → 1423 / 3314 | 19 | 447 MB | 117 → 135 → 98 |
+| frame | 3 601 s | 34 203 414 | 9 498 | 154 / 196 → 154 / 196 | 2 | 373 MB | 26 → 27 → 22 |
+
+- 崩溃、超时、内存超限产物：**0 个**（`fuzz artifacts: 0`，两个目标退出码都是 0）。没有 ASan / UBSan 报告。
+- 解读：
+  - solid 的覆盖在 7 h 里只多了 6 条边，几乎饱和；种子语料已经覆盖了修订 5 的 GEN 记录和逆过滤路径（种子里有修订 5 的包 `core-v1-x86-filter.sarc` 和 4 个修订号坏包样例）。
+  - frame 的覆盖一条没涨，与"frame 解码器没变"一致。
+  - 限制：只跑了这两个目标，输入不超过 16 KiB；更大的输入、多代的包只由种子语料覆盖，没有专门的生成器。
+- 合并后的语料没有并进仓库的 `fuzz/corpus/`；要不要并进去，等用户决定。
