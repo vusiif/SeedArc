@@ -445,6 +445,7 @@ int main(int argc, char **argv) {
                 split_tests(work);
                 parallel_decode_tests(work);
                 generation_tests(work);
+                splice_tests(work);
                 input_file_tests(work);
                 input_names_tests(work);
                 progress_tests(work);

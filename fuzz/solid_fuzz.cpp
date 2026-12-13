@@ -4,6 +4,7 @@
 // frame is decoded and every file checked against its CRC32C, all in memory.
 #include "solid/decode.hpp"
 #include "solid/inspect.hpp"
+#include "solid/splice.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -26,6 +27,53 @@ void require(bool condition) {
 // Frames may declare up to 1 GiB (the reader's limit, allocated before decoding); the fuzzer
 // skips decoding such inputs so its memory limit measures leaks, not that design limit.
 constexpr std::uint64_t fuzz_frame_limit = std::uint64_t{64} << 20;
+
+// ADR-0020: split, in memory. Generations chosen by the input's bytes (the first one when none
+// is) are moved into a new archive the way split_archive writes it: header, each GEN record and
+// its frames' stored bytes as they are, then the trailer. The reader must accept it with exactly
+// the index planned; the frames are not decoded again (the caller has decoded them all).
+void split_property(std::span<const std::byte> bytes, const solid::Index &m) {
+    std::vector<solid::GenerationRef> parts;
+    for (std::uint32_t g = 0; g < m.generations.size(); ++g) {
+        if ((std::to_integer<unsigned>(bytes[(g * 13 + 5) % bytes.size()]) & 1U) != 0) {
+            parts.push_back({&m, g});
+        }
+    }
+    if (parts.empty()) {
+        parts.push_back({&m, 0});
+    }
+    auto moved = solid::moved_index(parts);
+    require(moved.has_value()); // within every limit the source met
+    moved->directories = parts.size() == m.generations.size()
+                             ? m.directories
+                             : solid::split_directories(*moved, m.directories);
+    if (moved->entries.empty() && moved->directories.empty()) {
+        return; // split_archive refuses this (invalid_argument)
+    }
+    const auto head = solid::header(moved->trailer_level);
+    std::vector<std::byte> out(head.begin(), head.end());
+    for (std::size_t n = 0; n < parts.size(); ++n) {
+        const auto &old = m.generations[parts[n].generation];
+        const auto record = solid::gen_record(moved->generations[n].body);
+        require(out.size() == moved->generations[n].record_offset);
+        out.insert(out.end(), record.begin(), record.end());
+        // The old generation's frames, back to back from its data start to the next record.
+        const auto end = old.end_frame > old.first_frame
+                             ? m.frames[old.end_frame - 1].offset + m.frames[old.end_frame - 1].stored
+                             : old.data_start();
+        const auto frames = bytes.subspan(static_cast<std::size_t>(old.data_start()),
+                                          static_cast<std::size_t>(end - old.data_start()));
+        out.insert(out.end(), frames.begin(), frames.end());
+    }
+    require(out.size() == moved->trailer_offset);
+    const auto tail = solid::tail(*moved);
+    require(tail.has_value());
+    out.insert(out.end(), tail->begin(), tail->end());
+    const auto reread = solid::open_archive_bytes(out);
+    require(reread.has_value() && reread->index.generations == moved->generations &&
+            reread->index.entries == moved->entries && reread->index.frames == moved->frames &&
+            reread->index.directories == moved->directories);
+}
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
@@ -116,6 +164,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
         {}, stored, {}, options);
     require(!visited || (seen == m.entries.size() && bytes_seen == expected_bytes &&
                          next_stored == m.frames.size()));
+    if (visited) {
+        split_property(bytes, m);
+    }
 
     // A selection, as extract builds it: input bytes choose which paths to name, whole or cut to
     // a directory above. Every picked file arrives whole; only picked frames are decoded.
