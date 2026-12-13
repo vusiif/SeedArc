@@ -1,0 +1,28 @@
+$ build\msvc-sdk\cli\Release\seedarc.exe compress research\local\holdout-r3\files\redundant -o research\local\holdout-r3\eval\redundant-faster-plain.sarc --recipe solid/zstd-15/g1-r0/frame-32MiB/dedup --jobs 1
+exit 0 in 103.5 s
+compressed: 25 files, 506560828 bytes -> 209458822 bytes, 20 frames
+
+also: 0 empty directories, 0 files split over frames
+
+recipe: solid/zstd-15/g1-r0/frame-32MiB/dedup
+
+seed: 0x1399
+
+workers: 1
+
+
+$ build\msvc-sdk\cli\Release\seedarc.exe describe research\local\holdout-r3\eval\redundant-faster-plain.sarc
+exit 0 in 0.0 s
+{"format":"seedarc","format_version":1,"experimental":false,"archive_bytes":209458822,"files":25,"empty_directories":0,"split_files":0,"trailer_level":19,"recipe":"solid/zstd-15/g1-r0/frame-32MiB/dedup","recipe_seed":5017,"generations":[{"index":0,"files":25,"frames":20,"raw_bytes":506560828,"recipe":"solid/zstd-15/g1-r0/frame-32MiB/dedup","recipe_seed":5017}],"frames":20,"max_frame_raw_bytes":26932132,"raw_bytes":506560828,"alias_files":0,"alias_bytes":0,"expanded_bytes":506560828,"trailer_stored_bytes":1045,"trailer_raw_bytes":3026}
+
+
+$ build\msvc-sdk\cli\Release\seedarc.exe verify research\local\holdout-r3\eval\redundant-faster-plain.sarc --jobs 1
+exit 0 in 1.3 s
+verified: 25 files, 506560828 bytes, 20 frames
+
+
+$ build\msvc-sdk\cli\Release\seedarc.exe extract research\local\holdout-r3\eval\redundant-faster-plain.sarc -o research\local\holdout-r3\eval\redundant-faster-plain.out --jobs 1
+exit 0 in 2.3 s
+extracted: 25 files, 506560828 bytes, 8 directories, 20 frames
+
+

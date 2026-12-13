@@ -1,0 +1,28 @@
+$ build\msvc-sdk\cli\Release\seedarc.exe compress research\local\holdout-r3\files\image -o research\local\holdout-r3\eval\image-faster-x86.sarc --recipe solid/zstd-15/g1-r0/frame-32MiB/dedup/x86 --jobs 1
+exit 0 in 15.8 s
+compressed: 36 files, 529945896 bytes -> 509506735 bytes, 22 frames
+
+also: 0 empty directories, 5 files split over frames
+
+recipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86
+
+seed: 0x13681
+
+workers: 1
+
+
+$ build\msvc-sdk\cli\Release\seedarc.exe describe research\local\holdout-r3\eval\image-faster-x86.sarc
+exit 0 in 0.0 s
+{"format":"seedarc","format_version":1,"experimental":false,"archive_bytes":509506735,"files":36,"empty_directories":0,"split_files":5,"trailer_level":19,"recipe":"solid/zstd-15/g1-r0/frame-32MiB/dedup/x86","recipe_seed":79489,"generations":[{"index":0,"files":36,"frames":22,"raw_bytes":529945896,"recipe":"solid/zstd-15/g1-r0/frame-32MiB/dedup/x86","recipe_seed":79489}],"frames":22,"max_frame_raw_bytes":33554432,"raw_bytes":529945896,"alias_files":0,"alias_bytes":0,"expanded_bytes":529945896,"trailer_stored_bytes":1796,"trailer_raw_bytes":3456}
+
+
+$ build\msvc-sdk\cli\Release\seedarc.exe verify research\local\holdout-r3\eval\image-faster-x86.sarc --jobs 1
+exit 0 in 1.3 s
+verified: 36 files, 529945896 bytes, 22 frames
+
+
+$ build\msvc-sdk\cli\Release\seedarc.exe extract research\local\holdout-r3\eval\image-faster-x86.sarc -o research\local\holdout-r3\eval\image-faster-x86.out --jobs 1
+exit 0 in 2.5 s
+extracted: 36 files, 529945896 bytes, 14 directories, 22 frames
+
+

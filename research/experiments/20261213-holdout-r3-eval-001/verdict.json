@@ -1,0 +1,292 @@
+{
+ "seedarc": "build\\msvc-sdk\\cli\\Release\\seedarc.exe",
+ "seedarc_sha256": "f7919ad3adbb6658c708cbf8979670cc30b3ed5c41bd3b4db136f4c269ad6f87",
+ "pools": [
+  "image",
+  "text",
+  "binary",
+  "media",
+  "redundant"
+ ],
+ "wall_s": 2672.9,
+ "h1": true,
+ "h2": false,
+ "h3": true,
+ "pairs": [
+  {
+   "pool": "image",
+   "tier": "smallest",
+   "x86": 505443164,
+   "plain": 505778861,
+   "ratio": 0.9993362771244803,
+   "frames_equal": false,
+   "gen_ok": false,
+   "trailer_ok": false,
+   "h2": false
+  },
+  {
+   "pool": "image",
+   "tier": "smaller",
+   "x86": 507010553,
+   "plain": 507368341,
+   "ratio": 0.9992948160713087,
+   "frames_equal": false,
+   "gen_ok": false,
+   "trailer_ok": false,
+   "h2": false
+  },
+  {
+   "pool": "image",
+   "tier": "medium",
+   "x86": 507741796,
+   "plain": 508121541,
+   "ratio": 0.9992526492790432,
+   "frames_equal": false,
+   "gen_ok": false,
+   "trailer_ok": false,
+   "h2": false
+  },
+  {
+   "pool": "image",
+   "tier": "faster",
+   "x86": 509506735,
+   "plain": 509977393,
+   "ratio": 0.999077100266678,
+   "frames_equal": false,
+   "gen_ok": false,
+   "trailer_ok": false,
+   "h2": false
+  },
+  {
+   "pool": "image",
+   "tier": "fastest",
+   "x86": 510641851,
+   "plain": 511121341,
+   "ratio": 0.9990618861676527,
+   "frames_equal": false,
+   "gen_ok": false,
+   "trailer_ok": false,
+   "h2": false
+  },
+  {
+   "pool": "text",
+   "tier": "smallest",
+   "x86": 34899175,
+   "plain": 34899185,
+   "ratio": 0.9999997134603573,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "text",
+   "tier": "smaller",
+   "x86": 35073598,
+   "plain": 35073608,
+   "ratio": 0.9999997148853349,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "text",
+   "tier": "medium",
+   "x86": 37227568,
+   "plain": 37227568,
+   "ratio": 1.0,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "text",
+   "tier": "faster",
+   "x86": 41325292,
+   "plain": 41325279,
+   "ratio": 1.0000003145774286,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "text",
+   "tier": "fastest",
+   "x86": 50429084,
+   "plain": 50429080,
+   "ratio": 1.0000000793193133,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "binary",
+   "tier": "smallest",
+   "x86": 249060408,
+   "plain": 249060425,
+   "ratio": 0.9999999317434715,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "binary",
+   "tier": "smaller",
+   "x86": 249903102,
+   "plain": 249903119,
+   "ratio": 0.9999999319736381,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "binary",
+   "tier": "medium",
+   "x86": 251355495,
+   "plain": 251355495,
+   "ratio": 1.0,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "binary",
+   "tier": "faster",
+   "x86": 259075802,
+   "plain": 259075804,
+   "ratio": 0.9999999922802517,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "binary",
+   "tier": "fastest",
+   "x86": 263183644,
+   "plain": 263183639,
+   "ratio": 1.0000000189981415,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "media",
+   "tier": "smallest",
+   "x86": 483220446,
+   "plain": 483220440,
+   "ratio": 1.0000000124166932,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "media",
+   "tier": "smaller",
+   "x86": 483221307,
+   "plain": 483221305,
+   "ratio": 1.0000000041388903,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "media",
+   "tier": "medium",
+   "x86": 483227590,
+   "plain": 483227590,
+   "ratio": 1.0,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "media",
+   "tier": "faster",
+   "x86": 483432486,
+   "plain": 483432483,
+   "ratio": 1.0000000062056236,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "media",
+   "tier": "fastest",
+   "x86": 491530080,
+   "plain": 491530079,
+   "ratio": 1.0000000020344635,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "redundant",
+   "tier": "smallest",
+   "x86": 80116578,
+   "plain": 80116576,
+   "ratio": 1.000000024963623,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "redundant",
+   "tier": "smaller",
+   "x86": 112782714,
+   "plain": 112782713,
+   "ratio": 1.000000008866607,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "redundant",
+   "tier": "medium",
+   "x86": 189164408,
+   "plain": 189164408,
+   "ratio": 1.0,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "redundant",
+   "tier": "faster",
+   "x86": 209458823,
+   "plain": 209458822,
+   "ratio": 1.0000000047742081,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  },
+  {
+   "pool": "redundant",
+   "tier": "fastest",
+   "x86": 246111375,
+   "plain": 246111371,
+   "ratio": 1.0000000162528044,
+   "frames_equal": true,
+   "gen_ok": true,
+   "trailer_ok": true,
+   "h3": true
+  }
+ ]
+}

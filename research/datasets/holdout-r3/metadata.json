@@ -1,0 +1,334 @@
+{
+  "dataset": "holdout-r3",
+  "scope": "one-time holdout (research/ideas/holdout-r3.md); never for tuning",
+  "rules": "holdout-r3: one-time evaluation set for the five tiers of seed mapping revision 5 (ADR-0019,\nevery tier with the per-file x86 filter). Plan and pre-registered verdicts:\nresearch/ideas/holdout-r3.md. Built from bin_local_dev_r1.py (enumeration, group skipping, checks)\nand holdout_r2.py (classes); both scripts stay unchanged as evidence of their sets.\n\nSources: the user's Music, Desktop and Downloads folders (local test data, user 2026-12-04), with\nthe excludes of bin-local-dev-r1. Locations and excludes are private and live in the ignored\nresearch/local/holdout-r3/sources.json; metadata.json records only its SHA256. Local only: the set\nis never uploaded.\n\nRules (fixed before any compression measurement on this set):\n  * regular files only, never following symlinks or junctions; empty files skipped; memory\n    snapshots, dumps and hibernation / page files skipped; restricted names (layout suffixes,\n    foundry names, NearLink work: the holdout-r2 patterns) are never read;\n  * groups are '<label>/<root>/<child>' as in holdout-r2. Every group that gave any file to\n    holdout-r1, holdout-r2 or bin-local-dev-r1 is skipped whole;\n  * class, in this order:\n    - restricted: \"confidential\" together with \"non-disclosure\" or the word NDA in the first 8 KiB;\n      never taken;\n    - image: larger than 4096 bytes and the first 4096 bytes classify as an x86 image by the rule of\n      ADR-0019 item 1 (the rule of core/codec/x86_filter.cpp): PE whose header pointer leaves its 6\n      signature and machine bytes inside the 4096, machine 0x8664 / 0x014c; ELF type 2 / 3, machine\n      62 / 3; Mach-O 0xfeedfacf little-endian with cputype 0x01000007. Packed files and installers\n      are not excluded;\n    - media: MEDIA suffix; redundant: FONT suffix (both lists as holdout-r2);\n    - text: no NUL byte in the first 8 KiB and valid UTF-8 (a character cut at the end allowed);\n    - binary: everything else.\n    So no file outside the image pool is one the x86 rule filters;\n  * pools image, text, binary, media, redundant: cap 512 MiB each; files 1 B .. 128 MiB (image:\n    4097 B .. 128 MiB). Groups in order of sha256(\"holdout-r3:<pool>:<group>\"); a group gives at\n    most 64 MiB to a pool, its files of that class in order of sha256(\"holdout-r3:file:<path>\"),\n    skipping a file that does not fit; a group with more than 50 000 files is skipped unread;\n    filling stops when less than 1 MiB of the cap is left (later groups are tried until then);\n  * content whose SHA256 appears in any manifest under research/datasets is dropped after\n    selection (no refill); so are unreadable files;\n  * every path passes seedarc_path_check (ADR-0005) and a casefold() collision filter; the whole set\n    passes the production manifest check (--manifest).\nTree layout: <pool>/<base label>/<path below the base>. Files are copied (copy2) to the ignored\nresearch/local/holdout-r3/files/ and checked by SHA256. Committed manifests carry only an id, size,\nSHA256, a 12-hex group alias and, for images, the class detail (pe-x64, elf-x86, ...).\n\n  python -I -B research/scripts/holdout_r3.py --path-check <seedarc_path_check>\n  python -I -B research/scripts/holdout_r3.py --check\n",
+  "sources_json_sha256": "13d678195e6fd71ddca95f9b7adb881f9fb998bd1f1e7c17078f690ca2ec3a7e",
+  "base_labels": [
+    "Desktop",
+    "Downloads",
+    "Music"
+  ],
+  "exclude_entries": 14,
+  "pool_cap": 536870912,
+  "group_cap": 67108864,
+  "file_max": 134217728,
+  "head_bytes": 4096,
+  "sniff_bytes": 8192,
+  "media_suffixes": [
+    ".7z",
+    ".aac",
+    ".apk",
+    ".avi",
+    ".bz2",
+    ".cab",
+    ".crate",
+    ".docx",
+    ".flac",
+    ".gif",
+    ".gz",
+    ".heic",
+    ".jar",
+    ".jpeg",
+    ".jpg",
+    ".lz4",
+    ".m4a",
+    ".mkv",
+    ".mov",
+    ".mp3",
+    ".mp4",
+    ".nupkg",
+    ".ogg",
+    ".opus",
+    ".pack",
+    ".png",
+    ".pptx",
+    ".rar",
+    ".rmvb",
+    ".tgz",
+    ".txz",
+    ".webm",
+    ".webp",
+    ".whl",
+    ".woff",
+    ".woff2",
+    ".xlsx",
+    ".xz",
+    ".zip",
+    ".zipx",
+    ".zst"
+  ],
+  "font_suffixes": [
+    ".otf",
+    ".ttc",
+    ".ttf"
+  ],
+  "layout_suffixes": [
+    ".gds",
+    ".gds2",
+    ".gdsii",
+    ".oas",
+    ".oasis"
+  ],
+  "foundry_pattern": "tsmc|tcbn\\d|tphn\\d|tpdn\\d|ts[1-9]n\\d\\d",
+  "private_pattern_count": 3,
+  "used_before": [
+    "research/local/holdout-r1/",
+    "research/local/holdout-r2/",
+    "research/local/bin-local-dev-r1/"
+  ],
+  "enumeration": {
+    "files": 423498,
+    "bytes": 328460176752,
+    "exclude_entries_matched": 14,
+    "names_skipped": 57
+  },
+  "selection": {
+    "groups_seen": 2192,
+    "groups_used_before": 447,
+    "image": {
+      "groups_taken": 33,
+      "groups_skipped_too_many_files": 1,
+      "selected_bytes": 535719792
+    },
+    "text": {
+      "groups_taken": 182,
+      "groups_skipped_too_many_files": 1,
+      "selected_bytes": 311692035
+    },
+    "binary": {
+      "groups_taken": 81,
+      "groups_skipped_too_many_files": 0,
+      "selected_bytes": 535923251
+    },
+    "media": {
+      "groups_taken": 26,
+      "groups_skipped_too_many_files": 0,
+      "selected_bytes": 536781064
+    },
+    "redundant": {
+      "groups_taken": 22,
+      "groups_skipped_too_many_files": 1,
+      "selected_bytes": 531917524
+    },
+    "restricted_content_seen": 0
+  },
+  "known_manifests": [
+    "research/datasets/append-linux-large-dev-r2/dev-linux-128.tsv",
+    "research/datasets/append-linux-large-dev-r2/dev-linux-256.tsv",
+    "research/datasets/append-linux-large-dev-r2/dev-linux-512.tsv",
+    "research/datasets/append-linux-large-dev-r2/metadata.json",
+    "research/datasets/append-r1/dev-linux-src.tsv",
+    "research/datasets/append-r1/dev-native-bin.tsv",
+    "research/datasets/append-r1/dev-silesia.tsv",
+    "research/datasets/append-r1/dev-wiki-text.tsv",
+    "research/datasets/append-r1/holdout-linux-src.tsv",
+    "research/datasets/append-r1/holdout-native-bin.tsv",
+    "research/datasets/append-r1/holdout-silesia.tsv",
+    "research/datasets/append-r1/holdout-wiki-text.tsv",
+    "research/datasets/append-r1.json",
+    "research/datasets/b2r5-corpus-r1/dev-audio-pcm.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-binary-native.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-compressed-packages.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-config-cmake.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-duplicate-licenses.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-image-jpeg.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-logs-windows.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-many-small-terminfo.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-source-headers.tsv",
+    "research/datasets/b2r5-corpus-r1/dev-structured-inf.tsv",
+    "research/datasets/b2r5-corpus-r1/test-audio-pcm.tsv",
+    "research/datasets/b2r5-corpus-r1/test-binary-native.tsv",
+    "research/datasets/b2r5-corpus-r1/test-compressed-packages.tsv",
+    "research/datasets/b2r5-corpus-r1/test-config-cmake.tsv",
+    "research/datasets/b2r5-corpus-r1/test-duplicate-licenses.tsv",
+    "research/datasets/b2r5-corpus-r1/test-image-jpeg.tsv",
+    "research/datasets/b2r5-corpus-r1/test-logs-windows.tsv",
+    "research/datasets/b2r5-corpus-r1/test-many-small-terminfo.tsv",
+    "research/datasets/b2r5-corpus-r1/test-source-headers.tsv",
+    "research/datasets/b2r5-corpus-r1/test-structured-inf.tsv",
+    "research/datasets/b2r5-corpus-r1.json",
+    "research/datasets/b2r5-corpus-r2/dev-config-cmake-pkg.tsv",
+    "research/datasets/b2r5-corpus-r2/dev-many-small-docs.tsv",
+    "research/datasets/b2r5-corpus-r2/dev-source-python.tsv",
+    "research/datasets/b2r5-corpus-r2/test-config-cmake-pkg.tsv",
+    "research/datasets/b2r5-corpus-r2/test-many-small-docs.tsv",
+    "research/datasets/b2r5-corpus-r2/test-source-python.tsv",
+    "research/datasets/b2r5-corpus-r2.json",
+    "research/datasets/bin-local-dev-r1/image.tsv",
+    "research/datasets/bin-local-dev-r1/metadata.json",
+    "research/datasets/bin-local-dev-r1/object.tsv",
+    "research/datasets/bounded-expand-dev-r1/metadata.json",
+    "research/datasets/bounded-expand-dev-r1/source.tsv",
+    "research/datasets/bounded-expand-dev-r1/text.tsv",
+    "research/datasets/dup-local-dev-r1/cargo.tsv",
+    "research/datasets/dup-local-dev-r1/metadata.json",
+    "research/datasets/dup-local-dev-r1/npm.tsv",
+    "research/datasets/dup-local-dev-r1/rustup.tsv",
+    "research/datasets/g5-holdout-r1/local-config-cmake-pkg.tsv",
+    "research/datasets/g5-holdout-r1/local-many-small-docs.tsv",
+    "research/datasets/g5-holdout-r1/local-source-python.tsv",
+    "research/datasets/g5-holdout-r1/public-config-cmake-pkg.tsv",
+    "research/datasets/g5-holdout-r1/public-many-small-docs.tsv",
+    "research/datasets/g5-holdout-r1/public-source-python.tsv",
+    "research/datasets/g5-holdout-r1.json",
+    "research/datasets/holdout-r1/binary.tsv",
+    "research/datasets/holdout-r1/large.tsv",
+    "research/datasets/holdout-r1/media.tsv",
+    "research/datasets/holdout-r1/metadata.json",
+    "research/datasets/holdout-r1/redundant.tsv",
+    "research/datasets/holdout-r1/text.tsv",
+    "research/datasets/holdout-r2/binary.tsv",
+    "research/datasets/holdout-r2/large-file.tsv",
+    "research/datasets/holdout-r2/large-folder.tsv",
+    "research/datasets/holdout-r2/large-unpacked.tsv",
+    "research/datasets/holdout-r2/media.tsv",
+    "research/datasets/holdout-r2/metadata.json",
+    "research/datasets/holdout-r2/redundant.tsv",
+    "research/datasets/holdout-r2/text.tsv",
+    "research/datasets/manifest.template.json",
+    "research/datasets/solid-linux-dev-r1/dev.tsv",
+    "research/datasets/solid-linux-dev-r1/metadata.json",
+    "research/datasets/solid-mixed-version-dev-r1/metadata.json",
+    "research/datasets/solid-mixed-version-dev-r1/v0.tsv",
+    "research/datasets/solid-mixed-version-dev-r1/v1.tsv"
+  ],
+  "dropped": {
+    "binary": {
+      "known_content": 58
+    },
+    "image": {
+      "known_content": 1
+    },
+    "media": {
+      "known_content": 2
+    },
+    "redundant": {
+      "known_content": 1
+    },
+    "text": {
+      "known_content": 1449
+    }
+  },
+  "casefold_dropped": 0,
+  "manifest_check": "ok\t30442",
+  "pools": {
+    "image": {
+      "files": 36,
+      "bytes": 529945896,
+      "distinct_contents": 36,
+      "duplicate_bytes": 0,
+      "largest_file": 55079542,
+      "groups": 32,
+      "top_suffixes_by_bytes": {
+        ".exe": 520667341,
+        ".dll": 9278555
+      },
+      "bytes_by_class_detail": {
+        "pe-x64": 62814063,
+        "pe-x86": 467131833
+      },
+      "manifest_sha256": "e1975ea679a18d6e9508daf56b9f7c5cbb7d1ef78488702572f6ce43d8ffa4eb"
+    },
+    "text": {
+      "files": 20443,
+      "bytes": 282462916,
+      "distinct_contents": 15327,
+      "duplicate_bytes": 19119366,
+      "largest_file": 28439362,
+      "groups": 164,
+      "top_suffixes_by_bytes": {
+        ".java": 67003194,
+        ".xml": 63170685,
+        ".dat": 28724032,
+        "(none)": 21838888,
+        ".vcd": 11593935,
+        ".md": 9183612,
+        ".ts": 8639951,
+        ".json": 8254354,
+        ".glyphs": 6371156,
+        ".js": 6367687
+      },
+      "bytes_by_class_detail": {},
+      "manifest_sha256": "b094cef78db40e7d51f1c5b53d81c99d3e80692d93af4ce5156ee3376ef4a0ba"
+    },
+    "binary": {
+      "files": 1442,
+      "bytes": 499048440,
+      "distinct_contents": 1281,
+      "duplicate_bytes": 7061367,
+      "largest_file": 63745530,
+      "groups": 78,
+      "top_suffixes_by_bytes": {
+        ".pdf": 115751160,
+        ".ico": 67087330,
+        ".msi": 51605564,
+        ".wlf": 51494912,
+        ".qpg": 47063040,
+        ".bin": 46198734,
+        "(none)": 42626433,
+        ".psp": 24366117,
+        ".qdb": 14958592,
+        ".vlt": 14064667
+      },
+      "bytes_by_class_detail": {},
+      "manifest_sha256": "27b5629fc4bbc37181eab82c7d319fb5c5138143f14b1d95c50ac18badded0eb"
+    },
+    "media": {
+      "files": 54,
+      "bytes": 495157544,
+      "distinct_contents": 52,
+      "duplicate_bytes": 697595,
+      "largest_file": 46617478,
+      "groups": 24,
+      "top_suffixes_by_bytes": {
+        ".flac": 409223261,
+        ".zip": 44127506,
+        ".docx": 17878169,
+        ".mp3": 14168981,
+        ".png": 9264127,
+        ".zipx": 429780,
+        ".rar": 38834,
+        ".jpg": 26886
+      },
+      "bytes_by_class_detail": {},
+      "manifest_sha256": "ae117b9b34f191674045fc019909d2b7952fa978683118543787b46143712f87"
+    },
+    "redundant": {
+      "files": 25,
+      "bytes": 506560828,
+      "distinct_contents": 25,
+      "duplicate_bytes": 0,
+      "largest_file": 26637588,
+      "groups": 21,
+      "top_suffixes_by_bytes": {
+        ".ttf": 506560828
+      },
+      "bytes_by_class_detail": {},
+      "manifest_sha256": "c0efed50bbafa614be7aed65392a1b21c3f6040e5ed1f362361945b52e47752c"
+    }
+  },
+  "all": {
+    "files": 22000,
+    "bytes": 2313175624,
+    "distinct_contents": 16721,
+    "duplicate_bytes": 26878328,
+    "largest_file": 63745530,
+    "groups": 304,
+    "top_suffixes_by_bytes": {
+      ".exe": 520667341,
+      ".ttf": 506560828,
+      ".flac": 409223261,
+      ".pdf": 115751160,
+      ".ico": 67087330,
+      ".java": 67003194,
+      "(none)": 64465321,
+      ".xml": 63170685,
+      ".msi": 51605564,
+      ".wlf": 51494912
+    },
+    "bytes_by_class_detail": {
+      "pe-x64": 62814063,
+      "pe-x86": 467131833
+    }
+  }
+}

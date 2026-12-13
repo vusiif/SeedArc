@@ -5,6 +5,9 @@
 # tier name. Run defaults never change the bytes: without --jobs the tier uses --jobs auto and its
 # budget (smaller: 75% of physical memory, the others 50%); an explicit --jobs / --memory-budget
 # wins. The retired names small / middle / fast and unknown names are refused without output.
+# ADR-0019: the product tiers end in /x86, which this revision 4 container cannot write; the tool
+# packs the recipe without it and reports "x86_filter":"dropped", so the locked texts below are
+# the tiers' recipes without /x86.
 cmake_minimum_required(VERSION 3.28)
 file(MAKE_DIRECTORY "${WORK}")
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
@@ -59,6 +62,10 @@ foreach(tier smallest smaller medium faster fastest)
     string(JSON recipe GET "${t_tier}" tier recipe)
     string(JSON jobs GET "${t_tier}" tier jobs)
     string(JSON budget_type TYPE "${t_tier}" tier memory_budget_bytes)
+    string(JSON dropped ERROR_VARIABLE no_drop GET "${t_tier}" tier x86_filter)
+    if(NOT dropped STREQUAL "dropped")
+        message(FATAL_ERROR "${tier}: the x86 filter should be reported as dropped: ${t_tier}")
+    endif()
     if(NOT name STREQUAL tier OR NOT recipe STREQUAL want OR NOT jobs STREQUAL "auto" OR t_auto STREQUAL ""
        OR NOT budget_type STREQUAL "NUMBER")
         message(FATAL_ERROR "${tier}: wrong tier report: ${t_tier}\n${t_auto}")

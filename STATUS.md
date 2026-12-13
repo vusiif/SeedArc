@@ -21,6 +21,23 @@
       - `golden.v1.reproduce` 在 GCC 上重现全部金样本，其中包括 MSVC 写的 4 个 `x86-*` 和两个 0x 写法；`bad_reproduce` 29 个也全部一致。
     - 未做：us2 Sanitizer、hk1 fuzz（要上传，需公子同意）；CLion 诊断；新留出集评估（档位已定，按 `holdout-data-abundant` 在提交后另做）；没有提交。
     - WSL 同步：用临时索引做了一个不挂在任何分支上的快照提交 `5c4b086`，借临时 ref `refs/seedarc-tmp/rev5-wip` 让 `~/SeedArc-tune` 取过去（detached），随后删掉了 ref。`main`、暂存区、工作区都没动。
+  - **已提交 `fdd0591`**（用户"提交"）。服务器批次 [rev5-servers](research/experiments/20261213-rev5-servers-main-001/record.md) 在跑：us2 `20261213T094615Z-17ff750f`（GCC 全量、ASan+UBSan、TSan），hk1 `20261213T094823Z-80efd18c`（solid fuzz 6 h、frame fuzz 1 h），本机挂了等待进程。
+  - **留出集 holdout-r3 已建**（用户"留出评估可做，先建一个留出集吧"）：
+    - 判定规则先写在 [holdout-r3 计划](research/ideas/holdout-r3.md) 里，再建库。数据集见 [holdout-r3](research/datasets/holdout-r3.md)。
+    - 5 个池共 2.31 GB、22 000 个文件。image 池 530 MB，以 32 位安装包为主。
+    - 来源只有本机，三个旧数据集用过的组都跳过了，`--check` 通过。
+    - **评估已完成**（[holdout-r3-eval](research/experiments/20261213-holdout-r3-eval-001/record.md)，本机 45 min）：
+      - H1 往返全对；
+      - H3 非 x86 数据一个字节都不改；
+      - **H2 不通过**：image 池只小 0.07%–0.09%，门槛是 1.5%。事后量了一下，这个池 96% 是已压缩的安装包内容。
+      - **用户决定保留过滤器**（"Keep it"）：五档不变；ADR-0019 写明收益只适用于没加壳的程序。
+    - H3 在打第一个包之前修订过：整包大小会因压缩的 trailer 差几个字节，改为比较帧和解压后的 trailer。
+  - 用户：ARM、RISC-V 过滤器太少见，目前不做。
+  - **us2 结果**（[rev5-servers](research/experiments/20261213-rev5-servers-main-001/record.md)）：
+    - GCC 14 0 警告，全量 47/48；ASan+UBSan 35/35，TSan 7/7，Sanitizer 报告 0。
+    - 失败的 `research.preference_tier` 是 `fdd0591` 的回归：研究工具 `recipe-pack tier` 拿到带 `/x86` 的配方，而研究容器停在修订 4。
+    - 已在本机修复（研究工具改为去掉 `/x86` 打包，并在报告里写明），未提交：MSVC 全量 47/47，GCC 15.2 下该项通过，0 警告。
+    - 提交前的"32 项全过"只是一个子集，以后验收要跑全量 `ctest`。
 
 - **交接（2026-12-13）**：上下文已很长，用户要求开新会话；交接快照重写在 [HANDOFF.md](HANDOFF.md)（上一版 `git show aa4a416:HANDOFF.md`）。没有在跑的服务器任务和本机后台进程。下一件事：让 smallest 更小（HANDOFF §7.1）。
 - **第二类小活与解压重读可选（2026-12-13，主 Agent / Claude；用户"发布前的重读校验的确该做成可选项，ui我已经派出去做了。二可以先做一下"）**：
