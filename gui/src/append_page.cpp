@@ -212,7 +212,7 @@ QWidget *AppendPage::createLeftControlPane() {
     summaryHeader->addWidget(sourceStatusBadge_);
     summaryLayout->addLayout(summaryHeader);
 
-    sourceGenerationsValue_ = makeKvValue(sourceSummaryCard_, true);
+    sourceGenerationsValue_ = makeKvValue(sourceSummaryCard_, false);
     sourceFilesValue_ = makeKvValue(sourceSummaryCard_, false);
     sourceArchiveBytesValue_ = makeKvValue(sourceSummaryCard_, true);
     sourceLastSeedValue_ = makeKvValue(sourceSummaryCard_, true);
@@ -407,7 +407,7 @@ QWidget *AppendPage::createLeftControlPane() {
 
     resultGenBadge_ = new QLabel(QStringLiteral("—"), resultCard_);
     resultGenBadge_->setProperty("badge", QStringLiteral("ok"));
-    resultGenBadge_->setFont(monoFont(8.5));
+    resultGenBadge_->setFont(uiFont(8.5));
 
     resultHeader->addWidget(resultTitle);
     resultHeader->addStretch(1);
@@ -415,7 +415,7 @@ QWidget *AppendPage::createLeftControlPane() {
     resultLayout->addLayout(resultHeader);
 
     resultPathValue_ = makeKvValue(resultCard_, true);
-    resultGenValue_ = makeKvValue(resultCard_, true);
+    resultGenValue_ = makeKvValue(resultCard_, false);
     resultCountsValue_ = makeKvValue(resultCard_, false);
     resultSeedValue_ = makeKvValue(resultCard_, true);
     resultRecipeLabel_ = makeRecipeLineLabel(resultCard_);

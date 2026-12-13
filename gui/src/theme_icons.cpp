@@ -36,36 +36,57 @@ namespace seedarc::gui {
 
 namespace {
 
-[[nodiscard]] QString resolvedMonoFamily() {
-    static const QString kFamily = []() {
+[[nodiscard]] const QStringList &resolvedUiFamilies() {
+    static const QStringList kFamilies = []() {
         const QStringList installed = QFontDatabase::families();
-        for (const QString &candidate :
-             {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"),
-              QStringLiteral("DejaVu Sans Mono")}) {
-            if (installed.contains(candidate, Qt::CaseInsensitive)) {
-                return candidate;
+        QStringList result;
+        auto appendIfInstalled = [&](const QString &name) {
+            if (installed.contains(name, Qt::CaseInsensitive) &&
+                !result.contains(name, Qt::CaseInsensitive)) {
+                result.append(name);
             }
+        };
+        // On Windows, prefer native TrueType-hinted Microsoft YaHei so small CJK text stays crisp
+        // and QSS font-weight: 600/700 resolves reliably to Bold (msyhbd.ttc) instead of hitting
+        // Qt 6's Windows Variable Font weight-axis bug (e.g. NotoSansSC-VF.ttf rendering thinner
+        // at weight 600).
+        appendIfInstalled(QStringLiteral("Microsoft YaHei"));
+        appendIfInstalled(QStringLiteral("Microsoft YaHei UI"));
+        appendIfInstalled(QStringLiteral("Segoe UI"));
+        appendIfInstalled(QStringLiteral("PingFang SC"));
+        appendIfInstalled(QStringLiteral("Noto Sans CJK SC"));
+        if (result.isEmpty()) {
+            result.append(QFontDatabase::systemFont(QFontDatabase::GeneralFont).family());
         }
-        return QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+        return result;
     }();
-    return kFamily;
+    return kFamilies;
 }
 
-[[nodiscard]] QString resolvedUiFamily() {
-    static const QString kFamily = []() {
+[[nodiscard]] const QStringList &resolvedMonoFamilies() {
+    static const QStringList kFamilies = []() {
         const QStringList installed = QFontDatabase::families();
-        // Prefer Segoe UI first so Latin/digits use true 600 Semibold and crisp hinting,
-        // while CJK glyphs automatically fall back to Microsoft YaHei UI.
+        QStringList result;
+        // Prefer Consolas first for balanced x-height and width alongside CJK UI fonts.
         for (const QString &candidate :
-             {QStringLiteral("Segoe UI"), QStringLiteral("Microsoft YaHei UI"),
-              QStringLiteral("PingFang SC"), QStringLiteral("Noto Sans CJK SC")}) {
-            if (installed.contains(candidate, Qt::CaseInsensitive)) {
-                return candidate;
+             {QStringLiteral("Consolas"), QStringLiteral("Cascadia Mono"),
+              QStringLiteral("DejaVu Sans Mono")}) {
+            if (installed.contains(candidate, Qt::CaseInsensitive) &&
+                !result.contains(candidate, Qt::CaseInsensitive)) {
+                result.append(candidate);
             }
         }
-        return QFontDatabase::systemFont(QFontDatabase::GeneralFont).family();
+        if (result.isEmpty()) {
+            result.append(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+        }
+        for (const QString &uiFam : resolvedUiFamilies()) {
+            if (!result.contains(uiFam, Qt::CaseInsensitive)) {
+                result.append(uiFam);
+            }
+        }
+        return result;
     }();
-    return kFamily;
+    return kFamilies;
 }
 
 class FullRowHoverDelegate final : public QStyledItemDelegate {
@@ -758,8 +779,7 @@ class AppIconEngine final : public QIconEngine {
 
 QFont uiFont(qreal pointSize) {
     QFont font;
-    font.setFamilies(QStringList{resolvedUiFamily(), QStringLiteral("Microsoft YaHei UI"),
-                                 QStringLiteral("Segoe UI")});
+    font.setFamilies(resolvedUiFamilies());
     font.setPointSizeF(pointSize);
     font.setStyleStrategy(QFont::PreferAntialias);
     return font;
@@ -767,8 +787,7 @@ QFont uiFont(qreal pointSize) {
 
 QFont monoFont(qreal pointSize) {
     QFont font;
-    font.setFamilies(QStringList{resolvedMonoFamily(), QStringLiteral("Consolas"),
-                                 resolvedUiFamily(), QStringLiteral("Microsoft YaHei UI")});
+    font.setFamilies(resolvedMonoFamilies());
     font.setPointSizeF(pointSize);
     font.setStyleStrategy(QFont::PreferAntialias);
     return font;

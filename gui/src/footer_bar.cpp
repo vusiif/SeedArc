@@ -295,7 +295,7 @@ FooterBar::FooterBar(QWidget *parent)
     barLayout->addWidget(metaSeparator_, 0, Qt::AlignVCenter);
 
     metaLabel_ = new QLabel(barWidget);
-    metaLabel_->setFont(kMono);
+    metaLabel_->setFont(uiFont(8.5));
     metaLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     metaLabel_->setProperty("role", QStringLiteral("muted"));
     metaLabel_->setVisible(false);

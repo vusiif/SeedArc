@@ -619,7 +619,7 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
     statsRow->setContentsMargins(0, 0, 0, 0);
     statsRow->setSpacing(metrics::kSpace2);
     statsRow->addWidget(
-        makeStatChip(QStringLiteral("当前代数"), statGenerationsValue_, statsRowWidget_), 1);
+        makeStatChip(QStringLiteral("当前代数"), statGenerationsValue_, statsRowWidget_, false), 1);
     statsRow->addWidget(
         makeStatChip(QStringLiteral("文件总数"), statFilesValue_, statsRowWidget_, false), 1);
     statsRow->addWidget(
@@ -756,7 +756,7 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
     resultLayout->addLayout(resultHeader);
 
     resultPathValue_ = makeKvValue(resultCard_, true);
-    resultGenDeltaValue_ = makeKvValue(resultCard_, true);
+    resultGenDeltaValue_ = makeKvValue(resultCard_, false);
     resultSizeDeltaValue_ = makeKvValue(resultCard_, true);
     resultCountsValue_ = makeKvValue(resultCard_, false);
     resultSeedValue_ = makeKvValue(resultCard_, true);

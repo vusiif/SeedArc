@@ -91,7 +91,7 @@ QToolButton[railButton="true"] {
     border-radius: 6px;
     background-color: transparent;
     color: @TEXT_MUTED@;
-    font-size: 8.5pt;
+    font-size: 9pt;
     padding: 3px 2px;
 }
 

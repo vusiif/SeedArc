@@ -133,12 +133,25 @@ class ExplorerSortProxyModel final : public ArchiveSortProxyModel {
             return isDir ? folderIcon_ : fileIcon_;
         }
         if (role == Qt::FontRole) {
+            const bool isDir =
+                ArchiveSortProxyModel::data(proxyIndex, ArchiveBrowserModel::RoleIsDirectory)
+                    .toBool();
+            const bool isParent =
+                ArchiveSortProxyModel::data(proxyIndex, ArchiveBrowserModel::RoleIsParentNav)
+                    .toBool();
             switch (proxyIndex.column()) {
             case ArchiveBrowserModel::ColumnSize:
             case ArchiveBrowserModel::ColumnModified:
+                if (!isParent) {
+                    return monoFont(9.0);
+                }
+                break;
             case ArchiveBrowserModel::ColumnGeneration:
             case ArchiveBrowserModel::ColumnFrames:
-                return monoFont(9.0);
+                if (!isParent && !isDir) {
+                    return monoFont(9.0);
+                }
+                break;
             default:
                 break;
             }
@@ -461,8 +474,8 @@ QWidget *BrowsePage::createLeftControlPane() {
     seedLayout->addLayout(seedActionRow);
 
     tierValue_ = makeKvValue(seedCard_);
-    countsValue_ = makeKvValue(seedCard_, true);
-    genFramesValue_ = makeKvValue(seedCard_, true);
+    countsValue_ = makeKvValue(seedCard_, false);
+    genFramesValue_ = makeKvValue(seedCard_, false);
     decodeMemValue_ = makeKvValue(seedCard_, true);
 
     seedLayout->addLayout(makeKvRow(QStringLiteral("档位"), tierValue_, seedCard_));
@@ -535,9 +548,9 @@ QWidget *BrowsePage::createLeftControlPane() {
     rtHeader->addWidget(openSettingsButton_);
     rtLayout->addLayout(rtHeader);
 
-    runtimeJobsValue_ = makeKvValue(extractRuntimeCard_, true);
-    runtimeMemValue_ = makeKvValue(extractRuntimeCard_, true);
-    runtimeMaxOutValue_ = makeKvValue(extractRuntimeCard_, true);
+    runtimeJobsValue_ = makeKvValue(extractRuntimeCard_, false);
+    runtimeMemValue_ = makeKvValue(extractRuntimeCard_, false);
+    runtimeMaxOutValue_ = makeKvValue(extractRuntimeCard_, false);
     runtimeRecheckValue_ = makeKvValue(extractRuntimeCard_);
     runtimeRecheckValue_->setText(QStringLiteral("开启 (CRC32C)"));
 
@@ -646,7 +659,7 @@ QWidget *BrowsePage::createRightCanvasPane() {
 
     genCountBadge_ = new QLabel(QStringLiteral("共 0 代"), genHistoryCard);
     genCountBadge_->setProperty("badge", QStringLiteral("neutral"));
-    genCountBadge_->setFont(monoFont(8.5));
+    genCountBadge_->setFont(uiFont(8.5));
 
     auto *genHintLabel = new QLabel(QStringLiteral("点选某一代仅查看该代新增文件"), genHistoryCard);
     genHintLabel->setProperty("role", QStringLiteral("muted"));
@@ -1493,7 +1506,7 @@ void BrowsePage::rebuildBreadcrumbs() {
         const std::uint32_t genIdx = *browserModel_->generationFilter();
         auto *genBadge = new QLabel(QStringLiteral("第 #%1 代").arg(genIdx), breadcrumbContainer_);
         genBadge->setProperty("badge", QStringLiteral("accent"));
-        genBadge->setFont(monoFont(8.5));
+        genBadge->setFont(uiFont(8.5));
         breadcrumbLayout_->addWidget(genBadge);
 
         auto *genInfoLabel = new QLabel(

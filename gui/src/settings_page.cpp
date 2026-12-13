@@ -201,8 +201,8 @@ QWidget *SettingsPage::createLeftControlPane() {
     summaryExactTimesValue_ = makeKvValue(summaryCard);
     summaryExactTimesValue_->setToolTip(
         QStringLiteral("对应命令行 --exact-times；开启后保留 1 ns 精度时间戳。"));
-    summaryThreadsValue_ = makeKvValue(summaryCard, true);
-    summaryMemBudgetValue_ = makeKvValue(summaryCard, true);
+    summaryThreadsValue_ = makeKvValue(summaryCard, false);
+    summaryMemBudgetValue_ = makeKvValue(summaryCard, false);
     summaryMemBudgetValue_->setToolTip(QStringLiteral("对应命令行 --memory-budget。"));
     summaryAppearanceValue_ = makeKvValue(summaryCard);
 
