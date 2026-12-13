@@ -1,6 +1,6 @@
 # LZMA2 帧内分块编码（block-split-r0）——方案草稿
 
-> **2026-12-13 测量结果**：[block-split-archives](../experiments/20261213-block-split-archives-main-001/record.md)。在 dev 数据上切块没有胜过现行档位（smaller 靠帧级并行已经一样快、内存更低），建议暂不开映射修订 5，待用户定。
+> **2026-12-13 测量结果**：[block-split-archives](../experiments/20261213-block-split-archives-main-001/record.md)。在 dev 数据上切块没有胜过现行档位（smaller 靠帧级并行已经一样快、内存更低），用户 2026-12-13 决定：**不开映射修订 5**。原话："smallest如果切块，结果和smaller差不多，但内存占用却更多了。其实和我的设计初衷不一致，因为smallest就是那种我不在乎时间，你只需要尽可能压缩更小的那一档。所以不开映射修订5是对的"。本草稿就此搁置；smallest 的定位是只求最小、不在乎时间，以它换速度违背档位初衷。
 
 - 日期：2026-12-12；主 Agent（Claude）。用户："切块可以考虑一下了，因为它的代价比较小，但收益却很高"。
 - 性质：**方案草稿，未实施**。改种子映射属 C 级（AGENTS.md §3、§6），实施前要用户明确授权并写 ADR。
