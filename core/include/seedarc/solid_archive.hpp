@@ -114,7 +114,8 @@ struct ResolvedRecipe {
 
 // Progress of pack_tree, extract_archive and verify_archive (GUI-001). append_tree reports the
 // encoding of its new generation and the final check; consolidate_archive reports the packing of
-// the rebuilt archive (not the extraction before it). Reports never change the bytes written, the
+// the rebuilt archive (not the extraction before it); splice_archives and split_archive report the
+// decoding of the frames they copy and the final check. Reports never change the bytes written, the
 // results or the errors; cancelling still goes through the stop_token.
 enum class ProgressPhase : std::uint8_t {
     preparing, // pack: listing the input and laying out the frames (reads files to find
@@ -401,4 +402,96 @@ struct ConsolidateSummary {
 [[nodiscard]] std::expected<ConsolidateSummary, Error>
 consolidate_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
                     const PackOptions &options, std::stop_token stop = {});
+
+// ---- splice and split (ADR-0020) --------------------------------------------------------------
+// Both move whole generations into a new archive without recompressing them: each generation's
+// frames decode with its own recipe alone (ADR-0020 item 1), so their stored bytes are copied as
+// they are, once each frame has decoded and its files have checked. The GEN records, the trailer
+// and the header are rewritten for the new places; the result is an ordinary version-1 archive.
+
+// Where a generation of the new archive comes from.
+struct GenerationSource {
+    std::uint32_t input = 0;      // index into the archives given (split: always 0)
+    std::uint32_t generation = 0; // its generation there
+};
+// How splice and split decode the frames they copy: only the speed changes, never the bytes
+// written or the error reported (as VerifyOptions).
+struct GenerationsOptions {
+    std::size_t jobs = 1; // decoding threads, 1..16 (other values are clamped)
+    std::optional<std::uint64_t> memory_budget;
+    // Optional; see ProgressCallback (phases decoding, total = the sizes of the files copied, then
+    // checking).
+    ProgressCallback on_progress;
+};
+using SpliceOptions = GenerationsOptions;
+using SplitOptions = GenerationsOptions;
+
+struct GenerationsSummary {
+    std::vector<GenerationSource> generations; // one per generation of the new archive, in order
+    std::uint64_t files = 0;
+    std::uint64_t empty_directories = 0;
+    std::uint64_t frames = 0;
+    std::uint64_t archive_bytes = 0;
+    std::uint64_t input_archive_bytes = 0; // sum of the inputs' sizes
+};
+using SpliceSummary = GenerationsSummary;
+using SplitSummary = GenerationsSummary;
+
+// One problem the read-only checks found.
+struct PlanIssue {
+    ErrorCode code = ErrorCode::invalid_argument;
+    std::string message;
+    std::optional<std::uint32_t> input; // the input it concerns, when it concerns one
+};
+// What check_splice / check_split found. With no issues, the numbers describe the new archive.
+inline constexpr std::size_t max_listed_conflicts = 100;
+struct GenerationsCheck {
+    std::vector<PlanIssue> issues;             // empty: the operation can go ahead
+    std::uint64_t path_conflicts = 0;          // paths held by two inputs (at most
+                                               // max_listed_conflicts of them are issues)
+    std::vector<GenerationSource> generations;
+    std::uint64_t files = 0;
+    std::uint64_t empty_directories = 0;
+    std::uint64_t frames = 0;
+    // The new archive's size less its compressed trailer and footer (header, GEN records, frames).
+    std::uint64_t bytes_before_trailer = 0;
+    [[nodiscard]] bool ok() const noexcept { return issues.empty(); }
+};
+
+// Reads only the header, the GEN records and the index of each input (every index check, no frame
+// decoded) and writes nothing. Lists every problem it finds: each input's own error, an existing
+// output (an input given as the output included), too few inputs, an input with no files that is
+// not first, the generation and file limits, paths held by two inputs, and when there is none of
+// those, the first clash of case or of a file where another input has a directory. Damage inside
+// frames is found only by the operation, which decodes them. The operations make the same checks
+// first, so an archive this accepts is refused later only for damaged frames, a change on disk,
+// I/O, memory or cancellation.
+[[nodiscard]] GenerationsCheck check_splice(std::span<const std::filesystem::path> archives,
+                                            const std::filesystem::path &output,
+                                            std::stop_token stop = {});
+// The same for split: also the generation list (not empty, no repeats, every index in range) and
+// a result with neither files nor empty directories.
+[[nodiscard]] GenerationsCheck check_split(const std::filesystem::path &archive,
+                                           std::span<const std::uint32_t> generations,
+                                           const std::filesystem::path &output,
+                                           std::stop_token stop = {});
+
+// Writes a new archive `output` (never replaced; the inputs are never changed) holding every
+// generation of `archives` (at least two), in the order given, renumbered from 0. A path held by
+// two inputs, or clashing in case or as file and directory, is refused (output_conflict) before
+// anything is written. Mapping revisions may differ between generations. An input without files
+// (empty directories only) may only come first. The empty directory lists are merged, less those
+// that now hold a file. At most max_generations generations in all.
+[[nodiscard]] std::expected<SpliceSummary, Error>
+splice_archives(std::span<const std::filesystem::path> archives, const std::filesystem::path &output,
+                const SpliceOptions &options, std::stop_token stop = {});
+// Writes a new archive `output` (never replaced) holding the chosen generations of `archive`, in
+// their original order (the order of `generations` does not matter), renumbered from 0. Only
+// their frames are read. Every generation chosen: the empty directory list stays as it is, so the
+// new archive has the same bytes. Some chosen: a recorded empty directory stays only when it is
+// not at the top level and its top-level directory holds a chosen file (ADR-0020 item 5).
+[[nodiscard]] std::expected<SplitSummary, Error>
+split_archive(const std::filesystem::path &archive, std::span<const std::uint32_t> generations,
+              const std::filesystem::path &output, const SplitOptions &options,
+              std::stop_token stop = {});
 } // namespace seedarc::experimental

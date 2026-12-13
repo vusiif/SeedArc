@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // seedarc: compress / describe / verify / extract on the solid recipe format (port plan P3,
 // docs/core-port-plan.md section 3.3); append, consolidate and extraction of selected paths (P7,
-// ADR-0016). Format version 1 is frozen (ADR-0017); the program itself is still alpha.
+// ADR-0016); splice and split (ADR-0020). Format version 1 is frozen (ADR-0017); the program
+// itself is still alpha.
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "seedarc/version.hpp"
@@ -51,6 +52,10 @@ constexpr std::string_view help =
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
+    "  seedarc splice <archive> <archive>... -o <new-archive> [--check] [--json]\n"
+    "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  seedarc split <archive> --generations <i,j,...> -o <new-archive> [--check] [--json]\n"
+    "                [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc describe <archive>\n"
     "  seedarc list <archive>\n"
     "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>]\n"
@@ -110,6 +115,16 @@ constexpr std::string_view help =
     "its name, extract re-reads every file it wrote and compares it with the archive's\n"
     "checksum; --no-recheck skips that re-read (faster). The decoded data is still checked\n"
     "before it is written, and the names, sizes and links of the files written still are.\n"
+    "\n"
+    "splice joins archives into a new one: every generation of each, in the order given, with\n"
+    "their compressed data copied as it is (nothing is recompressed). A path in two archives, or\n"
+    "two paths differing only in case, are refused. split writes the chosen generations of an\n"
+    "archive (numbers as describe gives them, any of them, in any order) into a new archive, the\n"
+    "same way; choosing every generation gives the same archive again. Recorded empty\n"
+    "directories stay when every generation is chosen; otherwise only those below a top-level\n"
+    "folder that holds a chosen file. Both decode and check every frame they copy. --check only\n"
+    "reads the indexes and reports every problem found (writing nothing); --json prints the\n"
+    "result, or the check, as JSON.\n"
     "\n"
     "list reads only the index, never the compressed data. One line per file, tab separated:\n"
     "size, modification time (UTC), generation, frames, the bytes decoded to extract that file\n"
@@ -286,8 +301,30 @@ struct Operands {
     bool exact_times = false;
     bool no_recheck = false;                 // extract only
     std::optional<std::uint64_t> max_output; // extract only
+    std::optional<std::vector<std::uint32_t>> generations; // split only
+    bool check_only = false;                 // splice and split
+    bool json = false;                       // splice and split
     seedarc::experimental::Constraints constraints;
 };
+
+// "0,2,5": generation numbers, comma separated, each at most a u32.
+std::optional<std::vector<std::uint32_t>> parse_generations(const Argument &text) {
+    std::vector<std::uint32_t> out;
+    Argument piece;
+    for (std::size_t i = 0; i <= text.size(); ++i) {
+        if (i < text.size() && text[i] != ',') {
+            piece += text[i];
+            continue;
+        }
+        const auto n = parse_unsigned(piece);
+        if (!n || *n > std::numeric_limits<std::uint32_t>::max()) {
+            return std::nullopt;
+        }
+        out.push_back(static_cast<std::uint32_t>(*n));
+        piece.clear();
+    }
+    return out;
+}
 
 std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, std::string &error) {
     Operands operands;
@@ -376,6 +413,23 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.no_recheck = true;
+        } else if (is(a, "--generations")) {
+            const auto *v = value(i, operands.generations.has_value(), "--generations");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.generations = parse_generations(*v);
+            if (!operands.generations) {
+                error = "--generations requires generation numbers separated by commas, e.g. 0,2";
+                return std::nullopt;
+            }
+        } else if (is(a, "--check") || is(a, "--json")) {
+            auto &flag = is(a, "--check") ? operands.check_only : operands.json;
+            if (flag) {
+                error = printable(a) + " given twice";
+                return std::nullopt;
+            }
+            flag = true;
         } else if (is(a, "--max-files")) {
             const auto *v = value(i, operands.max_files.has_value(), "--max-files");
             if (v == nullptr) {
@@ -610,6 +664,105 @@ int describe(const fs::path &archive) {
     return std::cout ? 0 : 5;
 }
 
+std::string_view code_name(ErrorCode code) {
+    switch (code) {
+    case ErrorCode::invalid_argument: return "invalid_argument";
+    case ErrorCode::arithmetic_overflow: return "arithmetic_overflow";
+    case ErrorCode::not_implemented: return "not_implemented";
+    case ErrorCode::malformed_archive: return "malformed_archive";
+    case ErrorCode::unsupported_feature: return "unsupported_feature";
+    case ErrorCode::resource_limit: return "resource_limit";
+    case ErrorCode::unsafe_path: return "unsafe_path";
+    case ErrorCode::io_error: return "io_error";
+    case ErrorCode::output_conflict: return "output_conflict";
+    case ErrorCode::integrity_error: return "integrity_error";
+    case ErrorCode::cancelled: return "cancelled";
+    }
+    return "unknown";
+}
+
+std::string sources_json(std::span<const seedarc::experimental::GenerationSource> sources) {
+    std::string out = "[";
+    for (std::size_t i = 0; i < sources.size(); ++i) {
+        out += (i == 0 ? "{\"input\":" : ",{\"input\":") + std::to_string(sources[i].input) +
+               ",\"generation\":" + std::to_string(sources[i].generation) + "}";
+    }
+    return out + "]";
+}
+
+// splice / split --check: every problem found, or the new archive's numbers. Exit code: 0, or
+// that of the first problem.
+int print_check(const seedarc::experimental::GenerationsCheck &c, bool json) {
+    if (json) {
+        std::cout << "{\"ok\":" << (c.ok() ? "true" : "false") << ",\"issues\":[";
+        for (std::size_t i = 0; i < c.issues.size(); ++i) {
+            const auto &issue = c.issues[i];
+            std::cout << (i == 0 ? "" : ",") << "{\"code\":\"" << code_name(issue.code)
+                      << "\",\"message\":" << json_string(issue.message);
+            if (issue.input) {
+                std::cout << ",\"input\":" << *issue.input;
+            }
+            std::cout << '}';
+        }
+        std::cout << "],\"path_conflicts\":" << c.path_conflicts
+                  << ",\"generations\":" << sources_json(c.generations) << ",\"files\":" << c.files
+                  << ",\"empty_directories\":" << c.empty_directories << ",\"frames\":" << c.frames
+                  << ",\"bytes_before_trailer\":" << c.bytes_before_trailer << "}\n";
+    } else if (c.ok()) {
+        std::cout << "check: ok, " << c.generations.size() << " generations, " << c.files
+                  << " files, " << c.empty_directories << " empty directories, " << c.frames
+                  << " frames, " << c.bytes_before_trailer << " bytes before the trailer\n";
+    } else {
+        for (const auto &issue : c.issues) {
+            std::cerr << "seedarc: " << issue.message << '\n';
+        }
+    }
+    if (!std::cout) {
+        return 5;
+    }
+    return c.ok() ? 0 : exit_code(c.issues.front().code);
+}
+
+int print_generations(std::string_view verb, const seedarc::experimental::GenerationsSummary &s,
+                      bool json) {
+    if (json) {
+        std::cout << "{\"generations\":" << sources_json(s.generations) << ",\"files\":" << s.files
+                  << ",\"empty_directories\":" << s.empty_directories << ",\"frames\":" << s.frames
+                  << ",\"archive_bytes\":" << s.archive_bytes
+                  << ",\"input_archive_bytes\":" << s.input_archive_bytes << "}\n";
+    } else {
+        std::cout << verb << ": " << s.generations.size() << " generations, " << s.files << " files, "
+                  << s.empty_directories << " empty directories, " << s.frames << " frames\n"
+                  << "archive: " << s.input_archive_bytes << " bytes read -> " << s.archive_bytes
+                  << " bytes\n";
+        for (std::size_t i = 0; i < s.generations.size(); ++i) {
+            std::cout << "generation " << i << ": archive " << s.generations[i].input + 1
+                      << ", generation " << s.generations[i].generation << '\n';
+        }
+    }
+    return std::cout ? 0 : 5;
+}
+
+int splice_or_split(const Operands &o, bool splice, std::size_t threads, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    const std::span<const std::uint32_t> chosen =
+        o.generations ? std::span<const std::uint32_t>{*o.generations} : std::span<const std::uint32_t>{};
+    if (o.check_only) {
+        return print_check(splice ? check_splice(o.positional, *o.output, stop)
+                                  : check_split(o.positional.front(), chosen, *o.output, stop),
+                           o.json);
+    }
+    GenerationsOptions options;
+    options.jobs = threads;
+    options.memory_budget = o.memory_budget;
+    const auto r = splice ? splice_archives(o.positional, *o.output, options, stop)
+                          : split_archive(o.positional.front(), chosen, *o.output, options, stop);
+    if (!r) {
+        return report_error(r.error());
+    }
+    return print_generations(splice ? "spliced" : "split", *r, o.json);
+}
+
 // Nanoseconds since 1970 as 2020-01-02T03:04:05.123456789Z (also before 1970).
 std::string utc_text(std::int64_t ns) {
     using namespace std::chrono;
@@ -682,8 +835,11 @@ int run(const std::vector<Argument> &arguments) {
     const bool is_append = is(command, "append");
     const bool is_consolidate = is(command, "consolidate");
     const bool is_extract = is(command, "extract");
+    const bool is_splice = is(command, "splice");
+    const bool is_split = is(command, "split");
     const bool packs = is_compress || is_append || is_consolidate;
-    if (!packs && !is_extract && !is(command, "verify") && !is(command, "describe") &&
+    const bool moves = is_splice || is_split; // whole generations, nothing recompressed
+    if (!packs && !moves && !is_extract && !is(command, "verify") && !is(command, "describe") &&
         !is(command, "list")) {
         return usage_error("unknown command or option: " + printable(command));
     }
@@ -693,17 +849,25 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error(std::move(problem));
     }
     const auto count = operands->positional.size();
-    if (is_append ? count < 2 : is_extract || is_compress ? count == 0 : count != 1) {
+    if (is_append || is_splice ? count < 2 : is_extract || is_compress ? count == 0 : count != 1) {
         return usage_error(is_append     ? std::string{"append requires an archive and an input"}
+                           : is_splice   ? std::string{"splice requires at least two archives"}
                            : is_extract  ? std::string{"extract requires an archive"}
                            : is_compress ? std::string{"compress requires an input"}
                                          : printable(command) + " requires exactly one input path");
     }
-    if ((packs || is_extract) != operands->output.has_value()) {
-        return usage_error(packs || is_extract ? printable(command) + " requires -o <path>"
-                                               : printable(command) + " does not take -o");
+    if ((packs || moves || is_extract) != operands->output.has_value()) {
+        return usage_error(packs || moves || is_extract ? printable(command) + " requires -o <path>"
+                                                        : printable(command) + " does not take -o");
     }
-    const bool decodes = is_extract || is(command, "verify");
+    if (is_split != operands->generations.has_value()) {
+        return usage_error(is_split ? std::string{"split requires --generations"}
+                                    : std::string{"--generations applies only to split"});
+    }
+    if (!moves && (operands->check_only || operands->json)) {
+        return usage_error("--check and --json apply only to splice and split");
+    }
+    const bool decodes = is_extract || is(command, "verify") || moves;
     if (!packs && (operands->tier || operands->recipe || operands->max_files ||
                    operands->constraints.any() || operands->exact_times)) {
         return usage_error("--tier, --recipe, --max-files, --exact-times and the constraints "
@@ -711,7 +875,7 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (!packs && !decodes && (operands->jobs_given || operands->memory_budget)) {
         return usage_error("--jobs and --memory-budget apply to compress, append, consolidate, "
-                           "extract and verify");
+                           "splice, split, extract and verify");
     }
     // DES-003: threads to decode (and for extract, to write and check) with. Not given or auto:
     // the processor's threads, at most 8 (P5, 2026-12-12: the smallest count within 10% of the
@@ -755,6 +919,9 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (is_consolidate) {
         return consolidate(*operands, stop);
+    }
+    if (moves) {
+        return splice_or_split(*operands, is_splice, threads, stop);
     }
     if (is_extract) {
         const auto selected = archive_paths(std::span{operands->positional}.subspan(1));

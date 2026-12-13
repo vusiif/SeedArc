@@ -336,11 +336,12 @@ std::expected<Listing, Error> list_input(std::span<const std::filesystem::path> 
     return out;
 }
 
-// The directories among `candidates` with nothing below them among `files` and `candidates`, in
-// byte order, each once. In byte order the paths continuing "d/" follow "d/" directly, after any
-// sibling that only extends the name.
-std::vector<std::string> empty_directories(std::vector<std::string> candidates,
-                                           const std::vector<std::string_view> &files) {
+} // namespace
+
+// In byte order the paths continuing "d/" follow "d/" directly, after any sibling that only
+// extends the name.
+std::vector<std::string> solid::empty_directories(std::vector<std::string> candidates,
+                                                  const std::vector<std::string_view> &files) {
     std::ranges::sort(candidates);
     candidates.erase(std::ranges::unique(candidates).begin(), candidates.end());
     std::set<std::string_view> all{files.begin(), files.end()};
@@ -356,6 +357,7 @@ std::vector<std::string> empty_directories(std::vector<std::string> candidates,
     return empty;
 }
 
+namespace {
 std::expected<void, Error> check_max_files(std::uint64_t max_files) {
     if (max_files == 0 || max_files > max_archive_files) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
@@ -384,8 +386,9 @@ std::int64_t round_time(std::int64_t t, std::uint32_t step) {
     return t - below;
 }
 
-// The output: an exclusive temporary next to the final name (never replacing it).
-std::expected<SafeOutputFile, Error> begin_output(const std::filesystem::path &output) {
+} // namespace
+
+std::expected<SafeOutputFile, Error> solid::begin_output(const std::filesystem::path &output) {
     std::error_code ec;
     const auto target = std::filesystem::absolute(output, ec);
     if (ec || !target.has_filename() || !target.has_parent_path()) {
@@ -397,6 +400,8 @@ std::expected<SafeOutputFile, Error> begin_output(const std::filesystem::path &o
     }
     return directory->begin_file(utf8(target.filename()));
 }
+
+namespace {
 
 // One generation at the end of `out`: its GEN record, then its frames. On entry the last
 // generation of `index` has its recipe, grouping and file range, and index.entries from its first
@@ -471,14 +476,16 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
     return std::move(*jobs);
 }
 
+} // namespace
+
 // Trailer and footer after the last frame; the reader's own checks over what was written (the
 // frames were checked as they were encoded or copied): footer, trailer, GEN records and the whole
 // index, which must describe exactly the generations, files and frames above; the hook; then
 // publication, the file re-read against the checksum of every byte appended. Returns the size.
 std::expected<std::uint64_t, Error>
-finish(SafeOutputFile &out, solid::Index &index,
-       const std::function<std::expected<void, Error>(const solid::Index &)> &before_commit,
-       solid::ProgressReporter &progress, std::stop_token stop) {
+solid::finish_archive(SafeOutputFile &out, solid::Index &index,
+                      const std::function<std::expected<void, Error>(const solid::Index &)> &before_commit,
+                      solid::ProgressReporter &progress, std::stop_token stop) {
     index.trailer_offset = out.bytes_written();
     auto tail = solid::tail(index);
     if (!tail) {
@@ -488,8 +495,8 @@ finish(SafeOutputFile &out, solid::Index &index,
         return std::unexpected(r.error());
     }
     const auto archive_bytes = out.bytes_written();
-    const auto footer_bytes = std::span<const std::byte>{*tail}.last(solid::footer_bytes);
-    const auto footer = solid::parse_footer(footer_bytes, archive_bytes);
+    const auto written_footer = std::span<const std::byte>{*tail}.last(solid::footer_bytes);
+    const auto footer = solid::parse_footer(written_footer, archive_bytes);
     if (!footer) {
         return std::unexpected(footer.error());
     }
@@ -535,6 +542,7 @@ finish(SafeOutputFile &out, solid::Index &index,
     return archive_bytes;
 }
 
+namespace {
 // The summary of generation `gen` of a written archive.
 PackSummary summarize(const solid::Index &index, const solid::Generation &gen,
                       std::string_view given, std::uint64_t input_bytes,
@@ -614,7 +622,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     progress.begin(ProgressPhase::preparing, 0);
     // The output first, which the enumeration below leaves out by identity when it lies inside
     // the input.
-    auto out = begin_output(output);
+    auto out = solid::begin_output(output);
     if (!out) {
         return std::unexpected(out.error());
     }
@@ -629,7 +637,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
         return std::unexpected(listing.error());
     }
     auto &files = listing->files;
-    auto directories = empty_directories(std::move(listing->directories), paths_of(files));
+    auto directories = solid::empty_directories(std::move(listing->directories), paths_of(files));
     if (files.empty() && directories.empty()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "the input is empty"});
     }
@@ -671,7 +679,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     if (!jobs) {
         return std::unexpected(jobs.error());
     }
-    const auto archive_bytes = finish(*out, index, hooks.before_commit, progress, stop);
+    const auto archive_bytes = solid::finish_archive(*out, index, hooks.before_commit, progress, stop);
     if (!archive_bytes) {
         return std::unexpected(archive_bytes.error());
     }
@@ -728,7 +736,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (auto ok = check_time_resolution(options.time_resolution_ns); !ok) {
         return std::unexpected(ok.error());
     }
-    auto out = begin_output(output);
+    auto out = solid::begin_output(output);
     if (!out) {
         return std::unexpected(out.error());
     }
@@ -761,7 +769,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
         }
         auto candidates = before.directories;
         candidates.insert(candidates.end(), listing->directories.begin(), listing->directories.end());
-        index.directories = empty_directories(std::move(candidates), paths);
+        index.directories = solid::empty_directories(std::move(candidates), paths);
     }
     const auto total = before.entries.size() + files.size();
     if (total + index.directories.size() > options.max_files) {
@@ -834,7 +842,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (!jobs) {
         return std::unexpected(jobs.error());
     }
-    const auto archive_bytes = finish(*out, index, {}, progress, stop);
+    const auto archive_bytes = solid::finish_archive(*out, index, {}, progress, stop);
     if (!archive_bytes) {
         return std::unexpected(archive_bytes.error());
     }

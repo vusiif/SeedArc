@@ -194,7 +194,11 @@ TREES = {f.__name__[5:]: f for f in (tree_mixed, tree_split, tree_misc, tree_gen
                                      tree_gen2, tree_seed, tree_grouped, tree_x86)}
 
 # --- cases ------------------------------------------------------------------------------------
-# steps: ('compress', tree, recipe) | ('append', tree, recipe) | ('consolidate', recipe)
+# steps: ('compress', tree, recipe) | ('append', tree, recipe) | ('consolidate', recipe) |
+#        ('splice', (tree, recipe), ...): each tree compressed with its recipe on its own, then the
+#        archive so far and those spliced in one call (ADR-0020) | ('split', 'i,j'): those
+#        generations of the archive so far. Every compress, append and spliced tree is one
+#        generation.
 # recipes: the five tiers of ADR-0013 amendment 3 as recipes, so later tier changes cannot move
 # these archives. 'also' lists other recipe spellings that must write the same bytes.
 
@@ -227,6 +231,16 @@ CASES = {
     'x86-liblzma-groups': [('compress', 'x86', 'solid/lzma2-6/g3-r1/frame-16MiB/x86')],
     'x86-generations': [('compress', 'gen0', 'solid/zstd-9/g1-r0/frame-32MiB/dedup'),
                         ('append', 'x86', 'solid/zstd-9/g1-r0/frame-32MiB/dedup/x86')],
+    # Added 2026-12-13 (ADR-0020): splice (three archives in one call, revisions 4 and 5) and
+    # split (generations 0 and 3, not adjacent; base/empty stays, below base/ with gen0's files).
+    'spliced': [('compress', 'gen0', 'solid/zstd-9/g1-r0/frame-32MiB/dedup'),
+                ('append', 'gen1', 'solid/zstd-9/g1-r0/frame-32MiB/dedup'),
+                ('splice', ('x86', 'solid/zstd-3/g1-r0/frame-32MiB/dedup/x86'), ('seed', '0xb54'))],
+    'split-out': [('compress', 'gen0', 'solid/zstd-9/g1-r0/frame-32MiB/dedup'),
+                  ('append', 'gen1', 'solid/zstd-9/g1-r0/frame-32MiB/dedup'),
+                  ('append', 'gen2', 'solid/lzma2-6-sdk/g1-r0/frame-whole'),
+                  ('splice', ('x86', 'solid/zstd-3/g1-r0/frame-32MiB/dedup/x86')),
+                  ('split', '3,0')],
 }
 ALSO = {'seed-canonical': [hex(0xb54 + NONCANONICAL), 'solid/zstd-9/g1-r0/frame-32MiB'],
         # zstd-3, frame code 2, dedup, g1: ((2 x 6 + 2) x 2 + 1) x 29 = 841; + R4_COUNT for x86.
@@ -234,10 +248,16 @@ ALSO = {'seed-canonical': [hex(0xb54 + NONCANONICAL), 'solid/zstd-9/g1-r0/frame-
 
 
 def case_trees(name):
+    """The trees of the final archive's generations (a consolidated archive keeps them all)."""
     trees = []
     for step in CASES[name]:
-        if step[0] != 'consolidate':
+        if step[0] in ('compress', 'append'):
             trees.append(step[1])
+        elif step[0] == 'splice':
+            trees += [tree for tree, _ in step[1:]]
+        elif step[0] == 'split':
+            chosen = sorted(int(i) for i in step[1].split(','))
+            trees = [trees[i] for i in chosen]
     return trees
 
 
@@ -273,6 +293,17 @@ def pack(cli, name, work, first_recipe=None):
         out = work / f'{name}-{i}.sarc'
         if step[0] == 'consolidate':
             run(cli, 'consolidate', archive, '-o', out, '--recipe', step[1], '--jobs', '1')
+        elif step[0] == 'split':
+            run(cli, 'split', archive, '--generations', step[1], '-o', out, '--jobs', '1')
+        elif step[0] == 'splice':
+            parts = []
+            for k, (tree, recipe) in enumerate(step[1:]):
+                src = work / f'{name}-tree{i}-{k}'
+                build_tree(tree, src)
+                part = work / f'{name}-{i}-{k}.sarc'
+                run(cli, 'compress', src, '-o', part, '--recipe', recipe, '--jobs', '1')
+                parts.append(part)
+            run(cli, 'splice', archive, *parts, '-o', out, '--jobs', '1')
         else:
             kind, tree, recipe = step
             if i == 0 and first_recipe:

@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// The index of an archive made of whole generations of other archives (ADR-0020), apart from any
+// file, so the fuzz target reaches it with in-memory archives. Internal to libseedarc.
+
+#include "seedarc/error.hpp"
+#include "solid/container.hpp"
+
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace seedarc::experimental::solid {
+// One generation of a checked index (parse_index accepted it).
+struct GenerationRef {
+    const Index *index = nullptr;
+    std::uint32_t generation = 0;
+};
+// The new archive's generations, entries and frames, laid out from the header on in the order
+// given and renumbered from 0: each GEN body keeps every byte but its first 16 (its offset,
+// index and first file, rewritten); each frame keeps its stored and raw sizes and group and moves
+// with its generation; each entry keeps everything but its first frame's number. Sets
+// trailer_offset (where the trailer will start) and trailer_level (the last generation's
+// recipe's). Leaves the empty directories to the caller. Refuses (resource_limit) more files
+// than max_archive_files or more frames than a u32 counts; sums of offsets are checked.
+[[nodiscard]] std::expected<Index, Error> moved_index(std::span<const GenerationRef> parts);
+
+// ADR-0020 item 5, some generations of one archive chosen: of the `recorded` empty directories,
+// those not at the top level whose top-level directory holds a file of `moved`.
+[[nodiscard]] std::vector<std::string> split_directories(const Index &moved,
+                                                         std::span<const std::string> recorded);
+} // namespace seedarc::experimental::solid

@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// pack_tree with two hooks, for consolidate_archive (port plan P7). Internal to libseedarc.
+// pack_tree with two hooks, for consolidate_archive (port plan P7), and the writing pieces splice
+// and split reuse (ADR-0020). Internal to libseedarc.
 
 #include "seedarc/error.hpp"
+#include "seedarc/safe_output.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
+#include "solid/progress.hpp"
 
 #include <expected>
 #include <filesystem>
 #include <functional>
 #include <span>
 #include <stop_token>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace seedarc::experimental::solid {
 struct PackHooks {
@@ -28,4 +34,19 @@ struct PackHooks {
 [[nodiscard]] std::expected<PackSummary, Error>
 pack_tree_with(std::span<const std::filesystem::path> inputs, const std::filesystem::path &output,
                const PackOptions &options, const PackHooks &hooks, std::stop_token stop);
+
+// The pieces pack_tree and append_tree share with splice and split (ADR-0020):
+// The output: an exclusive temporary next to the final name (never replacing it; output_conflict
+// when the name exists).
+[[nodiscard]] std::expected<SafeOutputFile, Error> begin_output(const std::filesystem::path &output);
+// Trailer and footer after the last frame (index.trailer_offset is set here), the reader's own
+// checks over what was written, `before_commit`, then publication. Returns the archive's size.
+[[nodiscard]] std::expected<std::uint64_t, Error>
+finish_archive(SafeOutputFile &out, Index &index,
+               const std::function<std::expected<void, Error>(const Index &)> &before_commit,
+               ProgressReporter &progress, std::stop_token stop);
+// The directories among `candidates` with nothing below them among `files` and `candidates`, in
+// byte order, each once.
+[[nodiscard]] std::vector<std::string> empty_directories(std::vector<std::string> candidates,
+                                                         const std::vector<std::string_view> &files);
 } // namespace seedarc::experimental::solid

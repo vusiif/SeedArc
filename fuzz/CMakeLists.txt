@@ -18,6 +18,10 @@
 # core-v1-x86-filter.sarc (ADR-0019, 2026-12-13): seed mapping revision 5, a zstd-1 frame of
 # x86 images the filter changed (PE x64 with an alias, ELF i386, a 4097-byte PE), so the reader's
 # inverse filter is reached; tests/golden/v1-bad adds GEN records of revisions 3, 5 and 6.
+# core-v1-spliced.sarc (ADR-0020, 2026-12-13): the golden sample spliced.sarc, four generations
+# of revisions 4, 4, 5 and 4 joined by seedarc splice. The solid target also splits every accepted
+# archive in memory (generations chosen by the input's bytes) and requires the reader to accept
+# the result with exactly the index planned.
 # frame: the Zstandard and LZMA2 frame decoders by themselves, full and partial (REV-002 3.3
 # item 9); corpus/frame holds small frames written by make_frame_seeds.py.
 set(SEEDARC_FUZZ_TARGETS path solid frame)

@@ -1,0 +1,529 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// splice_archives, split_archive and their read-only checks (ADR-0020): whole generations moved
+// into a new archive, their frames' stored bytes copied as they are once each frame has decoded
+// and its files have checked; the GEN records, trailer and header rewritten for the new places.
+#include "seedarc/solid_archive.hpp"
+
+#include "seedarc/checked_arithmetic.hpp"
+#include "seedarc/safe_output.hpp"
+#include "solid/container.hpp"
+#include "solid/decode.hpp"
+#include "solid/pack.hpp"
+#include "solid/progress.hpp"
+#include "solid/splice.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <new>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+namespace seedarc::experimental {
+namespace {
+// A generation of the new archive: which input and which of its generations.
+struct Part {
+    std::uint32_t input = 0;
+    std::uint32_t generation = 0;
+};
+
+// Everything the operation needs, built the same way for the check and for the operation.
+struct Plan {
+    std::vector<solid::ArchiveFile> archives;
+    std::vector<Part> parts;
+    solid::Index index; // the new archive's, trailer_offset set: where the trailer will start
+    // Per input: one flag per frame, 1 for the frames copied (empty: all of them).
+    std::vector<std::vector<char>> wanted;
+    std::uint64_t file_bytes = 0;  // sizes of the files copied (saturating), for progress
+    std::uint64_t input_bytes = 0; // the inputs' sizes (saturating)
+    GenerationsCheck check;        // issues, conflict count and the numbers reported
+};
+
+std::uint64_t saturating_add(std::uint64_t a, std::uint64_t b) {
+    return b > std::numeric_limits<std::uint64_t>::max() - a ? std::numeric_limits<std::uint64_t>::max()
+                                                              : a + b;
+}
+
+void issue(Plan &p, ErrorCode code, std::string message,
+           std::optional<std::uint32_t> input = std::nullopt) {
+    PlanIssue i;
+    i.code = code;
+    i.message = std::move(message);
+    i.input = input;
+    p.check.issues.push_back(std::move(i));
+}
+
+// The output must not exist (an input given as the output exists, whatever spelling or link
+// reaches it) and its folder must. Safe output's exclusive create and no-replace rename stay the
+// authority; this only reports the problem before any work.
+void check_output(Plan &p, const std::filesystem::path &output) {
+    std::error_code ec;
+    const auto target = std::filesystem::absolute(output, ec);
+    if (ec || !target.has_filename() || !target.has_parent_path()) {
+        issue(p, ErrorCode::invalid_argument, "invalid output path");
+        return;
+    }
+    const auto status = std::filesystem::symlink_status(target, ec);
+    if (!ec && status.type() != std::filesystem::file_type::not_found) {
+        issue(p, ErrorCode::output_conflict, "the output already exists");
+        return;
+    }
+    if (!std::filesystem::is_directory(target.parent_path(), ec)) {
+        issue(p, ErrorCode::invalid_argument, "the output's folder does not exist");
+    }
+}
+
+// The new index from p.parts (solid::moved_index); also the sizes of the files copied.
+std::expected<void, Error> assemble(Plan &p) {
+    std::vector<solid::GenerationRef> refs;
+    refs.reserve(p.parts.size());
+    for (const auto &part : p.parts) {
+        refs.push_back({&p.archives[part.input].index, part.generation});
+    }
+    auto moved = solid::moved_index(refs);
+    if (!moved) {
+        return std::unexpected(moved.error());
+    }
+    p.index = std::move(*moved);
+    for (const auto &e : p.index.entries) {
+        p.file_bytes = saturating_add(p.file_bytes, e.size);
+    }
+    return {};
+}
+
+// Paths held by more than one input: each a conflict issue (the first max_listed_conflicts of
+// them); returns how many there are.
+std::uint64_t exact_conflicts(Plan &p) {
+    std::vector<std::pair<std::string_view, std::uint32_t>> paths; // views into p.archives
+    for (const auto &part : p.parts) {
+        const auto &src = p.archives[part.input].index;
+        const auto &g = src.generations[part.generation];
+        for (auto i = g.first_file; i < g.end_file; ++i) {
+            paths.emplace_back(src.entries[i].path, part.input);
+        }
+    }
+    std::ranges::sort(paths);
+    std::uint64_t count = 0;
+    for (std::size_t i = 1; i < paths.size(); ++i) {
+        if (paths[i].first != paths[i - 1].first) {
+            continue;
+        }
+        // A path is unique within one archive, so equal neighbours come from two inputs.
+        if (++count <= max_listed_conflicts) {
+            issue(p, ErrorCode::output_conflict,
+                  "in archives " + std::to_string(paths[i - 1].second + 1) + " and " +
+                      std::to_string(paths[i].second + 1) + ": " + std::string{paths[i].first},
+                  paths[i].second);
+        }
+    }
+    return count;
+}
+
+// Fills the check's numbers once the plan has no issues.
+void report(Plan &p) {
+    auto &c = p.check;
+    for (const auto &part : p.parts) {
+        GenerationSource s;
+        s.input = part.input;
+        s.generation = part.generation;
+        c.generations.push_back(s);
+    }
+    c.files = p.index.entries.size();
+    c.empty_directories = p.index.directories.size();
+    c.frames = p.index.frames.size();
+    c.bytes_before_trailer = p.index.trailer_offset;
+}
+
+// Opens every input (each error an issue of its own). False when any failed.
+bool open_inputs(Plan &p, std::span<const std::filesystem::path> archives, std::stop_token stop) {
+    bool all = true;
+    for (std::uint32_t i = 0; i < archives.size(); ++i) {
+        if (stop.stop_requested()) {
+            issue(p, ErrorCode::cancelled, "cancelled");
+            return false;
+        }
+        auto a = solid::open_archive(archives[i]);
+        if (!a) {
+            issue(p, a.error().code, "archive " + std::to_string(i + 1) + ": " + a.error().message, i);
+            all = false;
+            p.archives.emplace_back(); // keeps the inputs' numbering
+            continue;
+        }
+        p.input_bytes = saturating_add(p.input_bytes, a->size);
+        p.archives.push_back(std::move(*a));
+    }
+    return all;
+}
+
+void plan_splice(Plan &p, std::span<const std::filesystem::path> archives,
+                 const std::filesystem::path &output, std::stop_token stop) {
+    if (archives.size() < 2) {
+        issue(p, ErrorCode::invalid_argument, "splice needs at least two archives");
+    }
+    if (archives.size() > solid::max_generations) {
+        issue(p, ErrorCode::resource_limit, "more archives than generations an archive may hold");
+        return;
+    }
+    check_output(p, output);
+    if (!open_inputs(p, archives, stop)) {
+        return;
+    }
+    std::uint64_t generations = 0;
+    for (std::uint32_t i = 0; i < p.archives.size(); ++i) {
+        const auto &m = p.archives[i].index;
+        // Generations after the first add at least one file; only generation 0 may have none.
+        if (i > 0 && m.entries.empty()) {
+            issue(p, ErrorCode::invalid_argument,
+                  "archive " + std::to_string(i + 1) +
+                      " holds no files (only empty directories); it can only come first",
+                  i);
+        }
+        generations += m.generations.size();
+        for (std::uint32_t g = 0; g < m.generations.size(); ++g) {
+            p.parts.push_back({i, g});
+        }
+    }
+    if (generations > solid::max_generations) {
+        issue(p, ErrorCode::resource_limit,
+              "the new archive would have " + std::to_string(generations) + " generations, more than " +
+                  std::to_string(solid::max_generations));
+    }
+    if (!p.check.issues.empty()) {
+        return;
+    }
+    p.wanted.resize(p.archives.size());
+    if (auto r = assemble(p); !r) {
+        issue(p, r.error().code, r.error().message);
+        return;
+    }
+    // Empty directory lists merged; those that now hold something are dropped.
+    std::vector<std::string> candidates;
+    std::vector<std::string_view> files;
+    files.reserve(p.index.entries.size());
+    for (const auto &e : p.index.entries) {
+        files.emplace_back(e.path);
+    }
+    for (const auto &a : p.archives) {
+        candidates.insert(candidates.end(), a.index.directories.begin(), a.index.directories.end());
+    }
+    p.index.directories = solid::empty_directories(std::move(candidates), files);
+    if (p.index.entries.size() + p.index.directories.size() > max_archive_files) {
+        issue(p, ErrorCode::resource_limit,
+              "the new archive would have more than " + std::to_string(max_archive_files) +
+                  " files and empty directories");
+        return;
+    }
+    p.check.path_conflicts = exact_conflicts(p);
+    if (p.check.path_conflicts > max_listed_conflicts) {
+        issue(p, ErrorCode::output_conflict,
+              std::to_string(p.check.path_conflicts - max_listed_conflicts) + " more paths held by two archives");
+    }
+    if (p.check.path_conflicts == 0) {
+        // Clashes an equal-path test cannot see: case, a file where another has a directory.
+        if (auto ok = solid::check_paths(p.index); !ok) {
+            issue(p, ErrorCode::output_conflict, "the archives' paths clash: " + ok.error().message);
+        }
+    }
+}
+
+void plan_split(Plan &p, const std::filesystem::path &archive,
+                std::span<const std::uint32_t> generations, const std::filesystem::path &output,
+                std::stop_token stop) {
+    if (generations.empty()) {
+        issue(p, ErrorCode::invalid_argument, "no generation chosen");
+    }
+    check_output(p, output);
+    if (!open_inputs(p, std::span{&archive, 1}, stop)) {
+        return;
+    }
+    const auto &src = p.archives.front().index;
+    const auto count = src.generations.size();
+    std::vector<char> chosen(count, 0);
+    for (const auto g : generations) {
+        if (g >= count) {
+            issue(p, ErrorCode::invalid_argument,
+                  "generation " + std::to_string(g) + " does not exist (the archive has " +
+                      std::to_string(count) + ")");
+        } else if (chosen[g] != 0) {
+            issue(p, ErrorCode::invalid_argument, "generation " + std::to_string(g) + " given twice");
+        } else {
+            chosen[g] = 1;
+        }
+    }
+    if (!p.check.issues.empty()) {
+        return;
+    }
+    for (std::uint32_t g = 0; g < count; ++g) {
+        if (chosen[g] != 0) {
+            p.parts.push_back({0, g});
+        }
+    }
+    auto &wanted = p.wanted.emplace_back(src.frames.size(), 0);
+    for (const auto &part : p.parts) {
+        const auto &g = src.generations[part.generation];
+        std::fill(wanted.begin() + static_cast<std::ptrdiff_t>(g.first_frame),
+                  wanted.begin() + static_cast<std::ptrdiff_t>(g.end_frame), char{1});
+    }
+    if (auto r = assemble(p); !r) {
+        issue(p, r.error().code, r.error().message);
+        return;
+    }
+    p.index.directories =
+        p.parts.size() == count ? src.directories : solid::split_directories(p.index, src.directories);
+    if (p.index.entries.empty() && p.index.directories.empty()) {
+        issue(p, ErrorCode::invalid_argument,
+              "the generations chosen hold no files and no empty directory would be kept");
+    }
+}
+
+GenerationsCheck checked(Plan &p) {
+    if (p.check.issues.empty()) {
+        report(p);
+    }
+    return std::move(p.check);
+}
+
+std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::path &output,
+                                               const GenerationsOptions &options, std::stop_token stop) {
+    if (!p.check.issues.empty()) {
+        const auto &first = p.check.issues.front();
+        return std::unexpected(Error{first.code, first.message});
+    }
+    solid::ProgressReporter progress{options.on_progress};
+    auto out = solid::begin_output(output);
+    if (!out) {
+        return std::unexpected(out.error());
+    }
+    auto &m = p.index;
+    if (auto r = out->append(solid::header(m.trailer_level)); !r) {
+        return std::unexpected(r.error());
+    }
+    // GEN records go out in order, each before its first frame (a generation without frames
+    // before the next one's record or the trailer).
+    std::size_t next_record = 0;
+    const auto records_up_to = [&](std::size_t gen) -> std::expected<void, Error> {
+        for (; next_record < m.generations.size() && next_record <= gen; ++next_record) {
+            const auto &g = m.generations[next_record];
+            if (out->bytes_written() != g.record_offset) {
+                return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
+            }
+            if (auto r = out->append(solid::gen_record(g.body)); !r) {
+                return r;
+            }
+        }
+        return {};
+    };
+    progress.begin(ProgressPhase::decoding, p.file_bytes);
+    const solid::VisitFile count = [&](const solid::Entry &, std::span<const std::byte> bytes,
+                                       solid::Piece) -> std::expected<void, Error> {
+        progress.add(bytes.size());
+        return {};
+    };
+    const auto decode = solid::decode_options(options.jobs, options.memory_budget);
+    std::size_t part = 0;
+    for (std::uint32_t input = 0; input < p.archives.size(); ++input) {
+        auto &a = p.archives[input];
+        // new_gen[g]: the new generation of this input's generation g (only chosen ones are read).
+        std::vector<std::uint32_t> new_gen(a.index.generations.size(), 0);
+        for (; part < p.parts.size() && p.parts[part].input == input; ++part) {
+            new_gen[p.parts[part].generation] = static_cast<std::uint32_t>(part);
+        }
+        const solid::VisitStored copy = [&](std::size_t f, std::span<const std::byte> stored)
+            -> std::expected<void, Error> {
+            const auto &old = a.index.frames[f];
+            const auto n = new_gen[old.generation];
+            if (auto r = records_up_to(n); !r) {
+                return r;
+            }
+            const auto &gen = m.generations[n];
+            const auto &frame =
+                m.frames[gen.first_frame + (f - a.index.generations[old.generation].first_frame)];
+            if (out->bytes_written() != frame.offset || stored.size() != frame.stored) {
+                return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
+            }
+            return out->append(stored);
+        };
+        if (auto r = solid::visit_files(a, count, stop, copy, p.wanted[input], decode); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    if (auto r = records_up_to(std::numeric_limits<std::size_t>::max()); !r) {
+        return std::unexpected(r.error());
+    }
+    if (out->bytes_written() != m.trailer_offset) {
+        return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
+    }
+    progress.end();
+    const auto archive_bytes = solid::finish_archive(*out, m, {}, progress, stop);
+    if (!archive_bytes) {
+        return std::unexpected(archive_bytes.error());
+    }
+    report(p);
+    GenerationsSummary s;
+    s.generations = std::move(p.check.generations);
+    s.files = p.check.files;
+    s.empty_directories = p.check.empty_directories;
+    s.frames = p.check.frames;
+    s.archive_bytes = *archive_bytes;
+    s.input_archive_bytes = p.input_bytes;
+    return s;
+}
+
+Error out_of_memory() { return {ErrorCode::resource_limit, "out of memory planning the new archive"}; }
+
+Error limit(std::string what) { return {ErrorCode::resource_limit, std::move(what)}; }
+
+// Overwrites the first 16 bytes of a GEN body: its own offset, generation index, first file.
+void patch_body(std::vector<std::byte> &body, std::uint64_t offset, std::uint32_t generation,
+                std::uint32_t first_file) {
+    std::vector<std::byte> head;
+    solid::put(head, offset, 8);
+    solid::put(head, generation, 4);
+    solid::put(head, first_file, 4);
+    std::ranges::copy(head, body.begin());
+}
+} // namespace
+
+// The inputs' indexes are checked, so every range below lies within them; the sums across
+// inputs are checked here.
+std::expected<solid::Index, Error> solid::moved_index(std::span<const GenerationRef> parts) {
+    if (parts.empty() || parts.size() > max_generations) {
+        return std::unexpected(limit("an archive holds 1 to " + std::to_string(max_generations) +
+                                     " generations"));
+    }
+    std::uint64_t entries = 0, frames = 0;
+    for (const auto &part : parts) {
+        const auto &g = part.index->generations[part.generation];
+        entries += g.end_file - g.first_file;
+        frames += g.end_frame - g.first_frame;
+    }
+    if (entries > max_archive_files) {
+        return std::unexpected(limit("the new archive would have more than " +
+                                     std::to_string(max_archive_files) + " files"));
+    }
+    if (frames > std::numeric_limits<std::uint32_t>::max()) {
+        return std::unexpected(limit("too many frames for one archive"));
+    }
+    Index m;
+    m.generations.reserve(parts.size());
+    m.entries.reserve(static_cast<std::size_t>(entries));
+    m.frames.reserve(static_cast<std::size_t>(frames));
+    std::uint64_t at = header_bytes;
+    for (std::uint32_t n = 0; n < parts.size(); ++n) {
+        const auto &src = *parts[n].index;
+        const auto &old = src.generations[parts[n].generation];
+        Generation gen = old; // recipe, grouping and body as they are
+        gen.record_offset = at;
+        gen.first_file = static_cast<std::uint32_t>(m.entries.size());
+        gen.end_file = gen.first_file + (old.end_file - old.first_file);
+        gen.first_frame = static_cast<std::uint32_t>(m.frames.size());
+        gen.end_frame = gen.first_frame + (old.end_frame - old.first_frame);
+        patch_body(gen.body, at, n, gen.first_file);
+        auto data = checked_add(at, record_overhead + gen.body.size());
+        if (!data) {
+            return std::unexpected(data.error());
+        }
+        // The old generation's frames lie back to back from its data start.
+        const auto old_start = old.data_start();
+        std::uint64_t span = 0;
+        for (auto f = old.first_frame; f < old.end_frame; ++f) {
+            auto frame = src.frames[f];
+            frame.offset = *data + (frame.offset - old_start);
+            frame.generation = n;
+            span += frame.stored; // within the input's size
+            m.frames.push_back(frame);
+        }
+        for (auto i = old.first_file; i < old.end_file; ++i) {
+            auto e = src.entries[i];
+            e.frame = gen.first_frame + (e.frame - old.first_frame);
+            m.entries.push_back(std::move(e));
+        }
+        auto next = checked_add(*data, span);
+        if (!next) {
+            return std::unexpected(next.error());
+        }
+        at = *next;
+        m.generations.push_back(std::move(gen));
+    }
+    m.trailer_offset = at;
+    m.trailer_level = trailer_level(m.generations.back().recipe);
+    return m;
+}
+
+std::vector<std::string> solid::split_directories(const Index &moved,
+                                                  std::span<const std::string> recorded) {
+    std::set<std::string_view> tops; // views into `moved`
+    for (const auto &e : moved.entries) {
+        const auto slash = e.path.find('/');
+        if (slash != std::string::npos) {
+            tops.insert(std::string_view{e.path}.substr(0, slash));
+        }
+    }
+    std::vector<std::string> kept;
+    for (const auto &d : recorded) {
+        const auto slash = d.find('/');
+        if (slash != std::string::npos && tops.contains(std::string_view{d}.substr(0, slash))) {
+            kept.push_back(d);
+        }
+    }
+    return kept;
+}
+
+GenerationsCheck check_splice(std::span<const std::filesystem::path> archives,
+                              const std::filesystem::path &output, std::stop_token stop) {
+    try {
+        Plan p;
+        plan_splice(p, archives, output, stop);
+        return checked(p);
+    } catch (const std::bad_alloc &) {
+        GenerationsCheck c;
+        c.issues.push_back({ErrorCode::resource_limit, out_of_memory().message, std::nullopt});
+        return c;
+    }
+}
+
+GenerationsCheck check_split(const std::filesystem::path &archive,
+                             std::span<const std::uint32_t> generations,
+                             const std::filesystem::path &output, std::stop_token stop) {
+    try {
+        Plan p;
+        plan_split(p, archive, generations, output, stop);
+        return checked(p);
+    } catch (const std::bad_alloc &) {
+        GenerationsCheck c;
+        c.issues.push_back({ErrorCode::resource_limit, out_of_memory().message, std::nullopt});
+        return c;
+    }
+}
+
+std::expected<SpliceSummary, Error> splice_archives(std::span<const std::filesystem::path> archives,
+                                                    const std::filesystem::path &output,
+                                                    const SpliceOptions &options, std::stop_token stop) {
+    try {
+        Plan p;
+        plan_splice(p, archives, output, stop);
+        return write(p, output, options, stop);
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(out_of_memory());
+    }
+}
+
+std::expected<SplitSummary, Error> split_archive(const std::filesystem::path &archive,
+                                                 std::span<const std::uint32_t> generations,
+                                                 const std::filesystem::path &output,
+                                                 const SplitOptions &options, std::stop_token stop) {
+    try {
+        Plan p;
+        plan_split(p, archive, generations, output, stop);
+        return write(p, output, options, stop);
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(out_of_memory());
+    }
+}
+} // namespace seedarc::experimental
