@@ -188,7 +188,7 @@ elseif(CASE STREQUAL "constraints")
     fresh_work(constraints)
     make_tree("${work}/in")
     # The default tier (medium) with fast decode and a 64 MiB extraction bound.
-    expect_cli(0 "recipe: solid/zstd-19/g1-r0/frame-64MiB/dedup (tier medium, constrained)" ""
+    expect_cli(0 "recipe: solid/zstd-19/g1-r0/frame-64MiB/dedup/x86 (tier medium, constrained)" ""
         compress "${work}/in" -o "${work}/a.sarc" --fast-decode --max-extract 67108864)
     foreach(line IN ITEMS "constraint: fast-decode changed codec" "constraint: max-extract changed frame 128MiB -> 64MiB")
         string(FIND "${cli_stdout}" "${line}" at)
@@ -196,15 +196,15 @@ elseif(CASE STREQUAL "constraints")
             message(FATAL_ERROR "${CASE}: missing '${line}': ${cli_stdout}")
         endif()
     endforeach()
-    expect_cli(0 "\"recipe\":\"solid/zstd-19/g1-r0/frame-64MiB/dedup\"" "" describe "${work}/a.sarc")
+    expect_cli(0 "\"recipe\":\"solid/zstd-19/g1-r0/frame-64MiB/dedup/x86\"" "" describe "${work}/a.sarc")
     expect_cli(0 "verified:" "" verify "${work}/a.sarc")
-    expect_cli(0 "recipe: solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup (tier smallest, constrained)" ""
+    expect_cli(0 "recipe: solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup/x86 (tier smallest, constrained)" ""
         compress "${work}/in" -o "${work}/b.sarc" --tier smallest --max-extract 67108864)
     string(FIND "${cli_stdout}" "constraint: max-extract changed dictionary 256MiB -> preset" at)
     if(at EQUAL -1)
         message(FATAL_ERROR "${CASE}: dictionary change not reported: ${cli_stdout}")
     endif()
-    expect_cli(0 "recipe: solid/zstd-3/g1-r0/frame-32MiB/dedup (tier fastest)\n" ""
+    expect_cli(0 "recipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86 (tier fastest)\n" ""
         compress "${work}/in" -o "${work}/c.sarc" --tier fastest --fast-decode)
     expect_no_leftovers()
     file(REMOVE_RECURSE "${work}")
@@ -228,11 +228,11 @@ elseif(CASE STREQUAL "round_trip")
     if(at EQUAL -1)
         message(FATAL_ERROR "${CASE}: empty directory not reported: ${cli_stdout}")
     endif()
-    string(FIND "${cli_stdout}" "recipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup (tier medium)" at)
+    string(FIND "${cli_stdout}" "recipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86 (tier medium)" at)
     if(at EQUAL -1)
         message(FATAL_ERROR "${CASE}: default tier not reported: ${cli_stdout}")
     endif()
-    expect_cli(0 "\"recipe\":\"solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup\"" "" describe "${work}/a.sarc")
+    expect_cli(0 "\"recipe\":\"solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86\"" "" describe "${work}/a.sarc")
     string(JSON files GET "${cli_stdout}" files)
     string(JSON aliases GET "${cli_stdout}" alias_files)
     string(JSON hollow GET "${cli_stdout}" empty_directories)
@@ -326,11 +326,11 @@ elseif(CASE STREQUAL "tiers")
     fresh_work(tiers)
     make_tree("${work}/in")
     # Each tier's recipe also sets the trailer level (ADR-0014 decision 6).
-    foreach(case "smallest;solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup;19"
-            "smaller;solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup;19"
-            "medium;solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup;9"
-            "faster;solid/zstd-15/g1-r0/frame-32MiB/dedup;19"
-            "fastest;solid/zstd-3/g1-r0/frame-32MiB/dedup;3")
+    foreach(case "smallest;solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86;19"
+            "smaller;solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86;19"
+            "medium;solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86;9"
+            "faster;solid/zstd-15/g1-r0/frame-32MiB/dedup/x86;19"
+            "fastest;solid/zstd-3/g1-r0/frame-32MiB/dedup/x86;3")
         list(POP_FRONT case tier recipe level)
         expect_cli(0 "(tier ${tier})" "" compress "${work}/in" -o "${work}/${tier}.sarc" --tier ${tier})
         expect_cli(0 "recipe: ${recipe}\n" "" compress "${work}/in" -o "${work}/${tier}-recipe.sarc"
@@ -345,8 +345,9 @@ elseif(CASE STREQUAL "tiers")
         string(TOLOWER "${seed}" seed)
         expect_cli(0 "recipe: ${recipe}\nseed: ${seed}\n" "" compress "${work}/in" -o "${work}/${tier}-seed.sarc"
             --recipe ${seed} --jobs 2 --memory-budget 1000000000)
-        # ADR-0015: any Seed of the same recipe (value + k x 74472) writes the canonical archive.
-        math(EXPR alias "${seed_value} + 3 * 74472" OUTPUT_FORMAT HEXADECIMAL)
+        # ADR-0015 / ADR-0019: any Seed of the same recipe (value + k x 148944, the revision 5
+        # recipe count) writes the canonical archive.
+        math(EXPR alias "${seed_value} + 3 * 148944" OUTPUT_FORMAT HEXADECIMAL)
         string(TOLOWER "${alias}" alias)
         expect_cli(0 "seed: ${seed} (canonical; given ${alias})" "" compress "${work}/in"
             -o "${work}/${tier}-alias.sarc" --recipe ${alias} --jobs 1)
@@ -378,7 +379,7 @@ elseif(CASE STREQUAL "generations")
     file(WRITE "${work}/add/more.txt" "and one more")
     expect_cli(0 "compressed: 6 files" "" compress "${work}/in" -o "${work}/a.sarc" --tier fastest)
     expect_cli(0 "appended: generation 1, 2 files" "" append "${work}/a.sarc" "${work}/add" -o "${work}/b.sarc")
-    string(FIND "${cli_stdout}" "recipe: solid/zstd-3/g1-r0/frame-32MiB/dedup (the last generation's)" at)
+    string(FIND "${cli_stdout}" "recipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86 (the last generation's)" at)
     if(at EQUAL -1)
         message(FATAL_ERROR "${CASE}: the last generation's recipe not reported: ${cli_stdout}")
     endif()

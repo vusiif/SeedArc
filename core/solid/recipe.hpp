@@ -16,7 +16,13 @@
 #include <string_view>
 
 namespace seedarc::experimental::solid {
-inline constexpr std::uint16_t recipe_mapping_revision = 4;
+// ADR-0019: revision 5 is revision 4 plus the x86 filter field. A recipe without the filter is
+// written with a revision 4 record (its number is the same in both revisions); a recipe with it,
+// with a revision 5 record. Both are read forever (ADR-0017).
+inline constexpr std::uint16_t mapping_revision_4 = 4;
+inline constexpr std::uint16_t mapping_revision_5 = 5;
+inline constexpr std::uint8_t filter_none = 0;
+inline constexpr std::uint8_t filter_x86 = 1; // codec/x86_filter.hpp
 inline constexpr std::uint8_t max_groups = 8;
 inline constexpr std::uint8_t encoder_liblzma = 0;
 inline constexpr std::uint8_t encoder_sdk = 1;
@@ -41,6 +47,7 @@ struct RecipeFields {
     bool dedup = false;         // whole-file duplicates are aliases (ADR-0008)
     std::uint8_t dict_code = 0; // LZMA2 only, index into dict_sizes (ADR-0011)
     std::uint8_t encoder = 0;   // LZMA2 only, encoder_* (ADR-0012)
+    std::uint8_t filter = filter_none; // filter_* (ADR-0019, revision 5; any codec)
     bool operator==(const RecipeFields &) const = default;
 };
 
@@ -62,10 +69,17 @@ struct Recipe {
 // Seed: it means recipe value mod recipe_count. The canonical Seed of a recipe is its number, the
 // smallest of its Seeds; archives store only canonical Seeds. Any change to this order or to the
 // set of recipes is a new revision.
+//
+// Seed mapping revision 5 (ADR-0019): the revision 4 numbers, then the same recipes with the x86
+// filter: number = revision 4 number + filter x recipe_count_r4. recipe_count, encode_seed,
+// decode_seed, canonical_seed and parse_recipe's 0x form are revision 5's; a revision 4 record
+// holds a number below recipe_count_r4 and a revision 5 record one from recipe_count_r4 on
+// (canonical_record).
 inline constexpr std::uint32_t codec_setting_count = 19 + 100 + 95;
 inline constexpr std::uint32_t plan_count = 1 + 7 * 4;
-inline constexpr std::uint32_t recipe_count =
+inline constexpr std::uint32_t recipe_count_r4 =
     codec_setting_count * static_cast<std::uint32_t>(frame_limits.size()) * 2 * plan_count;
+inline constexpr std::uint32_t recipe_count = 2 * recipe_count_r4;
 // `r` must be valid (valid_recipe); the result is canonical.
 [[nodiscard]] std::uint32_t encode_seed(const Recipe &r) noexcept;
 // Any value; the recipe is always valid.
@@ -73,10 +87,22 @@ inline constexpr std::uint32_t recipe_count =
 [[nodiscard]] constexpr bool canonical_seed(std::uint32_t value) noexcept {
     return value < recipe_count;
 }
+// The revision a GEN record of `r` carries: 5 with the filter, 4 without.
+[[nodiscard]] constexpr std::uint16_t mapping_revision(const Recipe &r) noexcept {
+    return r.fields.filter == filter_none ? mapping_revision_4 : mapping_revision_5;
+}
+// Whether a GEN record may hold `value` under `revision`: the canonical Seed of a recipe whose
+// record carries exactly that revision.
+[[nodiscard]] constexpr bool canonical_record(std::uint16_t revision, std::uint32_t value) noexcept {
+    return revision == mapping_revision_4   ? value < recipe_count_r4
+           : revision == mapping_revision_5 ? value >= recipe_count_r4 && value < recipe_count
+                                            : false;
+}
 // "0x" then 1-8 lower-case hex digits.
 [[nodiscard]] std::optional<std::uint32_t> parse_seed_text(std::string_view text) noexcept;
 
-// Canonical text, e.g. solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup.
+// Canonical text, e.g. solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup; a recipe with the
+// x86 filter ends in "/x86" (revision 5).
 [[nodiscard]] std::string recipe_text(const Recipe &r);
 // The canonical text (it must print back exactly) or any Seed value as "0x" + lower-case hex.
 [[nodiscard]] std::optional<Recipe> parse_recipe(std::string_view text);
@@ -87,6 +113,7 @@ inline constexpr std::uint32_t recipe_count =
 // by revision 4, ADR-0015 decision 6): the Zstandard level of a SeedArc format-version-1 trailer
 // is part of what a recipe means, so one Seed gives one archive (the strict-seed rule). The five
 // tier recipes map to 19 / 19 / 9 / 9 / 3 (smallest to fastest); every other recipe to 19.
+// Revision 5 (ADR-0019): a recipe with the x86 filter has the level of the same recipe without it.
 // Changing this table changes archive bytes for the same Seed and needs a new mapping revision.
 inline constexpr std::uint32_t default_trailer_level = 19;
 [[nodiscard]] std::uint32_t trailer_level(const Recipe &r);

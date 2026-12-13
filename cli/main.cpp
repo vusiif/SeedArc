@@ -61,6 +61,8 @@ constexpr std::string_view help =
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
     "recipe text or its 0x Seed value; a tier only names a recipe, and the archive records the\n"
     "recipe. --jobs and --memory-budget change how fast it runs, never the archive bytes.\n"
+    "A recipe ending in /x86 (every tier's does) filters x86 executables and shared libraries\n"
+    "file by file before compressing; such archives need SeedArc with seed mapping revision 5.\n"
     "\n"
     "Constraints change the tier's recipe by fixed rules (the same on every machine) and print\n"
     "what they changed; if they cannot all be met, nothing is packed:\n"

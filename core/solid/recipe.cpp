@@ -77,7 +77,8 @@ constexpr CodecTable make_codec_table() {
 }
 constexpr CodecTable codec_table = make_codec_table();
 static_assert(codec_table.filled == codec_setting_count, "codec setting count");
-static_assert(recipe_count == 74'472, "revision 4 recipe count (ADR-0015)");
+static_assert(recipe_count_r4 == 74'472, "revision 4 recipe count (ADR-0015)");
+static_assert(recipe_count == 148'944, "revision 5 recipe count (ADR-0019)");
 
 std::uint32_t plan_index(const Plan &p) noexcept {
     return p.k == 1 ? 0U : 1U + (std::uint32_t{p.k} - 2) * 4 + p.rule;
@@ -92,7 +93,8 @@ bool valid_recipe(const Recipe &r) noexcept {
            (f.dict_code == 0 || f.codec == codec::solid_lzma2) &&
            (f.encoder == encoder_liblzma ||
             (f.encoder == encoder_sdk && f.codec == codec::solid_lzma2 &&
-             codec::lzma2_sdk_supports(f.level, f.extreme)));
+             codec::lzma2_sdk_supports(f.level, f.extreme))) &&
+           f.filter <= filter_x86;
 }
 
 std::uint64_t frame_limit(const RecipeFields &f) noexcept { return frame_limits[f.frame_code]; }
@@ -112,11 +114,13 @@ std::uint32_t encode_seed(const Recipe &r) noexcept {
     return ((c * static_cast<std::uint32_t>(frame_limits.size()) + f.frame_code) * 2 +
             (f.dedup ? 1U : 0U)) *
                plan_count +
-           plan_index(r.plan);
+           plan_index(r.plan) + (f.filter == filter_x86 ? recipe_count_r4 : 0U);
 }
 
 Recipe decode_seed(std::uint32_t value) noexcept {
     auto n = value % recipe_count;
+    const auto filter = n >= recipe_count_r4 ? filter_x86 : filter_none;
+    n %= recipe_count_r4;
     const auto p = n % plan_count;
     n /= plan_count;
     const bool dedup = n % 2 != 0;
@@ -127,7 +131,7 @@ Recipe decode_seed(std::uint32_t value) noexcept {
     r.plan = p == 0 ? Plan{0, 1}
                     : Plan{static_cast<std::uint8_t>((p - 1) % 4), static_cast<std::uint8_t>((p - 1) / 4 + 2)};
     r.fields = {static_cast<std::uint8_t>(frame), s.codec, s.level, s.extreme, dedup, s.dict_code,
-                s.encoder};
+                s.encoder, filter};
     return r;
 }
 
@@ -158,7 +162,8 @@ std::string recipe_text(const Recipe &r) {
            (f.extreme ? "e" : "") +
            (f.dict_code != 0 ? "-dict" + std::to_string(dict_size(f) >> 20) + "MiB" : "") +
            (f.encoder == encoder_sdk ? "-sdk" : "") + "/g" + std::to_string(r.plan.k) + "-r" +
-           std::to_string(r.plan.rule) + "/frame-" + frame + (f.dedup ? "/dedup" : "");
+           std::to_string(r.plan.rule) + "/frame-" + frame + (f.dedup ? "/dedup" : "") +
+           (f.filter == filter_x86 ? "/x86" : "");
 }
 
 std::optional<Recipe> parse_recipe(std::string_view text) {
@@ -191,6 +196,10 @@ std::optional<Recipe> parse_recipe(std::string_view text) {
         return n && *n < 256 ? std::optional{static_cast<std::uint8_t>(*n)} : std::nullopt;
     };
     Recipe r;
+    if (text.ends_with("/x86")) {
+        r.fields.filter = filter_x86; // revision 5 (ADR-0019)
+        text.remove_suffix(4);
+    }
     if (text.ends_with("/dedup")) {
         r.fields.dedup = true; // the canonical check below rejects any other spelling
         text.remove_suffix(6);
@@ -278,7 +287,9 @@ std::uint32_t trailer_level(const Recipe &r) {
         {"solid/zstd-17/g1-r0/frame-32MiB/dedup", 9},
         {"solid/zstd-3/g1-r0/frame-32MiB/dedup", 3},
     }};
-    const auto text = recipe_text(r);
+    auto unfiltered = r; // revision 5: the filter does not change the level
+    unfiltered.fields.filter = filter_none;
+    const auto text = recipe_text(unfiltered);
     for (const auto &l : levels) {
         if (l.recipe == text) {
             return l.level;

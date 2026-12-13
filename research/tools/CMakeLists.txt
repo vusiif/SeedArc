@@ -145,6 +145,16 @@ add_executable(seedarc_block_pack block_pack.cpp)
 target_link_libraries(seedarc_block_pack PRIVATE SeedArc::core)
 target_include_directories(seedarc_block_pack PRIVATE "${PROJECT_SOURCE_DIR}/core")
 seedarc_target_defaults(seedarc_block_pack)
+# smallest-order-filter-r0: one-stream bytes by file order and per-file x86 BCJ.
+add_executable(seedarc_order_probe order_probe.cpp)
+target_link_libraries(seedarc_order_probe PRIVATE seedarc_codec_dictionary SeedArc::core)
+target_include_directories(seedarc_order_probe PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_order_probe)
+# ADR-0019 pre-adoption measurement: tier frame bytes with the accepted per-file x86 BCJ rule.
+add_executable(seedarc_filter_probe filter_probe.cpp)
+target_link_libraries(seedarc_filter_probe PRIVATE seedarc_codec_dictionary SeedArc::core)
+target_include_directories(seedarc_filter_probe PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_filter_probe)
 # DEV-016: production path-profile check for corpus builders (portable).
 add_executable(seedarc_path_check path_check.cpp)
 target_link_libraries(seedarc_path_check PRIVATE SeedArc::core)

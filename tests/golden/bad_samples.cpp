@@ -9,7 +9,8 @@
 //                                                says, by describe, verify and extract alike,
 //                                                and extract leaves nothing; base.sarc is accepted
 //   bad_samples reproduce <dir> <work-dir>       writing again gives the same bytes (builds with
-//                                                the library versions of mapping revision 4)
+//                                                the library versions of mapping revisions 4 and
+//                                                5, which are the same)
 //
 // `check` is the permanent promise; `reproduce` follows the writer like golden.v1.reproduce.
 #include "../solid_test_support.hpp"
@@ -103,9 +104,10 @@ std::vector<char> rewritten(const std::vector<char> &archive, const std::functio
     return as_chars(out);
 }
 
-// The same recipe under a non-canonical Seed (value + recipe_count) in both copies of the GEN
-// body, every checksum right (ADR-0015 decision 8: one recipe, one archive).
-std::vector<char> non_canonical(const std::vector<char> &archive) {
+// The archive with its GEN body changed by `change` in both copies, every checksum right. The
+// body: offset 8, index 4, first file 4, revision 2 (at 16), length 2, Seed 4 (at 20), ...
+std::vector<char> gen_changed(const std::vector<char> &archive,
+                              const std::function<bool(std::vector<std::byte> &)> &change) {
     const auto image = as_bytes(archive);
     const auto opened = solid::open_archive_bytes(image);
     if (!opened || opened->index.generations.size() != 1) {
@@ -113,20 +115,8 @@ std::vector<char> non_canonical(const std::vector<char> &archive) {
     }
     auto index = opened->index;
     auto &body = index.generations[0].body;
-    constexpr std::size_t seed_at = 20; // offset 8, index 4, first file 4, revision 2, length 2
-    if (body.size() < seed_at + 4) {
+    if (body.size() < 24 || !change(body)) {
         return {};
-    }
-    std::uint32_t v = 0;
-    for (std::size_t i = 0; i < 4; ++i) {
-        v |= std::to_integer<std::uint32_t>(body[seed_at + i]) << (8 * i);
-    }
-    if (v != solid::encode_seed(index.generations[0].recipe)) {
-        return {};
-    }
-    v += solid::recipe_count;
-    for (std::size_t i = 0; i < 4; ++i) {
-        body[seed_at + i] = static_cast<std::byte>((v >> (8 * i)) & 0xff);
     }
     const auto record = solid::gen_record(body);
     const auto tail = solid::tail(index);
@@ -235,13 +225,57 @@ std::vector<Case> make_cases(const std::vector<char> &base) {
                [](auto &m) { m.directories = {"a.txt", "e1"}; }, ErrorCode::unsafe_path);
     index_case("dir-bad-path", "a directory path that leaves the output", [](auto &m) { m.directories = {"../e1"}; },
                ErrorCode::unsafe_path);
+    const auto seed_of = [](const std::vector<std::byte> &b) {
+        std::uint32_t v = 0;
+        for (std::size_t i = 0; i < 4; ++i) {
+            v |= std::to_integer<std::uint32_t>(b[20 + i]) << (8 * i);
+        }
+        return v;
+    };
+    const auto set_seed = [](std::vector<std::byte> &b, std::uint32_t v) {
+        for (std::size_t i = 0; i < 4; ++i) {
+            b[20 + i] = static_cast<std::byte>((v >> (8 * i)) & 0xff);
+        }
+    };
+    // Base is a revision 4 record. Seed + 74 472 (the revision 4 count) is, under revision 5, the
+    // same recipe with the x86 filter, which a revision 4 record cannot hold (ADR-0015 decision 8,
+    // ADR-0019); the sample's bytes predate revision 5 and stay as they are.
     cases.push_back({"seed-non-canonical", "open", ErrorCode::malformed_archive,
-                     "the recipe under a non-canonical Seed, every checksum right", non_canonical(base)});
+                     "the recipe under a non-canonical Seed, every checksum right",
+                     gen_changed(base, [&](auto &b) {
+                         set_seed(b, seed_of(b) + solid::recipe_count_r4);
+                         return true;
+                     })});
     cases.push_back({"split-crc", "data", ErrorCode::integrity_error,
                      "a split file and its alias with the wrong CRC32C (checked at the last piece)",
                      rewritten(base, [&](solid::Index &m) {
                          entry(m, "big").crc ^= 1;
                          entry(m, "big-copy").crc ^= 1;
+                     })});
+    // Added with seed mapping revision 5 (ADR-0019).
+    cases.push_back({"revision-5-unfiltered", "open", ErrorCode::malformed_archive,
+                     "a revision 5 record holding a recipe without the x86 filter",
+                     gen_changed(base, [](auto &b) {
+                         b[16] = std::byte{5};
+                         return true;
+                     })});
+    cases.push_back({"revision-6", "open", ErrorCode::unsupported_feature,
+                     "seed mapping revision 6, which this reader does not know",
+                     gen_changed(base, [](auto &b) {
+                         b[16] = std::byte{6};
+                         return true;
+                     })});
+    cases.push_back({"revision-3", "open", ErrorCode::unsupported_feature,
+                     "seed mapping revision 3 (dropped with ADR-0015)", gen_changed(base, [](auto &b) {
+                         b[16] = std::byte{3};
+                         return true;
+                     })});
+    cases.push_back({"revision-5-past-count", "open", ErrorCode::malformed_archive,
+                     "a revision 5 record holding a Seed past the recipe count",
+                     gen_changed(base, [&](auto &b) {
+                         b[16] = std::byte{5};
+                         set_seed(b, seed_of(b) + solid::recipe_count);
+                         return true;
                      })});
     for (const auto &c : cases) {
         check(!c.bytes.empty() && c.bytes != base, "case built: " + c.name);

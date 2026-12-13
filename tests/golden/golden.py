@@ -11,8 +11,8 @@ SHA256SUMS lists every archive's hash.
                                               the freeze promise)
     golden.py reproduce CLI GOLDEN_DIR WORK   building each tree again and packing it writes the
                                               recorded bytes (holds on builds with the library
-                                              versions bound to mapping revision 4, ADR-0017
-                                              item 1)
+                                              versions bound to mapping revisions 4 and 5, the
+                                              same ones; ADR-0017 item 1, ADR-0019)
     golden.py make      CLI GOLDEN_DIR WORK   writes the samples of cases SHA256SUMS does not list
                                               yet; existing samples are never rewritten
 
@@ -32,7 +32,11 @@ from pathlib import Path
 MIB = 1 << 20
 FRAME = 16 * MIB  # the smallest frame limit, so split cases stay small
 T0 = 1_577_934_245_000_000_000  # 2020-01-02 03:04:05 UTC, in ns
-NONCANONICAL = 74_472  # mapping revision 4: Seed + N names the same recipe (ADR-0015)
+# Seed + N names the same recipe: N is the recipe count of mapping revision 5 (ADR-0019; it was
+# 74 472 under revision 4, where 0xb54 + 74 472 named zstd-9. Under revision 5 that value names
+# zstd-9 with the x86 filter, so the spelling below moved to the revision 5 count).
+NONCANONICAL = 148_944
+R4_COUNT = 74_472  # revision 4's recipe count: + this is the same recipe with the x86 filter
 
 
 # --- deterministic content -------------------------------------------------------------------
@@ -121,6 +125,46 @@ def tree_seed():
             ('s/two.bin', stream('seed-two', 4_000), T0)]
 
 
+def x86_image(label, n, head):
+    """n bytes like an x86 executable: SHA-256 counter output with an E8 (call rel32) every 23
+    bytes to one of five targets, under the head of the given kind (ADR-0019's rule)."""
+    b = bytearray(stream(label, n))
+    for at in range(64, n - 4, 23):
+        target = 0x1000 * (1 + (at // 23) % 5)
+        b[at] = 0xE8
+        b[at + 1:at + 5] = ((target - (at + 5)) & 0xFFFFFFFF).to_bytes(4, 'little')
+    if head.startswith('pe-'):
+        machine = {'pe-x64': 0x8664, 'pe-i386': 0x014C, 'pe-arm64': 0xAA64}[head]
+        b[0:2] = b'MZ'
+        b[0x3C:0x40] = (0x80).to_bytes(4, 'little')
+        b[0x80:0x84] = b'PE\0\0'
+        b[0x84:0x86] = machine.to_bytes(2, 'little')
+    elif head == 'elf-dyn-i386':
+        b[0:4] = b'\x7fELF'
+        b[16:18] = (3).to_bytes(2, 'little')
+        b[18:20] = (3).to_bytes(2, 'little')
+    elif head == 'macho-x64':
+        b[0:4] = b'\xcf\xfa\xed\xfe'
+        b[4:8] = (0x01000007).to_bytes(4, 'little')
+    return bytes(b)
+
+
+def tree_x86():
+    """ADR-0019: images the x86 rule filters (an alias among them, sizes 4097 and 4100 at the
+    edge), and files it leaves alone (ARM64, exactly 4096 bytes, text, empty)."""
+    return [('bin/app.exe', x86_image('x86-app', 40_000, 'pe-x64'), T0),
+            ('bin/app-copy.exe', x86_image('x86-app', 40_000, 'pe-x64'), T0),
+            ('bin/old.dll', x86_image('x86-old', 12_000, 'pe-i386'), T0 + 100),
+            ('lib/libx.so', x86_image('x86-so', 20_000, 'elf-dyn-i386'), T0),
+            ('mac/tool', x86_image('x86-macho', 9_000, 'macho-x64'), T0),
+            ('edge/4096.exe', x86_image('x86-4096', 4_096, 'pe-x64'), T0),
+            ('edge/4097.exe', x86_image('x86-4097', 4_097, 'pe-x64'), T0),
+            ('edge/4100.exe', x86_image('x86-4100', 4_100, 'pe-x64'), T0),
+            ('arm/app.exe', x86_image('x86-arm', 16_000, 'pe-arm64'), T0),
+            ('readme.txt', text('x86-readme', 3_000), T0),
+            ('empty', b'', T0)]
+
+
 S = 1_000_000_000
 
 
@@ -147,7 +191,7 @@ def tree_grouped():
 
 
 TREES = {f.__name__[5:]: f for f in (tree_mixed, tree_split, tree_misc, tree_gen0, tree_gen1,
-                                     tree_gen2, tree_seed, tree_grouped)}
+                                     tree_gen2, tree_seed, tree_grouped, tree_x86)}
 
 # --- cases ------------------------------------------------------------------------------------
 # steps: ('compress', tree, recipe) | ('append', tree, recipe) | ('consolidate', recipe)
@@ -176,8 +220,17 @@ CASES = {
     'group-dir2': [('compress', 'grouped', 'solid/zstd-3/g3-r1/frame-16MiB/dedup')],
     'group-ext': [('compress', 'grouped', 'solid/zstd-3/g4-r2/frame-16MiB/dedup')],
     'group-size': [('compress', 'grouped', 'solid/lzma2-6/g3-r3/frame-16MiB/dedup')],
+    # Added 2026-12-13 (ADR-0019): seed mapping revision 5, the x86 filter, with both encoders
+    # families; and generations of revision 4 and 5 in one archive.
+    'x86-zstd': [('compress', 'x86', 'solid/zstd-3/g1-r0/frame-32MiB/dedup/x86')],
+    'x86-lzma2-sdk': [('compress', 'x86', 'solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86')],
+    'x86-liblzma-groups': [('compress', 'x86', 'solid/lzma2-6/g3-r1/frame-16MiB/x86')],
+    'x86-generations': [('compress', 'gen0', 'solid/zstd-9/g1-r0/frame-32MiB/dedup'),
+                        ('append', 'x86', 'solid/zstd-9/g1-r0/frame-32MiB/dedup/x86')],
 }
-ALSO = {'seed-canonical': [hex(0xb54 + NONCANONICAL), 'solid/zstd-9/g1-r0/frame-32MiB']}
+ALSO = {'seed-canonical': [hex(0xb54 + NONCANONICAL), 'solid/zstd-9/g1-r0/frame-32MiB'],
+        # zstd-3, frame code 2, dedup, g1: ((2 x 6 + 2) x 2 + 1) x 29 = 841; + R4_COUNT for x86.
+        'x86-zstd': [hex(841 + R4_COUNT), hex(841 + R4_COUNT + NONCANONICAL)]}
 
 
 def case_trees(name):

@@ -17,12 +17,15 @@ namespace {
 // zstd-17, which on incompressible data was slower than medium (holdout-r1 H3: 58.8 s against
 // 42.0 s). India, two runs each: "all" 89.4 MB in 27.7 s (zstd-17 84.5 MB in 43.1 s, medium
 // 73.5 MB in 79.1 s); incompressible 519 MB in 8.4 s (zstd-17 64.2 s, medium 37.8 s).
+// ADR-0019 (user, 2026-12-13, "All five tiers"): every tier adds the per-file x86 filter (seed
+// mapping revision 5). Local measurement on the dev trees bin-all / dev-all: -4.3 to -4.8% / -0.57
+// to -0.65% archive bytes per tier (research/experiments/20261213-adr0019-gate-main-001).
 constexpr std::array<Tier, 5> table{{
-    {"smallest", "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup", 50},
-    {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup", 75},
-    {"medium", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup", 50},
-    {"faster", "solid/zstd-15/g1-r0/frame-32MiB/dedup", 50},
-    {"fastest", "solid/zstd-3/g1-r0/frame-32MiB/dedup", 50},
+    {"smallest", "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86", 50},
+    {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86", 75},
+    {"medium", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86", 50},
+    {"faster", "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86", 50},
+    {"fastest", "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86", 50},
 }};
 
 struct Renamed {

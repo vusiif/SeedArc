@@ -15,6 +15,9 @@
 # libFuzzer kept for new coverage in the freeze check on hk1 (2026-12-10, solid 7200 s and path
 # 600 s, then -merge=1; research/experiments/20261210-v1-freeze-check-main-001): 42 solid and 779
 # path inputs not already here.
+# core-v1-x86-filter.sarc (ADR-0019, 2026-12-13): seed mapping revision 5, a zstd-1 frame of
+# x86 images the filter changed (PE x64 with an alias, ELF i386, a 4097-byte PE), so the reader's
+# inverse filter is reached; tests/golden/v1-bad adds GEN records of revisions 3, 5 and 6.
 # frame: the Zstandard and LZMA2 frame decoders by themselves, full and partial (REV-002 3.3
 # item 9); corpus/frame holds small frames written by make_frame_seeds.py.
 set(SEEDARC_FUZZ_TARGETS path solid frame)
