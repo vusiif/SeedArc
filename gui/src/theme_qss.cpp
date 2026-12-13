@@ -347,6 +347,38 @@ QPushButton[copyFeedback="true"] {
     font-weight: 600;
 }
 
+QPushButton[captionButton="true"] {
+    background-color: transparent;
+    border: none;
+    border-radius: 0px;
+    padding: 0px;
+    min-width: 46px;
+    max-width: 46px;
+    min-height: 39px;
+    max-height: 39px;
+}
+
+QPushButton[captionButton="true"]:hover {
+    background-color: @BG_HOVER@;
+}
+
+QPushButton[captionButton="true"]:pressed {
+    background-color: @BG_PRESSED@;
+}
+
+QPushButton[captionButton="true"]:focus {
+    border: 1px solid @ACCENT_FG@;
+    padding: 0px;
+}
+
+QPushButton[captionClose="true"]:hover {
+    background-color: #c42b1c;
+}
+
+QPushButton[captionClose="true"]:pressed {
+    background-color: #a62216;
+}
+
 QPushButton[size="sm"] {
     padding: 3px 8px;
     min-height: 18px;

@@ -47,6 +47,7 @@ add_executable(seedarc_gui WIN32
 )
 if(WIN32)
     target_sources(seedarc_gui PRIVATE resources/seedarc.rc)
+    target_link_libraries(seedarc_gui PRIVATE dwmapi)
 endif()
 set_target_properties(seedarc_gui PROPERTIES AUTOMOC ON)
 target_link_libraries(seedarc_gui PRIVATE seedarc_gui_core Qt6::Gui Qt6::Widgets)

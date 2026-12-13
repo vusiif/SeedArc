@@ -385,27 +385,6 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         p.drawEllipse(QPointF(6.8, 11.7), 1.5, 1.5);
         break;
     }
-    case IconKind::Sun: {
-        p.drawEllipse(QPointF(8.0, 8.0), 3.0, 3.0);
-        p.drawLine(QPointF(8.0, 1.8), QPointF(8.0, 3.3));
-        p.drawLine(QPointF(8.0, 12.7), QPointF(8.0, 14.2));
-        p.drawLine(QPointF(1.8, 8.0), QPointF(3.3, 8.0));
-        p.drawLine(QPointF(12.7, 8.0), QPointF(14.2, 8.0));
-        p.drawLine(QPointF(3.6, 3.6), QPointF(4.7, 4.7));
-        p.drawLine(QPointF(11.3, 11.3), QPointF(12.4, 12.4));
-        p.drawLine(QPointF(12.4, 3.6), QPointF(11.3, 4.7));
-        p.drawLine(QPointF(4.7, 11.3), QPointF(3.6, 12.4));
-        break;
-    }
-    case IconKind::Moon: {
-        QPainterPath moon;
-        const QRectF outerRect(2.8, 2.8, 10.4, 10.4);
-        moon.arcMoveTo(outerRect, 108.0);
-        moon.arcTo(outerRect, 108.0, 234.0);
-        moon.cubicTo(QPointF(9.0, 11.1), QPointF(6.1, 8.2), QPointF(6.4, 3.05));
-        p.drawPath(moon);
-        break;
-    }
     case IconKind::File: {
         QPainterPath doc;
         doc.moveTo(3.8, 2.0);
@@ -533,6 +512,34 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         check.lineTo(6.5, 11.6);
         check.lineTo(12.8, 4.6);
         p.drawPath(check);
+        break;
+    }
+    case IconKind::WindowMinimize: {
+        QPen thinPen(color, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        p.setPen(thinPen);
+        p.drawLine(QPointF(3.5, 8.0), QPointF(12.5, 8.0));
+        break;
+    }
+    case IconKind::WindowMaximize: {
+        QPen thinPen(color, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        p.setPen(thinPen);
+        p.drawRoundedRect(QRectF(3.5, 3.5, 9.0, 9.0), 1.0, 1.0);
+        break;
+    }
+    case IconKind::WindowRestore: {
+        QPen thinPen(color, 1.25, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        p.setPen(thinPen);
+        p.drawRoundedRect(QRectF(3.2, 5.2, 7.6, 7.6), 0.9, 0.9);
+        QPainterPath back;
+        back.moveTo(5.2, 5.2);
+        back.lineTo(5.2, 3.6);
+        back.quadTo(5.2, 3.0, 5.8, 3.0);
+        back.lineTo(12.2, 3.0);
+        back.quadTo(12.8, 3.0, 12.8, 3.6);
+        back.lineTo(12.8, 10.0);
+        back.quadTo(12.8, 10.6, 12.2, 10.6);
+        back.lineTo(10.8, 10.6);
+        p.drawPath(back);
         break;
     }
     }

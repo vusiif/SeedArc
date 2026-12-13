@@ -146,7 +146,7 @@ QWidget *PackPage::createLeftControlPane() {
 
     outputPathEdit_ = new QLineEdit(ctrlTop);
     outputPathEdit_->setFont(monoFont());
-    outputPathEdit_->setPlaceholderText(QStringLiteral("选择输出的 .sarc 归档路径…"));
+    outputPathEdit_->setPlaceholderText(QStringLiteral("输出 .sarc 路径…"));
     configureLineEditClearIcon(outputPathEdit_, tokens_);
     outputPathEdit_->setAccessibleName(QStringLiteral("输出归档路径"));
 
@@ -467,23 +467,17 @@ QWidget *PackPage::createRightCanvasPane() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Top bar
+    // Top action bar (controls left-aligned; middle-right stays open for window dragging)
     auto *bar = new QWidget(canvas);
     bar->setObjectName(QStringLiteral("CanvasBar"));
     bar->setAttribute(Qt::WA_StyledBackground, true);
-    bar->setMinimumHeight(metrics::kTopBarMinHeight);
+    bar->setFixedHeight(metrics::kTopBarMinHeight);
 
     auto *barLayout = new QHBoxLayout(bar);
-    barLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace2, metrics::kSpace4,
-                                  metrics::kSpace2);
+    barLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace1,
+                                  metrics::kSpace3 + metrics::kCaptionControlsWidth,
+                                  metrics::kSpace1);
     barLayout->setSpacing(metrics::kSpace2);
-
-    auto *barTitle = new QLabel(QStringLiteral("待压缩清单"), bar);
-    barTitle->setProperty("role", QStringLiteral("cardTitle"));
-
-    queueCountBadge_ = new QLabel(QStringLiteral("0 项"), bar);
-    queueCountBadge_->setProperty("badge", QStringLiteral("neutral"));
-    queueCountBadge_->setFont(uiFont(8.5));
 
     addFilesButton_ = new QPushButton(QStringLiteral("添加文件…"), bar);
     addFilesButton_->setProperty("size", QStringLiteral("sm"));
@@ -506,14 +500,17 @@ QWidget *PackPage::createRightCanvasPane() {
     clearQueueButton_->setProperty("variant", QStringLiteral("ghost"));
     clearQueueButton_->setProperty("size", QStringLiteral("sm"));
 
-    barLayout->addWidget(barTitle, 0, Qt::AlignVCenter);
+    queueCountBadge_ = new QLabel(QStringLiteral("0 项"), bar);
+    queueCountBadge_->setProperty("badge", QStringLiteral("neutral"));
+    queueCountBadge_->setFont(uiFont(8.5));
+
+    barLayout->addWidget(addFilesButton_, 0, Qt::AlignVCenter);
+    barLayout->addWidget(addFolderButton_, 0, Qt::AlignVCenter);
+    barLayout->addWidget(queueActionSep_, 0, Qt::AlignVCenter);
+    barLayout->addWidget(removeSelectedButton_, 0, Qt::AlignVCenter);
+    barLayout->addWidget(clearQueueButton_, 0, Qt::AlignVCenter);
     barLayout->addWidget(queueCountBadge_, 0, Qt::AlignVCenter);
     barLayout->addStretch(1);
-    barLayout->addWidget(addFilesButton_);
-    barLayout->addWidget(addFolderButton_);
-    barLayout->addWidget(queueActionSep_, 0, Qt::AlignVCenter);
-    barLayout->addWidget(removeSelectedButton_);
-    barLayout->addWidget(clearQueueButton_);
     layout->addWidget(bar, 0);
 
     // Stacked empty prompt + queue table
@@ -542,12 +539,10 @@ QWidget *PackPage::createRightCanvasPane() {
     emptyDropTitle_->setAlignment(Qt::AlignCenter);
     emptyDropTitle_->setProperty("role", QStringLiteral("title"));
 
-    auto *emptySub = new QLabel(dropFrame_);
+    auto *emptySub = new QLabel(QStringLiteral("支持单文件、多文件与文件夹混合打包"), dropFrame_);
     emptySub->setAlignment(Qt::AlignCenter);
     emptySub->setProperty("role", QStringLiteral("muted"));
     emptySub->setWordWrap(true);
-    setProseText(emptySub, QStringLiteral(
-                               "支持单文件、多文件与文件夹混合打包\n拖放至此处或点击下方按钮添加"));
 
     auto *ctaRow = new QHBoxLayout();
     ctaRow->setContentsMargins(0, metrics::kSpace1, 0, 0);
@@ -1017,15 +1012,15 @@ void PackPage::updateQueueVisuals() {
         repolish(queueRuleLabel_);
         queueRuleLabel_->setText(QStringLiteral(
             "检测到归档内路径冲突（存在同名条目或多项输入包含根目录），请先移除冲突项。"));
+        queueRuleLabel_->setVisible(true);
     } else if (!queueNotice_.isEmpty()) {
         queueRuleLabel_->setProperty("role", QStringLiteral("errorHint"));
         repolish(queueRuleLabel_);
         queueRuleLabel_->setText(queueNotice_);
+        queueRuleLabel_->setVisible(true);
     } else {
-        queueRuleLabel_->setProperty("role", QStringLiteral("secondary"));
-        repolish(queueRuleLabel_);
-        queueRuleLabel_->setText(
-            QStringLiteral("单目录存内部路径；单文件或多输入各自按名称存入根目录"));
+        queueRuleLabel_->clear();
+        queueRuleLabel_->setVisible(false);
     }
 
     if (hasItems) {

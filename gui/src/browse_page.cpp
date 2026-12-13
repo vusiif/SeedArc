@@ -405,22 +405,20 @@ QWidget *BrowsePage::createRightCanvasPane() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Canvas bar
+    // Top filter bar (controls left-aligned; middle-right stays open for window dragging)
     auto *bar = new QWidget(canvas);
     bar->setObjectName(QStringLiteral("CanvasBar"));
     bar->setAttribute(Qt::WA_StyledBackground, true);
-    bar->setMinimumHeight(kCanvasBarMinHeight);
+    bar->setFixedHeight(kCanvasBarMinHeight);
 
     auto *barLayout = new QHBoxLayout(bar);
-    barLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace1, metrics::kSpace4,
+    barLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace1,
+                                  metrics::kSpace3 + metrics::kCaptionControlsWidth,
                                   metrics::kSpace1);
     barLayout->setSpacing(metrics::kSpace2);
 
-    auto *barTitle = new QLabel(QStringLiteral("归档文件清单"), bar);
-    barTitle->setProperty("role", QStringLiteral("cardTitle"));
-
     filterEdit_ = new QLineEdit(bar);
-    filterEdit_->setPlaceholderText(QStringLiteral("筛选归档内路径…"));
+    filterEdit_->setPlaceholderText(QStringLiteral("筛选路径…"));
     filterEdit_->setClearButtonEnabled(true);
     filterEdit_->setMinimumWidth(kFilterEditMinWidth);
     filterEdit_->setMaximumWidth(kFilterEditMaxWidth);
@@ -429,10 +427,9 @@ QWidget *BrowsePage::createRightCanvasPane() {
     selectionCountLabel_ = new QLabel(QStringLiteral("未加载归档"), bar);
     selectionCountLabel_->setProperty("role", QStringLiteral("muted"));
 
-    barLayout->addWidget(barTitle);
+    barLayout->addWidget(filterEdit_, 0, Qt::AlignVCenter);
+    barLayout->addWidget(selectionCountLabel_, 0, Qt::AlignVCenter);
     barLayout->addStretch(1);
-    barLayout->addWidget(filterEdit_);
-    barLayout->addWidget(selectionCountLabel_);
     layout->addWidget(bar, 0);
 
     // Explorer breadcrumb navigation bar (shown when an archive is loaded)
@@ -497,13 +494,10 @@ QWidget *BrowsePage::createRightCanvasPane() {
     emptyTitleLabel_->setAlignment(Qt::AlignCenter);
     emptyTitleLabel_->setProperty("role", QStringLiteral("pageTitle"));
 
-    auto *emptySub = new QLabel(emptyFrame_);
+    auto *emptySub = new QLabel(QStringLiteral("支持目录浏览、按需解压与完整性校验"), emptyFrame_);
     emptySub->setAlignment(Qt::AlignCenter);
     emptySub->setProperty("role", QStringLiteral("muted"));
     emptySub->setWordWrap(true);
-    emptySub->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
-    setProseText(emptySub, QStringLiteral("查看压缩摘要、规范 Seed 与目录树，\n"
-                                          "支持按路径搜索、按需解压与完整性校验。"));
 
     emptyOpenButton_ = new QPushButton(QStringLiteral("选择 .sarc 归档…"), emptyFrame_);
     emptyOpenButton_->setProperty("variant", QStringLiteral("primary"));

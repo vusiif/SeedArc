@@ -20,7 +20,11 @@
 
 class QButtonGroup;
 class QCloseEvent;
+class QEvent;
+class QLabel;
 class QMessageBox;
+class QPushButton;
+class QResizeEvent;
 class QShowEvent;
 class QStackedWidget;
 class QTimer;
@@ -47,10 +51,14 @@ class MainWindow : public QMainWindow {
   protected:
     void closeEvent(QCloseEvent *event) override;
     void showEvent(QShowEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void changeEvent(QEvent *event) override;
+#ifdef _WIN32
+    bool nativeEvent(const QByteArray &eventType, void *message, qintptr *result) override;
+#endif
 
   private slots:
     void onModuleSelected(int index);
-    void onQuickThemeToggleClicked();
 
     void onSettingsChanged(const seedarc::gui::AppSettings &newSettings);
     void onResetToFactoryRequested();
@@ -81,6 +89,10 @@ class MainWindow : public QMainWindow {
   private:
     void setupUi();
     QWidget *createModuleRail();
+    void createWindowCaptionControls(QWidget *parent);
+    void positionWindowCaptionControls();
+    void updateWindowCaptionIcons(const ThemeTokens &tokens);
+    void applyNativeWindowFrame();
     void connectSignals();
     void applyCurrentTheme();
     void updateRailIcons(const ThemeTokens &tokens);
@@ -100,6 +112,7 @@ class MainWindow : public QMainWindow {
     bool closing_ = false;
     bool hasStickyFooterOutcome_ = false;
     bool initialRailSynced_ = false;
+    bool nativeFrameApplied_ = false;
     std::uint64_t activeExpansionPromptId_ = 0;
 
     QPointer<QMessageBox> activeCloseDialog_;
@@ -116,7 +129,12 @@ class MainWindow : public QMainWindow {
     QToolButton *browseRailBtn_ = nullptr;
     QToolButton *packRailBtn_ = nullptr;
     QToolButton *settingsRailBtn_ = nullptr;
-    QToolButton *themeToggleBtn_ = nullptr;
+    QLabel *railBrandIcon_ = nullptr;
+
+    QWidget *captionControls_ = nullptr;
+    QPushButton *captionMinBtn_ = nullptr;
+    QPushButton *captionMaxBtn_ = nullptr;
+    QPushButton *captionCloseBtn_ = nullptr;
 
     QStackedWidget *pageStack_ = nullptr;
     BrowsePage *browsePage_ = nullptr;

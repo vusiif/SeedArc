@@ -179,12 +179,8 @@ QWidget *SettingsPage::createLeftControlPane() {
     principleBody->setWordWrap(true);
     principleBody->setMaximumWidth(kProseMaxWidth);
     setProseText(principleBody,
-                 QStringLiteral("1. 决定种子 vs 不影响种子：「默认压缩方式」决定归档 Seed "
-                                "与精确字节输出；「默认运行方式与限额」仅影响并发速度、内存与"
-                                "安全上限。\n\n"
-                                "2. 全局默认 vs 单次覆盖：此处修改会立即持久化保存；打包页内尚未"
-                                "手动覆盖的项目会自动同步，已覆盖的本次参数保持独立，不污染全局"
-                                "默认。"));
+                 QStringLiteral("• 压缩方式决定 Seed 与归档字节；运行参数仅影响速度与限额。\n"
+                                "• 修改自动保存，不覆盖打包页已单独修改的本次参数。"));
     principleLayout->addWidget(principleBody);
     scrollLayout->addWidget(principleCard);
 
@@ -241,31 +237,24 @@ QWidget *SettingsPage::createRightCanvasPane() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Top bar
+    // Top action bar (reset left-aligned; middle-right stays open for window dragging)
     auto *bar = new QWidget(canvas);
     bar->setObjectName(QStringLiteral("CanvasBar"));
     bar->setAttribute(Qt::WA_StyledBackground, true);
-    bar->setMinimumHeight(metrics::kTopBarMinHeight);
+    bar->setFixedHeight(metrics::kTopBarMinHeight);
 
     auto *barLayout = new QHBoxLayout(bar);
-    barLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace1, metrics::kSpace4,
+    barLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace1,
+                                  metrics::kSpace3 + metrics::kCaptionControlsWidth,
                                   metrics::kSpace1);
     barLayout->setSpacing(metrics::kSpace2);
-
-    auto *barTitle = new QLabel(QStringLiteral("全局默认配置"), bar);
-    barTitle->setProperty("role", QStringLiteral("pageTitle"));
-
-    auto *partitionBadge = new QLabel(QStringLiteral("决定种子 vs 不影响种子"), bar);
-    partitionBadge->setProperty("badge", QStringLiteral("neutral"));
 
     resetFactoryButton_ = new QPushButton(QStringLiteral("恢复出厂默认"), bar);
     resetFactoryButton_->setProperty("size", QStringLiteral("sm"));
     resetFactoryButton_->setAccessibleName(QStringLiteral("恢复全部全局默认设置为出厂值"));
 
-    barLayout->addWidget(barTitle, 0, Qt::AlignVCenter);
-    barLayout->addWidget(partitionBadge, 0, Qt::AlignVCenter);
+    barLayout->addWidget(resetFactoryButton_, 0, Qt::AlignVCenter);
     barLayout->addStretch(1);
-    barLayout->addWidget(resetFactoryButton_);
     layout->addWidget(bar, 0);
 
     // Scrollable responsive 2-column / 1-column settings grid
@@ -298,10 +287,6 @@ QWidget *SettingsPage::createRightCanvasPane() {
                                    metrics::kSpace4);
     leftLayout->setSpacing(metrics::kSpace3);
 
-    auto *leftHeaderGroup = new QVBoxLayout();
-    leftHeaderGroup->setContentsMargins(0, 0, 0, 0);
-    leftHeaderGroup->setSpacing(metrics::kSpace1);
-
     auto *leftHeader = new QHBoxLayout();
     leftHeader->setContentsMargins(0, 0, 0, 0);
     auto *leftTitle = new QLabel(QStringLiteral("默认压缩方式"), leftCard);
@@ -311,14 +296,7 @@ QWidget *SettingsPage::createRightCanvasPane() {
     leftHeader->addWidget(leftTitle);
     leftHeader->addStretch(1);
     leftHeader->addWidget(seedBadge);
-    leftHeaderGroup->addLayout(leftHeader);
-
-    auto *leftHelp =
-        new QLabel(QStringLiteral("新压缩任务自动继承这套默认策略、约束与时间精度。"), leftCard);
-    leftHelp->setProperty("role", QStringLiteral("muted"));
-    leftHelp->setWordWrap(true);
-    leftHeaderGroup->addWidget(leftHelp);
-    leftLayout->addLayout(leftHeaderGroup);
+    leftLayout->addLayout(leftHeader);
 
     strategyWidget_ = new CompressionStrategyWidget(false, leftCard);
     leftLayout->addWidget(strategyWidget_);
@@ -333,10 +311,6 @@ QWidget *SettingsPage::createRightCanvasPane() {
                                     metrics::kSpace4);
     rightLayout->setSpacing(metrics::kSpace3);
 
-    auto *rightHeaderGroup = new QVBoxLayout();
-    rightHeaderGroup->setContentsMargins(0, 0, 0, 0);
-    rightHeaderGroup->setSpacing(metrics::kSpace1);
-
     auto *rightHeader = new QHBoxLayout();
     rightHeader->setContentsMargins(0, 0, 0, 0);
     auto *rightTitle = new QLabel(QStringLiteral("默认运行方式与限额"), rightCard);
@@ -346,14 +320,7 @@ QWidget *SettingsPage::createRightCanvasPane() {
     rightHeader->addWidget(rightTitle);
     rightHeader->addStretch(1);
     rightHeader->addWidget(runtimeBadge);
-    rightHeaderGroup->addLayout(rightHeader);
-
-    auto *rightHelp =
-        new QLabel(QStringLiteral("仅影响速度、内存占用与安全上限；绝不改变归档字节。"), rightCard);
-    rightHelp->setProperty("role", QStringLiteral("muted"));
-    rightHelp->setWordWrap(true);
-    rightHeaderGroup->addWidget(rightHelp);
-    rightLayout->addLayout(rightHeaderGroup);
+    rightLayout->addLayout(rightHeader);
 
     auto *threadsGrid = new QGridLayout();
     threadsGrid->setContentsMargins(0, 0, 0, 0);

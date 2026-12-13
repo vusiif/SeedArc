@@ -31,6 +31,11 @@ inline constexpr int kSpace8 = 32;
 inline constexpr int kCtrlPaneWidth = 320;
 inline constexpr int kTopBarMinHeight = 40;
 inline constexpr int kPrimaryBtnHeight = 36;
+#ifdef _WIN32
+inline constexpr int kCaptionControlsWidth = 144;
+#else
+inline constexpr int kCaptionControlsWidth = 0;
+#endif
 inline constexpr int kRadiusSm = 4;
 inline constexpr int kRadiusMd = 6;
 } // namespace metrics
@@ -102,8 +107,6 @@ enum class IconKind : std::uint8_t {
     Browse,
     Pack,
     Settings,
-    Sun,
-    Moon,
     File,
     Folder,
     Copy,
@@ -118,6 +121,9 @@ enum class IconKind : std::uint8_t {
     Warning,
     Info,
     Check,
+    WindowMinimize,
+    WindowMaximize,
+    WindowRestore,
 };
 
 [[nodiscard]] const std::vector<PaletteMeta> &allPalettes();

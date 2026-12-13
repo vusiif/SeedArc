@@ -8,15 +8,24 @@
 #include "settings_page.hpp"
 #include "ui_helpers.hpp"
 
+#include <QAbstractButton>
+#include <QAbstractItemView>
+#include <QAbstractSlider>
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDir>
+#include <QEvent>
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QScrollBar>
 #include <QShowEvent>
 #include <QSize>
 #include <QStackedWidget>
@@ -25,6 +34,19 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cmath>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <dwmapi.h>
+#include <windows.h>
+#include <windowsx.h>
+#endif
 
 namespace seedarc::gui {
 
@@ -68,6 +90,40 @@ QToolButton *makeRailButton(const QString &label, bool checkable, QWidget *paren
     btn->setAutoRaise(false);
     btn->setCursor(Qt::PointingHandCursor);
     return btn;
+}
+
+class CaptionCloseHoverFilter final : public QObject {
+  public:
+    explicit CaptionCloseHoverFilter(QPushButton *button) : QObject(button), button_(button) {}
+
+  protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if (watched == button_ && event != nullptr) {
+            if (event->type() == QEvent::Enter || event->type() == QEvent::HoverEnter) {
+                button_->setIcon(makeIcon(IconKind::Close, QColor(QStringLiteral("#ffffff")), 11));
+            } else if (event->type() == QEvent::Leave || event->type() == QEvent::HoverLeave) {
+                button_->setIcon(makeIcon(IconKind::Close, activeThemeTokens().textSecondary, 11));
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+  private:
+    QPushButton *button_ = nullptr;
+};
+
+bool isInteractiveCaptionChild(QWidget *widget, const QWidget *root) {
+    for (QWidget *cur = widget; cur != nullptr && cur != root; cur = cur->parentWidget()) {
+        if (qobject_cast<QAbstractButton *>(cur) != nullptr ||
+            qobject_cast<QLineEdit *>(cur) != nullptr ||
+            qobject_cast<QComboBox *>(cur) != nullptr ||
+            qobject_cast<QAbstractSlider *>(cur) != nullptr ||
+            qobject_cast<QScrollBar *>(cur) != nullptr ||
+            qobject_cast<QAbstractItemView *>(cur) != nullptr) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -122,7 +178,112 @@ void MainWindow::setupUi() {
     footerBar_ = new FooterBar(central);
     rootLayout->addWidget(footerBar_, 0);
 
+    createWindowCaptionControls(central);
+
     setCentralWidget(central);
+}
+
+void MainWindow::createWindowCaptionControls(QWidget *parent) {
+#ifdef _WIN32
+    captionControls_ = new QWidget(parent);
+    captionControls_->setFixedSize(metrics::kCaptionControlsWidth, metrics::kTopBarMinHeight - 1);
+
+    auto *capLayout = new QHBoxLayout(captionControls_);
+    capLayout->setContentsMargins(0, 0, 0, 0);
+    capLayout->setSpacing(0);
+
+    auto *capSep = new QFrame(captionControls_);
+    capSep->setFrameShape(QFrame::VLine);
+    capSep->setObjectName(QStringLiteral("NavSeparator"));
+    capSep->setFixedSize(1, 16);
+
+    auto makeCapBtn = [this](const QString &tip, const QString &accName, bool isClose) {
+        auto *btn = new QPushButton(captionControls_);
+        btn->setProperty("captionButton", true);
+        if (isClose) {
+            btn->setProperty("captionClose", true);
+        }
+        btn->setFocusPolicy(Qt::NoFocus);
+        btn->setIconSize(QSize(11, 11));
+        btn->setToolTip(tip);
+        btn->setAccessibleName(accName);
+        return btn;
+    };
+
+    captionMinBtn_ = makeCapBtn(QStringLiteral("最小化"), QStringLiteral("最小化窗口"), false);
+    captionMaxBtn_ =
+        makeCapBtn(QStringLiteral("最大化"), QStringLiteral("最大化或还原窗口"), false);
+    captionCloseBtn_ = makeCapBtn(QStringLiteral("关闭"), QStringLiteral("关闭窗口"), true);
+    captionCloseBtn_->installEventFilter(new CaptionCloseHoverFilter(captionCloseBtn_));
+
+    capLayout->addSpacing(metrics::kSpace1);
+    capLayout->addWidget(capSep, 0, Qt::AlignVCenter);
+    capLayout->addSpacing(1);
+    capLayout->addWidget(captionMinBtn_);
+    capLayout->addWidget(captionMaxBtn_);
+    capLayout->addWidget(captionCloseBtn_);
+
+    connect(captionMinBtn_, &QPushButton::clicked, this, &QWidget::showMinimized);
+    connect(captionMaxBtn_, &QPushButton::clicked, this, [this]() {
+        if (isMaximized()) {
+            showNormal();
+        } else {
+            showMaximized();
+        }
+    });
+    connect(captionCloseBtn_, &QPushButton::clicked, this, &QWidget::close);
+#else
+    Q_UNUSED(parent);
+#endif
+}
+
+void MainWindow::positionWindowCaptionControls() {
+    if (captionControls_ == nullptr || centralWidget() == nullptr) {
+        return;
+    }
+    const int x = std::max(0, centralWidget()->width() - captionControls_->width());
+    captionControls_->move(x, 0);
+    captionControls_->raise();
+}
+
+void MainWindow::updateWindowCaptionIcons(const ThemeTokens &tokens) {
+    if (captionMinBtn_ == nullptr || captionMaxBtn_ == nullptr || captionCloseBtn_ == nullptr) {
+        return;
+    }
+    captionMinBtn_->setIcon(makeIcon(IconKind::WindowMinimize, tokens.textSecondary, 11));
+    const bool maxed = isMaximized();
+    captionMaxBtn_->setIcon(makeIcon(maxed ? IconKind::WindowRestore : IconKind::WindowMaximize,
+                                     tokens.textSecondary, 11));
+    captionMaxBtn_->setToolTip(maxed ? QStringLiteral("还原") : QStringLiteral("最大化"));
+    const QColor closeInk =
+        captionCloseBtn_->underMouse() ? QColor(QStringLiteral("#ffffff")) : tokens.textSecondary;
+    captionCloseBtn_->setIcon(makeIcon(IconKind::Close, closeInk, 11));
+}
+
+void MainWindow::applyNativeWindowFrame() {
+#ifdef _WIN32
+    auto *hwnd = reinterpret_cast<HWND>(winId());
+    if (hwnd == nullptr) {
+        return;
+    }
+    const BOOL dark = activeDarkMode_ ? TRUE : FALSE;
+    constexpr DWORD kDwmwaUseImmersiveDarkMode = 20;
+    DwmSetWindowAttribute(hwnd, kDwmwaUseImmersiveDarkMode, &dark, sizeof(dark));
+
+    if (!nativeFrameApplied_) {
+        nativeFrameApplied_ = true;
+        // Preserve WS_THICKFRAME | WS_CAPTION for native Win11 rounded corners, drop shadow,
+        // Aero Snap, and smooth minimize/maximize while WM_NCCALCSIZE removes the OS titlebar.
+        const MARGINS margins{0, 0, 1, 0};
+        DwmExtendFrameIntoClientArea(hwnd, &margins);
+        constexpr DWORD kDwmwaWindowCornerPreference = 33;
+        constexpr DWORD kDwmwcpRound = 2;
+        DwmSetWindowAttribute(hwnd, kDwmwaWindowCornerPreference, &kDwmwcpRound,
+                              sizeof(kDwmwcpRound));
+        SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+#endif
 }
 
 QWidget *MainWindow::createModuleRail() {
@@ -132,9 +293,15 @@ QWidget *MainWindow::createModuleRail() {
     rail->setFixedWidth(kRailWidth);
 
     auto *layout = new QVBoxLayout(rail);
-    layout->setContentsMargins(6, 8, 6, 8);
+    layout->setContentsMargins(6, 10, 6, 8);
     layout->setSpacing(4);
     layout->setAlignment(Qt::AlignHCenter);
+
+    railBrandIcon_ = new QLabel(rail);
+    railBrandIcon_->setFixedSize(24, 24);
+    railBrandIcon_->setAlignment(Qt::AlignCenter);
+    railBrandIcon_->setToolTip(QStringLiteral("SeedArc"));
+    railBrandIcon_->setPixmap(makeAppIcon().pixmap(QSize(22, 22), devicePixelRatioF()));
 
     browseRailBtn_ = makeRailButton(QStringLiteral("浏览"), true, rail);
     browseRailBtn_->setToolTip(QStringLiteral("浏览 / 解压 / 校验归档"));
@@ -152,22 +319,19 @@ QWidget *MainWindow::createModuleRail() {
     settingsRailBtn_->setToolTip(QStringLiteral("全局默认设置与外观配色"));
     settingsRailBtn_->setAccessibleName(QStringLiteral("切换到全局默认设置页面"));
 
-    themeToggleBtn_ = makeRailButton(QStringLiteral("浅色"), false, rail);
-    themeToggleBtn_->setToolTip(QStringLiteral("快速切换深色 / 浅色模式"));
-    themeToggleBtn_->setAccessibleName(QStringLiteral("快速切换深色或浅色主题"));
-
     railGroup_ = new QButtonGroup(this);
     railGroup_->setExclusive(true);
     railGroup_->addButton(browseRailBtn_, kModuleBrowse);
     railGroup_->addButton(packRailBtn_, kModulePack);
     railGroup_->addButton(settingsRailBtn_, kModuleSettings);
 
+    layout->addWidget(railBrandIcon_, 0, Qt::AlignHCenter);
+    layout->addSpacing(6);
     layout->addWidget(browseRailBtn_, 0, Qt::AlignHCenter);
     layout->addWidget(packRailBtn_, 0, Qt::AlignHCenter);
     layout->addStretch(1);
     layout->addWidget(sep, 0, Qt::AlignHCenter);
     layout->addWidget(settingsRailBtn_, 0, Qt::AlignHCenter);
-    layout->addWidget(themeToggleBtn_, 0, Qt::AlignHCenter);
 
     railIndicator_ = new AnimatedRailIndicator(rail);
 
@@ -177,7 +341,6 @@ QWidget *MainWindow::createModuleRail() {
 void MainWindow::connectSignals() {
     // Module rail
     connect(railGroup_, &QButtonGroup::idClicked, this, &MainWindow::onModuleSelected);
-    connect(themeToggleBtn_, &QToolButton::clicked, this, &MainWindow::onQuickThemeToggleClicked);
 
     // SettingsPage
     connect(settingsPage_, &SettingsPage::settingsChanged, this, &MainWindow::onSettingsChanged);
@@ -307,14 +470,118 @@ void MainWindow::closeEvent(QCloseEvent *event) {
 
 void MainWindow::showEvent(QShowEvent *event) {
     QMainWindow::showEvent(event);
+    applyNativeWindowFrame();
+    positionWindowCaptionControls();
     if (railIndicator_ != nullptr) {
         railIndicator_->snapToCurrentTarget();
         if (!initialRailSynced_) {
             initialRailSynced_ = true;
-            QTimer::singleShot(0, railIndicator_, &AnimatedRailIndicator::snapToCurrentTarget);
+            QTimer::singleShot(0, this, [this]() {
+                positionWindowCaptionControls();
+                if (railIndicator_ != nullptr) {
+                    railIndicator_->snapToCurrentTarget();
+                }
+            });
         }
     }
 }
+
+void MainWindow::resizeEvent(QResizeEvent *event) {
+    QMainWindow::resizeEvent(event);
+    positionWindowCaptionControls();
+}
+
+void MainWindow::changeEvent(QEvent *event) {
+    QMainWindow::changeEvent(event);
+    if (event != nullptr && event->type() == QEvent::WindowStateChange) {
+        updateWindowCaptionIcons(themeTokens(activePalette_, activeDarkMode_));
+        positionWindowCaptionControls();
+    }
+}
+
+#ifdef _WIN32
+bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr *result) {
+    if (eventType == "windows_generic_MSG" && message != nullptr && result != nullptr) {
+        auto *msg = static_cast<MSG *>(message);
+        if (msg->message == WM_NCCALCSIZE && msg->wParam == TRUE) {
+            auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(msg->lParam);
+            if (IsZoomed(msg->hwnd)) {
+                const UINT dpi = GetDpiForWindow(msg->hwnd);
+                const int pad = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                const int cx = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + pad;
+                const int cy = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + pad;
+                params->rgrc[0].left += cx;
+                params->rgrc[0].top += cy;
+                params->rgrc[0].right -= cx;
+                params->rgrc[0].bottom -= cy;
+            }
+            *result = 0;
+            return true;
+        }
+        if (msg->message == WM_NCHITTEST) {
+            const int px = GET_X_LPARAM(msg->lParam);
+            const int py = GET_Y_LPARAM(msg->lParam);
+            RECT winRect{};
+            GetWindowRect(msg->hwnd, &winRect);
+
+            const qreal dpr = std::max(1.0, devicePixelRatioF());
+            const int border = std::max(6, static_cast<int>(std::lround(6.0 * dpr)));
+            if (!IsZoomed(msg->hwnd)) {
+                const bool onLeft = px >= winRect.left && px < winRect.left + border;
+                const bool onRight = px < winRect.right && px >= winRect.right - border;
+                const bool onTop = py >= winRect.top && py < winRect.top + border;
+                const bool onBottom = py < winRect.bottom && py >= winRect.bottom - border;
+
+                if (onTop && onLeft) {
+                    *result = HTTOPLEFT;
+                    return true;
+                }
+                if (onTop && onRight) {
+                    *result = HTTOPRIGHT;
+                    return true;
+                }
+                if (onBottom && onLeft) {
+                    *result = HTBOTTOMLEFT;
+                    return true;
+                }
+                if (onBottom && onRight) {
+                    *result = HTBOTTOMRIGHT;
+                    return true;
+                }
+                if (onLeft) {
+                    *result = HTLEFT;
+                    return true;
+                }
+                if (onRight) {
+                    *result = HTRIGHT;
+                    return true;
+                }
+                if (onTop) {
+                    *result = HTTOP;
+                    return true;
+                }
+                if (onBottom) {
+                    *result = HTBOTTOM;
+                    return true;
+                }
+            }
+
+            POINT clientPt{px, py};
+            ScreenToClient(msg->hwnd, &clientPt);
+            const QPoint localPos(static_cast<int>(std::floor(clientPt.x / dpr)),
+                                  static_cast<int>(std::floor(clientPt.y / dpr)));
+            if (localPos.y() >= 0 && localPos.y() < metrics::kTopBarMinHeight) {
+                QWidget *hit = childAt(localPos);
+                if (!isInteractiveCaptionChild(hit, this)) {
+                    *result = HTCAPTION;
+                    return true;
+                }
+            }
+        }
+    }
+    return QMainWindow::nativeEvent(eventType, message, result);
+}
+#endif
 
 void MainWindow::onModuleSelected(int index) {
     QWidget *outgoing = (pageStack_->currentIndex() != index && isVisible())
@@ -333,23 +600,6 @@ void MainWindow::onModuleSelected(int index) {
     updateRailIcons(themeTokens(activePalette_, activeDarkMode_));
     footerBar_->setMetaVisible(index != kModuleBrowse);
     updateFooterIdleSummary(false);
-}
-
-void MainWindow::onQuickThemeToggleClicked() {
-    activeDarkMode_ = !activeDarkMode_;
-    startupDarkOverridden_ = false;
-
-    settings_.appearance.darkMode = activeDarkMode_;
-    if (!startupPaletteOverridden_) {
-        settings_.appearance.paletteId = paletteKey(activePalette_);
-    }
-    settingsStore_.save(settings_);
-
-    AppearanceConfig displayed;
-    displayed.paletteId = paletteKey(activePalette_);
-    displayed.darkMode = activeDarkMode_;
-    settingsPage_->setAppearanceDisplay(displayed, settings_.appearance);
-    applyCurrentTheme();
 }
 
 void MainWindow::onSettingsChanged(const AppSettings &newSettings) {
@@ -420,6 +670,10 @@ void MainWindow::applyCurrentTheme() {
         railIndicator_->setAccentColor(tokens.accentFg);
     }
     updateRailIcons(tokens);
+    updateWindowCaptionIcons(tokens);
+    if (isVisible()) {
+        applyNativeWindowFrame();
+    }
     footerBar_->applyThemeColors(tokens);
     packPage_->applyThemeColors(tokens);
     browsePage_->applyThemeColors(tokens);
@@ -434,10 +688,6 @@ void MainWindow::updateRailIcons(const ThemeTokens &tokens) {
         IconKind::Pack, activeIdx == kModulePack ? tokens.accentFg : tokens.iconMuted, 18));
     settingsRailBtn_->setIcon(makeIcon(
         IconKind::Settings, activeIdx == kModuleSettings ? tokens.accentFg : tokens.iconMuted, 18));
-
-    themeToggleBtn_->setText(activeDarkMode_ ? QStringLiteral("浅色") : QStringLiteral("深色"));
-    themeToggleBtn_->setIcon(
-        makeIcon(activeDarkMode_ ? IconKind::Sun : IconKind::Moon, tokens.iconMuted, 18));
 }
 
 void MainWindow::updateWindowTitle() {

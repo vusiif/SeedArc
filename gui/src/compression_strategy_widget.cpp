@@ -143,7 +143,7 @@ void CompressionStrategyWidget::setupUi() {
     // 2. Custom 0xSeed / canonical recipe group (inner = 4px)
     seedEdit_ = new QLineEdit(this);
     seedEdit_->setFont(monoFont());
-    seedEdit_->setPlaceholderText(QStringLiteral("留空使用上方档位，或输入 0xSeed / 配方文本"));
+    seedEdit_->setPlaceholderText(QStringLiteral("可选：0xSeed 或配方文本"));
     seedEdit_->setAccessibleName(QStringLiteral("自定义 Seed 或配方"));
 
     auto *seedGroup = new QVBoxLayout();
