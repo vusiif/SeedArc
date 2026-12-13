@@ -52,6 +52,10 @@
   - 回调抛出的异常会被核心库吞掉，之后不再上报进度，操作本身继续。取消仍然只走 `std::stop_source`。
   - 上报频率已在核心库里限流（大约每 0.1% 或每 1 MiB 一次），界面不用再自己合并。
   - 控制层仍按“开始操作 / 取消 / 完成 / 失败”与窗口分离（例如 `OperationRunner`），进度是这一层多出的一个信号。
+- **配方与 0xSeed**（已加入核心库，2026-12-13）：`resolve_recipe(text)` 接收规范配方文本或 `0x` Seed，返回 `ResolvedRecipe{recipe, recipe_seed, given_seed}`。它和 `pack_tree` 用同一套解析，结果与打包后 `PackSummary` 里的配方和 Seed 一致。
+  - 切换档位时，把 `find_tier(name)->recipe` 交给它；有约束时，把 `constrain_tier(tier, constraints)->recipe` 交给它。得到的 `recipe_seed` 显示成 `0x` 加小写十六进制。
+  - 用户在输入框里填的配方或 Seed 也交给它做实时规范化。`given_seed` 与 `recipe_seed` 不同，说明填的不是规范值，可以提示"规范值为 0x…"。返回 `invalid_argument` 就说明输入无效。
+  - **GUI 里不要写任何映射公式或配方数量**（修订 4、修订 5 都不行），一律通过这个接口查询。
 - 发现核心库的 bug 或缺口时：写最小复现，记进 STATUS 的阻塞说明，交给协调者。
 
 ## 5. 验收（UI-1）

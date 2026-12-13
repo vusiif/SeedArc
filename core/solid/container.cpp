@@ -72,12 +72,15 @@ std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body, std::u
     if (!len || *self != offset || *index != generation || *first != first_file) {
         return std::unexpected(malformed("bad generation record"));
     }
-    if (*rev != recipe_mapping_revision || *len != 4) {
-        return std::unexpected(unsupported("the generation is not a seed mapping revision 4 recipe"));
+    if ((*rev != mapping_revision_4 && *rev != mapping_revision_5) || *len != 4) {
+        return std::unexpected(
+            unsupported("the generation is not a seed mapping revision 4 or 5 recipe"));
     }
-    // Writers store only canonical Seeds (ADR-0015 decision 8), so one recipe has one archive.
+    // Writers store only canonical Seeds (ADR-0015 decision 8), and a recipe's record carries the
+    // one revision mapping_revision gives (ADR-0019), so one recipe has one archive.
     const auto value = r.get(4);
-    if (!value || !canonical_seed(static_cast<std::uint32_t>(*value))) {
+    if (!value || !canonical_record(static_cast<std::uint16_t>(*rev),
+                                    static_cast<std::uint32_t>(*value))) {
         return std::unexpected(malformed("bad solid recipe record"));
     }
     Gen g{decode_seed(static_cast<std::uint32_t>(*value)), {}};
@@ -293,7 +296,7 @@ std::vector<std::byte> gen_body(const Recipe &recipe, const Grouping &grouping,
     put(b, record_offset, 8); // the record's own offset
     put(b, generation, 4);
     put(b, first_file, 4);
-    put(b, recipe_mapping_revision, 2);
+    put(b, mapping_revision(recipe), 2); // 4 without the x86 filter, 5 with it (ADR-0019)
     put(b, 4, 2);
     put(b, encode_seed(recipe), 4);
     put(b, grouping.keys.size(), 4);

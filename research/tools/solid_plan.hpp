@@ -67,7 +67,9 @@ inline std::optional<Plan> parse_solid_explicit(std::string_view text) {
 // Plan to and from core's and keeps only what is research-only (the explicit descriptor below).
 // Revision 3 (Seed bit fields) was dropped with ADR-0015; no archive of it is kept.
 namespace core_solid = seedarc::experimental::solid;
-inline constexpr std::uint16_t solid_recipe_revision = core_solid::recipe_mapping_revision;
+// The research container stays on revision 4 (ADR-0019 adds the x86 filter only to libseedarc's
+// writer and reader); its recipes never carry the filter.
+inline constexpr std::uint16_t solid_recipe_revision = core_solid::mapping_revision_4;
 inline constexpr std::uint8_t recipe_encoder_liblzma = core_solid::encoder_liblzma;
 inline constexpr std::uint8_t recipe_encoder_sdk = core_solid::encoder_sdk;
 inline constexpr auto recipe_dict_sizes = core_solid::dict_sizes;
@@ -92,7 +94,8 @@ inline std::optional<SolidRecipe> from_core(const std::optional<core_solid::Reci
 }
 // The research Plan also carries the block-plan fields (d, t), which a recipe must leave zero.
 inline bool valid_recipe(const SolidRecipe &r) {
-    return valid_solid_plan(r.plan) && core_solid::valid_recipe(to_core(r));
+    return valid_solid_plan(r.plan) && core_solid::valid_recipe(to_core(r)) &&
+           r.fields.filter == core_solid::filter_none;
 }
 // 0 = the preset's own dictionary.
 inline std::uint32_t recipe_dict_size(const RecipeFields &f) { return core_solid::dict_size(f); }
@@ -100,8 +103,9 @@ inline std::uint64_t recipe_frame_limit(const RecipeFields &f) { return core_sol
 inline std::uint32_t encode_recipe_seed(const SolidRecipe &r) { return core_solid::encode_seed(to_core(r)); }
 // A GEN record's Seed: only canonical values (ADR-0015 decision 8), as libseedarc reads them.
 inline std::optional<SolidRecipe> decode_recipe_seed(std::uint32_t value) {
-    return core_solid::canonical_seed(value) ? std::optional{from_core(core_solid::decode_seed(value))}
-                                             : std::nullopt;
+    return core_solid::canonical_record(solid_recipe_revision, value)
+               ? std::optional{from_core(core_solid::decode_seed(value))}
+               : std::nullopt;
 }
 // Research only: the concrete descriptor (two words) of the explicit representation: layout ID
 // 2, rule, k, level | frame code, codec, extreme (bit 16), dedup (bit 17), dict code (bits

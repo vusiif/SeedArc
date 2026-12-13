@@ -41,7 +41,7 @@ A = Encode(F, P, codec_versions, archive_format, metadata_policy)
 
 用户的严格种子规则：同一个 Seed、同样的文件，写出的字节必须相同。会改变字节、却不在 Seed 里的因素，按下面的规则锁住：
 
-- **库版本并入映射修订**：每个映射修订绑定一组固定的编解码库版本。**修订 4 = zstd 1.5.7 + liblzma 5.8.4 + LZMA SDK 26.06**（SDK 随仓库保存在 `third_party/lzma-sdk`，zstd 和 liblzma 由 vcpkg 覆盖固定版本）。升级任何一个会改变压缩输出的库，或者改变写入端规则（切帧、去重、排序、trailer 压缩级别），都要开新的映射修订；旧修订仍可解码。
+- **库版本并入映射修订**：每个映射修订绑定一组固定的编解码库版本。**修订 4 = zstd 1.5.7 + liblzma 5.8.4 + LZMA SDK 26.06**（SDK 随仓库保存在 `third_party/lzma-sdk`，zstd 和 liblzma 由 vcpkg 覆盖固定版本）。**修订 5（[ADR-0019](decisions/0019-mapping-revision-5-x86-bcj.md)，逐文件 x86 过滤）绑定同一组版本**；x86 过滤器用的是 liblzma 5.8.4 的 `lzma_bcj_x86_encode` / `lzma_bcj_x86_decode`。不过滤的配方仍写修订 4 的记录，字节与以前完全相同。升级任何一个会改变压缩输出的库，或者改变写入端规则（切帧、去重、排序、trailer 压缩级别），都要开新的映射修订；旧修订仍可解码。
 - **两层承诺**：
   - **解码**：对所有已冻结的格式版本和映射修订永久有效。zstd 帧和 LZMA2 流都是标准格式，解码不依赖编码器版本。
   - **逐字节重现**：只在使用该修订绑定库版本的构建上保证，与编译器无关（MSVC 与 GCC 已多次核对，见 DEV-031 等）。

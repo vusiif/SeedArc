@@ -8,8 +8,47 @@
 
 ## 当前基线
 
+- **smallest 更小：方向收窄（2026-12-13，主 Agent / Claude）**：用户"大字典属于是都知道能打出来更小的包，不测试我也知道有用，所以我觉得没有必要往这个方向研究。过滤器和排序进帧才是值得测试的"。HANDOFF §7.1 第 1 项（512 MiB / 1 GiB 字典）不做研究；只做第 2 项（BCJ / x86 等可执行文件过滤器）和第 3 项（按扩展名 / 内容排序进帧）。开工前查到的旧证据（同一批 dev 数据）：DEV-033 整帧 BCJ +4.3%；DEV-042 7-Zip BCJ2 在 rustup 上 +4.7%、`-mqs` 排序 rustup −0.2% / cargo +1.1%；7-Zip 印度轮（26.06）关掉过滤器后 all 小 1.8–3.2%、rustup 小 2.8–4.6%，SeedArc smallest 已比关过滤器的 7-Zip -mx9 小（all 0.989、rustup 0.993）。还没测过的：只对可执行文件做、文件留在同一条固实流里的逐文件 BCJ（7-Zip 是把 exe 拆到另一个块）；按文件名跨版本排序；binary 多的数据（holdout-r1 binary 池上 7-Zip 小 3.4%，原因未验证，留出集不能拿来调）。另：格式 v1 要求组内按归档顺序放帧（`container.cpp` `check_recipe_frames`），排序进帧要采用就得改这条规则（C 级）。用户选"先补二进制数据集"：已建 [bin-local-dev-r1](research/datasets/bin-local-dev-r1.md)（脚本 `research/scripts/bin_local_dev_r1.py`，规则在任何压缩测量前固定）。来源 Music / Desktop / Downloads（不含 E 盘），排除沿用 holdout-r2 的（含 tt、星闪、SeedArc 本身），另跳过 holdout-r1 / r2 用过的全部 413 个组。image 池 202 个文件 268.4 MB（29 组；pe-x64 177 MB、pe-x86 71 MB、elf 20 MB），object 池 550 个文件 182.7 MB（12 组；ar 104 MB、coff 57 MB、ELF 目标 22 MB）。`--check` 通过：与其他数据集无共同内容、无留出集的组。另见 AArch64 / RISC-V / ARM ELF 共约 181 MB 未收。本机文件在 `research/local/bin-local-dev-r1/`（忽略）。用户"Start measuring"后测完（本机，[记录](research/experiments/20261213-smallest-order-filter-main-001/record.md)，判定规则预先写在 [smallest-order-filter-r0](research/ideas/smallest-order-filter-r0.md)）：研究工具 `seedarc_order_probe` 用 smallest 的编码器（SDK 9e、dict 256 MiB）把整棵树编成一条流，每次都经产品解码器逐字节核对、逐文件逆变换核对，10 次全过；产品交叉核对：工具的流字节 + 尾部 + 120 B = 产品归档字节，完全一致。结果：**逐文件 x86 BCJ（只对 exe / dll / so 等，文件留在同一条流里）bin-all −4.61%、dev-all −0.65%，判"值得提案"**；连目标文件一起过滤反而不如只过滤可执行文件（判否）；按扩展名、按文件名排序两棵树都变大（+0.3% 到 +1.3%，判否）。7-Zip 26.03 -mx9 在 bin-all 上（探索性）：带 BCJ2 75 823 885，关过滤器 81 154 572；SeedArc smallest 80 452 384，加逐文件 BCJ 估计约 76.75 MB，离 7-Zip 带 BCJ2 还差约 1.2%。偏差：第一轮 bin-all 因一个超过 260 字符的路径读不了而 5 次全失败，工具改用 `\\?\` 长路径后重跑。采纳要新映射修订（C 级），文件怎么判定（扩展名规则或逐文件标志）、帧切分时怎么办都待用户定。MSVC Release 全量构建 0 警告，`golden.*|research.core_identity|research.lzma_sdk|codec.*` 8/8 通过（libseedarc 未改）。未跑：WSL GCC、sanitizer。全部未提交。
+  - **采纳提案草案**（用户"Draft the proposal"）：[ADR-0019](docs/decisions/0019-mapping-revision-5-x86-bcj.md)，映射修订 5，逐文件 x86 BCJ，待用户逐项决定，没有写产品代码。推荐：① 前 4 KiB 判定（PE / ELF / Mach-O x86）且原样存，其余部分过滤，`start_offset` 4096；② 切开的文件不过滤；③ 用 liblzma 5.8.4 的单次调用 `lzma_bcj_x86_encode/decode`，不新增第三方源码；④ 修订 5 = 修订 4 × {无, x86}，不过滤的配方编号不变，写入端仍写修订 4 记录，只有过滤时写修订 5；⑤ 所有编码器都允许；smallest 复核后改用，其余四档先测再定；⑥ ARM64 / RISC-V 不放进修订 5。采纳前先按定下的规则走产品管线复测整包字节。
+  - **用户"Accept all six"**，ADR-0019 第 1–6 项都按推荐，已写进授权记录。**采纳前的测量通过**（[记录](research/experiments/20261213-adr0019-gate-main-001/record.md)）：新研究工具 `seedarc_filter_probe` 按产品切帧规则和帧编码器做，10 对（树 × 档）未过滤帧字节都与产品相等（差 120 B）。smallest bin-all −4.57%、dev-all −0.63%；按定下的规则与整段过滤差 +0.04% / +0.02%，三条门槛都过。其余四档幅度相同（bin-all −4.3% 到 −4.8%，dev-all −0.6%）；过滤本身约 1 GB/s，只有 fastest 上时间占比较明显。30 个作业全部通过核对。未跑：切开的文件（两棵树上没有文件超过帧上限）、正式计时。下一步：用户定其余四档是否采用，然后实施修订 5（产品代码），全部未提交。
+  - **用户"All five tiers"：五档都加 x86 过滤器，映射修订 5 已实现（未提交）**。ADR-0019 改为已接受，并写了实施记录；ADR-0013 加修订 4（五档配方带 `/x86`）；archive-format、reproducibility 已补修订 5。
+    - 代码：`core/codec/x86_filter.*`（判定规则和 liblzma 单次调用），`recipe`（过滤器字段；`recipe_count` 148 944，修订 4 部分 74 472；`/x86` 文本；`mapping_revision`、`canonical_record`），`container`（读修订 4 和 5，写入时按过滤器选修订号），`encode`（先算原文件 CRC 再原地过滤，切开的文件不过滤），`decode`（逐个不重复的范围先逆过滤再算 CRC），`tiers`、`constraints`（fast-decode 也带 `/x86`），CLI 帮助加一句。研究容器仍只写修订 4。
+    - 测试：新增 `tests/solid_filter_tests.cpp`（判定边界、固定向量、往返、别名、切开 / 非 x86 文件帧不变、档位）。配方、档位、约束、CLI、`research.core_identity`（第 3 节用 `compare_frames.py --core-x86`）都按修订 5 改了。命令行非规范 Seed 改为 + 148 944。
+    - 样本：金样本加 4 个 `x86-*`，坏包样本加 4 个修订号用例，fuzz 种子加 `core-v1-x86-filter.sarc`。原有 14 个金样本和 25 个坏包样本逐字节不变（git 确认只有新增）。
+    - 验证（2026-12-13，本机）：
+      - MSVC Release 全量构建 0 警告，32 项测试全过（codec / solid / filesystem / cli / golden / fuzz.replay / crc32c / research.core_identity / lzma_sdk / solid_recipe，449 s）；
+      - WSL GCC 15.2 Release（`~/SeedArc-tune/build/rel`）构建 0 警告，同一组 33 项全过（419 s）；
+      - `golden.v1.reproduce` 在 GCC 上重现全部金样本，其中包括 MSVC 写的 4 个 `x86-*` 和两个 0x 写法；`bad_reproduce` 29 个也全部一致。
+    - 未做：us2 Sanitizer、hk1 fuzz（要上传，需公子同意）；CLion 诊断；新留出集评估（档位已定，按 `holdout-data-abundant` 在提交后另做）；没有提交。
+    - WSL 同步：用临时索引做了一个不挂在任何分支上的快照提交 `5c4b086`，借临时 ref `refs/seedarc-tmp/rev5-wip` 让 `~/SeedArc-tune` 取过去（detached），随后删掉了 ref。`main`、暂存区、工作区都没动。
+  - **已提交 `fdd0591`**（用户"提交"）。服务器批次 [rev5-servers](research/experiments/20261213-rev5-servers-main-001/record.md) 在跑：us2 `20261213T094615Z-17ff750f`（GCC 全量、ASan+UBSan、TSan），hk1 `20261213T094823Z-80efd18c`（solid fuzz 6 h、frame fuzz 1 h），本机挂了等待进程。
+  - **留出集 holdout-r3 已建**（用户"留出评估可做，先建一个留出集吧"）：
+    - 判定规则先写在 [holdout-r3 计划](research/ideas/holdout-r3.md) 里，再建库。数据集见 [holdout-r3](research/datasets/holdout-r3.md)。
+    - 5 个池共 2.31 GB、22 000 个文件。image 池 530 MB，以 32 位安装包为主。
+    - 来源只有本机，三个旧数据集用过的组都跳过了，`--check` 通过。
+    - **评估已完成**（[holdout-r3-eval](research/experiments/20261213-holdout-r3-eval-001/record.md)，本机 45 min）：
+      - H1 往返全对；
+      - H3 非 x86 数据一个字节都不改；
+      - **H2 不通过**：image 池只小 0.07%–0.09%，门槛是 1.5%。事后量了一下，这个池 96% 是已压缩的安装包内容。
+      - **用户决定保留过滤器**（"Keep it"）：五档不变；ADR-0019 写明收益只适用于没加壳的程序。
+    - H3 在打第一个包之前修订过：整包大小会因压缩的 trailer 差几个字节，改为比较帧和解压后的 trailer。
+  - 用户：ARM、RISC-V 过滤器太少见，目前不做。
+  - **us2 结果**（[rev5-servers](research/experiments/20261213-rev5-servers-main-001/record.md)）：
+    - GCC 14 0 警告，全量 47/48；ASan+UBSan 35/35，TSan 7/7，Sanitizer 报告 0。
+    - 失败的 `research.preference_tier` 是 `fdd0591` 的回归：研究工具 `recipe-pack tier` 拿到带 `/x86` 的配方，而研究容器停在修订 4。
+    - 已在本机修复（研究工具改为去掉 `/x86` 打包，并在报告里写明），未提交：MSVC 全量 47/47，GCC 15.2 下该项通过，0 警告。
+    - 提交前的"32 项全过"只是一个子集，以后验收要跑全量 `ctest`。
+
+- **交接（2026-12-13）**：上下文已很长，用户要求开新会话；交接快照重写在 [HANDOFF.md](HANDOFF.md)（上一版 `git show aa4a416:HANDOFF.md`）。没有在跑的服务器任务和本机后台进程。下一件事：让 smallest 更小（HANDOFF §7.1）。
 - **第二类小活与解压重读可选（2026-12-13，主 Agent / Claude；用户"发布前的重读校验的确该做成可选项，ui我已经派出去做了。二可以先做一下"）**：
   - GUI-001 用户已派给外部 Agent，任务表改为进行中。
+- **核心库新增 `resolve_recipe()`**（2026-12-13，主 Agent；用户应 GUI-001 执行者的提问："关于种子规范化，我们需要一个接口"）：
+  - 位置：`core/include/seedarc/solid_archive.hpp`，只读，不读文件。
+  - 输入：规范配方文本或 `0x` Seed。返回规范文本、规范 Seed，以及给定的 Seed（若给了的话）。解析与 `pack_tree` 同一套，其他输入一律 `invalid_argument`。
+  - GUI 用法：切换档位时用 `find_tier(name)->recipe`，有约束时用 `constrain_tier(...)->recipe`，再交给 `resolve_recipe` 得到 0xSeed。输入框里的任意配方或 Seed 也交给它做实时规范化。**GUI 不得自己写映射公式**（修订 4 / 5 都不行）。
+  - 测试：`solid_tests` 新增 `resolve_tests`。
+  - 验证：MSVC 和 GCC 15.2 都是 0 警告，`solid` 测试通过；MSVC 全量 47/47 通过（468 s）。未提交。
+  - 这是 `seedarc::experimental` 里的新函数，不改格式、映射和已有接口（B 级，在用户这次授权的范围内）。
   - fuzz 语料：hk1 8 h 合并后的语料里新内容并入 `fuzz/corpus/`（solid 24 个、frame 17 个，去掉了与现有种子和 `v1-bad` 重复的）；MSVC 回放 3/3，WSL GCC 回放通过。
   - hk1 上的 `~/seedarc-data/hk1-pkg-20261213/`（4 块，8 MB）**没删掉**：任务沙箱里家目录只读，rclone 脚本没有删除功能；需要用户在 hk1 上手动删，或另给办法。`hk1-pkg-20261212/` 也还在。
   - WSL `~/SeedArc-tune`：原有改动存为 stash `tune-overlay-before-main-1efb20b`，切到 `origin/main`（`1efb20b`），GCC Release 0 警告，29 项测试通过。

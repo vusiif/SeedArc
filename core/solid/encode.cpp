@@ -3,6 +3,7 @@
 
 #include "codec/lzma_sdk.hpp"
 #include "codec/solid.hpp"
+#include "codec/x86_filter.hpp"
 #include "seedarc/crc32c.hpp"
 
 #include <algorithm>
@@ -191,6 +192,7 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
             for (std::size_t m = 0; !plan[f].segment && m < members.size(); ++m) {
                 const auto i = members[m];
                 const bool known = plan[f].crc_known[m] != 0;
+                const auto at = joined.size();
                 auto added = files.append(i, 0, files.size(i),
                                           known ? std::optional{entries[i].crc} : std::nullopt,
                                           joined);
@@ -198,7 +200,14 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                     encoded[f] = std::unexpected(added.error());
                     return;
                 }
-                entries[i].crc = *added; // each member belongs to one frame only
+                entries[i].crc = *added; // each member belongs to one frame only; original bytes
+                // ADR-0019: whole files only (split pieces never), after the CRC32C of the original.
+                if (recipe.filter == filter_x86) {
+                    const auto file = std::span{joined}.subspan(at);
+                    if (codec::x86_filter_applies(file)) {
+                        codec::x86_filter_encode(file);
+                    }
+                }
             }
             if (joined.empty()) {
                 joined.push_back(std::byte{0}); // retain a frame for all-empty files

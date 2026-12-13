@@ -2,6 +2,7 @@
 #include "solid/decode.hpp"
 
 #include "codec/solid.hpp"
+#include "codec/x86_filter.hpp"
 #include "solid/encode.hpp"
 #include "seedarc/crc32c.hpp"
 
@@ -180,9 +181,14 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
         for (const auto *e : members) {
             const FileRange range{e->frame_offset, e->size};
             if (e->frames == 1 && !out.hashed.contains(range)) {
-                out.hashed.emplace(range, crc32c(std::span<const std::byte>{*out.raw}.subspan(
-                                              static_cast<std::size_t>(e->frame_offset),
-                                              static_cast<std::size_t>(e->size))));
+                // parse_index checked that the range lies in the frame; each range is visited
+                // once, so a filtered file (ADR-0019) is inverted once however many aliases name it.
+                const auto file = std::span<std::byte>{*out.raw}.subspan(
+                    static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
+                if (fields.filter == filter_x86 && codec::x86_filter_applies(file)) {
+                    codec::x86_filter_decode(file);
+                }
+                out.hashed.emplace(range, crc32c(file));
             }
         }
     } catch (const std::bad_alloc &) {

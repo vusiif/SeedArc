@@ -54,12 +54,21 @@ int cmd_recipe_estimate(std::span<const std::string_view> recipes) {
 // defaults, which never change the bytes: without a leading --jobs it uses --jobs auto and the
 // tier's memory budget; an explicit --jobs (and --memory-budget) on the command line wins. The
 // archive records the recipe only, never the tier name.
+// ADR-0019: every tier's recipe ends in /x86, which this container (mapping revision 4) cannot
+// write; the tier packs its recipe without the filter, as research.core_identity section 3 does,
+// and the report says so ("x86_filter":"dropped").
 int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs::path &out,
                          bool jobs_given) {
     const auto tier = seedarc::experimental::find_tier(name);
     if (!tier) {
         std::cerr << tier.error().message << '\n';
         return 2;
+    }
+    constexpr std::string_view x86_suffix = "/x86";
+    std::string_view recipe = tier->recipe;
+    const bool x86_dropped = recipe.ends_with(x86_suffix);
+    if (x86_dropped) {
+        recipe.remove_suffix(x86_suffix.size());
     }
     if (!jobs_given) {
         auto_encode_jobs = true;
@@ -71,7 +80,11 @@ int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs:
         memory_budget_override = *physical / 100 * tier->memory_budget_percent;
     }
     std::cerr << "{\"tier\":{\"name\":" << json_string(tier->name)
-              << ",\"recipe\":" << json_string(tier->recipe) << ",\"jobs\":";
+              << ",\"recipe\":" << json_string(recipe);
+    if (x86_dropped) {
+        std::cerr << ",\"x86_filter\":\"dropped\"";
+    }
+    std::cerr << ",\"jobs\":";
     if (auto_encode_jobs) {
         std::cerr << "\"auto\"";
     } else {
@@ -84,7 +97,7 @@ int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs:
         std::cerr << "null";
     }
     std::cerr << "}}\n";
-    return cmd_recipe_pack("seed", tier->recipe, input, out);
+    return cmd_recipe_pack("seed", recipe, input, out);
 }
 
 // DEV-039: per-worker memory estimate for a recipe, from the codec library's own estimate for a

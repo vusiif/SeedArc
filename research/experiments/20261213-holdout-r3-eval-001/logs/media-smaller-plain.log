@@ -1,0 +1,28 @@
+$ build\msvc-sdk\cli\Release\seedarc.exe compress research\local\holdout-r3\files\media -o research\local\holdout-r3\eval\media-smaller-plain.sarc --recipe solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup --jobs 1
+exit 0 in 100.3 s
+compressed: 54 files, 495157544 bytes -> 483221305 bytes, 2 frames
+
+also: 0 empty directories, 0 files split over frames
+
+recipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup
+
+seed: 0x11eb7
+
+workers: 1
+
+
+$ build\msvc-sdk\cli\Release\seedarc.exe describe research\local\holdout-r3\eval\media-smaller-plain.sarc
+exit 0 in 0.0 s
+{"format":"seedarc","format_version":1,"experimental":false,"archive_bytes":483221305,"files":54,"empty_directories":0,"split_files":0,"trailer_level":19,"recipe":"solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup","recipe_seed":73399,"generations":[{"index":0,"files":54,"frames":2,"raw_bytes":494459949,"recipe":"solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup","recipe_seed":73399}],"frames":2,"max_frame_raw_bytes":258374889,"raw_bytes":494459949,"alias_files":2,"alias_bytes":697595,"expanded_bytes":495157544,"trailer_stored_bytes":2031,"trailer_raw_bytes":4992}
+
+
+$ build\msvc-sdk\cli\Release\seedarc.exe verify research\local\holdout-r3\eval\media-smaller-plain.sarc --jobs 1
+exit 0 in 1.8 s
+verified: 54 files, 495157544 bytes, 2 frames
+
+
+$ build\msvc-sdk\cli\Release\seedarc.exe extract research\local\holdout-r3\eval\media-smaller-plain.sarc -o research\local\holdout-r3\eval\media-smaller-plain.out --jobs 1
+exit 0 in 3.0 s
+extracted: 54 files, 495157544 bytes, 21 directories, 2 frames
+
+

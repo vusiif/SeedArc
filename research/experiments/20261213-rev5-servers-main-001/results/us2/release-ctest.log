@@ -1,0 +1,129 @@
+Internal ctest changing into directory: /home/sc/long-tasks/20261213T094615Z-17ff750f/work/release
+Test project /home/sc/long-tasks/20261213T094615Z-17ff750f/work/release
+      Start  1: research.g5_study
+ 1/48 Test  #1: research.g5_study ................   Passed    3.71 sec
+      Start  2: research.append4_study
+ 2/48 Test  #2: research.append4_study ...........   Passed    6.11 sec
+      Start  3: research.solid_seed
+ 3/48 Test  #3: research.solid_seed ..............   Passed    0.77 sec
+      Start  4: research.solid_search
+ 4/48 Test  #4: research.solid_search ............   Passed    0.32 sec
+      Start  5: research.bounded_solid
+ 5/48 Test  #5: research.bounded_solid ...........   Passed    0.65 sec
+      Start  6: research.bounded_extract
+ 6/48 Test  #6: research.bounded_extract .........   Passed    0.85 sec
+      Start  7: research.solid_recipe
+ 7/48 Test  #7: research.solid_recipe ............   Passed  957.86 sec
+      Start  8: research.drift_probe
+ 8/48 Test  #8: research.drift_probe .............   Passed    0.39 sec
+      Start  9: research.codec_probe
+ 9/48 Test  #9: research.codec_probe .............   Passed  212.82 sec
+      Start 10: research.lzma_sdk
+10/48 Test #10: research.lzma_sdk ................   Passed   47.80 sec
+      Start 11: research.preference_tier
+11/48 Test #11: research.preference_tier .........***Failed    0.42 sec
+-- Found Python3: /usr/bin/python3 (found version "3.12.3") found components: Interpreter 
+CMake Error at /home/sc/long-tasks/20261213T094615Z-17ff750f/work/source/research/tools/check_preference_tier.cmake:28 (message):
+  
+  recipe-pack;tier;smallest;/home/sc/long-tasks/20261213T094615Z-17ff750f/work/release/research/tools/preference-tier-check-Release/run-0772cdededa8bb3f/small/all;/home/sc/long-tasks/20261213T094615Z-17ff750f/work/release/research/tools/preference-tier-check-Release/run-0772cdededa8bb3f/smallest.sadx:
+  exit 1, expected 0
+
+
+
+
+  {"tier":{"name":"smallest","recipe":"solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86","jobs":"auto","memory_budget_bytes":1022115800}}
+
+
+
+  {"jobs_auto":{"chosen":1,"limited_by":"frames","budget_bytes":1022115800,"resident_bytes":5165056,"reserve_bytes":0,"per_worker_bytes":2820609,"frames":1,"hardware_cores":3,"cores":2,"stream_window":1}}
+
+
+  research container v4: bad solid recipe record
+
+Call Stack (most recent call first):
+  /home/sc/long-tasks/20261213T094615Z-17ff750f/work/source/research/tools/check_preference_tier.cmake:54 (run)
+
+
+
+      Start 12: research.core_identity
+12/48 Test #12: research.core_identity ...........   Passed  590.13 sec
+      Start 13: research.append4_fuzz_replay
+13/48 Test #13: research.append4_fuzz_replay .....   Passed    0.02 sec
+      Start 14: core.boundaries
+14/48 Test #14: core.boundaries ..................   Passed    0.00 sec
+      Start 15: codec.dictionary_research
+15/48 Test #15: codec.dictionary_research ........   Passed    0.06 sec
+      Start 16: unicode.conformance
+16/48 Test #16: unicode.conformance ..............   Passed    0.34 sec
+      Start 17: unicode.tables_current
+17/48 Test #17: unicode.tables_current ...........   Passed    0.24 sec
+      Start 18: crc32c.boundaries
+18/48 Test #18: crc32c.boundaries ................   Passed    0.01 sec
+      Start 19: path.boundaries
+19/48 Test #19: path.boundaries ..................   Passed    0.52 sec
+      Start 20: codec.boundary
+20/48 Test #20: codec.boundary ...................   Passed    4.17 sec
+      Start 21: solid.archive
+21/48 Test #21: solid.archive ....................   Passed   23.23 sec
+      Start 22: solid.many_files
+22/48 Test #22: solid.many_files .................   Passed   12.46 sec
+      Start 23: filesystem.safe_output
+23/48 Test #23: filesystem.safe_output ...........   Passed    0.14 sec
+      Start 24: cli.help
+24/48 Test #24: cli.help .........................   Passed    0.08 sec
+      Start 25: cli.short_help
+25/48 Test #25: cli.short_help ...................   Passed    0.03 sec
+      Start 26: cli.help_command
+26/48 Test #26: cli.help_command .................   Passed    0.03 sec
+      Start 27: cli.version
+27/48 Test #27: cli.version ......................   Passed    0.03 sec
+      Start 28: cli.missing
+28/48 Test #28: cli.missing ......................   Passed    0.02 sec
+      Start 29: cli.unknown
+29/48 Test #29: cli.unknown ......................   Passed    0.03 sec
+      Start 30: cli.extra
+30/48 Test #30: cli.extra ........................   Passed    0.02 sec
+      Start 31: cli.search
+31/48 Test #31: cli.search .......................   Passed    0.02 sec
+      Start 32: cli.benchmark
+32/48 Test #32: cli.benchmark ....................   Passed    0.02 sec
+      Start 33: cli.usage
+33/48 Test #33: cli.usage ........................   Passed    0.35 sec
+      Start 34: cli.missing_archive
+34/48 Test #34: cli.missing_archive ..............   Passed    0.05 sec
+      Start 35: cli.round_trip
+35/48 Test #35: cli.round_trip ...................   Passed    0.52 sec
+      Start 36: cli.tiers
+36/48 Test #36: cli.tiers ........................   Passed    1.53 sec
+      Start 37: cli.old_tiers
+37/48 Test #37: cli.old_tiers ....................   Passed    0.03 sec
+      Start 38: cli.generations
+38/48 Test #38: cli.generations ..................   Passed    0.30 sec
+      Start 39: cli.constraints
+39/48 Test #39: cli.constraints ..................   Passed    0.07 sec
+      Start 40: cli.times_frames
+40/48 Test #40: cli.times_frames .................   Passed    1.10 sec
+      Start 41: cli.posix_refusals
+41/48 Test #41: cli.posix_refusals ...............   Passed    0.04 sec
+      Start 42: golden.v1.decode
+42/48 Test #42: golden.v1.decode .................   Passed    2.26 sec
+      Start 43: golden.v1.reproduce
+43/48 Test #43: golden.v1.reproduce ..............   Passed    1.52 sec
+      Start 44: golden.v1.bad
+44/48 Test #44: golden.v1.bad ....................   Passed    0.15 sec
+      Start 45: golden.v1.bad_reproduce
+45/48 Test #45: golden.v1.bad_reproduce ..........   Passed    0.23 sec
+      Start 46: fuzz.replay.path
+46/48 Test #46: fuzz.replay.path .................   Passed    0.22 sec
+      Start 47: fuzz.replay.solid
+47/48 Test #47: fuzz.replay.solid ................   Passed    0.50 sec
+      Start 48: fuzz.replay.frame
+48/48 Test #48: fuzz.replay.frame ................   Passed    0.02 sec
+
+98% tests passed, 1 tests failed out of 48
+
+Total Test time (real) = 1872.25 sec
+
+The following tests FAILED:
+	 11 - research.preference_tier (Failed)
+Errors while running CTest

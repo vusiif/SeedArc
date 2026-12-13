@@ -8,7 +8,13 @@ same GEN record body and the same frame bytes. Both share the outer shape
 with the trailer offset in the first 8 bytes of the footer, so the frames are the bytes between the
 GEN record and the trailer. Only the header, the trailer and the footer differ.
 
-    compare_frames.py RESEARCH_ARCHIVE CORE_ARCHIVE    prints one JSON line; exit 0 when equal
+    compare_frames.py RESEARCH_ARCHIVE CORE_ARCHIVE [--core-x86]
+                                                       prints one JSON line; exit 0 when equal
+
+--core-x86 (ADR-0019): the core archive's recipe is the research recipe plus the x86 filter, which
+the research tool cannot write. Its GEN body must be the research one with revision 5 for 4 and
+the Seed plus 74 472 (the revision 4 recipe count), and the frames must still be equal: the tree
+holds no file the x86 rule filters.
 """
 import json
 import struct
@@ -33,12 +39,27 @@ def layout(path):
     return data_start, trailer_offset, gen, head[:8]
 
 
+R4_COUNT = 74_472
+
+
+def as_x86(gen):
+    """The revision 5 GEN body of the same recipe with the x86 filter (revision at 16, Seed at 20)."""
+    if len(gen) < 24 or struct.unpack('<H', gen[16:18])[0] != 4:
+        return None
+    seed = struct.unpack('<I', gen[20:24])[0]
+    return gen[:16] + struct.pack('<H', 5) + gen[18:20] + struct.pack('<I', seed + R4_COUNT) + gen[24:]
+
+
 def main():
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] != '--core-x86'):
+        raise SystemExit(__doc__)
     research, core = sys.argv[1], sys.argv[2]
+    x86 = len(sys.argv) == 4
     r_start, r_end, r_gen, r_magic = layout(research)
     c_start, c_end, c_gen, c_magic = layout(core)
+    want_gen = as_x86(r_gen) if x86 else r_gen
     result = {'research_magic': r_magic.decode('latin-1'), 'core_magic': c_magic.decode('latin-1'),
-              'frame_bytes': r_end - r_start, 'gen_equal': r_gen == c_gen,
+              'frame_bytes': r_end - r_start, 'core_x86': x86, 'gen_equal': want_gen == c_gen,
               'frames_equal': False}
     if r_end - r_start == c_end - c_start and r_magic == b'SADXR004' and c_magic == b'SEEDARC1':
         with open(research, 'rb') as a, open(core, 'rb') as b:

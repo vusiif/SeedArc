@@ -45,23 +45,31 @@ endfunction()
 
 # Packs TREE with RECIPE by both writers (core with JOBS workers, or by tier name when given),
 # compares the GEN record and the frames, verifies both archives and returns the research hash.
+# A sixth argument "x86": core's recipe is RECIPE/x86 (ADR-0019), which the research tool cannot
+# write; compare_frames.py --core-x86 then wants the revision 5 GEN record of it and equal frames.
 function(both name tree recipe jobs core_recipe)
     set(research_out "${root}/${name}.sadx")
     set(core_out "${root}/${name}.sarc")
+    set(core_text "${recipe}")
+    set(compare_option "")
+    if(ARGC GREATER 5 AND ARGV5 STREQUAL "x86")
+        set(core_text "${recipe}/x86")
+        set(compare_option "--core-x86")
+    endif()
     run(0 ignored "${TOOL}" --jobs 1 recipe-pack seed "${recipe}" "${root}/${tree}" "${research_out}")
     run(0 packed "${CORE}" pack "${core_recipe}" "${root}/${tree}" "${core_out}" --jobs ${jobs})
     file(SHA256 "${research_out}" research_hash)
     run(0 compared "${Python3_EXECUTABLE}" -I -B "${CMAKE_CURRENT_LIST_DIR}/compare_frames.py"
-        "${research_out}" "${core_out}")
+        "${research_out}" "${core_out}" ${compare_option})
     string(JSON packed_recipe GET "${packed}" recipe)
-    if(NOT packed_recipe STREQUAL recipe)
+    if(NOT packed_recipe STREQUAL core_text)
         message(FATAL_ERROR "${name}: core reports recipe ${packed_recipe}")
     endif()
     run(0 ignored "${TOOL}" verify "${research_out}" "${root}/${tree}")
     run(0 verified "${CORE}" verify "${core_out}")
     run(0 described "${CORE}" describe "${core_out}")
     string(JSON described_recipe GET "${described}" recipe)
-    if(NOT described_recipe STREQUAL recipe)
+    if(NOT described_recipe STREQUAL core_text)
         message(FATAL_ERROR "${name}: describe says ${described}")
     endif()
     file(REMOVE "${research_out}")
@@ -108,14 +116,16 @@ if(NOT aliases EQUAL 2)
 endif()
 
 # 3. The five tiers by name (automatic workers, the tier's budget) against recipe-pack of the
-#    recipe; the retired names fail with the new one and publish nothing.
+#    recipe without the x86 filter every tier carries since ADR-0019 (small/all holds no x86
+#    image, so the frames are the same); the retired names fail with the new one and publish
+#    nothing.
 foreach(case "smallest;solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup"
         "smaller;solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup"
         "medium;solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup"
         "faster;solid/zstd-15/g1-r0/frame-32MiB/dedup"
         "fastest;solid/zstd-3/g1-r0/frame-32MiB/dedup")
     list(POP_FRONT case tier recipe)
-    both("tier-${tier}" "small/all" "${recipe}" auto "tier:${tier}")
+    both("tier-${tier}" "small/all" "${recipe}" auto "tier:${tier}" x86)
     string(JSON packed_tier GET "${packed}" tier)
     if(NOT packed_tier STREQUAL tier)
         message(FATAL_ERROR "tier ${tier}: ${packed}")

@@ -3,7 +3,7 @@ configure_file(version_config.hpp.in generated/seedarc/version_config.hpp @ONLY)
 add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp crc32c.cpp
     filesystem/archive_path.cpp filesystem/unicode_profile.cpp
     filesystem/safe_output.cpp filesystem/input_tree.cpp codec/codec.cpp codec/solid.cpp
-    codec/lzma_sdk.cpp
+    codec/lzma_sdk.cpp codec/x86_filter.cpp
     # Solid recipe archives (docs/core-port-plan.md P2).
     solid/recipe.cpp solid/tiers.cpp solid/constraints.cpp solid/container.cpp solid/layout.cpp solid/encode.cpp
     solid/decode.cpp solid/solid_archive.cpp solid/extract.cpp)
@@ -63,7 +63,7 @@ target_link_libraries(libseedarc PRIVATE seedarc_lzma_sdk_c Threads::Threads)
 if((BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS) OR SEEDARC_BUILD_RESEARCH_TOOLS)
     # DEV-013 and the measurement probes: kept out of libseedarc; zstd / liblzma headers stay
     # inside codec/ (ADR-0003). No archive format or decoder uses them.
-    add_library(seedarc_codec_dictionary STATIC codec/dictionary.cpp)
+    add_library(seedarc_codec_dictionary STATIC codec/dictionary.cpp codec/filter_probe.cpp)
     target_link_libraries(seedarc_codec_dictionary PUBLIC SeedArc::core PRIVATE zstd::libzstd
     liblzma::liblzma)
     target_include_directories(seedarc_codec_dictionary PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"

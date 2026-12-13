@@ -561,8 +561,25 @@ void split_tests(const fs::path &work) {
                     ErrorCode::malformed_archive);
         gen_refused("GEN record with another first file", [](auto &b) { b[12] = std::byte{1}; },
                     ErrorCode::malformed_archive);
-        gen_refused("an unknown mapping revision", [](auto &b) { b[16] ^= std::byte{1}; },
+        gen_refused("an unknown mapping revision", [](auto &b) { b[16] = std::byte{6}; },
                     ErrorCode::unsupported_feature);
+        gen_refused("mapping revision 3", [](auto &b) { b[16] = std::byte{3}; },
+                    ErrorCode::unsupported_feature);
+        // ADR-0019: a recipe's record carries exactly one revision (4 without the x86 filter, 5
+        // with it), so the same number under the other revision, or the other half's number
+        // under the same revision, is not a canonical record.
+        gen_refused("the other of revisions 4 and 5", [](auto &b) { b[16] ^= std::byte{1}; },
+                    ErrorCode::malformed_archive);
+        gen_refused("the number of the recipe with the other filter", [](auto &b) {
+            std::uint32_t v = 0;
+            for (std::size_t i = 0; i < 4; ++i) {
+                v |= std::to_integer<std::uint32_t>(b[20 + i]) << (8 * i);
+            }
+            v = v < solid::recipe_count_r4 ? v + solid::recipe_count_r4 : v - solid::recipe_count_r4;
+            for (std::size_t i = 0; i < 4; ++i) {
+                b[20 + i] = static_cast<std::byte>((v >> (8 * i)) & 0xff);
+            }
+        }, ErrorCode::malformed_archive);
         gen_refused("a Seed field of another length", [](auto &b) { b[18] = std::byte{5}; },
                     ErrorCode::unsupported_feature);
         gen_refused("a key table larger than the groups", [](auto &b) { b[24] = std::byte{1}; },
