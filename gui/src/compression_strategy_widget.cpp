@@ -146,7 +146,7 @@ void CompressionStrategyWidget::setupUi() {
     // 2. Active Seed / canonical recipe group (auto-synced with preset tier, editable for custom)
     seedEdit_ = new QLineEdit(this);
     seedEdit_->setFont(monoFont());
-    seedEdit_->setPlaceholderText(QStringLiteral("输入 0xSeed 或配方文本"));
+    seedEdit_->setPlaceholderText(QStringLiteral("输入 Seed（0x 可省略）或配方文本"));
     seedEdit_->setAccessibleName(QStringLiteral("压缩种子 (Seed / 配方)"));
 
     auto *seedGroup = new QVBoxLayout();
@@ -397,7 +397,8 @@ void CompressionStrategyWidget::populateTierCombo() {
     }
     const int customIdx = tierCombo_->count();
     tierCombo_->addItem(QStringLiteral("自定义 (custom)"), QString(kCustomTierKey));
-    tierCombo_->setItemData(customIdx, QStringLiteral("手动输入任意合法 0xSeed 或规范配方文本"),
+    tierCombo_->setItemData(customIdx,
+                            QStringLiteral("手动输入任意合法 Seed（0x 可省略）或规范配方文本"),
                             Qt::ToolTipRole);
 }
 
@@ -519,8 +520,8 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
         lastResolution_ = CompressionResolution{};
         lastResolution_.valid = false;
         lastResolution_.isCustomRecipe = true;
-        lastResolution_.errorMessage =
-            QStringLiteral("自定义模式下请输入 0xSeed 或配方文本，或切换回上方偏好档位。");
+        lastResolution_.errorMessage = QStringLiteral(
+            "自定义模式下请输入 Seed（0x 可省略）或配方文本，或切换回上方偏好档位。");
     } else {
         lastResolution_ = resolveCompressionConfig(cfg);
     }

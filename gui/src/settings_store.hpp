@@ -6,6 +6,7 @@
 
 #include <QMetaType>
 #include <QString>
+#include <QStringList>
 
 #include <cstddef>
 #include <cstdint>
@@ -72,6 +73,7 @@ struct CompressionResolution {
     QString errorMessage;
 };
 
+[[nodiscard]] QString normalizeSeedOrRecipeInput(const QString &raw);
 [[nodiscard]] CompressionResolution resolveCompressionConfig(const CompressionConfig &config);
 
 class SettingsStore {
@@ -84,6 +86,10 @@ class SettingsStore {
     [[nodiscard]] AppSettings load() const;
     void save(const AppSettings &settings) const;
     void resetToFactory() const;
+
+    [[nodiscard]] QStringList loadRecentArchives() const;
+    QStringList recordRecentArchive(const QString &archivePath) const;
+    void clearRecentArchives() const;
 
   private:
     [[nodiscard]] std::unique_ptr<QSettings> openSettings() const;

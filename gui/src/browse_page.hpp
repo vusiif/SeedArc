@@ -3,6 +3,7 @@
 
 #include "archive_browser_model.hpp"
 #include "seedarc/solid_archive.hpp"
+#include "settings_store.hpp"
 #include "theme.hpp"
 
 #include <QString>
@@ -25,6 +26,7 @@ class QPushButton;
 class QStackedWidget;
 class QTableView;
 class QTimer;
+class QVBoxLayout;
 
 namespace seedarc::gui {
 
@@ -44,6 +46,8 @@ class BrowsePage : public QWidget {
 
     void setRunning(bool running);
     void setLoadingState(bool loading, const QString &archivePath = {});
+    void setRecentArchives(const QStringList &paths);
+    void setRuntimeSummary(const RuntimeConfig &runtime);
     void applyThemeColors(const ThemeTokens &tokens);
 
     [[nodiscard]] bool hasLoadedArchive() const noexcept { return archiveLoaded_; }
@@ -55,6 +59,8 @@ class BrowsePage : public QWidget {
     void verifyRequested(const QString &archivePath);
     void extractRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
     void archiveStateChanged();
+    void clearRecentArchivesRequested();
+    void openSettingsRequested();
 
   protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
@@ -81,6 +87,7 @@ class BrowsePage : public QWidget {
     void onNavigationChanged();
 
     void rebuildBreadcrumbs();
+    void rebuildRecentList();
     void resetCopySeedFeedback();
     void setDragActive(bool active);
     void syncArchiveChromeVisibility();
@@ -107,6 +114,7 @@ class BrowsePage : public QWidget {
     bool dragActive_ = false;
     QString loadedArchivePath_;
     QString loadedSeedHex_;
+    QStringList recentArchivePaths_;
     std::uint64_t loadedFileCount_ = 0;
 
     // Left fixed header
@@ -133,6 +141,19 @@ class BrowsePage : public QWidget {
     QLabel *genFramesValue_ = nullptr;
     QLabel *decodeMemValue_ = nullptr;
     QLabel *recipeLineLabel_ = nullptr;
+
+    QFrame *recentCard_ = nullptr;
+    QPushButton *clearRecentButton_ = nullptr;
+    QWidget *recentListContainer_ = nullptr;
+    QVBoxLayout *recentListLayout_ = nullptr;
+    QLabel *recentEmptyLabel_ = nullptr;
+
+    QFrame *extractRuntimeCard_ = nullptr;
+    QPushButton *openSettingsButton_ = nullptr;
+    QLabel *runtimeJobsValue_ = nullptr;
+    QLabel *runtimeMemValue_ = nullptr;
+    QLabel *runtimeMaxOutValue_ = nullptr;
+    QLabel *runtimeRecheckValue_ = nullptr;
 
     // Right canvas
     QLineEdit *filterEdit_ = nullptr;

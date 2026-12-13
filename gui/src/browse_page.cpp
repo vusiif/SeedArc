@@ -378,6 +378,83 @@ QWidget *BrowsePage::createLeftControlPane() {
     seedLayout->addWidget(recipeLineLabel_);
     scrollLayout->addWidget(seedCard_);
 
+    // Card 3: Recent Archives (shown when no archive is loaded)
+    recentCard_ = new QFrame(scrollContent);
+    recentCard_->setProperty("card", true);
+    auto *recentLayout = new QVBoxLayout(recentCard_);
+    recentLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                     metrics::kSpace3);
+    recentLayout->setSpacing(metrics::kSpace2);
+
+    auto *recentHeader = new QHBoxLayout();
+    recentHeader->setContentsMargins(0, 0, 0, 0);
+    recentHeader->setSpacing(metrics::kSpace2);
+    auto *recentTitle = new QLabel(QStringLiteral("最近打开"), recentCard_);
+    recentTitle->setProperty("role", QStringLiteral("cardTitle"));
+
+    clearRecentButton_ = new QPushButton(QStringLiteral("清空"), recentCard_);
+    clearRecentButton_->setProperty("variant", QStringLiteral("ghost"));
+    clearRecentButton_->setProperty("size", QStringLiteral("sm"));
+    clearRecentButton_->setVisible(false);
+    clearRecentButton_->setAccessibleName(QStringLiteral("清空最近打开的归档记录"));
+
+    recentHeader->addWidget(recentTitle);
+    recentHeader->addStretch(1);
+    recentHeader->addWidget(clearRecentButton_);
+    recentLayout->addLayout(recentHeader);
+
+    recentListContainer_ = new QWidget(recentCard_);
+    recentListLayout_ = new QVBoxLayout(recentListContainer_);
+    recentListLayout_->setContentsMargins(0, 0, 0, 0);
+    recentListLayout_->setSpacing(metrics::kSpace1);
+    recentLayout->addWidget(recentListContainer_);
+
+    recentEmptyLabel_ = new QLabel(QStringLiteral("暂无最近打开的归档"), recentCard_);
+    recentEmptyLabel_->setProperty("role", QStringLiteral("muted"));
+    recentEmptyLabel_->setWordWrap(true);
+    recentLayout->addWidget(recentEmptyLabel_);
+    scrollLayout->addWidget(recentCard_);
+
+    // Card 4: Extraction & verification runtime parameters (always visible)
+    extractRuntimeCard_ = new QFrame(scrollContent);
+    extractRuntimeCard_->setProperty("card", true);
+    auto *rtLayout = new QVBoxLayout(extractRuntimeCard_);
+    rtLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                 metrics::kSpace3);
+    rtLayout->setSpacing(metrics::kSpace2);
+
+    auto *rtHeader = new QHBoxLayout();
+    rtHeader->setContentsMargins(0, 0, 0, 0);
+    rtHeader->setSpacing(metrics::kSpace2);
+    auto *rtTitle = new QLabel(QStringLiteral("解压与校验参数"), extractRuntimeCard_);
+    rtTitle->setProperty("role", QStringLiteral("cardTitle"));
+
+    openSettingsButton_ = new QPushButton(QStringLiteral("调整"), extractRuntimeCard_);
+    openSettingsButton_->setProperty("variant", QStringLiteral("ghost"));
+    openSettingsButton_->setProperty("size", QStringLiteral("sm"));
+    openSettingsButton_->setAccessibleName(QStringLiteral("前往全局设置调整解压与校验参数"));
+
+    rtHeader->addWidget(rtTitle);
+    rtHeader->addStretch(1);
+    rtHeader->addWidget(openSettingsButton_);
+    rtLayout->addLayout(rtHeader);
+
+    runtimeJobsValue_ = makeKvValue(extractRuntimeCard_, true);
+    runtimeMemValue_ = makeKvValue(extractRuntimeCard_, true);
+    runtimeMaxOutValue_ = makeKvValue(extractRuntimeCard_, true);
+    runtimeRecheckValue_ = makeKvValue(extractRuntimeCard_);
+    runtimeRecheckValue_->setText(QStringLiteral("开启 (CRC32C)"));
+
+    rtLayout->addLayout(
+        makeKvRow(QStringLiteral("解码线程"), runtimeJobsValue_, extractRuntimeCard_));
+    rtLayout->addLayout(
+        makeKvRow(QStringLiteral("内存预算"), runtimeMemValue_, extractRuntimeCard_));
+    rtLayout->addLayout(
+        makeKvRow(QStringLiteral("输出上限"), runtimeMaxOutValue_, extractRuntimeCard_));
+    rtLayout->addLayout(
+        makeKvRow(QStringLiteral("落盘校验"), runtimeRecheckValue_, extractRuntimeCard_));
+    scrollLayout->addWidget(extractRuntimeCard_);
+
     scrollLayout->addStretch(1);
     scrollArea->setWidget(scrollContent);
     paneLayout->addWidget(scrollArea, 1);
@@ -392,6 +469,12 @@ QWidget *BrowsePage::createLeftControlPane() {
             &BrowsePage::onExtractSelectedClicked);
     connect(verifyButton_, &QPushButton::clicked, this, &BrowsePage::onVerifyClicked);
     connect(copySeedButton_, &QPushButton::clicked, this, &BrowsePage::onCopySeedClicked);
+    connect(clearRecentButton_, &QPushButton::clicked, this,
+            &BrowsePage::clearRecentArchivesRequested);
+    connect(openSettingsButton_, &QPushButton::clicked, this, &BrowsePage::openSettingsRequested);
+
+    setRuntimeSummary(RuntimeConfig{});
+    rebuildRecentList();
 
     return pane;
 }
@@ -771,11 +854,44 @@ void BrowsePage::setRunning(bool running) {
     if (emptyOpenButton_ != nullptr) {
         emptyOpenButton_->setEnabled(!running);
     }
+    if (clearRecentButton_ != nullptr) {
+        clearRecentButton_->setEnabled(!running);
+    }
+    if (openSettingsButton_ != nullptr) {
+        openSettingsButton_->setEnabled(!running);
+    }
+    if (recentListContainer_ != nullptr) {
+        recentListContainer_->setEnabled(!running);
+    }
     if (!running && loading_) {
         loading_ = false;
         syncTableStack();
     }
     updateActionStates();
+}
+
+void BrowsePage::setRecentArchives(const QStringList &paths) {
+    recentArchivePaths_ = paths;
+    rebuildRecentList();
+}
+
+void BrowsePage::setRuntimeSummary(const RuntimeConfig &runtime) {
+    if (runtimeJobsValue_ != nullptr) {
+        runtimeJobsValue_->setText(
+            runtime.extractJobs.has_value()
+                ? QStringLiteral("%1 线程").arg(static_cast<qulonglong>(*runtime.extractJobs))
+                : QStringLiteral("auto"));
+    }
+    if (runtimeMemValue_ != nullptr) {
+        runtimeMemValue_->setText(runtime.memoryBudgetBytes.has_value()
+                                      ? formatCompactByteLimit(*runtime.memoryBudgetBytes)
+                                      : QStringLiteral("按档位默认"));
+    }
+    if (runtimeMaxOutValue_ != nullptr) {
+        runtimeMaxOutValue_->setText(runtime.maxOutputBytes.has_value()
+                                         ? formatCompactByteLimit(*runtime.maxOutputBytes)
+                                         : QStringLiteral("不限"));
+    }
 }
 
 void BrowsePage::setLoadingState(bool loading, const QString &archivePath) {
@@ -807,6 +923,12 @@ void BrowsePage::applyThemeColors(const ThemeTokens &tokens) {
     if (loadingIconLabel_ != nullptr) {
         loadingIconLabel_->setPixmap(
             makeIcon(IconKind::Archive, tokens_.accentFg, 32).pixmap(QSize(32, 32), dpr));
+    }
+    if (recentListContainer_ != nullptr) {
+        const QIcon archiveIcon = makeIcon(IconKind::Archive, tokens_.iconMuted, 14);
+        for (auto *btn : recentListContainer_->findChildren<QPushButton *>()) {
+            btn->setIcon(archiveIcon);
+        }
     }
     updateEmptyDirVisuals();
 }
@@ -1190,6 +1312,59 @@ void BrowsePage::setDragActive(bool active) {
     }
 }
 
+void BrowsePage::rebuildRecentList() {
+    if (recentListLayout_ == nullptr || recentListContainer_ == nullptr) {
+        return;
+    }
+    while (QLayoutItem *item = recentListLayout_->takeAt(0)) {
+        if (QWidget *w = item->widget(); w != nullptr) {
+            w->deleteLater();
+        }
+        delete item;
+    }
+
+    int visibleCount = 0;
+    const QIcon archiveIcon = makeIcon(IconKind::Archive, tokens_.iconMuted, 14);
+    const QFontMetrics fm(uiFont());
+    for (const QString &path : recentArchivePaths_) {
+        if (!fsPathExists(path)) {
+            continue;
+        }
+        const QFileInfo fi(path);
+        const QString fileName = fi.fileName().isEmpty() ? path : fi.fileName();
+        const QString elided = fm.elidedText(fileName, Qt::ElideMiddle, 208);
+
+        auto *btn = new QPushButton(elided, recentListContainer_);
+        btn->setProperty("recentItem", true);
+        btn->setIcon(archiveIcon);
+        btn->setIconSize(QSize(14, 14));
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        btn->setMinimumWidth(0);
+        const QString sizeStr =
+            fi.isFile() ? formatBytes(static_cast<std::uint64_t>(fi.size())) : QString();
+        btn->setToolTip(sizeStr.isEmpty() ? path
+                                          : QStringLiteral("%1\n大小：%2").arg(path, sizeStr));
+        btn->setAccessibleName(QStringLiteral("打开最近归档 %1").arg(fileName));
+        connect(btn, &QPushButton::clicked, this, [this, path]() {
+            if (!running_) {
+                openArchivePath(path, true);
+            }
+        });
+        recentListLayout_->addWidget(btn);
+        ++visibleCount;
+    }
+
+    const bool hasAny = (visibleCount > 0);
+    recentListContainer_->setVisible(hasAny);
+    if (recentEmptyLabel_ != nullptr) {
+        recentEmptyLabel_->setVisible(!hasAny);
+    }
+    if (clearRecentButton_ != nullptr) {
+        clearRecentButton_->setVisible(hasAny);
+    }
+}
+
 void BrowsePage::syncArchiveChromeVisibility() {
     if (actionButtonsWidget_ != nullptr) {
         actionButtonsWidget_->setVisible(archiveLoaded_);
@@ -1199,6 +1374,9 @@ void BrowsePage::syncArchiveChromeVisibility() {
     }
     if (seedCard_ != nullptr) {
         seedCard_->setVisible(archiveLoaded_);
+    }
+    if (recentCard_ != nullptr) {
+        recentCard_->setVisible(!archiveLoaded_);
     }
     if (filterEdit_ != nullptr) {
         filterEdit_->setVisible(archiveLoaded_);

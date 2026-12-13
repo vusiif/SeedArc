@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "settings_store.hpp"
 
+#include <QDir>
 #include <QSettings>
 #include <QVariant>
 
@@ -16,6 +17,7 @@ namespace {
 constexpr unsigned kMinJobs = 1;
 constexpr unsigned kMaxJobs = 16;
 constexpr qsizetype kMaxCustomRecipeLength = 256;
+constexpr int kMaxRecentArchives = 6;
 
 constexpr std::array<const char *, 5> kValidPalettes{"cobalt", "pine", "amber", "ink", "nord"};
 
@@ -35,6 +37,13 @@ constexpr auto kKeyMaxOutputBytes = "runtime/maxOutputBytes";
 
 constexpr auto kKeyPaletteId = "appearance/paletteId";
 constexpr auto kKeyDarkMode = "appearance/darkMode";
+
+constexpr auto kKeyRecentArchives = "recent/archives";
+
+[[nodiscard]] bool isAsciiHexDigit(QChar ch) noexcept {
+    const char16_t u = ch.unicode();
+    return (u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'f') || (u >= u'A' && u <= u'F');
+}
 
 [[nodiscard]] QString fromUtf8String(const std::string &text) {
     if (text.empty()) {
@@ -193,10 +202,39 @@ bool RuntimeConfig::packRuntimeEquals(const RuntimeConfig &other) const noexcept
            maxFiles == other.maxFiles;
 }
 
+QString normalizeSeedOrRecipeInput(const QString &raw) {
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty()) {
+        return {};
+    }
+
+    QStringView digits(trimmed);
+    const bool hasPrefix = trimmed.size() >= 2 && trimmed[0] == QLatin1Char('0') &&
+                           (trimmed[1] == QLatin1Char('x') || trimmed[1] == QLatin1Char('X'));
+    if (hasPrefix) {
+        digits = digits.sliced(2);
+    }
+
+    if (digits.size() >= 1 && digits.size() <= 8) {
+        bool allHex = true;
+        for (const QChar ch : digits) {
+            if (!isAsciiHexDigit(ch)) {
+                allHex = false;
+                break;
+            }
+        }
+        if (allHex) {
+            return QStringLiteral("0x") + digits.toString().toLower();
+        }
+    }
+
+    return trimmed;
+}
+
 CompressionResolution resolveCompressionConfig(const CompressionConfig &config) {
     CompressionResolution resolution;
 
-    const QString custom = config.customRecipeOrSeed.trimmed();
+    const QString custom = normalizeSeedOrRecipeInput(config.customRecipeOrSeed);
     if (!custom.isEmpty()) {
         resolution.isCustomRecipe = true;
         const std::string customUtf8 = custom.toUtf8().toStdString();
@@ -364,6 +402,70 @@ void SettingsStore::save(const AppSettings &settings) const {
 void SettingsStore::resetToFactory() const {
     const auto store = openSettings();
     store->clear();
+    store->sync();
+}
+
+QStringList SettingsStore::loadRecentArchives() const {
+    const auto store = openSettings();
+    const QStringList raw = store->value(QLatin1StringView(kKeyRecentArchives)).toStringList();
+    QStringList out;
+    out.reserve(std::min<qsizetype>(raw.size(), kMaxRecentArchives));
+    for (const QString &entry : raw) {
+        const QString cleaned = QDir::toNativeSeparators(entry.trimmed());
+        if (cleaned.isEmpty()) {
+            continue;
+        }
+        bool duplicate = false;
+        for (const QString &existing : out) {
+#ifdef _WIN32
+            if (existing.compare(cleaned, Qt::CaseInsensitive) == 0) {
+#else
+            if (existing == cleaned) {
+#endif
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) {
+            out.push_back(cleaned);
+            if (out.size() >= kMaxRecentArchives) {
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+QStringList SettingsStore::recordRecentArchive(const QString &archivePath) const {
+    const QString cleaned = QDir::toNativeSeparators(archivePath.trimmed());
+    QStringList list = loadRecentArchives();
+    if (cleaned.isEmpty()) {
+        return list;
+    }
+
+    for (qsizetype i = list.size() - 1; i >= 0; --i) {
+#ifdef _WIN32
+        if (list[i].compare(cleaned, Qt::CaseInsensitive) == 0) {
+#else
+        if (list[i] == cleaned) {
+#endif
+            list.removeAt(i);
+        }
+    }
+    list.prepend(cleaned);
+    while (list.size() > kMaxRecentArchives) {
+        list.removeLast();
+    }
+
+    const auto store = openSettings();
+    store->setValue(QLatin1StringView(kKeyRecentArchives), list);
+    store->sync();
+    return list;
+}
+
+void SettingsStore::clearRecentArchives() const {
+    const auto store = openSettings();
+    store->remove(QLatin1StringView(kKeyRecentArchives));
     store->sync();
 }
 

@@ -393,6 +393,35 @@ QPushButton[variant="ghost"][size="sm"]:focus {
     padding: 3px 8px;
 }
 
+QPushButton[recentItem="true"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: @TEXT@;
+    text-align: left;
+    padding: 5px 8px;
+    min-height: 22px;
+    font-size: 9pt;
+}
+
+QPushButton[recentItem="true"]:hover {
+    background-color: @BG_HOVER@;
+    border-color: @BORDER_SUBTLE@;
+}
+
+QPushButton[recentItem="true"]:pressed {
+    background-color: @BG_PRESSED@;
+}
+
+QPushButton[recentItem="true"]:focus {
+    border: 1px solid @ACCENT_FG@;
+    padding: 5px 8px;
+}
+
+QPushButton[recentItem="true"]:disabled {
+    color: @TEXT_MUTED@;
+}
+
 QPushButton[segButton="true"] {
     background-color: transparent;
     border: 1px solid transparent;

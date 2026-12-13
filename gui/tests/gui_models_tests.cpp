@@ -344,6 +344,38 @@ void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
         QCOMPARE(*res.givenSeed, std::uint32_t{0});
     }
     {
+        // Optional 0x prefix and case-insensitive hex support
+        QCOMPARE(seedarc::gui::normalizeSeedOrRecipeInput(QStringLiteral("0")),
+                 QStringLiteral("0x0"));
+        QCOMPARE(seedarc::gui::normalizeSeedOrRecipeInput(QStringLiteral("23F95")),
+                 QStringLiteral("0x23f95"));
+        QCOMPARE(seedarc::gui::normalizeSeedOrRecipeInput(QStringLiteral("0XFFFFFFFF")),
+                 QStringLiteral("0xffffffff"));
+        QCOMPARE(seedarc::gui::normalizeSeedOrRecipeInput(
+                     QStringLiteral("solid/zstd-3/g1-r0/frame-32MiB/dedup")),
+                 QStringLiteral("solid/zstd-3/g1-r0/frame-32MiB/dedup"));
+
+        CompressionConfig bareSeedCfg;
+        bareSeedCfg.customRecipeOrSeed = QStringLiteral("00023F95");
+        const CompressionResolution bareRes = resolveCompressionConfig(bareSeedCfg);
+        QVERIFY(bareRes.valid);
+        QVERIFY(bareRes.givenSeed.has_value());
+        QCOMPARE(*bareRes.givenSeed, std::uint32_t{0x00023f95U});
+
+        CompressionConfig bareNonCanonicalCfg;
+        bareNonCanonicalCfg.customRecipeOrSeed = QStringLiteral("FFFFFFFF");
+        const CompressionResolution bareNonCanon = resolveCompressionConfig(bareNonCanonicalCfg);
+        QVERIFY(bareNonCanon.valid);
+        QVERIFY(bareNonCanon.givenSeed.has_value());
+        QCOMPARE(*bareNonCanon.givenSeed, std::uint32_t{0xffffffffU});
+        QVERIFY(bareNonCanon.canonicalSeed.has_value());
+        QVERIFY(*bareNonCanon.canonicalSeed != *bareNonCanon.givenSeed);
+
+        CompressionConfig tooLongHex;
+        tooLongHex.customRecipeOrSeed = QStringLiteral("123456789");
+        QVERIFY(!resolveCompressionConfig(tooLongHex).valid);
+    }
+    {
         CompressionConfig nonCanonicalCfg;
         nonCanonicalCfg.customRecipeOrSeed = QStringLiteral("0xffffffff");
         const CompressionResolution res = resolveCompressionConfig(nonCanonicalCfg);
@@ -358,6 +390,19 @@ void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
         badCfg.customRecipeOrSeed = QStringLiteral("0xZZZ");
         QVERIFY(!resolveCompressionConfig(badCfg).valid);
     }
+
+    // 4. Recent archives persistence (dedup + cap at 6 + clear)
+    for (int i = 0; i < 8; ++i) {
+        (void)store.recordRecentArchive(temp.filePath(QStringLiteral("arc_%1.sarc").arg(i)));
+    }
+    const QStringList recents = store.loadRecentArchives();
+    QCOMPARE(recents.size(), 6);
+    QVERIFY(recents.first().endsWith(QStringLiteral("arc_7.sarc")));
+    (void)store.recordRecentArchive(temp.filePath(QStringLiteral("arc_5.sarc")));
+    QCOMPARE(store.loadRecentArchives().size(), 6);
+    QVERIFY(store.loadRecentArchives().first().endsWith(QStringLiteral("arc_5.sarc")));
+    store.clearRecentArchives();
+    QVERIFY(store.loadRecentArchives().isEmpty());
 
     store.resetToFactory();
     QVERIFY(SettingsStore(iniPath).load() == defaults);

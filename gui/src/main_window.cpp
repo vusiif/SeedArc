@@ -141,6 +141,8 @@ MainWindow::MainWindow(QWidget *parent)
 
     settingsPage_->setSettings(settings_);
     packPage_->initializeDefaults(settings_);
+    browsePage_->setRuntimeSummary(settings_.runtime);
+    browsePage_->setRecentArchives(settingsStore_.loadRecentArchives());
 
     selectModule(kModulePack);
     applyCurrentTheme();
@@ -360,6 +362,12 @@ void MainWindow::connectSignals() {
     connect(browsePage_, &BrowsePage::extractRequested, this, &MainWindow::onExtractRequested);
     connect(browsePage_, &BrowsePage::archiveStateChanged, this,
             [this]() { updateFooterIdleSummary(); });
+    connect(browsePage_, &BrowsePage::clearRecentArchivesRequested, this, [this]() {
+        settingsStore_.clearRecentArchives();
+        browsePage_->setRecentArchives({});
+    });
+    connect(browsePage_, &BrowsePage::openSettingsRequested, this,
+            [this]() { selectModule(kModuleSettings); });
 
     // Footer & timer
     connect(footerBar_, &FooterBar::cancelRequested, this, &MainWindow::onCancelRequested);
@@ -610,6 +618,7 @@ void MainWindow::onSettingsChanged(const AppSettings &newSettings) {
     settingsStore_.save(settings_);
 
     packPage_->syncDefaults(prevSettings, settings_);
+    browsePage_->setRuntimeSummary(settings_.runtime);
 
     if (appearanceEdited) {
         startupPaletteOverridden_ = false;
@@ -656,6 +665,8 @@ void MainWindow::onResetToFactoryRequested() {
 
     settingsPage_->setSettings(settings_);
     packPage_->syncDefaults(prevSettings, settings_);
+    browsePage_->setRuntimeSummary(settings_.runtime);
+    browsePage_->setRecentArchives({});
     applyCurrentTheme();
     updateFooterIdleSummary(false);
 }
@@ -943,6 +954,9 @@ void MainWindow::onExpansionConfirmationRequired(quint64 promptId, quint64 outpu
 
 void MainWindow::onPackFinished(const seedarc::experimental::PackSummary &summary) {
     packPage_->showPackResult(activePackOutputPath_, summary);
+    if (!activePackOutputPath_.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(activePackOutputPath_));
+    }
 
     const QString ratioText = formatRatioPercent(summary.archive_bytes, summary.input_bytes, 2);
     const QString seedText = formatSeedHex(summary.recipe_seed);
@@ -1007,6 +1021,9 @@ void MainWindow::onVerifyFinished(const seedarc::experimental::VerifySummary &su
 void MainWindow::onInspectFinished(const seedarc::experimental::ArchiveDescription &description,
                                    const seedarc::experimental::ArchiveListing &listing) {
     browsePage_->setArchiveData(activeInspectPath_, description, listing);
+    if (!activeInspectPath_.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(activeInspectPath_));
+    }
 
     const QString headline = QStringLiteral("归档已加载：%1 个文件，%2 个空目录 · Seed %3")
                                  .arg(description.files)
