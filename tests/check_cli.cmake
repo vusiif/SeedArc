@@ -158,6 +158,8 @@ elseif(CASE STREQUAL "usage")
     expect_cli(2 "" "--max-output applies only to extract" verify archive --max-output 5)
     expect_cli(2 "" "--max-output applies only to extract" compress input -o out --max-output 5)
     expect_cli(2 "" "--max-output requires a number of bytes" extract archive -o out --max-output 1G)
+    expect_cli(2 "" "--no-recheck applies only to extract" verify archive --no-recheck)
+    expect_cli(2 "" "--no-recheck given twice" extract archive -o out --no-recheck --no-recheck)
     expect_cli(2 "" "--exact-times given twice" compress input -o out --exact-times --exact-times)
     expect_cli(2 "" "consolidate keeps the times the archive records"
         consolidate archive -o out --exact-times)
@@ -264,6 +266,9 @@ elseif(CASE STREQUAL "round_trip")
     if(NOT IS_DIRECTORY "${work}/out/hollow")
         message(FATAL_ERROR "${CASE}: the empty directory was not extracted")
     endif()
+    # --no-recheck (user decision 2026-12-13): the same tree, without the content re-read.
+    expect_cli(0 "extracted: 6 files, 27629 bytes, 5 directories" "" extract "${work}/a.sarc" -o "${work}/out-norecheck" --no-recheck)
+    expect_same_tree("${work}/in" "${work}/out-norecheck")
     # Nothing is overwritten.
     expect_cli(5 "" "output name already exists" compress "${work}/in" -o "${work}/a.sarc")
     expect_cli(5 "" "output name already exists" extract "${work}/a.sarc" -o "${work}/out")

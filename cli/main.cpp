@@ -54,7 +54,7 @@ constexpr std::string_view help =
     "  seedarc describe <archive>\n"
     "  seedarc list <archive>\n"
     "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>]\n"
-    "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>]\n"
+    "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [--no-recheck]\n"
     "                  [--jobs N|auto] [--memory-budget <bytes>] [<path>...]\n"
     "  seedarc --help | --version\n"
     "\n"
@@ -104,7 +104,10 @@ constexpr std::string_view help =
     "extract and verify decode frames on --jobs threads (default auto: the processor's\n"
     "threads, at most 8), and extract also writes and checks files on that many; the files and\n"
     "any error reported do not depend on it. --memory-budget bounds the frames decoded at once\n"
-    "(default with more than one thread: half of the memory).\n"
+    "(default with more than one thread: half of the memory). Before the new directory gets\n"
+    "its name, extract re-reads every file it wrote and compares it with the archive's\n"
+    "checksum; --no-recheck skips that re-read (faster). The decoded data is still checked\n"
+    "before it is written, and the names, sizes and links of the files written still are.\n"
     "\n"
     "list reads only the index, never the compressed data. One line per file, tab separated:\n"
     "size, modification time (UTC), generation, frames, the bytes decoded to extract that file\n"
@@ -279,6 +282,7 @@ struct Operands {
     std::optional<std::uint64_t> memory_budget;
     std::optional<std::uint64_t> max_files;
     bool exact_times = false;
+    bool no_recheck = false;                 // extract only
     std::optional<std::uint64_t> max_output; // extract only
     seedarc::experimental::Constraints constraints;
 };
@@ -364,6 +368,12 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.exact_times = true;
+        } else if (is(a, "--no-recheck")) {
+            if (operands.no_recheck) {
+                error = "--no-recheck given twice";
+                return std::nullopt;
+            }
+            operands.no_recheck = true;
         } else if (is(a, "--max-files")) {
             const auto *v = value(i, operands.max_files.has_value(), "--max-files");
             if (v == nullptr) {
@@ -715,6 +725,9 @@ int run(const std::vector<Argument> &arguments) {
     if (!is_extract && operands->max_output) {
         return usage_error("--max-output applies only to extract");
     }
+    if (!is_extract && operands->no_recheck) {
+        return usage_error("--no-recheck applies only to extract");
+    }
     if (is_consolidate && operands->exact_times) {
         return usage_error("consolidate keeps the times the archive records; --exact-times "
                            "applies to compress and append");
@@ -748,6 +761,7 @@ int run(const std::vector<Argument> &arguments) {
         options.decode_jobs = threads;
         options.write_jobs = threads;
         options.memory_budget = operands->memory_budget;
+        options.recheck_contents = !operands->no_recheck;
         // The user's choice (expansion-limits.md): warn about a suspicious expansion, then go on;
         // only --max-output refuses.
         options.on_plan = [](std::uint64_t output, std::uint64_t archive_bytes) {

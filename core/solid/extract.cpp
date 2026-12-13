@@ -318,8 +318,11 @@ class Staging {
     // link, its size and its CRC32C. With jobs > 1 (DES-003 P3) the directories are checked first,
     // on this thread in pre-order, then the files on `jobs` threads; the error reported is that of
     // the earliest directory in pre-order, else of the earliest file.
-    std::expected<void, Error> check(std::size_t jobs = 1, solid::ProgressReporter *progress = nullptr) {
+    // `contents` false: everything but the re-read of the files' bytes (ExtractOptions).
+    std::expected<void, Error> check(std::size_t jobs = 1, solid::ProgressReporter *progress = nullptr,
+                                     bool contents = true) {
         progress_ = progress;
+        contents_ = contents;
         main_.chain.clear();
         if (!main_.writing.empty()) {
             return std::unexpected(Error{ErrorCode::integrity_error,
@@ -383,8 +386,9 @@ class Staging {
     }
 
     // check(), then the rename to the final name.
-    std::expected<void, Error> publish(std::size_t jobs = 1, solid::ProgressReporter *progress = nullptr) {
-        if (auto r = check(jobs, progress); !r) {
+    std::expected<void, Error> publish(std::size_t jobs = 1, solid::ProgressReporter *progress = nullptr,
+                                       bool contents = true) {
+        if (auto r = check(jobs, progress, contents); !r) {
             return r;
         }
         return staging_.commit_staged();
@@ -447,7 +451,8 @@ class Staging {
         if (!parent) {
             return std::unexpected(parent.error());
         }
-        auto r = parent->get().verify_owned_file(n.name, n.id, n.size, n.crc, stop_);
+        auto r = parent->get().verify_owned_file(
+            n.name, n.id, n.size, contents_ ? std::optional{n.crc} : std::nullopt, stop_);
         if (r && progress_ != nullptr) {
             progress_->add(n.size);
         }
@@ -553,6 +558,7 @@ class Staging {
     std::size_t base_ = root; // the node the archive's top level goes below
     Lane main_; // the calling thread's: directories, sequential writing, the checks
     solid::ProgressReporter *progress_ = nullptr; // during check(): each file's bytes once checked
+    bool contents_ = true;                        // during check(): re-read the files' bytes
 };
 
 // DES-003 P2: the pieces of each frame written by `jobs` threads, one lane each. A file always
@@ -895,7 +901,7 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     if (r) {
         // The staged files' own bytes; directories and names are checked too, but cost little.
         progress.begin(ProgressPhase::checking, output);
-        r = staging.publish(options.write_jobs, &progress);
+        r = staging.publish(options.write_jobs, &progress, options.recheck_contents);
     }
     if (r) {
         progress.end();

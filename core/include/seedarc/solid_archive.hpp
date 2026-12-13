@@ -320,6 +320,12 @@ struct ExtractOptions {
     std::size_t decode_jobs = 1;
     std::size_t write_jobs = 1;
     std::optional<std::uint64_t> memory_budget;
+    // Before the extracted tree gets its final name, every file is checked: its name, identity,
+    // single link and size, and (with this true) its contents re-read from disk against the
+    // CRC32C. false skips only the content re-read, which can be a quarter to a third of the time
+    // (asm-stages, India); the decoded bytes are checked against the CRC32C either way, before
+    // they are written. User decision 2026-12-13: optional, on by default.
+    bool recheck_contents = true;
     // Optional; see ProgressCallback (phases decoding then checking, total = the bytes on_plan
     // gives).
     ProgressCallback on_progress;

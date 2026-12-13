@@ -372,7 +372,7 @@ SafeOutputDirectory::require_exact_children(std::span<const std::string> basenam
 std::expected<void, Error> SafeOutputDirectory::verify_owned_file(std::string_view basename,
                                                                   const ObjectId &expected,
                                                                   std::uint64_t size,
-                                                                  std::uint32_t crc32c,
+                                                                  std::optional<std::uint32_t> crc32c,
                                                                   std::stop_token stop) const {
 #ifdef _WIN32
     if (!impl_ || impl_->discarded) {
@@ -416,6 +416,9 @@ std::expected<void, Error> SafeOutputDirectory::verify_owned_file(std::string_vi
     if (auto streams = require_no_named_streams(raw, false); !streams) {
         return streams;
     }
+    if (!crc32c) {
+        return {}; // contents not re-read (ExtractOptions::recheck_contents)
+    }
     Crc32c crc;
     std::vector<std::byte> buffer(static_cast<std::size_t>((std::min)(size, std::uint64_t{65536})));
     for (auto remaining = size; remaining != 0;) {
@@ -431,7 +434,7 @@ std::expected<void, Error> SafeOutputDirectory::verify_owned_file(std::string_vi
         remaining -= read;
     }
     const auto *faults = internal::active_write_faults();
-    if (crc.value() != crc32c || (faults != nullptr && faults->corrupt_verify)) {
+    if (crc.value() != *crc32c || (faults != nullptr && faults->corrupt_verify)) {
         return std::unexpected(staged_changed("file content: " + ascii_for_message(*name)));
     }
     return {};
