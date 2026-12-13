@@ -57,9 +57,10 @@ class CompressionStrategyWidget : public QWidget {
     QComboBox *tierCombo_ = nullptr;
     QLineEdit *seedEdit_ = nullptr;
     QPushButton *clearSeedButton_ = nullptr;
+    QLineEdit *canonicalSeedEdit_ = nullptr;
+    QLabel *canonicalChangedBadge_ = nullptr;
     QLabel *recipeLineLabel_ = nullptr;
     QLabel *statusHintLabel_ = nullptr;
-    QLabel *canonicalNoteLabel_ = nullptr;
 
     QPushButton *foldButton_ = nullptr;
     QLabel *foldSummaryLabel_ = nullptr;

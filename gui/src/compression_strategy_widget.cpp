@@ -170,7 +170,37 @@ void CompressionStrategyWidget::setupUi() {
     seedGroup->addWidget(seedEdit_);
     root->addLayout(seedGroup);
 
-    // 3. Live effective recipe line + memory/constraint hint + seed canonicalization note
+    // 3. Read-only canonical Seed field (shows normalized 0xSeed recorded by archive)
+    const QString canonicalTip =
+        QStringLiteral("同一配方对应多个等价 Seed，归档与复现统一记录最小规范 Seed。");
+    canonicalSeedEdit_ = new QLineEdit(this);
+    canonicalSeedEdit_->setFont(monoFont());
+    canonicalSeedEdit_->setReadOnly(true);
+    canonicalSeedEdit_->setFocusPolicy(Qt::ClickFocus);
+    canonicalSeedEdit_->setToolTip(canonicalTip);
+    canonicalSeedEdit_->setAccessibleName(QStringLiteral("规范化种子"));
+
+    auto *canonicalGroup = new QVBoxLayout();
+    canonicalGroup->setContentsMargins(0, 0, 0, 0);
+    canonicalGroup->setSpacing(metrics::kSpace1);
+
+    auto *canonicalHeader = new QHBoxLayout();
+    canonicalHeader->setContentsMargins(0, 0, 0, 0);
+    canonicalHeader->setSpacing(metrics::kSpace2);
+    auto *canonicalLabel = makeFieldLabel(QStringLiteral("规范化种子"), this, canonicalSeedEdit_);
+    canonicalLabel->setToolTip(canonicalTip);
+    canonicalHeader->addWidget(canonicalLabel);
+    canonicalHeader->addStretch(1);
+
+    canonicalChangedBadge_ = new QLabel(QStringLiteral("已规范化"), this);
+    canonicalChangedBadge_->setProperty("badge", QStringLiteral("accent"));
+    canonicalChangedBadge_->setVisible(false);
+    canonicalHeader->addWidget(canonicalChangedBadge_);
+    canonicalGroup->addLayout(canonicalHeader);
+    canonicalGroup->addWidget(canonicalSeedEdit_);
+    root->addLayout(canonicalGroup);
+
+    // 4. Live effective recipe line + memory/constraint hint
     auto *previewGroup = new QVBoxLayout();
     previewGroup->setContentsMargins(0, 0, 0, 0);
     previewGroup->setSpacing(metrics::kSpace1);
@@ -183,12 +213,6 @@ void CompressionStrategyWidget::setupUi() {
     statusHintLabel_->setWordWrap(true);
     statusHintLabel_->setMinimumWidth(0);
     previewGroup->addWidget(statusHintLabel_);
-
-    canonicalNoteLabel_ = new QLabel(this);
-    canonicalNoteLabel_->setProperty("role", QStringLiteral("muted"));
-    canonicalNoteLabel_->setWordWrap(true);
-    canonicalNoteLabel_->setMinimumWidth(0);
-    previewGroup->addWidget(canonicalNoteLabel_);
     root->addLayout(previewGroup);
 
     // 4. Optional collapsible toggle bar
@@ -535,11 +559,10 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
         setBadge(presetBadge_, QStringLiteral("匹配预设"), "neutral");
     }
 
-    const QString kDefaultCanonicalNote =
-        QStringLiteral("种子规范化：同一配方对应多个等价 Seed，归档与复现统一记录最小规范 Seed。");
-
     if (!lastResolution_.valid) {
         recipeLineLabel_->setText(QStringLiteral("—"));
+        canonicalSeedEdit_->setText(QStringLiteral("—"));
+        canonicalChangedBadge_->setVisible(false);
         seedEdit_->setProperty("invalid", customMode);
         repolish(seedEdit_);
 
@@ -550,20 +573,28 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
                 ? QStringLiteral("当前压缩配置无效，请检查种子 / 配方或约束条件。")
                 : lastResolution_.errorMessage);
         statusHintLabel_->setVisible(true);
-
-        canonicalNoteLabel_->setText(kDefaultCanonicalNote);
         return;
     }
 
+    const QString canonicalHex = lastResolution_.canonicalSeed.has_value()
+                                     ? formatSeedHex(*lastResolution_.canonicalSeed)
+                                     : QStringLiteral("—");
+
     // In preset mode, keep the Seed input box synced with the preset's canonical 0xSeed.
     if (!customMode && lastResolution_.canonicalSeed.has_value()) {
-        const QString expectedSeed = formatSeedHex(*lastResolution_.canonicalSeed);
-        if (seedEdit_->text() != expectedSeed) {
+        if (seedEdit_->text() != canonicalHex) {
             updatingUi_ = true;
-            seedEdit_->setText(expectedSeed);
+            seedEdit_->setText(canonicalHex);
             updatingUi_ = false;
         }
     }
+
+    canonicalSeedEdit_->setText(canonicalHex);
+    const bool normalizedFromCustom =
+        customMode && lastResolution_.canonicalSeed.has_value() &&
+        (!lastResolution_.givenSeed.has_value() ||
+         *lastResolution_.givenSeed != *lastResolution_.canonicalSeed);
+    canonicalChangedBadge_->setVisible(normalizedFromCustom);
 
     seedEdit_->setProperty("invalid", false);
     repolish(seedEdit_);
@@ -596,24 +627,6 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
     repolish(statusHintLabel_);
     statusHintLabel_->setText(hint);
     statusHintLabel_->setVisible(!hint.isEmpty());
-
-    if (customMode && lastResolution_.canonicalSeed.has_value()) {
-        const QString canonicalHex = formatSeedHex(*lastResolution_.canonicalSeed);
-        if (lastResolution_.givenSeed.has_value() &&
-            *lastResolution_.givenSeed != *lastResolution_.canonicalSeed) {
-            canonicalNoteLabel_->setText(
-                QStringLiteral("种子规范化：%1 → 规范 Seed %2（等价配方统一记录最小规范 Seed）")
-                    .arg(formatSeedHex(*lastResolution_.givenSeed), canonicalHex));
-        } else if (!lastResolution_.givenSeed.has_value()) {
-            canonicalNoteLabel_->setText(
-                QStringLiteral("种子规范化：对应规范 Seed %1（等价配方统一记录最小规范 Seed）")
-                    .arg(canonicalHex));
-        } else {
-            canonicalNoteLabel_->setText(kDefaultCanonicalNote);
-        }
-    } else {
-        canonicalNoteLabel_->setText(kDefaultCanonicalNote);
-    }
 }
 
 void CompressionStrategyWidget::updateDetailsToggleVisual() {

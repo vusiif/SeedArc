@@ -520,6 +520,17 @@ QLineEdit:disabled, QComboBox:disabled {
     border-color: @BORDER_SUBTLE@;
 }
 
+QLineEdit:read-only {
+    background-color: @BG_SUNKEN@;
+    color: @TEXT_SECONDARY@;
+    border: 1px solid @BORDER_SUBTLE@;
+}
+
+QLineEdit:read-only:focus {
+    border: 1px solid @BORDER@;
+    padding: 4px 8px;
+}
+
 QLineEdit[invalid="true"], QComboBox[invalid="true"] {
     border: 2px solid @ERR@;
     padding: 3px 7px;
