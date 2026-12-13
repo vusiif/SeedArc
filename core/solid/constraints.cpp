@@ -215,4 +215,13 @@ std::expected<std::uint64_t, Error> recipe_pack_memory(std::string_view recipe) 
     }
     return pack_memory(r->fields);
 }
+
+std::expected<ResolvedRecipe, Error> resolve_recipe(std::string_view recipe) {
+    const auto r = solid::parse_recipe(recipe); // the parse pack_tree uses
+    if (!r) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "not a solid recipe (canonical text or 0x Seed value)"});
+    }
+    return ResolvedRecipe{solid::recipe_text(*r), solid::encode_seed(*r), solid::parse_seed_text(recipe)};
+}
 } // namespace seedarc::experimental

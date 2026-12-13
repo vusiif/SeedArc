@@ -42,6 +42,13 @@
 - **交接（2026-12-13）**：上下文已很长，用户要求开新会话；交接快照重写在 [HANDOFF.md](HANDOFF.md)（上一版 `git show aa4a416:HANDOFF.md`）。没有在跑的服务器任务和本机后台进程。下一件事：让 smallest 更小（HANDOFF §7.1）。
 - **第二类小活与解压重读可选（2026-12-13，主 Agent / Claude；用户"发布前的重读校验的确该做成可选项，ui我已经派出去做了。二可以先做一下"）**：
   - GUI-001 用户已派给外部 Agent，任务表改为进行中。
+- **核心库新增 `resolve_recipe()`**（2026-12-13，主 Agent；用户应 GUI-001 执行者的提问："关于种子规范化，我们需要一个接口"）：
+  - 位置：`core/include/seedarc/solid_archive.hpp`，只读，不读文件。
+  - 输入：规范配方文本或 `0x` Seed。返回规范文本、规范 Seed，以及给定的 Seed（若给了的话）。解析与 `pack_tree` 同一套，其他输入一律 `invalid_argument`。
+  - GUI 用法：切换档位时用 `find_tier(name)->recipe`，有约束时用 `constrain_tier(...)->recipe`，再交给 `resolve_recipe` 得到 0xSeed。输入框里的任意配方或 Seed 也交给它做实时规范化。**GUI 不得自己写映射公式**（修订 4 / 5 都不行）。
+  - 测试：`solid_tests` 新增 `resolve_tests`。
+  - 验证：MSVC 和 GCC 15.2 都是 0 警告，`solid` 测试通过；MSVC 全量 47/47 通过（468 s）。未提交。
+  - 这是 `seedarc::experimental` 里的新函数，不改格式、映射和已有接口（B 级，在用户这次授权的范围内）。
   - fuzz 语料：hk1 8 h 合并后的语料里新内容并入 `fuzz/corpus/`（solid 24 个、frame 17 个，去掉了与现有种子和 `v1-bad` 重复的）；MSVC 回放 3/3，WSL GCC 回放通过。
   - hk1 上的 `~/seedarc-data/hk1-pkg-20261213/`（4 块，8 MB）**没删掉**：任务沙箱里家目录只读，rclone 脚本没有删除功能；需要用户在 hk1 上手动删，或另给办法。`hk1-pkg-20261212/` 也还在。
   - WSL `~/SeedArc-tune`：原有改动存为 stash `tune-overlay-before-main-1efb20b`，切到 `origin/main`（`1efb20b`），GCC Release 0 警告，29 项测试通过。

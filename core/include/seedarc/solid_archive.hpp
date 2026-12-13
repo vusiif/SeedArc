@@ -96,6 +96,22 @@ struct ConstrainedTier {
 [[nodiscard]] std::expected<std::uint64_t, Error> recipe_decode_memory(std::string_view recipe);
 [[nodiscard]] std::expected<std::uint64_t, Error> recipe_pack_memory(std::string_view recipe);
 
+// A recipe as packing would record it, without packing: the same parse and canonical form as
+// PackOptions::recipe and PackSummary, so a front end never computes the Seed mapping itself
+// (user request 2026-12-13, for the GUI's tier / constraint / Seed fields). For a tier, resolve
+// find_tier(name)->recipe, or constrain_tier(...)->recipe with constraints.
+struct ResolvedRecipe {
+    std::string recipe;            // canonical text
+    std::uint32_t recipe_seed = 0; // canonical Seed, as an archive records it
+    // The Seed value given ("0x..."); recipe_seed is the canonical Seed of the same recipe, equal
+    // to it only if the given value was canonical.
+    std::optional<std::uint32_t> given_seed;
+};
+// Canonical recipe text or a "0x" Seed value (lowercase hex, 1-8 digits; every value names a
+// recipe). Anything else, the empty string included, fails with invalid_argument. Reads nothing
+// and depends on nothing but the text.
+[[nodiscard]] std::expected<ResolvedRecipe, Error> resolve_recipe(std::string_view recipe);
+
 // Progress of pack_tree, extract_archive and verify_archive (GUI-001). append_tree reports the
 // encoding of its new generation and the final check; consolidate_archive reports the packing of
 // the rebuilt archive (not the extraction before it). Reports never change the bytes written, the

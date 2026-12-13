@@ -153,6 +153,48 @@ void tier_tests() {
     }
 }
 
+// resolve_recipe: what packing would record, for the GUI's tier / Seed fields.
+void resolve_tests() {
+    constexpr std::uint32_t medium_seed = 0x23f95; // ((209 x 6 + 2) x 2 + 1) x 29 + 74 472 (x86)
+    const auto medium = find_tier("medium");
+    check(medium.has_value(), "the medium tier exists");
+    if (!medium) {
+        return;
+    }
+    const auto by_tier = resolve_recipe(medium->recipe);
+    check(by_tier && by_tier->recipe == medium->recipe && by_tier->recipe_seed == medium_seed &&
+              !by_tier->given_seed,
+          "resolve a tier's recipe");
+    const auto by_seed = resolve_recipe("0x23f95");
+    check(by_seed && by_seed->recipe == medium->recipe && by_seed->recipe_seed == medium_seed &&
+              by_seed->given_seed == medium_seed,
+          "resolve its canonical Seed");
+    const auto other = resolve_recipe(solid::seed_text(medium_seed + solid::recipe_count));
+    check(other && other->recipe == medium->recipe && other->recipe_seed == medium_seed &&
+              other->given_seed == medium_seed + solid::recipe_count,
+          "a non-canonical Seed resolves to the canonical one");
+    const auto top = resolve_recipe("0xffffffff");
+    check(top && top->recipe_seed == 0xffffffffU % solid::recipe_count && top->given_seed == 0xffffffffU &&
+              resolve_recipe(top->recipe) && resolve_recipe(top->recipe)->recipe_seed == top->recipe_seed,
+          "every Seed value names a recipe");
+    for (const auto &t : tiers()) {
+        const auto r = resolve_recipe(t.recipe);
+        check(r && resolve_recipe(solid::seed_text(r->recipe_seed)) &&
+                  resolve_recipe(solid::seed_text(r->recipe_seed))->recipe == t.recipe,
+              "tier " + std::string{t.name} + " Seed round trip");
+    }
+    Constraints fast;
+    fast.fast_decode = true;
+    const auto constrained = constrain_tier(*medium, fast);
+    const auto fast_r = resolve_recipe(constrained ? std::string_view{constrained->recipe} : "");
+    check(constrained && fast_r && fast_r->recipe == constrained->recipe && fast_r->recipe_seed != medium_seed,
+          "resolve a constrained tier's recipe");
+    for (const auto *bad : {"", "0x", "0X1", "0xAB", "0x123456789", " 0x1", "medium", "solid/zstd-9",
+                            "solid/zstd-9/g1-r0/frame-32MiB/x86/dedup"}) {
+        check_code(resolve_recipe(bad), ErrorCode::invalid_argument, std::string{"resolve refuses: "} + bad);
+    }
+}
+
 // ADR-0013 amendment 2: the constraint rules (revision 2 since tier-fix-r1).
 void constraint_tests() {
     check(constraint_rules_revision == 2, "constraint rules revision 2");
@@ -376,6 +418,7 @@ int main(int argc, char **argv) {
     try {
         recipe_tests();
         tier_tests();
+        resolve_tests();
         constraint_tests();
         grouping_tests();
         job_tests();
