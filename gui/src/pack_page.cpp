@@ -25,12 +25,12 @@
 #include <QList>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSize>
 #include <QSizePolicy>
 #include <QStackedWidget>
-#include <QStyle>
 #include <QTableView>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -45,10 +45,6 @@ namespace seedarc::gui {
 
 namespace {
 
-constexpr int kCtrlPaneWidth = 320;
-constexpr int kCanvasBarMinHeight = 42;
-constexpr int kPrimaryBtnMinHeight = 36;
-
 constexpr int kColKindWidth = 64;
 constexpr int kColArchivePathWidth = 200;
 constexpr int kColSizeWidth = 136;
@@ -62,6 +58,14 @@ void setCardOverridden(QFrame *card, bool overridden) {
     }
     card->setProperty("overridden", overridden);
     repolish(card);
+}
+
+void showWarningDialog(QWidget *parent, const QString &title, const QString &text) {
+    QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::NoButton, parent);
+    auto *okBtn = box.addButton(QStringLiteral("确定"), QMessageBox::AcceptRole);
+    box.setDefaultButton(okBtn);
+    styleThemedMessageBox(&box, okBtn);
+    box.exec();
 }
 
 QString ensureSarcExtension(QString path) {
@@ -84,6 +88,7 @@ PackPage::PackPage(QWidget *parent)
     setupUi();
     populateRuntimeCombos();
     initializeDefaults(SettingsStore::factoryDefaults());
+    applyThemeColors(tokens_);
     updateQueueVisuals();
     updateActionStates();
 }
@@ -101,7 +106,7 @@ QWidget *PackPage::createLeftControlPane() {
     auto *pane = new QWidget(this);
     pane->setObjectName(QStringLiteral("CtrlPane"));
     pane->setAttribute(Qt::WA_StyledBackground, true);
-    pane->setFixedWidth(kCtrlPaneWidth);
+    pane->setFixedWidth(metrics::kCtrlPaneWidth);
 
     auto *paneLayout = new QVBoxLayout(pane);
     paneLayout->setContentsMargins(0, 0, 0, 0);
@@ -113,15 +118,16 @@ QWidget *PackPage::createLeftControlPane() {
     ctrlTop->setAttribute(Qt::WA_StyledBackground, true);
 
     auto *topLayout = new QVBoxLayout(ctrlTop);
-    topLayout->setContentsMargins(13, 12, 13, 10);
-    topLayout->setSpacing(9);
+    topLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                  metrics::kSpace3);
+    topLayout->setSpacing(metrics::kSpace3);
 
     auto *headingRow = new QHBoxLayout();
     headingRow->setContentsMargins(0, 0, 0, 0);
-    headingRow->setSpacing(6);
+    headingRow->setSpacing(metrics::kSpace2);
 
     auto *titleLabel = new QLabel(QStringLiteral("压缩打包"), ctrlTop);
-    titleLabel->setProperty("role", QStringLiteral("title"));
+    titleLabel->setProperty("role", QStringLiteral("pageTitle"));
     headingRow->addWidget(titleLabel);
     headingRow->addStretch(1);
 
@@ -136,26 +142,21 @@ QWidget *PackPage::createLeftControlPane() {
     headingRow->addWidget(resetJobButton_);
     topLayout->addLayout(headingRow);
 
-    auto *headingSep = new QFrame(ctrlTop);
-    headingSep->setFrameShape(QFrame::HLine);
-    headingSep->setObjectName(QStringLiteral("RailSeparator"));
-    topLayout->addWidget(headingSep);
-
     outputPathEdit_ = new QLineEdit(ctrlTop);
     outputPathEdit_->setFont(monoFont());
     outputPathEdit_->setPlaceholderText(QStringLiteral("选择输出的 .sarc 归档路径…"));
-    outputPathEdit_->setClearButtonEnabled(true);
+    configureLineEditClearIcon(outputPathEdit_, tokens_);
     outputPathEdit_->setAccessibleName(QStringLiteral("输出归档路径"));
 
     auto *outputGroup = new QVBoxLayout();
     outputGroup->setContentsMargins(0, 0, 0, 0);
-    outputGroup->setSpacing(4);
+    outputGroup->setSpacing(metrics::kSpace1);
     outputGroup->addWidget(
         makeFieldLabel(QStringLiteral("输出归档 (.sarc)"), ctrlTop, outputPathEdit_));
 
     auto *outputRow = new QHBoxLayout();
     outputRow->setContentsMargins(0, 0, 0, 0);
-    outputRow->setSpacing(6);
+    outputRow->setSpacing(metrics::kSpace2);
 
     browseOutputButton_ = new QPushButton(QStringLiteral("选择"), ctrlTop);
     browseOutputButton_->setAccessibleName(QStringLiteral("选择输出归档路径"));
@@ -166,7 +167,7 @@ QWidget *PackPage::createLeftControlPane() {
 
     startPackButton_ = new QPushButton(QStringLiteral("开始压缩"), ctrlTop);
     startPackButton_->setProperty("variant", QStringLiteral("primary"));
-    startPackButton_->setMinimumHeight(kPrimaryBtnMinHeight);
+    startPackButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
     startPackButton_->setIconSize(QSize(16, 16));
     topLayout->addWidget(startPackButton_);
 
@@ -182,8 +183,9 @@ QWidget *PackPage::createLeftControlPane() {
 
     auto *scrollContent = new QWidget(scrollArea);
     auto *scrollLayout = new QVBoxLayout(scrollContent);
-    scrollLayout->setContentsMargins(13, 10, 3, 12);
-    scrollLayout->setSpacing(9);
+    scrollLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace2,
+                                     metrics::kSpace3);
+    scrollLayout->setSpacing(metrics::kSpace3);
 
     // Card 1: Compression Strategy (affects Seed)
     strategyCard_ = new QFrame(scrollContent);
@@ -191,27 +193,31 @@ QWidget *PackPage::createLeftControlPane() {
     strategyCard_->setProperty("overridden", false);
 
     auto *card1Layout = new QVBoxLayout(strategyCard_);
-    card1Layout->setContentsMargins(11, 9, 11, 10);
-    card1Layout->setSpacing(7);
+    card1Layout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                    metrics::kSpace3);
+    card1Layout->setSpacing(metrics::kSpace3);
 
     auto *card1Header = new QHBoxLayout();
     card1Header->setContentsMargins(0, 0, 0, 0);
-    card1Header->setSpacing(6);
+    card1Header->setSpacing(metrics::kSpace1);
 
     auto *card1Title = new QLabel(QStringLiteral("本次压缩方式"), strategyCard_);
-    QFont boldFont = card1Title->font();
-    boldFont.setWeight(QFont::DemiBold);
-    card1Title->setFont(boldFont);
+    card1Title->setProperty("role", QStringLiteral("cardTitle"));
 
     auto *seedBadge = new QLabel(QStringLiteral("决定种子"), strategyCard_);
     seedBadge->setProperty("badge", QStringLiteral("accent"));
 
+    strategyOverrideBadge_ = new QLabel(QStringLiteral("已覆盖"), strategyCard_);
+    strategyOverrideBadge_->setProperty("badge", QStringLiteral("warn"));
+    strategyOverrideBadge_->setVisible(false);
+
     auto *revLabel = new QLabel(QStringLiteral("映射修订 4"), strategyCard_);
     revLabel->setProperty("role", QStringLiteral("muted"));
-    revLabel->setFont(monoFont(8.5));
+    revLabel->setFont(uiFont(8.5));
 
     card1Header->addWidget(card1Title);
     card1Header->addWidget(seedBadge);
+    card1Header->addWidget(strategyOverrideBadge_);
     card1Header->addStretch(1);
     card1Header->addWidget(revLabel);
     card1Layout->addLayout(card1Header);
@@ -226,30 +232,40 @@ QWidget *PackPage::createLeftControlPane() {
     runtimeCard_->setProperty("overridden", false);
 
     auto *card2Layout = new QVBoxLayout(runtimeCard_);
-    card2Layout->setContentsMargins(11, 9, 11, 10);
-    card2Layout->setSpacing(7);
+    card2Layout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                    metrics::kSpace3);
+    card2Layout->setSpacing(metrics::kSpace2);
 
     auto *card2Header = new QHBoxLayout();
     card2Header->setContentsMargins(0, 0, 0, 0);
-    card2Header->setSpacing(6);
+    card2Header->setSpacing(metrics::kSpace1);
 
-    runtimeFoldButton_ = new QPushButton(QStringLiteral("本次运行参数"), runtimeCard_);
+    runtimeFoldButton_ = new QPushButton(runtimeCard_);
     runtimeFoldButton_->setProperty("variant", QStringLiteral("ghost"));
     runtimeFoldButton_->setProperty("size", QStringLiteral("sm"));
     runtimeFoldButton_->setIconSize(QSize(12, 12));
-    runtimeFoldButton_->setFont(boldFont);
+    runtimeFoldButton_->setFixedSize(28, 24);
     runtimeFoldButton_->setCursor(Qt::PointingHandCursor);
+    runtimeFoldButton_->setAccessibleName(QStringLiteral("展开或收起本次运行参数"));
+    runtimeFoldButton_->setToolTip(QStringLiteral("展开或收起本次运行参数"));
+
+    runtimeTitleLabel_ = new QLabel(QStringLiteral("本次运行参数"), runtimeCard_);
+    runtimeTitleLabel_->setProperty("role", QStringLiteral("cardTitle"));
+    runtimeTitleLabel_->setCursor(Qt::PointingHandCursor);
+    runtimeTitleLabel_->installEventFilter(this);
 
     auto *runtimeBadge = new QLabel(QStringLiteral("不影响种子"), runtimeCard_);
     runtimeBadge->setProperty("badge", QStringLiteral("ok"));
 
-    runtimeFoldStateLabel_ = new QLabel(runtimeCard_);
-    runtimeFoldStateLabel_->setProperty("role", QStringLiteral("muted"));
+    runtimeOverrideBadge_ = new QLabel(QStringLiteral("已覆盖"), runtimeCard_);
+    runtimeOverrideBadge_->setProperty("badge", QStringLiteral("warn"));
+    runtimeOverrideBadge_->setVisible(false);
 
-    card2Header->addWidget(runtimeFoldButton_);
-    card2Header->addWidget(runtimeBadge);
+    card2Header->addWidget(runtimeFoldButton_, 0, Qt::AlignVCenter);
+    card2Header->addWidget(runtimeTitleLabel_, 0, Qt::AlignVCenter);
+    card2Header->addWidget(runtimeBadge, 0, Qt::AlignVCenter);
     card2Header->addStretch(1);
-    card2Header->addWidget(runtimeFoldStateLabel_);
+    card2Header->addWidget(runtimeOverrideBadge_, 0, Qt::AlignVCenter);
     card2Layout->addLayout(card2Header);
 
     runtimeCollapsedHint_ = new QLabel(runtimeCard_);
@@ -260,29 +276,35 @@ QWidget *PackPage::createLeftControlPane() {
 
     runtimeBody_ = new QWidget(runtimeCard_);
     auto *runtimeBodyLayout = new QVBoxLayout(runtimeBody_);
-    runtimeBodyLayout->setContentsMargins(0, 2, 0, 0);
-    runtimeBodyLayout->setSpacing(7);
+    runtimeBodyLayout->setContentsMargins(0, metrics::kSpace1, 0, 0);
+    runtimeBodyLayout->setSpacing(metrics::kSpace3);
 
     auto *runtimeGrid = new QGridLayout();
     runtimeGrid->setContentsMargins(0, 0, 0, 0);
-    runtimeGrid->setHorizontalSpacing(7);
-    runtimeGrid->setVerticalSpacing(4);
+    runtimeGrid->setHorizontalSpacing(metrics::kSpace2);
+    runtimeGrid->setVerticalSpacing(metrics::kSpace1);
     runtimeGrid->setColumnStretch(0, 1);
     runtimeGrid->setColumnStretch(1, 1);
 
     packJobsCombo_ = makeComboBox(runtimeBody_);
+    packJobsCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    packJobsCombo_->setMinimumWidth(0);
     packJobsCombo_->setAccessibleName(QStringLiteral("本次打包线程数"));
     memBudgetCombo_ = makeComboBox(runtimeBody_);
+    memBudgetCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    memBudgetCombo_->setMinimumWidth(0);
     memBudgetCombo_->setAccessibleName(QStringLiteral("本次内存预算"));
 
     auto *packJobsLabel =
         makeFieldLabel(QStringLiteral("打包线程 (--jobs)"), runtimeBody_, packJobsCombo_);
     packJobsLabel->setWordWrap(true);
     packJobsLabel->setMinimumWidth(0);
+    packJobsLabel->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
     auto *memBudgetLabel =
         makeFieldLabel(QStringLiteral("内存预算"), runtimeBody_, memBudgetCombo_);
     memBudgetLabel->setWordWrap(true);
     memBudgetLabel->setMinimumWidth(0);
+    memBudgetLabel->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
 
     runtimeGrid->addWidget(packJobsLabel, 0, 0);
     runtimeGrid->addWidget(memBudgetLabel, 0, 1);
@@ -294,16 +316,17 @@ QWidget *PackPage::createLeftControlPane() {
     maxFilesEdit_->setFont(monoFont());
     maxFilesEdit_->setPlaceholderText(QString::number(seedarc::experimental::default_max_files));
     maxFilesEdit_->setAccessibleName(QStringLiteral("本次最大文件数"));
-    runtimeBodyLayout->addWidget(makeFieldLabel(QStringLiteral("本次最大文件数 (--max-files)"),
-                                                runtimeBody_, maxFilesEdit_));
-    runtimeBodyLayout->addWidget(maxFilesEdit_);
 
     maxFilesHintLabel_ = new QLabel(runtimeBody_);
     maxFilesHintLabel_->setProperty("role", QStringLiteral("errorHint"));
     maxFilesHintLabel_->setWordWrap(true);
     maxFilesHintLabel_->setMinimumWidth(0);
     maxFilesHintLabel_->setVisible(false);
-    runtimeBodyLayout->addWidget(maxFilesHintLabel_);
+
+    auto *maxFilesGroup =
+        makeFieldGroup(QStringLiteral("本次最大文件数 (--max-files)"), maxFilesEdit_, runtimeBody_);
+    maxFilesGroup->addWidget(maxFilesHintLabel_);
+    runtimeBodyLayout->addLayout(maxFilesGroup);
 
     runtimeBody_->setVisible(false);
     card2Layout->addWidget(runtimeBody_);
@@ -315,11 +338,13 @@ QWidget *PackPage::createLeftControlPane() {
     resultCard_->setVisible(false);
 
     auto *resultLayout = new QVBoxLayout(resultCard_);
-    resultLayout->setContentsMargins(11, 9, 11, 10);
-    resultLayout->setSpacing(6);
+    resultLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                     metrics::kSpace3);
+    resultLayout->setSpacing(metrics::kSpace2);
 
     auto *resultHeader = new QHBoxLayout();
     resultHeader->setContentsMargins(0, 0, 0, 0);
+    resultHeader->setSpacing(metrics::kSpace2);
     auto *resultTitle = new QLabel(QStringLiteral("最近压缩结果"), resultCard_);
     resultTitle->setProperty("role", QStringLiteral("cardTitle"));
     resultRatioBadge_ = new QLabel(QStringLiteral("—"), resultCard_);
@@ -332,7 +357,7 @@ QWidget *PackPage::createLeftControlPane() {
 
     resultPathValue_ = makeKvValue(resultCard_, true);
     resultSeedValue_ = makeKvValue(resultCard_, true);
-    resultCountsValue_ = makeKvValue(resultCard_, true);
+    resultCountsValue_ = makeKvValue(resultCard_, false);
     resultSizeValue_ = makeKvValue(resultCard_, true);
     resultWorkersValue_ = makeKvValue(resultCard_);
 
@@ -421,28 +446,35 @@ QWidget *PackPage::createRightCanvasPane() {
     auto *bar = new QWidget(canvas);
     bar->setObjectName(QStringLiteral("CanvasBar"));
     bar->setAttribute(Qt::WA_StyledBackground, true);
-    bar->setMinimumHeight(kCanvasBarMinHeight);
+    bar->setMinimumHeight(metrics::kTopBarMinHeight);
 
     auto *barLayout = new QHBoxLayout(bar);
-    barLayout->setContentsMargins(14, 6, 14, 6);
-    barLayout->setSpacing(8);
+    barLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace2, metrics::kSpace4,
+                                  metrics::kSpace2);
+    barLayout->setSpacing(metrics::kSpace2);
 
     auto *barTitle = new QLabel(QStringLiteral("待压缩清单"), bar);
-    QFont titleFont = barTitle->font();
-    titleFont.setWeight(QFont::DemiBold);
-    barTitle->setFont(titleFont);
+    barTitle->setProperty("role", QStringLiteral("cardTitle"));
 
     queueCountBadge_ = new QLabel(QStringLiteral("0 项"), bar);
     queueCountBadge_->setProperty("badge", QStringLiteral("neutral"));
-    queueCountBadge_->setFont(monoFont(8.5));
+    queueCountBadge_->setFont(uiFont(8.5));
 
-    addFilesButton_ = new QPushButton(QStringLiteral("+ 添加文件…"), bar);
+    addFilesButton_ = new QPushButton(QStringLiteral("添加文件…"), bar);
     addFilesButton_->setProperty("size", QStringLiteral("sm"));
+    addFilesButton_->setIconSize(QSize(14, 14));
 
-    addFolderButton_ = new QPushButton(QStringLiteral("+ 添加文件夹…"), bar);
+    addFolderButton_ = new QPushButton(QStringLiteral("添加文件夹…"), bar);
     addFolderButton_->setProperty("size", QStringLiteral("sm"));
+    addFolderButton_->setIconSize(QSize(14, 14));
+
+    queueActionSep_ = new QFrame(bar);
+    queueActionSep_->setFrameShape(QFrame::VLine);
+    queueActionSep_->setObjectName(QStringLiteral("NavSeparator"));
+    queueActionSep_->setFixedHeight(18);
 
     removeSelectedButton_ = new QPushButton(QStringLiteral("移除所选"), bar);
+    removeSelectedButton_->setProperty("variant", QStringLiteral("ghost"));
     removeSelectedButton_->setProperty("size", QStringLiteral("sm"));
 
     clearQueueButton_ = new QPushButton(QStringLiteral("清空"), bar);
@@ -454,6 +486,7 @@ QWidget *PackPage::createRightCanvasPane() {
     barLayout->addStretch(1);
     barLayout->addWidget(addFilesButton_);
     barLayout->addWidget(addFolderButton_);
+    barLayout->addWidget(queueActionSep_, 0, Qt::AlignVCenter);
     barLayout->addWidget(removeSelectedButton_);
     barLayout->addWidget(clearQueueButton_);
     layout->addWidget(bar, 0);
@@ -463,29 +496,53 @@ QWidget *PackPage::createRightCanvasPane() {
 
     auto *emptyPage = new QWidget(canvasStack_);
     auto *emptyLayout = new QVBoxLayout(emptyPage);
-    emptyLayout->setContentsMargins(32, 32, 32, 32);
+    emptyLayout->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
+                                    metrics::kSpace8);
 
     auto *dropFrame = new QFrame(emptyPage);
-    dropFrame->setProperty("card", true);
+    dropFrame->setProperty("dropWell", true);
+    dropFrame->setMinimumWidth(360);
+    dropFrame->setMaximumWidth(460);
     auto *dropInner = new QVBoxLayout(dropFrame);
-    dropInner->setContentsMargins(28, 36, 28, 36);
-    dropInner->setSpacing(8);
+    dropInner->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
+                                  metrics::kSpace8);
+    dropInner->setSpacing(metrics::kSpace3);
 
-    auto *emptyTitle =
-        new QLabel(QStringLiteral("拖放文件或文件夹到此处，或点击右上角添加"), dropFrame);
+    emptyDropIconLabel_ = new QLabel(dropFrame);
+    emptyDropIconLabel_->setAlignment(Qt::AlignCenter);
+    emptyDropIconLabel_->setFixedSize(36, 36);
+
+    auto *emptyTitle = new QLabel(QStringLiteral("拖放文件或文件夹到此处"), dropFrame);
     emptyTitle->setAlignment(Qt::AlignCenter);
     emptyTitle->setProperty("role", QStringLiteral("title"));
 
-    auto *emptySub = new QLabel(
-        QStringLiteral("支持单文件、多文件与文件夹混合打包\n"
-                       "单目录按其内部路径存储；单文件或多项输入各自按名称存入归档根目录"),
-        dropFrame);
+    auto *emptySub = new QLabel(dropFrame);
     emptySub->setAlignment(Qt::AlignCenter);
     emptySub->setProperty("role", QStringLiteral("muted"));
-    emptySub->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    emptySub->setWordWrap(true);
+    setProseText(emptySub, QStringLiteral(
+                               "支持单文件、多文件与文件夹混合打包\n拖放至此处或点击下方按钮添加"));
 
+    auto *ctaRow = new QHBoxLayout();
+    ctaRow->setContentsMargins(0, metrics::kSpace1, 0, 0);
+    ctaRow->setSpacing(metrics::kSpace2);
+
+    emptyAddFilesButton_ = new QPushButton(QStringLiteral("添加文件…"), dropFrame);
+    emptyAddFilesButton_->setProperty("variant", QStringLiteral("primary"));
+    emptyAddFilesButton_->setIconSize(QSize(14, 14));
+
+    emptyAddFolderButton_ = new QPushButton(QStringLiteral("添加文件夹…"), dropFrame);
+    emptyAddFolderButton_->setIconSize(QSize(14, 14));
+
+    ctaRow->addStretch(1);
+    ctaRow->addWidget(emptyAddFilesButton_);
+    ctaRow->addWidget(emptyAddFolderButton_);
+    ctaRow->addStretch(1);
+
+    dropInner->addWidget(emptyDropIconLabel_, 0, Qt::AlignCenter);
     dropInner->addWidget(emptyTitle);
     dropInner->addWidget(emptySub);
+    dropInner->addLayout(ctaRow);
 
     emptyLayout->addStretch(1);
     emptyLayout->addWidget(dropFrame, 0, Qt::AlignCenter);
@@ -523,30 +580,33 @@ QWidget *PackPage::createRightCanvasPane() {
     layout->addWidget(canvasStack_, 1);
 
     // Bottom queue summary bar
-    auto *summaryBar = new QWidget(canvas);
-    summaryBar->setObjectName(QStringLiteral("QueueSummaryBar"));
-    summaryBar->setAttribute(Qt::WA_StyledBackground, true);
+    queueSummaryBar_ = new QWidget(canvas);
+    queueSummaryBar_->setObjectName(QStringLiteral("QueueSummaryBar"));
+    queueSummaryBar_->setAttribute(Qt::WA_StyledBackground, true);
 
-    auto *summaryLayout = new QHBoxLayout(summaryBar);
-    summaryLayout->setContentsMargins(14, 8, 14, 8);
-    summaryLayout->setSpacing(10);
+    auto *summaryLayout = new QHBoxLayout(queueSummaryBar_);
+    summaryLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace2, metrics::kSpace4,
+                                      metrics::kSpace2);
+    summaryLayout->setSpacing(metrics::kSpace3);
 
     queueRuleLabel_ = new QLabel(
-        QStringLiteral("单目录存内部路径；单文件或多输入各自按名称存入根目录"), summaryBar);
+        QStringLiteral("单目录存内部路径；单文件或多输入各自按名称存入根目录"), queueSummaryBar_);
     queueRuleLabel_->setProperty("role", QStringLiteral("secondary"));
     queueRuleLabel_->setWordWrap(true);
 
-    queueTotalLabel_ = new QLabel(QStringLiteral("合计 0 B"), summaryBar);
-    queueTotalLabel_->setFont(monoFont(8.5));
+    queueTotalLabel_ = new QLabel(QStringLiteral("合计 0 B"), queueSummaryBar_);
+    queueTotalLabel_->setFont(uiFont(8.5));
     queueTotalLabel_->setProperty("role", QStringLiteral("secondary"));
 
     summaryLayout->addWidget(queueRuleLabel_, 1);
     summaryLayout->addWidget(queueTotalLabel_, 0);
-    layout->addWidget(summaryBar, 0);
+    layout->addWidget(queueSummaryBar_, 0);
 
     // Wire right canvas signals
     connect(addFilesButton_, &QPushButton::clicked, this, &PackPage::onAddFilesClicked);
     connect(addFolderButton_, &QPushButton::clicked, this, &PackPage::onAddFolderClicked);
+    connect(emptyAddFilesButton_, &QPushButton::clicked, this, &PackPage::onAddFilesClicked);
+    connect(emptyAddFolderButton_, &QPushButton::clicked, this, &PackPage::onAddFolderClicked);
     connect(removeSelectedButton_, &QPushButton::clicked, this, &PackPage::onRemoveSelectedClicked);
     connect(clearQueueButton_, &QPushButton::clicked, this, &PackPage::onClearQueueClicked);
     connect(queueModel_, &PackQueueModel::queueChanged, this, [this]() {
@@ -629,15 +689,22 @@ void PackPage::setRunning(bool running) {
     maxFilesEdit_->setEnabled(!running);
     addFilesButton_->setEnabled(!running);
     addFolderButton_->setEnabled(!running);
+    emptyAddFilesButton_->setEnabled(!running);
+    emptyAddFolderButton_->setEnabled(!running);
     openPackedButton_->setEnabled(!running && !lastPackedArchivePath_.isEmpty());
     updateActionStates();
 }
 
 void PackPage::applyThemeColors(const ThemeTokens &tokens) {
     tokens_ = tokens;
-    startPackButton_->setIcon(
-        makeIcon(IconKind::Pack,
-                 startPackButton_->isEnabled() ? tokens_.accentText : tokens_.textMuted, 16));
+    configureLineEditClearIcon(outputPathEdit_, tokens_);
+    startPackButton_->setIcon(makeIcon(IconKind::Pack, tokens_.accentText, 16));
+    addFilesButton_->setIcon(makeIcon(IconKind::Plus, tokens_.iconMuted, 14));
+    addFolderButton_->setIcon(makeIcon(IconKind::Plus, tokens_.iconMuted, 14));
+    emptyDropIconLabel_->setPixmap(makeIcon(IconKind::Archive, tokens_.iconMuted, 32)
+                                       .pixmap(QSize(32, 32), devicePixelRatioF()));
+    emptyAddFilesButton_->setIcon(makeIcon(IconKind::Plus, tokens_.accentText, 14));
+    emptyAddFolderButton_->setIcon(makeIcon(IconKind::Folder, tokens_.iconMuted, 14));
     strategyWidget_->applyThemeColors(tokens_);
     updateRuntimeToggleVisual();
 }
@@ -760,6 +827,14 @@ void PackPage::dropEvent(QDropEvent *event) {
 }
 
 bool PackPage::eventFilter(QObject *watched, QEvent *event) {
+    if (watched == runtimeTitleLabel_ && event != nullptr &&
+        event->type() == QEvent::MouseButtonRelease) {
+        const auto *mouseEvent = static_cast<QMouseEvent *>(event);
+        if (mouseEvent->button() == Qt::LeftButton && runtimeFoldButton_ != nullptr) {
+            runtimeFoldButton_->click();
+            return true;
+        }
+    }
     if (watched == queueTable_ && !running_ && event != nullptr &&
         event->type() == QEvent::KeyPress) {
         const auto *keyEvent = static_cast<QKeyEvent *>(event);
@@ -820,6 +895,8 @@ void PackPage::updateOverrideVisuals() {
 
     setCardOverridden(strategyCard_, compOv);
     setCardOverridden(runtimeCard_, runOv);
+    strategyOverrideBadge_->setVisible(compOv);
+    runtimeOverrideBadge_->setVisible(runOv);
 
     overrideBadge_->setText(anyOv ? QStringLiteral("本次已覆盖默认")
                                   : QStringLiteral("沿用全局默认"));
@@ -831,9 +908,8 @@ void PackPage::updateOverrideVisuals() {
 }
 
 void PackPage::updateRuntimeToggleVisual() {
-    runtimeFoldButton_->setIcon(
-        makeIcon(runtimeExpanded_ ? IconKind::ChevronDown : IconKind::ChevronRight,
-                 tokens_.textSecondary, 12));
+    runtimeFoldButton_->setIcon(makeIcon(
+        runtimeExpanded_ ? IconKind::ChevronDown : IconKind::ChevronRight, tokens_.iconMuted, 12));
 
     const RuntimeConfig rt = currentRuntimeConfig();
     const QString jobsText =
@@ -843,8 +919,6 @@ void PackPage::updateRuntimeToggleVisual() {
                                 : QStringLiteral("按档位默认");
 
     if (!parsedMaxFiles().has_value()) {
-        runtimeFoldStateLabel_->setText(runtimeExpanded_ ? QStringLiteral("收起")
-                                                         : QStringLiteral("参数无效"));
         runtimeCollapsedHint_->setProperty("role", QStringLiteral("errorHint"));
         repolish(runtimeCollapsedHint_);
         runtimeCollapsedHint_->setText(
@@ -853,22 +927,22 @@ void PackPage::updateRuntimeToggleVisual() {
         return;
     }
 
-    if (runtimeExpanded_) {
-        runtimeFoldStateLabel_->setText(QStringLiteral("收起"));
-    } else {
-        runtimeFoldStateLabel_->setText(QStringLiteral("线程 %1").arg(jobsText));
-    }
-
     runtimeCollapsedHint_->setProperty("role", QStringLiteral("muted"));
     repolish(runtimeCollapsedHint_);
-    runtimeCollapsedHint_->setText(
-        QStringLiteral("线程 %1 · 内存 %2 · 点上方可仅改本次").arg(jobsText, memText));
+    runtimeCollapsedHint_->setText(QStringLiteral("线程 %1 · 内存 %2").arg(jobsText, memText));
 }
 
 void PackPage::updateQueueVisuals() {
     const int count = queueModel_->rowCount();
+    const bool hasItems = (count > 0);
     queueCountBadge_->setText(QStringLiteral("%1 项").arg(count));
-    canvasStack_->setCurrentIndex(count == 0 ? 0 : 1);
+    queueCountBadge_->setVisible(hasItems);
+    queueActionSep_->setVisible(hasItems);
+    removeSelectedButton_->setVisible(hasItems);
+    clearQueueButton_->setVisible(hasItems);
+    queueSummaryBar_->setVisible(hasItems || !queueNotice_.isEmpty());
+    queueTotalLabel_->setVisible(hasItems);
+    canvasStack_->setCurrentIndex(hasItems ? 1 : 0);
 
     const bool scanning = queueModel_->isScanning();
     const QString totalStr = formatBytes(queueModel_->totalSizeBytes());
@@ -896,7 +970,7 @@ void PackPage::updateQueueVisuals() {
             QStringLiteral("单目录存内部路径；单文件或多输入各自按名称存入根目录"));
     }
 
-    if (count > 0) {
+    if (hasItems) {
         const QString suffix =
             scanning ? QStringLiteral("…")
                      : (queueModel_->anyScanTruncated() ? QStringLiteral("+") : QString());
@@ -920,8 +994,6 @@ void PackPage::updateActionStates() {
                        !outputPathEdit_->text().trimmed().isEmpty() && strategyWidget_->isValid() &&
                        parsedMaxFiles().has_value();
     startPackButton_->setEnabled(ready);
-    startPackButton_->setIcon(
-        makeIcon(IconKind::Pack, ready ? tokens_.accentText : tokens_.textMuted, 16));
 }
 
 void PackPage::onBrowseOutputClicked() {
@@ -950,7 +1022,7 @@ void PackPage::onBrowseOutputClicked() {
 
     const QString normalized = QDir::toNativeSeparators(ensureSarcExtension(selected));
     if (fsPathExists(normalized)) {
-        QMessageBox::warning(
+        showWarningDialog(
             this, QStringLiteral("输出文件已存在"),
             QStringLiteral("输出文件已存在：\n%1\n\nSeedArc 不会覆盖已有文件，请选择新的文件名。")
                 .arg(normalized));
@@ -1008,35 +1080,35 @@ void PackPage::onStartPackClicked() {
         return;
     }
     if (queueModel_->rowCount() == 0) {
-        QMessageBox::warning(this, QStringLiteral("待压缩清单为空"),
-                             QStringLiteral("请先添加至少一个文件或文件夹。"));
+        showWarningDialog(this, QStringLiteral("待压缩清单为空"),
+                          QStringLiteral("请先添加至少一个文件或文件夹。"));
         return;
     }
     if (queueModel_->hasCollisions()) {
-        QMessageBox::warning(
+        showWarningDialog(
             this, QStringLiteral("归档内路径冲突"),
             QStringLiteral(
                 "待压缩清单中存在同名条目（不区分大小写）或多项输入包含根目录，请先移除冲突项。"));
         return;
     }
     if (!strategyWidget_->isValid()) {
-        QMessageBox::warning(this, QStringLiteral("压缩策略无效"),
-                             strategyWidget_->lastResolution().errorMessage);
+        showWarningDialog(this, QStringLiteral("压缩策略无效"),
+                          strategyWidget_->lastResolution().errorMessage);
         return;
     }
     const auto maxFilesOpt = parsedMaxFiles();
     if (!maxFilesOpt.has_value()) {
-        QMessageBox::warning(this, QStringLiteral("最大文件数无效"),
-                             QStringLiteral("请输入 1 至 %1 之间的整数。")
-                                 .arg(seedarc::experimental::max_archive_files));
+        showWarningDialog(this, QStringLiteral("最大文件数无效"),
+                          QStringLiteral("请输入 1 至 %1 之间的整数。")
+                              .arg(seedarc::experimental::max_archive_files));
         maxFilesEdit_->setFocus();
         return;
     }
 
     const QString rawOutput = outputPathEdit_->text().trimmed();
     if (rawOutput.isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("未指定输出路径"),
-                             QStringLiteral("请指定输出的 .sarc 归档文件路径。"));
+        showWarningDialog(this, QStringLiteral("未指定输出路径"),
+                          QStringLiteral("请指定输出的 .sarc 归档文件路径。"));
         outputPathEdit_->setFocus();
         return;
     }
@@ -1045,7 +1117,7 @@ void PackPage::onStartPackClicked() {
         outputPathEdit_->setText(outputArchive);
     }
     if (fsPathExists(outputArchive)) {
-        QMessageBox::warning(
+        showWarningDialog(
             this, QStringLiteral("输出文件已存在"),
             QStringLiteral("输出文件已存在：\n%1\n\nSeedArc 不会覆盖已有文件，请更换输出路径。")
                 .arg(outputArchive));

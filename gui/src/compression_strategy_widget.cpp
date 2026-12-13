@@ -8,7 +8,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFont>
-#include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -19,7 +18,6 @@
 #include <QSizePolicy>
 #include <QString>
 #include <QStringList>
-#include <QStyle>
 #include <QVBoxLayout>
 #include <QVariant>
 
@@ -116,34 +114,44 @@ CompressionStrategyWidget::CompressionStrategyWidget(bool collapsible, QWidget *
 void CompressionStrategyWidget::setupUi() {
     auto *root = new QVBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(7);
+    root->setSpacing(metrics::kSpace3);
 
-    // 1. Preference tier row
+    // 1. Preference tier group (inner = 4px, outer = 12px)
     tierCombo_ = makeComboBox(this);
     tierCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    tierCombo_->setMinimumWidth(0);
     tierCombo_->setAccessibleName(QStringLiteral("偏好档位预设"));
+
+    auto *tierGroup = new QVBoxLayout();
+    tierGroup->setContentsMargins(0, 0, 0, 0);
+    tierGroup->setSpacing(metrics::kSpace1);
 
     auto *tierHeader = new QHBoxLayout();
     tierHeader->setContentsMargins(0, 0, 0, 0);
-    tierHeader->setSpacing(6);
+    tierHeader->setSpacing(metrics::kSpace2);
     tierHeader->addWidget(makeFieldLabel(QStringLiteral("偏好档位预设"), this, tierCombo_));
     tierHeader->addStretch(1);
 
     presetBadge_ = new QLabel(QStringLiteral("匹配预设"), this);
     presetBadge_->setProperty("badge", QStringLiteral("neutral"));
     tierHeader->addWidget(presetBadge_);
-    root->addLayout(tierHeader);
-    root->addWidget(tierCombo_);
+    tierGroup->addLayout(tierHeader);
+    tierGroup->addWidget(tierCombo_);
+    root->addLayout(tierGroup);
 
-    // 2. Custom 0xSeed / canonical recipe row
+    // 2. Custom 0xSeed / canonical recipe group (inner = 4px)
     seedEdit_ = new QLineEdit(this);
     seedEdit_->setFont(monoFont());
     seedEdit_->setPlaceholderText(QStringLiteral("留空使用上方档位，或输入 0xSeed / 配方文本"));
     seedEdit_->setAccessibleName(QStringLiteral("自定义 Seed 或配方"));
 
+    auto *seedGroup = new QVBoxLayout();
+    seedGroup->setContentsMargins(0, 0, 0, 0);
+    seedGroup->setSpacing(metrics::kSpace1);
+
     auto *seedHeader = new QHBoxLayout();
-    seedHeader->setContentsMargins(0, 2, 0, 0);
-    seedHeader->setSpacing(6);
+    seedHeader->setContentsMargins(0, 0, 0, 0);
+    seedHeader->setSpacing(metrics::kSpace2);
     seedHeader->addWidget(makeFieldLabel(QStringLiteral("自定义 Seed 或配方"), this, seedEdit_));
     seedHeader->addStretch(1);
 
@@ -153,33 +161,42 @@ void CompressionStrategyWidget::setupUi() {
     clearSeedButton_->setVisible(false);
     clearSeedButton_->setAccessibleName(QStringLiteral("清空自定义 Seed 或配方"));
     seedHeader->addWidget(clearSeedButton_);
-    root->addLayout(seedHeader);
-    root->addWidget(seedEdit_);
+    seedGroup->addLayout(seedHeader);
+    seedGroup->addWidget(seedEdit_);
+    root->addLayout(seedGroup);
 
-    // 3. Live effective recipe line + hint
+    // 3. Live effective recipe line + hint (tightly coupled preview group)
+    auto *previewGroup = new QVBoxLayout();
+    previewGroup->setContentsMargins(0, 0, 0, 0);
+    previewGroup->setSpacing(metrics::kSpace1);
+
     recipeLineLabel_ = makeRecipeLineLabel(this);
-    root->addWidget(recipeLineLabel_);
+    previewGroup->addWidget(recipeLineLabel_);
 
     statusHintLabel_ = new QLabel(this);
     statusHintLabel_->setProperty("role", QStringLiteral("muted"));
     statusHintLabel_->setWordWrap(true);
     statusHintLabel_->setMinimumWidth(0);
-    root->addWidget(statusHintLabel_);
+    previewGroup->addWidget(statusHintLabel_);
+    root->addLayout(previewGroup);
 
     // 4. Optional collapsible toggle bar
     if (collapsible_) {
         auto *foldRow = new QHBoxLayout();
-        foldRow->setContentsMargins(0, 2, 0, 0);
-        foldRow->setSpacing(6);
+        foldRow->setContentsMargins(0, 0, 0, 0);
+        foldRow->setSpacing(metrics::kSpace2);
 
-        foldButton_ = new QPushButton(QStringLiteral("展开 / 调整约束与时间精度"), this);
+        foldButton_ = new QPushButton(QStringLiteral("约束与时间精度"), this);
         foldButton_->setProperty("variant", QStringLiteral("ghost"));
         foldButton_->setProperty("size", QStringLiteral("sm"));
         foldButton_->setIconSize(QSize(12, 12));
         foldButton_->setCursor(Qt::PointingHandCursor);
+        foldButton_->setAccessibleName(QStringLiteral("展开或收起约束与时间精度"));
 
         foldSummaryLabel_ = new QLabel(this);
         foldSummaryLabel_->setProperty("role", QStringLiteral("muted"));
+        foldSummaryLabel_->setFont(uiFont(8.5));
+        foldSummaryLabel_->setVisible(false);
 
         foldRow->addWidget(foldButton_, 0, Qt::AlignLeft);
         foldRow->addStretch(1);
@@ -193,16 +210,11 @@ void CompressionStrategyWidget::setupUi() {
         });
     }
 
-    // 5. Details box (constraints + exact-times + reserved note)
+    // 5. Details box (constraints + exact-times, no inner hairline separator)
     detailsContainer_ = new QWidget(this);
     auto *detailsLayout = new QVBoxLayout(detailsContainer_);
-    detailsLayout->setContentsMargins(0, 4, 0, 0);
-    detailsLayout->setSpacing(7);
-
-    auto *sep = new QFrame(detailsContainer_);
-    sep->setFrameShape(QFrame::HLine);
-    sep->setObjectName(QStringLiteral("RailSeparator"));
-    detailsLayout->addWidget(sep);
+    detailsLayout->setContentsMargins(0, 0, 0, 0);
+    detailsLayout->setSpacing(metrics::kSpace3);
 
     fastDecodeCheck_ =
         makeCheckBox(QStringLiteral("快速解压优先 (fast-decode)"), detailsContainer_);
@@ -210,60 +222,55 @@ void CompressionStrategyWidget::setupUi() {
         QStringLiteral("将常规 LZMA2 档位调整为体积最接近的 Zstandard 配方以加速解压"));
     detailsLayout->addWidget(fastDecodeCheck_);
 
-    auto *grid = new QGridLayout();
-    grid->setContentsMargins(0, 0, 0, 0);
-    grid->setHorizontalSpacing(7);
-    grid->setVerticalSpacing(6);
-    grid->setColumnStretch(0, 1);
-    grid->setColumnStretch(1, 1);
+    auto *limitsGrid = new QGridLayout();
+    limitsGrid->setContentsMargins(0, 0, 0, 0);
+    limitsGrid->setHorizontalSpacing(metrics::kSpace2);
+    limitsGrid->setVerticalSpacing(metrics::kSpace1);
+    limitsGrid->setColumnStretch(0, 1);
+    limitsGrid->setColumnStretch(1, 1);
 
     maxExtractCombo_ = makeComboBox(detailsContainer_);
+    maxExtractCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    maxExtractCombo_->setMinimumWidth(0);
     maxExtractCombo_->setAccessibleName(QStringLiteral("单文件解压上限"));
     auto *maxExtractLabel =
         makeFieldLabel(QStringLiteral("单文件解压上限"), detailsContainer_, maxExtractCombo_);
     maxExtractLabel->setWordWrap(true);
     maxExtractLabel->setMinimumWidth(0);
+    maxExtractLabel->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
     maxExtractLabel->setToolTip(QStringLiteral("限制单文件解压字节数上限 (--max-extract-bytes)"));
 
     maxDecodeMemCombo_ = makeComboBox(detailsContainer_);
+    maxDecodeMemCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    maxDecodeMemCombo_->setMinimumWidth(0);
     maxDecodeMemCombo_->setAccessibleName(QStringLiteral("单帧解压内存上限"));
     auto *maxDecodeLabel =
         makeFieldLabel(QStringLiteral("单帧解压内存上限"), detailsContainer_, maxDecodeMemCombo_);
     maxDecodeLabel->setWordWrap(true);
     maxDecodeLabel->setMinimumWidth(0);
+    maxDecodeLabel->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
     maxDecodeLabel->setToolTip(QStringLiteral("限制单帧解压内存上限 (--max-decode-memory)"));
 
-    maxPackMemCombo_ = makeComboBox(detailsContainer_);
-    maxPackMemCombo_->setAccessibleName(QStringLiteral("单线程打包内存上限"));
-    auto *maxPackLabel =
-        makeFieldLabel(QStringLiteral("单线程打包内存上限"), detailsContainer_, maxPackMemCombo_);
-    maxPackLabel->setWordWrap(true);
-    maxPackLabel->setMinimumWidth(0);
-    maxPackLabel->setToolTip(QStringLiteral("限制单线程打包内存上限 (--max-pack-memory)"));
+    limitsGrid->addWidget(maxExtractLabel, 0, 0);
+    limitsGrid->addWidget(maxDecodeLabel, 0, 1);
+    limitsGrid->addWidget(maxExtractCombo_, 1, 0);
+    limitsGrid->addWidget(maxDecodeMemCombo_, 1, 1);
+    detailsLayout->addLayout(limitsGrid);
 
-    grid->addWidget(maxExtractLabel, 0, 0);
-    grid->addWidget(maxDecodeLabel, 0, 1);
-    grid->addWidget(maxExtractCombo_, 1, 0);
-    grid->addWidget(maxDecodeMemCombo_, 1, 1);
-    grid->addWidget(maxPackLabel, 2, 0, 1, 2);
-    grid->addWidget(maxPackMemCombo_, 3, 0, 1, 2);
-    detailsLayout->addLayout(grid);
+    maxPackMemCombo_ = makeComboBox(detailsContainer_);
+    maxPackMemCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    maxPackMemCombo_->setMinimumWidth(0);
+    maxPackMemCombo_->setAccessibleName(QStringLiteral("单线程打包内存上限"));
+    auto *maxPackGroup =
+        makeFieldGroup(QStringLiteral("单线程打包内存上限"), maxPackMemCombo_, detailsContainer_,
+                       QStringLiteral("限制单线程打包内存上限 (--max-pack-memory)"));
+    detailsLayout->addLayout(maxPackGroup);
 
     exactTimesCheck_ =
         makeCheckBox(QStringLiteral("保留纳秒修改时间 (--exact-times)"), detailsContainer_);
     exactTimesCheck_->setToolTip(
         QStringLiteral("默认按 100 ns（NTFS 精度）截断以保持跨平台一致；勾选后保留 1 ns 精度"));
     detailsLayout->addWidget(exactTimesCheck_);
-
-    auto *reservedNote = new QLabel(
-        QStringLiteral("提示：8 项精细参数双向编辑（算法 / 级别 / 编码器 / 字典 / 帧 / 分组 / "
-                       "去重）已预留接口，待核心库公开 Recipe API "
-                       "后自动启用；当前可直接输入任意合法 0xSeed 或配方文本。"),
-        detailsContainer_);
-    reservedNote->setProperty("role", QStringLiteral("muted"));
-    reservedNote->setWordWrap(true);
-    reservedNote->setMinimumWidth(0);
-    detailsLayout->addWidget(reservedNote);
 
     detailsContainer_->setVisible(detailsExpanded_);
     root->addWidget(detailsContainer_);
@@ -445,6 +452,7 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
             lastResolution_.errorMessage.isEmpty()
                 ? QStringLiteral("当前压缩配置无效，请检查自定义 Seed / 配方或约束条件。")
                 : lastResolution_.errorMessage);
+        statusHintLabel_->setVisible(true);
         return;
     }
 
@@ -478,6 +486,7 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
     statusHintLabel_->setProperty("role", QStringLiteral("muted"));
     repolish(statusHintLabel_);
     statusHintLabel_->setText(hint);
+    statusHintLabel_->setVisible(!hint.isEmpty());
 }
 
 void CompressionStrategyWidget::updateDetailsToggleVisual() {
@@ -486,7 +495,7 @@ void CompressionStrategyWidget::updateDetailsToggleVisual() {
     }
 
     foldButton_->setIcon(makeIcon(detailsExpanded_ ? IconKind::ChevronDown : IconKind::ChevronRight,
-                                  tokens_.textSecondary, 12));
+                                  tokens_.iconMuted, 12));
 
     const CompressionConfig cfg = config();
     int activeExtras = 0;
@@ -506,12 +515,12 @@ void CompressionStrategyWidget::updateDetailsToggleVisual() {
         ++activeExtras;
     }
 
-    if (detailsExpanded_) {
-        foldSummaryLabel_->setText(QStringLiteral("收起"));
-    } else if (activeExtras > 0) {
+    if (activeExtras > 0) {
         foldSummaryLabel_->setText(QStringLiteral("已启 %1 项").arg(activeExtras));
+        foldSummaryLabel_->setVisible(true);
     } else {
-        foldSummaryLabel_->setText(QStringLiteral("展开"));
+        foldSummaryLabel_->clear();
+        foldSummaryLabel_->setVisible(false);
     }
 }
 

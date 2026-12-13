@@ -8,7 +8,6 @@
 #include <QBoxLayout>
 #include <QButtonGroup>
 #include <QComboBox>
-#include <QFont>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -16,12 +15,15 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPen>
 #include <QPixmap>
 #include <QPushButton>
 #include <QRectF>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QSize>
+#include <QSizePolicy>
 #include <QStringList>
 #include <QVBoxLayout>
 #include <QVariant>
@@ -34,22 +36,42 @@ namespace seedarc::gui {
 
 namespace {
 
-constexpr int kCtrlPaneWidth = 300;
-constexpr int kCanvasBarMinHeight = 42;
-constexpr int kTwoColumnThresholdPx = 680;
+constexpr int kTwoColumnThresholdPx = 780;
+constexpr int kTwoColumnMaxWidth = 980;
+constexpr int kOneColumnMaxWidth = 640;
+constexpr int kProseMaxWidth = 460;
 
-QIcon makeSwatchIcon(const QColor &color) {
-    constexpr int kLogical = 12;
+QIcon makePalettePreviewIcon(const PaletteMeta &meta, bool darkMode) {
+    constexpr int kLogicalW = 20;
+    constexpr int kLogicalH = 16;
     constexpr qreal kDpr = 2.0;
-    QPixmap pm(static_cast<int>(kLogical * kDpr), static_cast<int>(kLogical * kDpr));
+    QPixmap pm(static_cast<int>(kLogicalW * kDpr), static_cast<int>(kLogicalH * kDpr));
     pm.setDevicePixelRatio(kDpr);
     pm.fill(Qt::transparent);
 
+    const QColor bgColor = darkMode ? meta.previewBgDark : meta.previewBgLight;
+    const QColor accentColor = darkMode ? meta.swatchColorDark : meta.swatchColorLight;
+    const QColor borderColor = darkMode ? QColor(255, 255, 255, 50) : QColor(0, 0, 0, 42);
+
     QPainter p(&pm);
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.setPen(QColor(255, 255, 255, 55));
-    p.setBrush(color);
-    p.drawRoundedRect(QRectF(1.0, 1.0, 10.0, 10.0), 3.0, 3.0);
+
+    const QRectF tile(0.5, 0.5, kLogicalW - 1.0, kLogicalH - 1.0);
+    p.setPen(Qt::NoPen);
+    p.setBrush(bgColor);
+    p.drawRoundedRect(tile, 3.5, 3.5);
+
+    p.save();
+    QPainterPath clip;
+    clip.addRoundedRect(tile, 3.5, 3.5);
+    p.setClipPath(clip);
+    p.setBrush(accentColor);
+    p.drawRect(QRectF(0.5, 0.5, 6.5, kLogicalH - 1.0));
+    p.restore();
+
+    p.setPen(QPen(borderColor, 1.0));
+    p.setBrush(Qt::NoBrush);
+    p.drawRoundedRect(tile, 3.5, 3.5);
     p.end();
     return QIcon(pm);
 }
@@ -71,6 +93,7 @@ SettingsPage::SettingsPage(QWidget *parent)
       currentSettings_(SettingsStore::factoryDefaults()) {
     setupUi();
     populateRuntimeCombos();
+    applyThemeColors(tokens_);
     applySettingsToWidgets(currentSettings_);
     updateSummaryCard();
 }
@@ -88,7 +111,7 @@ QWidget *SettingsPage::createLeftControlPane() {
     auto *pane = new QWidget(this);
     pane->setObjectName(QStringLiteral("CtrlPane"));
     pane->setAttribute(Qt::WA_StyledBackground, true);
-    pane->setFixedWidth(kCtrlPaneWidth);
+    pane->setFixedWidth(metrics::kCtrlPaneWidth);
 
     auto *paneLayout = new QVBoxLayout(pane);
     paneLayout->setContentsMargins(0, 0, 0, 0);
@@ -100,13 +123,14 @@ QWidget *SettingsPage::createLeftControlPane() {
     ctrlTop->setAttribute(Qt::WA_StyledBackground, true);
 
     auto *topLayout = new QVBoxLayout(ctrlTop);
-    topLayout->setContentsMargins(13, 12, 13, 10);
-    topLayout->setSpacing(9);
+    topLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace3, metrics::kSpace4,
+                                  metrics::kSpace3);
+    topLayout->setSpacing(metrics::kSpace3);
 
     auto *headingRow = new QHBoxLayout();
     headingRow->setContentsMargins(0, 0, 0, 0);
     auto *titleLabel = new QLabel(QStringLiteral("全局默认设置"), ctrlTop);
-    titleLabel->setProperty("role", QStringLiteral("title"));
+    titleLabel->setProperty("role", QStringLiteral("pageTitle"));
 
     auto *persistBadge = new QLabel(QStringLiteral("持久化"), ctrlTop);
     persistBadge->setProperty("badge", QStringLiteral("neutral"));
@@ -116,13 +140,11 @@ QWidget *SettingsPage::createLeftControlPane() {
     headingRow->addWidget(persistBadge);
     topLayout->addLayout(headingRow);
 
-    auto *headingSep = new QFrame(ctrlTop);
-    headingSep->setFrameShape(QFrame::HLine);
-    headingSep->setObjectName(QStringLiteral("RailSeparator"));
-    topLayout->addWidget(headingSep);
-
-    backToPackButton_ = new QPushButton(QStringLiteral("← 返回「压缩打包」"), ctrlTop);
-    topLayout->addWidget(backToPackButton_);
+    backToPackButton_ = new QPushButton(QStringLiteral("返回「压缩打包」"), ctrlTop);
+    backToPackButton_->setProperty("variant", QStringLiteral("ghost"));
+    backToPackButton_->setIconSize(QSize(14, 14));
+    backToPackButton_->setCursor(Qt::PointingHandCursor);
+    topLayout->addWidget(backToPackButton_, 0, Qt::AlignLeft);
     paneLayout->addWidget(ctrlTop, 0);
 
     // Scrollable explanation + live summary
@@ -135,37 +157,45 @@ QWidget *SettingsPage::createLeftControlPane() {
 
     auto *scrollContent = new QWidget(scrollArea);
     auto *scrollLayout = new QVBoxLayout(scrollContent);
-    scrollLayout->setContentsMargins(13, 10, 3, 12);
-    scrollLayout->setSpacing(9);
+    scrollLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace3, metrics::kSpace2,
+                                     metrics::kSpace4);
+    scrollLayout->setSpacing(metrics::kSpace3);
 
-    // Card 1: Principle explanation
+    // Card 1: Principle explanation (read-only, subordinate)
     auto *principleCard = new QFrame(scrollContent);
     principleCard->setProperty("card", true);
+    principleCard->setProperty("subtle", true);
     auto *principleLayout = new QVBoxLayout(principleCard);
-    principleLayout->setContentsMargins(11, 9, 11, 10);
-    principleLayout->setSpacing(6);
+    principleLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                        metrics::kSpace3);
+    principleLayout->setSpacing(metrics::kSpace2);
 
     auto *principleTitle = new QLabel(QStringLiteral("全局默认与覆盖原则"), principleCard);
     principleTitle->setProperty("role", QStringLiteral("cardTitle"));
     principleLayout->addWidget(principleTitle);
 
-    auto *principleBody = new QLabel(
-        QStringLiteral("1. 决定种子 vs 不影响种子：左侧「默认压缩方式」决定归档 Seed "
-                       "与精确字节输出；右侧「运行方式与限额」仅影响并发速度、内存与安全上限。\n\n"
-                       "2. 全局默认 vs 单次覆盖：此处修改会立即持久化保存；打包页内尚未手动覆盖"
-                       "的项目会自动同步，已覆盖的本次参数保持独立，不污染全局默认。"),
-        principleCard);
+    auto *principleBody = new QLabel(principleCard);
     principleBody->setProperty("role", QStringLiteral("secondary"));
     principleBody->setWordWrap(true);
+    principleBody->setMaximumWidth(kProseMaxWidth);
+    setProseText(principleBody,
+                 QStringLiteral("1. 决定种子 vs 不影响种子：「默认压缩方式」决定归档 Seed "
+                                "与精确字节输出；「默认运行方式与限额」仅影响并发速度、内存与"
+                                "安全上限。\n\n"
+                                "2. 全局默认 vs 单次覆盖：此处修改会立即持久化保存；打包页内尚未"
+                                "手动覆盖的项目会自动同步，已覆盖的本次参数保持独立，不污染全局"
+                                "默认。"));
     principleLayout->addWidget(principleBody);
     scrollLayout->addWidget(principleCard);
 
-    // Card 2: Current default summary
+    // Card 2: Current default summary (read-only, subordinate)
     auto *summaryCard = new QFrame(scrollContent);
     summaryCard->setProperty("card", true);
+    summaryCard->setProperty("subtle", true);
     auto *summaryLayout = new QVBoxLayout(summaryCard);
-    summaryLayout->setContentsMargins(11, 9, 11, 10);
-    summaryLayout->setSpacing(6);
+    summaryLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                      metrics::kSpace3);
+    summaryLayout->setSpacing(metrics::kSpace2);
 
     auto *summaryTitle = new QLabel(QStringLiteral("当前默认摘要"), summaryCard);
     summaryTitle->setProperty("role", QStringLiteral("cardTitle"));
@@ -173,14 +203,17 @@ QWidget *SettingsPage::createLeftControlPane() {
 
     summaryTierValue_ = makeKvValue(summaryCard);
     summaryExactTimesValue_ = makeKvValue(summaryCard);
+    summaryExactTimesValue_->setToolTip(
+        QStringLiteral("对应命令行 --exact-times；开启后保留 1 ns 精度时间戳。"));
     summaryThreadsValue_ = makeKvValue(summaryCard, true);
     summaryMemBudgetValue_ = makeKvValue(summaryCard, true);
+    summaryMemBudgetValue_->setToolTip(QStringLiteral("对应命令行 --memory-budget。"));
     summaryAppearanceValue_ = makeKvValue(summaryCard);
 
     summaryLayout->addLayout(
         makeKvRow(QStringLiteral("默认档位 / 策略"), summaryTierValue_, summaryCard));
-    summaryLayout->addLayout(makeKvRow(QStringLiteral("纳秒时间 (--exact-times)"),
-                                       summaryExactTimesValue_, summaryCard));
+    summaryLayout->addLayout(
+        makeKvRow(QStringLiteral("纳秒时间"), summaryExactTimesValue_, summaryCard));
     summaryLayout->addLayout(
         makeKvRow(QStringLiteral("打包 / 解压线程"), summaryThreadsValue_, summaryCard));
     summaryLayout->addLayout(
@@ -212,16 +245,15 @@ QWidget *SettingsPage::createRightCanvasPane() {
     auto *bar = new QWidget(canvas);
     bar->setObjectName(QStringLiteral("CanvasBar"));
     bar->setAttribute(Qt::WA_StyledBackground, true);
-    bar->setMinimumHeight(kCanvasBarMinHeight);
+    bar->setMinimumHeight(metrics::kTopBarMinHeight);
 
     auto *barLayout = new QHBoxLayout(bar);
-    barLayout->setContentsMargins(14, 6, 14, 6);
-    barLayout->setSpacing(8);
+    barLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace1, metrics::kSpace4,
+                                  metrics::kSpace1);
+    barLayout->setSpacing(metrics::kSpace2);
 
     auto *barTitle = new QLabel(QStringLiteral("全局默认配置"), bar);
-    QFont titleFont = barTitle->font();
-    titleFont.setWeight(QFont::DemiBold);
-    barTitle->setFont(titleFont);
+    barTitle->setProperty("role", QStringLiteral("pageTitle"));
 
     auto *partitionBadge = new QLabel(QStringLiteral("决定种子 vs 不影响种子"), bar);
     partitionBadge->setProperty("badge", QStringLiteral("neutral"));
@@ -238,6 +270,7 @@ QWidget *SettingsPage::createRightCanvasPane() {
 
     // Scrollable responsive 2-column / 1-column settings grid
     auto *scrollArea = new QScrollArea(canvas);
+    scrollArea->setObjectName(QStringLiteral("CanvasScroll"));
     scrollArea->setWidgetResizable(true);
     scrollArea->setFrameShape(QFrame::NoFrame);
     scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -245,70 +278,87 @@ QWidget *SettingsPage::createRightCanvasPane() {
 
     auto *scrollContent = new QWidget(scrollArea);
     auto *outerLayout = new QVBoxLayout(scrollContent);
-    outerLayout->setContentsMargins(18, 14, 8, 18);
-    outerLayout->setSpacing(14);
+    outerLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace4, metrics::kSpace2,
+                                    metrics::kSpace4);
+    outerLayout->setSpacing(metrics::kSpace4);
 
-    columnsLayout_ = new QBoxLayout(QBoxLayout::LeftToRight);
+    columnsContainer_ = new QWidget(scrollContent);
+    columnsContainer_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    columnsLayout_ = new QBoxLayout(QBoxLayout::LeftToRight, columnsContainer_);
     columnsLayout_->setContentsMargins(0, 0, 0, 0);
-    columnsLayout_->setSpacing(14);
+    columnsLayout_->setSpacing(metrics::kSpace4);
 
     // Left setting card: Default compression strategy (affects Seed)
-    leftSettingCard_ = new QFrame(scrollContent);
+    leftSettingCard_ = new QFrame(columnsContainer_);
     auto *leftCard = leftSettingCard_;
     leftCard->setProperty("settingCard", true);
+    leftCard->setProperty("accentTop", QStringLiteral("accent"));
     auto *leftLayout = new QVBoxLayout(leftCard);
-    leftLayout->setContentsMargins(15, 14, 15, 14);
-    leftLayout->setSpacing(10);
+    leftLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace4, metrics::kSpace4,
+                                   metrics::kSpace4);
+    leftLayout->setSpacing(metrics::kSpace3);
+
+    auto *leftHeaderGroup = new QVBoxLayout();
+    leftHeaderGroup->setContentsMargins(0, 0, 0, 0);
+    leftHeaderGroup->setSpacing(metrics::kSpace1);
 
     auto *leftHeader = new QHBoxLayout();
     leftHeader->setContentsMargins(0, 0, 0, 0);
     auto *leftTitle = new QLabel(QStringLiteral("默认压缩方式"), leftCard);
-    leftTitle->setProperty("role", QStringLiteral("title"));
+    leftTitle->setProperty("role", QStringLiteral("cardTitle"));
     auto *seedBadge = new QLabel(QStringLiteral("决定种子"), leftCard);
     seedBadge->setProperty("badge", QStringLiteral("accent"));
     leftHeader->addWidget(leftTitle);
     leftHeader->addStretch(1);
     leftHeader->addWidget(seedBadge);
-    leftLayout->addLayout(leftHeader);
+    leftHeaderGroup->addLayout(leftHeader);
 
     auto *leftHelp =
         new QLabel(QStringLiteral("新压缩任务自动继承这套默认策略、约束与时间精度。"), leftCard);
     leftHelp->setProperty("role", QStringLiteral("muted"));
     leftHelp->setWordWrap(true);
-    leftLayout->addWidget(leftHelp);
+    leftHeaderGroup->addWidget(leftHelp);
+    leftLayout->addLayout(leftHeaderGroup);
 
     strategyWidget_ = new CompressionStrategyWidget(false, leftCard);
     leftLayout->addWidget(strategyWidget_);
 
     // Right setting card: Default runtime & appearance (never affects Seed)
-    rightSettingCard_ = new QFrame(scrollContent);
+    rightSettingCard_ = new QFrame(columnsContainer_);
     auto *rightCard = rightSettingCard_;
     rightCard->setProperty("settingCard", true);
+    rightCard->setProperty("accentTop", QStringLiteral("ok"));
     auto *rightLayout = new QVBoxLayout(rightCard);
-    rightLayout->setContentsMargins(15, 14, 15, 14);
-    rightLayout->setSpacing(10);
+    rightLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace4, metrics::kSpace4,
+                                    metrics::kSpace4);
+    rightLayout->setSpacing(metrics::kSpace3);
+
+    auto *rightHeaderGroup = new QVBoxLayout();
+    rightHeaderGroup->setContentsMargins(0, 0, 0, 0);
+    rightHeaderGroup->setSpacing(metrics::kSpace1);
 
     auto *rightHeader = new QHBoxLayout();
     rightHeader->setContentsMargins(0, 0, 0, 0);
     auto *rightTitle = new QLabel(QStringLiteral("默认运行方式与限额"), rightCard);
-    rightTitle->setProperty("role", QStringLiteral("title"));
+    rightTitle->setProperty("role", QStringLiteral("cardTitle"));
     auto *runtimeBadge = new QLabel(QStringLiteral("不影响种子"), rightCard);
     runtimeBadge->setProperty("badge", QStringLiteral("ok"));
     rightHeader->addWidget(rightTitle);
     rightHeader->addStretch(1);
     rightHeader->addWidget(runtimeBadge);
-    rightLayout->addLayout(rightHeader);
+    rightHeaderGroup->addLayout(rightHeader);
 
     auto *rightHelp =
         new QLabel(QStringLiteral("仅影响速度、内存占用与安全上限；绝不改变归档字节。"), rightCard);
     rightHelp->setProperty("role", QStringLiteral("muted"));
     rightHelp->setWordWrap(true);
-    rightLayout->addWidget(rightHelp);
+    rightHeaderGroup->addWidget(rightHelp);
+    rightLayout->addLayout(rightHeaderGroup);
 
     auto *threadsGrid = new QGridLayout();
     threadsGrid->setContentsMargins(0, 0, 0, 0);
-    threadsGrid->setHorizontalSpacing(8);
-    threadsGrid->setVerticalSpacing(4);
+    threadsGrid->setHorizontalSpacing(metrics::kSpace2);
+    threadsGrid->setVerticalSpacing(0);
     threadsGrid->setColumnStretch(0, 1);
     threadsGrid->setColumnStretch(1, 1);
 
@@ -317,24 +367,24 @@ QWidget *SettingsPage::createRightCanvasPane() {
     extractJobsCombo_ = makeComboBox(rightCard);
     extractJobsCombo_->setAccessibleName(QStringLiteral("默认解压校验线程"));
 
-    threadsGrid->addWidget(
-        makeFieldLabel(QStringLiteral("默认打包线程"), rightCard, packJobsCombo_), 0, 0);
-    threadsGrid->addWidget(
-        makeFieldLabel(QStringLiteral("默认解压/校验线程"), rightCard, extractJobsCombo_), 0, 1);
-    threadsGrid->addWidget(packJobsCombo_, 1, 0);
-    threadsGrid->addWidget(extractJobsCombo_, 1, 1);
+    threadsGrid->addLayout(
+        makeFieldGroup(QStringLiteral("默认打包线程"), packJobsCombo_, rightCard), 0, 0);
+    threadsGrid->addLayout(
+        makeFieldGroup(QStringLiteral("默认解压/校验线程"), extractJobsCombo_, rightCard), 0, 1);
     rightLayout->addLayout(threadsGrid);
 
+    const QString memBudgetTip =
+        QStringLiteral("对应命令行 --memory-budget；保持默认时按档位策略自动决定。");
     memBudgetCombo_ = makeComboBox(rightCard);
     memBudgetCombo_->setAccessibleName(QStringLiteral("默认内存预算"));
-    rightLayout->addWidget(makeFieldLabel(QStringLiteral("默认内存预算 (--memory-budget)"),
-                                          rightCard, memBudgetCombo_));
-    rightLayout->addWidget(memBudgetCombo_);
+    memBudgetCombo_->setToolTip(memBudgetTip);
+    rightLayout->addLayout(
+        makeFieldGroup(QStringLiteral("默认内存预算"), memBudgetCombo_, rightCard, memBudgetTip));
 
     auto *limitsGrid = new QGridLayout();
     limitsGrid->setContentsMargins(0, 0, 0, 0);
-    limitsGrid->setHorizontalSpacing(8);
-    limitsGrid->setVerticalSpacing(4);
+    limitsGrid->setHorizontalSpacing(metrics::kSpace2);
+    limitsGrid->setVerticalSpacing(0);
     limitsGrid->setColumnStretch(0, 1);
     limitsGrid->setColumnStretch(1, 1);
 
@@ -345,15 +395,17 @@ QWidget *SettingsPage::createRightCanvasPane() {
 
     maxOutputEdit_ = new QLineEdit(rightCard);
     maxOutputEdit_->setFont(monoFont());
-    maxOutputEdit_->setPlaceholderText(QStringLiteral("留空不设限（如 4 GiB）"));
+    maxOutputEdit_->setPlaceholderText(QStringLiteral("如 4 GiB"));
+    maxOutputEdit_->setToolTip(QStringLiteral("留空表示不设限，支持单位如 512 MiB、4 GiB。"));
     maxOutputEdit_->setAccessibleName(QStringLiteral("默认解压输出上限"));
+    configureLineEditClearIcon(maxOutputEdit_, tokens_);
 
-    limitsGrid->addWidget(
-        makeFieldLabel(QStringLiteral("默认最大文件数"), rightCard, maxFilesEdit_), 0, 0);
-    limitsGrid->addWidget(
-        makeFieldLabel(QStringLiteral("默认解压输出上限"), rightCard, maxOutputEdit_), 0, 1);
-    limitsGrid->addWidget(maxFilesEdit_, 1, 0);
-    limitsGrid->addWidget(maxOutputEdit_, 1, 1);
+    limitsGrid->addLayout(
+        makeFieldGroup(QStringLiteral("默认最大文件数"), maxFilesEdit_, rightCard), 0, 0);
+    limitsGrid->addLayout(
+        makeFieldGroup(QStringLiteral("默认解压输出上限"), maxOutputEdit_, rightCard,
+                       QStringLiteral("留空表示不设限，支持单位如 512 MiB、4 GiB。")),
+        0, 1);
     rightLayout->addLayout(limitsGrid);
 
     runtimeValidationHint_ = new QLabel(rightCard);
@@ -362,26 +414,29 @@ QWidget *SettingsPage::createRightCanvasPane() {
     runtimeValidationHint_->setVisible(false);
     rightLayout->addWidget(runtimeValidationHint_);
 
-    // Separator + Appearance & Palette section
+    // Appearance & Palette section (16px outer break from runtime limits)
+    auto *appearanceSection = new QVBoxLayout();
+    appearanceSection->setContentsMargins(0, metrics::kSpace1, 0, 0);
+    appearanceSection->setSpacing(metrics::kSpace3);
+
     auto *sep = new QFrame(rightCard);
     sep->setFrameShape(QFrame::HLine);
     sep->setObjectName(QStringLiteral("RailSeparator"));
-    rightLayout->addWidget(sep);
+    appearanceSection->addWidget(sep);
 
     auto *appearanceTitle = new QLabel(QStringLiteral("外观与配色"), rightCard);
-    QFont subTitleFont = appearanceTitle->font();
-    subTitleFont.setWeight(QFont::DemiBold);
-    appearanceTitle->setFont(subTitleFont);
-    rightLayout->addWidget(appearanceTitle);
+    appearanceTitle->setProperty("role", QStringLiteral("sectionTitle"));
+    appearanceSection->addWidget(appearanceTitle);
 
-    rightLayout->addWidget(makeFieldLabel(QStringLiteral("配色方案（5 套）"), rightCard));
+    auto *paletteFieldGroup = new QVBoxLayout();
+    paletteFieldGroup->setContentsMargins(0, 0, 0, 0);
+    paletteFieldGroup->setSpacing(metrics::kSpace1);
+    paletteFieldGroup->addWidget(makeFieldLabel(QStringLiteral("配色方案（5 套）"), rightCard));
 
-    auto *paletteBox = new QFrame(rightCard);
-    paletteBox->setProperty("segContainer", true);
-    auto *paletteGrid = new QGridLayout(paletteBox);
-    paletteGrid->setContentsMargins(3, 3, 3, 3);
-    paletteGrid->setHorizontalSpacing(3);
-    paletteGrid->setVerticalSpacing(3);
+    auto *paletteGrid = new QGridLayout();
+    paletteGrid->setContentsMargins(0, 0, 0, 0);
+    paletteGrid->setHorizontalSpacing(metrics::kSpace2);
+    paletteGrid->setVerticalSpacing(metrics::kSpace2);
     paletteGrid->setColumnStretch(0, 1);
     paletteGrid->setColumnStretch(1, 1);
 
@@ -393,28 +448,24 @@ QWidget *SettingsPage::createRightCanvasPane() {
     paletteButtons_.reserve(palettes.size());
     for (std::size_t i = 0; i < palettes.size(); ++i) {
         const PaletteMeta &meta = palettes[i];
-        auto *btn = new QPushButton(meta.displayName, paletteBox);
-        btn->setProperty("segButton", true);
+        auto *btn = new QPushButton(meta.displayName, rightCard);
+        btn->setProperty("paletteCard", true);
         btn->setCheckable(true);
-        btn->setIcon(makeSwatchIcon(meta.swatchColor));
-        btn->setIconSize(QSize(12, 12));
+        btn->setIcon(makePalettePreviewIcon(meta, tokens_.darkMode));
+        btn->setIconSize(QSize(20, 16));
         btn->setToolTip(meta.description);
         btn->setProperty("paletteKey", meta.key);
+        btn->setCursor(Qt::PointingHandCursor);
 
         paletteGroup_->addButton(btn, static_cast<int>(i));
         paletteButtons_.push_back(btn);
 
         const int row = static_cast<int>(i / 2);
         const int col = static_cast<int>(i % 2);
-        if (i + 1 == palettes.size() && col == 0) {
-            paletteGrid->addWidget(btn, row, 0, 1, 2);
-        } else {
-            paletteGrid->addWidget(btn, row, col);
-        }
+        paletteGrid->addWidget(btn, row, col);
     }
-    rightLayout->addWidget(paletteBox);
-
-    rightLayout->addWidget(makeFieldLabel(QStringLiteral("界面深浅主题"), rightCard));
+    paletteFieldGroup->addLayout(paletteGrid);
+    appearanceSection->addLayout(paletteFieldGroup);
 
     auto *modeBox = new QFrame(rightCard);
     modeBox->setProperty("segContainer", true);
@@ -425,11 +476,11 @@ QWidget *SettingsPage::createRightCanvasPane() {
     modeGroup_ = new QButtonGroup(this);
     modeGroup_->setExclusive(true);
 
-    darkModeButton_ = new QPushButton(QStringLiteral("深色 (Dark)"), modeBox);
+    darkModeButton_ = new QPushButton(QStringLiteral("深色"), modeBox);
     darkModeButton_->setProperty("segButton", true);
     darkModeButton_->setCheckable(true);
 
-    lightModeButton_ = new QPushButton(QStringLiteral("浅色 (Light)"), modeBox);
+    lightModeButton_ = new QPushButton(QStringLiteral("浅色"), modeBox);
     lightModeButton_->setProperty("segButton", true);
     lightModeButton_->setCheckable(true);
 
@@ -437,11 +488,14 @@ QWidget *SettingsPage::createRightCanvasPane() {
     modeGroup_->addButton(lightModeButton_, 0);
     modeLayout->addWidget(darkModeButton_, 1);
     modeLayout->addWidget(lightModeButton_, 1);
-    rightLayout->addWidget(modeBox);
+    appearanceSection->addLayout(
+        makeFieldGroup(QStringLiteral("界面深浅主题"), modeBox, rightCard));
 
-    columnsLayout_->addWidget(leftSettingCard_, 11, Qt::AlignTop);
-    columnsLayout_->addWidget(rightSettingCard_, 10, Qt::AlignTop);
-    outerLayout->addLayout(columnsLayout_);
+    rightLayout->addLayout(appearanceSection);
+
+    columnsLayout_->addWidget(leftSettingCard_, 1, Qt::AlignTop);
+    columnsLayout_->addWidget(rightSettingCard_, 1, Qt::AlignTop);
+    outerLayout->addWidget(columnsContainer_);
     outerLayout->addStretch(1);
 
     scrollArea->setWidget(scrollContent);
@@ -504,22 +558,24 @@ void SettingsPage::resizeEvent(QResizeEvent *event) {
 }
 
 void SettingsPage::updateResponsiveColumns() {
-    if (columnsLayout_ == nullptr || leftSettingCard_ == nullptr || rightSettingCard_ == nullptr) {
+    if (columnsContainer_ == nullptr || columnsLayout_ == nullptr || leftSettingCard_ == nullptr ||
+        rightSettingCard_ == nullptr) {
         return;
     }
-    const int canvasWidth =
-        rightCanvas_ != nullptr ? rightCanvas_->width() : (width() - kCtrlPaneWidth);
+    const int canvasWidth = std::max(0, width() - metrics::kCtrlPaneWidth);
     const bool sideBySide = (canvasWidth >= kTwoColumnThresholdPx);
-    const auto targetDir = sideBySide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
-    if (columnsLayout_->direction() == targetDir) {
+    if (twoColumnMode_.has_value() && *twoColumnMode_ == sideBySide) {
         return;
     }
-    columnsLayout_->setDirection(targetDir);
+    twoColumnMode_ = sideBySide;
+
+    columnsContainer_->setMaximumWidth(sideBySide ? kTwoColumnMaxWidth : kOneColumnMaxWidth);
+    columnsLayout_->setDirection(sideBySide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
     if (sideBySide) {
         columnsLayout_->setAlignment(leftSettingCard_, Qt::AlignTop);
         columnsLayout_->setAlignment(rightSettingCard_, Qt::AlignTop);
-        columnsLayout_->setStretch(0, 11);
-        columnsLayout_->setStretch(1, 10);
+        columnsLayout_->setStretch(0, 1);
+        columnsLayout_->setStretch(1, 1);
     } else {
         columnsLayout_->setAlignment(leftSettingCard_, Qt::Alignment{});
         columnsLayout_->setAlignment(rightSettingCard_, Qt::Alignment{});
@@ -528,9 +584,19 @@ void SettingsPage::updateResponsiveColumns() {
     }
 }
 
+void SettingsPage::updatePaletteSwatchIcons() {
+    const auto &palettes = allPalettes();
+    const std::size_t count = std::min(palettes.size(), paletteButtons_.size());
+    for (std::size_t i = 0; i < count; ++i) {
+        if (paletteButtons_[i] != nullptr) {
+            paletteButtons_[i]->setIcon(makePalettePreviewIcon(palettes[i], tokens_.darkMode));
+        }
+    }
+}
+
 void SettingsPage::populateRuntimeCombos() {
-    populateJobCombo(packJobsCombo_, QStringLiteral("auto (推荐)"));
-    populateJobCombo(extractJobsCombo_, QStringLiteral("auto (≤8)"));
+    populateJobCombo(packJobsCombo_, QStringLiteral("auto（推荐）"));
+    populateJobCombo(extractJobsCombo_, QStringLiteral("auto（≤8）"));
     populateMemBudgetCombo(memBudgetCombo_);
 }
 
@@ -618,6 +684,13 @@ void SettingsPage::setControlsEnabled(bool enabled) {
 void SettingsPage::applyThemeColors(const ThemeTokens &tokens) {
     tokens_ = tokens;
     strategyWidget_->applyThemeColors(tokens_);
+    if (backToPackButton_ != nullptr) {
+        backToPackButton_->setIcon(makeIcon(IconKind::ArrowLeft, tokens_.iconMuted, 14));
+    }
+    if (maxOutputEdit_ != nullptr) {
+        configureLineEditClearIcon(maxOutputEdit_, tokens_);
+    }
+    updatePaletteSwatchIcons();
 }
 
 void SettingsPage::onUserEdited(bool fromAppearance) {
@@ -720,8 +793,8 @@ void SettingsPage::updateSummaryCard() {
     }
 
     summaryExactTimesValue_->setText(currentSettings_.compression.exactTimes
-                                         ? QStringLiteral("开启 (1 ns)")
-                                         : QStringLiteral("关闭 (100 ns)"));
+                                         ? QStringLiteral("开启（1 ns）")
+                                         : QStringLiteral("关闭（100 ns）"));
 
     const QString packJ = currentSettings_.runtime.packJobs.has_value()
                               ? QString::number(*currentSettings_.runtime.packJobs)

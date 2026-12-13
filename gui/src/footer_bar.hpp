@@ -10,6 +10,7 @@
 
 #include <cstdint>
 
+class QFrame;
 class QLabel;
 class QPlainTextEdit;
 class QProgressBar;
@@ -32,6 +33,7 @@ class FooterBar : public QWidget {
     explicit FooterBar(QWidget *parent = nullptr);
 
     void setIdleSummary(const QString &leftText, const QString &rightMetaText);
+    void setMetaVisible(bool visible);
     void setRunningState(OperationKind kind, const QString &phaseText);
     void updateProgress(seedarc::experimental::ProgressPhase phase, OperationKind kind,
                         quint64 done, quint64 total);
@@ -53,6 +55,8 @@ class FooterBar : public QWidget {
 
     void updateStatusDotColor();
     void updateMetricsLabel();
+    void updateMetaVisibility();
+    void updateDrawerSeverity();
     void updateDetailsToggleVisual();
     void handleCancelClicked();
 
@@ -61,6 +65,8 @@ class FooterBar : public QWidget {
     bool running_ = false;
     bool cancelling_ = false;
     bool detailsExpanded_ = false;
+    bool metricsVisible_ = false;
+    bool metaVisible_ = true;
 
     bool hasDeterminateProgress_ = false;
     bool hasElapsed_ = false;
@@ -76,6 +82,7 @@ class FooterBar : public QWidget {
     ElidedLabel *messageLabel_ = nullptr;
     QProgressBar *progressBar_ = nullptr;
     QLabel *metricsLabel_ = nullptr;
+    QFrame *metaSeparator_ = nullptr;
     QLabel *metaLabel_ = nullptr;
     QPushButton *detailsButton_ = nullptr;
     QPushButton *cancelButton_ = nullptr;

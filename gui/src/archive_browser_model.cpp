@@ -217,7 +217,25 @@ QVariant ArchiveBrowserModel::data(const QModelIndex &index, int role) const {
 }
 
 QVariant ArchiveBrowserModel::headerData(int section, Qt::Orientation orientation, int role) const {
-    if (role != Qt::DisplayRole || orientation != Qt::Horizontal) {
+    if (orientation != Qt::Horizontal) {
+        return {};
+    }
+    if (role == Qt::TextAlignmentRole) {
+        switch (section) {
+        case ColumnSize:
+        case ColumnGeneration:
+        case ColumnFrames:
+            return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
+        case ColumnAlias:
+            return static_cast<int>(Qt::AlignCenter);
+        case ColumnName:
+        case ColumnModified:
+            return static_cast<int>(Qt::AlignLeft | Qt::AlignVCenter);
+        default:
+            return {};
+        }
+    }
+    if (role != Qt::DisplayRole) {
         return {};
     }
     switch (section) {

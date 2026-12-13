@@ -419,8 +419,6 @@ QVariant PackQueueModel::data(const QModelIndex &index, int role) const {
 
     if (role == Qt::TextAlignmentRole) {
         switch (index.column()) {
-        case ColumnKind:
-            return static_cast<int>(Qt::AlignCenter);
         case ColumnSize:
             return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
         default:
@@ -468,7 +466,22 @@ QVariant PackQueueModel::data(const QModelIndex &index, int role) const {
 }
 
 QVariant PackQueueModel::headerData(int section, Qt::Orientation orientation, int role) const {
-    if (role != Qt::DisplayRole || orientation != Qt::Horizontal) {
+    if (orientation != Qt::Horizontal) {
+        return {};
+    }
+    if (role == Qt::TextAlignmentRole) {
+        switch (section) {
+        case ColumnSize:
+            return static_cast<int>(Qt::AlignRight | Qt::AlignVCenter);
+        case ColumnKind:
+        case ColumnArchivePath:
+        case ColumnSourcePath:
+            return static_cast<int>(Qt::AlignLeft | Qt::AlignVCenter);
+        default:
+            return {};
+        }
+    }
+    if (role != Qt::DisplayRole) {
         return {};
     }
     switch (section) {

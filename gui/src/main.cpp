@@ -18,6 +18,7 @@ int main(int argc, char *argv[]) {
     app.setApplicationName(QStringLiteral("SeedArc"));
     app.setOrganizationName(QStringLiteral("SeedArc"));
     app.setFont(seedarc::gui::uiFont());
+    app.setWindowIcon(seedarc::gui::makeAppIcon());
 
     QCommandLineParser parser;
     const QCommandLineOption paletteOpt(

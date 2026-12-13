@@ -7,6 +7,7 @@
 #include <QString>
 #include <QWidget>
 
+#include <optional>
 #include <vector>
 
 class QBoxLayout;
@@ -48,6 +49,7 @@ class SettingsPage : public QWidget {
     QWidget *createLeftControlPane();
     QWidget *createRightCanvasPane();
     void updateResponsiveColumns();
+    void updatePaletteSwatchIcons();
     void populateRuntimeCombos();
     void applySettingsToWidgets(const AppSettings &settings);
     void applyAppearanceToWidgets(const AppearanceConfig &appearance);
@@ -57,6 +59,7 @@ class SettingsPage : public QWidget {
     ThemeTokens tokens_;
     AppSettings currentSettings_;
     AppearanceConfig displayedAppearance_;
+    std::optional<bool> twoColumnMode_;
     bool updatingUi_ = false;
 
     // Left pane
@@ -69,6 +72,7 @@ class SettingsPage : public QWidget {
 
     // Right bar & cards
     QWidget *rightCanvas_ = nullptr;
+    QWidget *columnsContainer_ = nullptr;
     QBoxLayout *columnsLayout_ = nullptr;
     QFrame *leftSettingCard_ = nullptr;
     QFrame *rightSettingCard_ = nullptr;

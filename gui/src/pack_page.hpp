@@ -102,11 +102,13 @@ class PackPage : public QWidget {
 
     // Left scroll cards
     QFrame *strategyCard_ = nullptr;
+    QLabel *strategyOverrideBadge_ = nullptr;
     CompressionStrategyWidget *strategyWidget_ = nullptr;
 
     QFrame *runtimeCard_ = nullptr;
     QPushButton *runtimeFoldButton_ = nullptr;
-    QLabel *runtimeFoldStateLabel_ = nullptr;
+    QLabel *runtimeTitleLabel_ = nullptr;
+    QLabel *runtimeOverrideBadge_ = nullptr;
     QLabel *runtimeCollapsedHint_ = nullptr;
     QWidget *runtimeBody_ = nullptr;
     QComboBox *packJobsCombo_ = nullptr;
@@ -128,11 +130,16 @@ class PackPage : public QWidget {
     QLabel *queueCountBadge_ = nullptr;
     QPushButton *addFilesButton_ = nullptr;
     QPushButton *addFolderButton_ = nullptr;
+    QFrame *queueActionSep_ = nullptr;
     QPushButton *removeSelectedButton_ = nullptr;
     QPushButton *clearQueueButton_ = nullptr;
 
     QStackedWidget *canvasStack_ = nullptr;
+    QLabel *emptyDropIconLabel_ = nullptr;
+    QPushButton *emptyAddFilesButton_ = nullptr;
+    QPushButton *emptyAddFolderButton_ = nullptr;
     QTableView *queueTable_ = nullptr;
+    QWidget *queueSummaryBar_ = nullptr;
     QLabel *queueRuleLabel_ = nullptr;
     QLabel *queueTotalLabel_ = nullptr;
 };

@@ -14,6 +14,7 @@
 class QDragEnterEvent;
 class QDropEvent;
 class QEvent;
+class QFrame;
 class QHBoxLayout;
 class QLabel;
 class QLineEdit;
@@ -41,6 +42,7 @@ class BrowsePage : public QWidget {
     void clearArchiveView();
 
     void setRunning(bool running);
+    void setLoadingState(bool loading, const QString &archivePath = {});
     void applyThemeColors(const ThemeTokens &tokens);
 
     [[nodiscard]] bool hasLoadedArchive() const noexcept { return archiveLoaded_; }
@@ -77,6 +79,10 @@ class BrowsePage : public QWidget {
     void onNavigationChanged();
 
     void rebuildBreadcrumbs();
+    void syncArchiveChromeVisibility();
+    void updateUpButtonVisual();
+    void updateEmptyDirVisuals();
+    void updateLoadingVisuals(const QString &archivePath = {});
     void updateActionStates();
     void updateSelectionCountLabel();
     void syncTableStack();
@@ -90,6 +96,7 @@ class BrowsePage : public QWidget {
     ThemeTokens tokens_;
 
     bool running_ = false;
+    bool loading_ = false;
     bool archiveLoaded_ = false;
     QString loadedArchivePath_;
     QString loadedSeedHex_;
@@ -100,15 +107,18 @@ class BrowsePage : public QWidget {
     QLineEdit *archivePathEdit_ = nullptr;
     QPushButton *browseButton_ = nullptr;
     QPushButton *refreshButton_ = nullptr;
+    QWidget *actionButtonsWidget_ = nullptr;
     QPushButton *extractAllButton_ = nullptr;
     QPushButton *extractSelectedButton_ = nullptr;
     QPushButton *verifyButton_ = nullptr;
 
     // Left scroll cards
+    QFrame *ratioCard_ = nullptr;
     QLabel *ratioBadge_ = nullptr;
     QLabel *sizeRatioValue_ = nullptr;
     QProgressBar *ratioBar_ = nullptr;
 
+    QFrame *seedCard_ = nullptr;
     QLabel *seedBadge_ = nullptr;
     QPushButton *copySeedButton_ = nullptr;
     QLabel *tierValue_ = nullptr;
@@ -126,7 +136,15 @@ class BrowsePage : public QWidget {
     QHBoxLayout *breadcrumbLayout_ = nullptr;
     QLabel *dirSummaryLabel_ = nullptr;
     QStackedWidget *tableStack_ = nullptr;
+    QLabel *emptyIconLabel_ = nullptr;
+    QPushButton *emptyOpenButton_ = nullptr;
+    QLabel *emptyDirIconLabel_ = nullptr;
+    QLabel *emptyDirTitleLabel_ = nullptr;
+    QLabel *emptyDirSubLabel_ = nullptr;
     QPushButton *emptyDirUpButton_ = nullptr;
+    QLabel *loadingIconLabel_ = nullptr;
+    QLabel *loadingSubLabel_ = nullptr;
+    QProgressBar *loadingProgressBar_ = nullptr;
     QTableView *fileTableView_ = nullptr;
 };
 

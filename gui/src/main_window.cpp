@@ -15,6 +15,7 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSize>
 #include <QStackedWidget>
 #include <QTimer>
@@ -104,6 +105,7 @@ void MainWindow::setupUi() {
     bodyLayout->addWidget(createModuleRail(), 0);
 
     pageStack_ = new QStackedWidget(central);
+    pageStack_->setFocusPolicy(Qt::ClickFocus);
     browsePage_ = new BrowsePage(pageStack_);
     packPage_ = new PackPage(pageStack_);
     settingsPage_ = new SettingsPage(pageStack_);
@@ -215,6 +217,7 @@ void MainWindow::selectModule(int index) {
         btn->setChecked(true);
     }
     onModuleSelected(clamped);
+    pageStack_->setFocus(Qt::OtherFocusReason);
 }
 
 void MainWindow::applyStartupThemeOverride(const QString &paletteKeyStr,
@@ -266,17 +269,22 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         new QMessageBox(QMessageBox::Question, QStringLiteral("任务正在执行"),
                         QStringLiteral("当前有正在执行的操作（%1）。是否取消该操作并退出 SeedArc？")
                             .arg(operationDisplayName(runner_->currentOperation())),
-                        QMessageBox::Yes | QMessageBox::No, this);
-    box->setDefaultButton(QMessageBox::No);
+                        QMessageBox::NoButton, this);
+    QPushButton *abortBtn =
+        box->addButton(QStringLiteral("强制中断并退出"), QMessageBox::DestructiveRole);
+    QPushButton *keepBtn = box->addButton(QStringLiteral("继续执行"), QMessageBox::RejectRole);
+    box->setDefaultButton(keepBtn);
+    box->setEscapeButton(keepBtn);
+    styleThemedMessageBox(box, nullptr, abortBtn);
     box->setWindowModality(Qt::WindowModal);
     box->setAttribute(Qt::WA_DeleteOnClose, true);
     activeCloseDialog_ = box;
 
-    connect(box, &QMessageBox::finished, this, [this, box](int result) {
+    connect(box, &QMessageBox::finished, this, [this, box, abortBtn](int) {
         if (activeCloseDialog_ == box) {
             activeCloseDialog_.clear();
         }
-        if (result != QMessageBox::Yes) {
+        if (box->clickedButton() != abortBtn) {
             return;
         }
         closing_ = true;
@@ -297,6 +305,7 @@ void MainWindow::onModuleSelected(int index) {
     pageStack_->setCurrentIndex(index);
     updateWindowTitle();
     updateRailIcons(themeTokens(activePalette_, activeDarkMode_));
+    footerBar_->setMetaVisible(index != kModuleBrowse);
     updateFooterIdleSummary(false);
 }
 
@@ -345,12 +354,18 @@ void MainWindow::onResetToFactoryRequested() {
         return;
     }
 
-    const auto answer = QMessageBox::question(
-        this, QStringLiteral("恢复出厂默认设置"),
+    QMessageBox box(
+        QMessageBox::Question, QStringLiteral("恢复出厂默认设置"),
         QStringLiteral("确认将全局默认压缩策略、运行参数与外观主题恢复为出厂默认值吗？\n\n"
                        "打包页中已手动修改的单次覆写参数将被保留。"),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (answer != QMessageBox::Yes || closing_ || runner_->isRunning()) {
+        QMessageBox::NoButton, this);
+    QPushButton *resetBtn = box.addButton(QStringLiteral("恢复默认"), QMessageBox::DestructiveRole);
+    QPushButton *cancelBtn = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+    box.setDefaultButton(cancelBtn);
+    box.setEscapeButton(cancelBtn);
+    styleThemedMessageBox(&box, nullptr, resetBtn);
+    box.exec();
+    if (box.clickedButton() != resetBtn || closing_ || runner_->isRunning()) {
         return;
     }
 
@@ -385,16 +400,15 @@ void MainWindow::applyCurrentTheme() {
 void MainWindow::updateRailIcons(const ThemeTokens &tokens) {
     const int activeIdx = pageStack_->currentIndex();
     browseRailBtn_->setIcon(makeIcon(
-        IconKind::Browse, activeIdx == kModuleBrowse ? tokens.accentFg : tokens.textSecondary, 18));
+        IconKind::Browse, activeIdx == kModuleBrowse ? tokens.accentFg : tokens.iconMuted, 18));
     packRailBtn_->setIcon(makeIcon(
-        IconKind::Pack, activeIdx == kModulePack ? tokens.accentFg : tokens.textSecondary, 18));
-    settingsRailBtn_->setIcon(
-        makeIcon(IconKind::Settings,
-                 activeIdx == kModuleSettings ? tokens.accentFg : tokens.textSecondary, 18));
+        IconKind::Pack, activeIdx == kModulePack ? tokens.accentFg : tokens.iconMuted, 18));
+    settingsRailBtn_->setIcon(makeIcon(
+        IconKind::Settings, activeIdx == kModuleSettings ? tokens.accentFg : tokens.iconMuted, 18));
 
     themeToggleBtn_->setText(activeDarkMode_ ? QStringLiteral("浅色") : QStringLiteral("深色"));
     themeToggleBtn_->setIcon(
-        makeIcon(activeDarkMode_ ? IconKind::Sun : IconKind::Moon, tokens.textSecondary, 18));
+        makeIcon(activeDarkMode_ ? IconKind::Sun : IconKind::Moon, tokens.iconMuted, 18));
 }
 
 void MainWindow::updateWindowTitle() {
@@ -505,10 +519,16 @@ void MainWindow::onExtractRequested(const QString &archivePath,
         return;
     }
     if (fsPathExists(targetDir)) {
-        QMessageBox::warning(
-            this, QStringLiteral("目标目录已存在"),
+        QMessageBox box(
+            QMessageBox::Warning, QStringLiteral("目标目录已存在"),
             QStringLiteral("目标目录已存在：\n%1\n\nSeedArc 不会覆盖已有目录，请重新指定新的目录。")
-                .arg(targetDir));
+                .arg(targetDir),
+            QMessageBox::NoButton, this);
+        QPushButton *okBtn = box.addButton(QStringLiteral("知道了"), QMessageBox::AcceptRole);
+        box.setDefaultButton(okBtn);
+        box.setEscapeButton(okBtn);
+        styleThemedMessageBox(&box, okBtn, nullptr);
+        box.exec();
         return;
     }
 
@@ -615,14 +635,19 @@ void MainWindow::onExpansionConfirmationRequired(quint64 promptId, quint64 outpu
 
     // Non-modal child dialog so the user can also click the footer Cancel button at any time.
     auto *box = new QMessageBox(QMessageBox::Warning, QStringLiteral("可疑解压膨胀警告"), message,
-                                QMessageBox::Yes | QMessageBox::No, this);
-    box->setDefaultButton(QMessageBox::No);
+                                QMessageBox::NoButton, this);
+    QPushButton *continueBtn =
+        box->addButton(QStringLiteral("继续解压"), QMessageBox::DestructiveRole);
+    QPushButton *cancelBtn = box->addButton(QStringLiteral("取消解压"), QMessageBox::RejectRole);
+    box->setDefaultButton(cancelBtn);
+    box->setEscapeButton(cancelBtn);
+    styleThemedMessageBox(box, nullptr, continueBtn);
     box->setWindowModality(Qt::NonModal);
     box->setAttribute(Qt::WA_DeleteOnClose, true);
     activeExpansionDialog_ = box;
     activeExpansionPromptId_ = static_cast<std::uint64_t>(promptId);
 
-    connect(box, &QMessageBox::finished, this, [this, box, promptId](int result) {
+    connect(box, &QMessageBox::finished, this, [this, box, promptId, continueBtn](int) {
         if (activeExpansionDialog_ == box) {
             activeExpansionDialog_.clear();
         }
@@ -630,7 +655,7 @@ void MainWindow::onExpansionConfirmationRequired(quint64 promptId, quint64 outpu
             return;
         }
         activeExpansionPromptId_ = 0;
-        runner_->respondToExpansionPrompt(promptId, result == QMessageBox::Yes);
+        runner_->respondToExpansionPrompt(promptId, box->clickedButton() == continueBtn);
     });
     box->show();
     box->raise();
@@ -764,7 +789,11 @@ void MainWindow::onOperationFailed(OperationKind kind, seedarc::ErrorCode code,
         (code == seedarc::ErrorCode::output_conflict ||
          code == seedarc::ErrorCode::invalid_argument || code == seedarc::ErrorCode::unsafe_path);
     auto *box = new QMessageBox(isUserInputWarning ? QMessageBox::Warning : QMessageBox::Critical,
-                                dialogTitle, fullDetail, QMessageBox::Ok, this);
+                                dialogTitle, fullDetail, QMessageBox::NoButton, this);
+    QPushButton *okBtn = box->addButton(QStringLiteral("确定"), QMessageBox::AcceptRole);
+    box->setDefaultButton(okBtn);
+    box->setEscapeButton(okBtn);
+    styleThemedMessageBox(box, okBtn, nullptr);
     box->setWindowModality(Qt::WindowModal);
     box->setAttribute(Qt::WA_DeleteOnClose, true);
     activeErrorDialog_ = box;

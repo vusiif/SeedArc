@@ -6,7 +6,9 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QBrush>
 #include <QClipboard>
+#include <QColor>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -50,18 +52,25 @@ namespace seedarc::gui {
 
 namespace {
 
-constexpr int kCtrlPaneWidth = 318;
-constexpr int kCanvasBarMinHeight = 42;
-constexpr int kNavBarMinHeight = 34;
+constexpr int kCtrlPaneWidth = metrics::kCtrlPaneWidth;
+constexpr int kCanvasBarMinHeight = metrics::kTopBarMinHeight;
+constexpr int kNavBarMinHeight = 36;
 constexpr int kFilterEditMinWidth = 140;
 constexpr int kFilterEditMaxWidth = 220;
-constexpr int kRatioBarHeight = 7;
+constexpr int kRatioBarHeight = 8;
 constexpr int kRatioScale = 1000;
+constexpr int kIconBtnWidth = 28;
+constexpr int kMinTouchTargetWidth = 24;
 
-constexpr int kColSizeWidth = 84;
-constexpr int kColModifiedWidth = 150;
-constexpr int kColGenerationWidth = 40;
-constexpr int kColFramesWidth = 60;
+constexpr int kStackEmptyUnloaded = 0;
+constexpr int kStackFileTable = 1;
+constexpr int kStackEmptyOrNoMatch = 2;
+constexpr int kStackLoading = 3;
+
+constexpr int kColSizeWidth = 104;
+constexpr int kColModifiedWidth = 176;
+constexpr int kColGenerationWidth = 36;
+constexpr int kColFramesWidth = 56;
 constexpr int kColAliasWidth = 72;
 
 QString tierLabelFromRecipe(std::string_view canonicalRecipe) {
@@ -73,30 +82,62 @@ QString tierLabelFromRecipe(std::string_view canonicalRecipe) {
     return QStringLiteral("自定义配方");
 }
 
+void showThemedDialog(QWidget *parent, QMessageBox::Icon icon, const QString &title,
+                      const QString &text) {
+    QMessageBox box(icon, title, text, QMessageBox::Ok, parent);
+    styleThemedMessageBox(&box, box.button(QMessageBox::Ok));
+    box.exec();
+}
+
 } // namespace
 
 class ExplorerSortProxyModel final : public ArchiveSortProxyModel {
   public:
     explicit ExplorerSortProxyModel(QObject *parent = nullptr) : ArchiveSortProxyModel(parent) {}
 
-    void setIcons(const QIcon &folderIcon, const QIcon &fileIcon) {
+    void setThemeVisuals(const QIcon &folderIcon, const QIcon &fileIcon, const QColor &accentFg) {
         folderIcon_ = folderIcon;
         fileIcon_ = fileIcon;
+        accentFg_ = accentFg;
         if (rowCount() > 0) {
             emit dataChanged(index(0, ArchiveBrowserModel::ColumnName),
                              index(rowCount() - 1, ArchiveBrowserModel::ColumnName),
                              {Qt::DecorationRole});
+            emit dataChanged(index(0, ArchiveBrowserModel::ColumnFrames),
+                             index(rowCount() - 1, ArchiveBrowserModel::ColumnAlias),
+                             {Qt::ForegroundRole});
         }
     }
 
     [[nodiscard]] QVariant data(const QModelIndex &proxyIndex,
                                 int role = Qt::DisplayRole) const override {
-        if (role == Qt::DecorationRole && proxyIndex.isValid() &&
-            proxyIndex.column() == ArchiveBrowserModel::ColumnName) {
+        if (!proxyIndex.isValid()) {
+            return ArchiveSortProxyModel::data(proxyIndex, role);
+        }
+        if (role == Qt::DecorationRole && proxyIndex.column() == ArchiveBrowserModel::ColumnName) {
             const bool isDir =
                 ArchiveSortProxyModel::data(proxyIndex, ArchiveBrowserModel::RoleIsDirectory)
                     .toBool();
             return isDir ? folderIcon_ : fileIcon_;
+        }
+        if (role == Qt::FontRole) {
+            switch (proxyIndex.column()) {
+            case ArchiveBrowserModel::ColumnSize:
+            case ArchiveBrowserModel::ColumnModified:
+            case ArchiveBrowserModel::ColumnGeneration:
+            case ArchiveBrowserModel::ColumnFrames:
+                return monoFont(9.0);
+            default:
+                break;
+            }
+        }
+        if (role == Qt::ForegroundRole &&
+            (proxyIndex.column() == ArchiveBrowserModel::ColumnAlias ||
+             proxyIndex.column() == ArchiveBrowserModel::ColumnFrames)) {
+            if (ArchiveSortProxyModel::data(proxyIndex, Qt::DisplayRole).toString() ==
+                QStringLiteral("去重副本")) {
+                return QBrush(accentFg_);
+            }
         }
         return ArchiveSortProxyModel::data(proxyIndex, role);
     }
@@ -104,6 +145,7 @@ class ExplorerSortProxyModel final : public ArchiveSortProxyModel {
   private:
     QIcon folderIcon_;
     QIcon fileIcon_;
+    QColor accentFg_;
 };
 
 BrowsePage::BrowsePage(QWidget *parent)
@@ -154,15 +196,16 @@ QWidget *BrowsePage::createLeftControlPane() {
     ctrlTop->setAttribute(Qt::WA_StyledBackground, true);
 
     auto *topLayout = new QVBoxLayout(ctrlTop);
-    topLayout->setContentsMargins(13, 12, 13, 10);
-    topLayout->setSpacing(9);
+    topLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace3, metrics::kSpace4,
+                                  metrics::kSpace3);
+    topLayout->setSpacing(metrics::kSpace3);
 
     auto *headingRow = new QHBoxLayout();
     headingRow->setContentsMargins(0, 0, 0, 0);
-    headingRow->setSpacing(6);
+    headingRow->setSpacing(metrics::kSpace2);
 
     auto *titleLabel = new QLabel(QStringLiteral("浏览 / 解压 / 校验"), ctrlTop);
-    titleLabel->setProperty("role", QStringLiteral("title"));
+    titleLabel->setProperty("role", QStringLiteral("pageTitle"));
 
     versionBadge_ = new QLabel(QStringLiteral("未加载"), ctrlTop);
     versionBadge_->setProperty("badge", QStringLiteral("neutral"));
@@ -173,11 +216,6 @@ QWidget *BrowsePage::createLeftControlPane() {
     headingRow->addWidget(versionBadge_);
     topLayout->addLayout(headingRow);
 
-    auto *headingSep = new QFrame(ctrlTop);
-    headingSep->setFrameShape(QFrame::HLine);
-    headingSep->setObjectName(QStringLiteral("RailSeparator"));
-    topLayout->addWidget(headingSep);
-
     archivePathEdit_ = new QLineEdit(ctrlTop);
     archivePathEdit_->setFont(monoFont());
     archivePathEdit_->setPlaceholderText(QStringLiteral("选择或拖放 .sarc 归档文件…"));
@@ -186,18 +224,26 @@ QWidget *BrowsePage::createLeftControlPane() {
 
     auto *pathGroup = new QVBoxLayout();
     pathGroup->setContentsMargins(0, 0, 0, 0);
-    pathGroup->setSpacing(4);
+    pathGroup->setSpacing(metrics::kSpace1);
     pathGroup->addWidget(
         makeFieldLabel(QStringLiteral("归档文件 (.sarc)"), ctrlTop, archivePathEdit_));
 
     auto *pathRow = new QHBoxLayout();
     pathRow->setContentsMargins(0, 0, 0, 0);
-    pathRow->setSpacing(6);
+    pathRow->setSpacing(metrics::kSpace2);
 
     browseButton_ = new QPushButton(QStringLiteral("浏览"), ctrlTop);
     browseButton_->setAccessibleName(QStringLiteral("选择归档文件"));
-    refreshButton_ = new QPushButton(QStringLiteral("刷新"), ctrlTop);
+
+    refreshButton_ = new QPushButton(ctrlTop);
+    refreshButton_->setProperty("variant", QStringLiteral("ghost"));
     refreshButton_->setProperty("size", QStringLiteral("sm"));
+    refreshButton_->setIconSize(QSize(14, 14));
+    refreshButton_->setFixedWidth(kIconBtnWidth);
+    refreshButton_->setMinimumHeight(kIconBtnWidth);
+    refreshButton_->setStyleSheet(QStringLiteral("QPushButton { padding: 4px; min-width: 28px; }"
+                                                 "QPushButton:focus { padding: 4px; }"));
+    refreshButton_->setToolTip(QStringLiteral("重新读取归档列表"));
     refreshButton_->setAccessibleName(QStringLiteral("重新读取归档列表"));
 
     pathRow->addWidget(archivePathEdit_, 1);
@@ -206,27 +252,29 @@ QWidget *BrowsePage::createLeftControlPane() {
     pathGroup->addLayout(pathRow);
     topLayout->addLayout(pathGroup);
 
-    auto *btnGrid = new QGridLayout();
+    actionButtonsWidget_ = new QWidget(ctrlTop);
+    auto *btnGrid = new QGridLayout(actionButtonsWidget_);
     btnGrid->setContentsMargins(0, 0, 0, 0);
-    btnGrid->setHorizontalSpacing(6);
-    btnGrid->setVerticalSpacing(6);
+    btnGrid->setHorizontalSpacing(metrics::kSpace2);
+    btnGrid->setVerticalSpacing(metrics::kSpace2);
     btnGrid->setColumnStretch(0, 1);
     btnGrid->setColumnStretch(1, 1);
 
-    extractAllButton_ = new QPushButton(QStringLiteral("全部解压"), ctrlTop);
+    extractAllButton_ = new QPushButton(QStringLiteral("全部解压"), actionButtonsWidget_);
     extractAllButton_->setProperty("variant", QStringLiteral("primary"));
-    extractAllButton_->setMinimumHeight(32);
+    extractAllButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
 
-    extractSelectedButton_ = new QPushButton(QStringLiteral("解压所选"), ctrlTop);
-    extractSelectedButton_->setMinimumHeight(32);
+    extractSelectedButton_ = new QPushButton(QStringLiteral("解压所选"), actionButtonsWidget_);
+    extractSelectedButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
 
-    verifyButton_ = new QPushButton(QStringLiteral("校验归档完整性"), ctrlTop);
-    verifyButton_->setMinimumHeight(30);
+    verifyButton_ = new QPushButton(QStringLiteral("校验归档完整性"), actionButtonsWidget_);
+    verifyButton_->setProperty("variant", QStringLiteral("ghost"));
+    verifyButton_->setMinimumHeight(32);
 
     btnGrid->addWidget(extractAllButton_, 0, 0);
     btnGrid->addWidget(extractSelectedButton_, 0, 1);
     btnGrid->addWidget(verifyButton_, 1, 0, 1, 2);
-    topLayout->addLayout(btnGrid);
+    topLayout->addWidget(actionButtonsWidget_);
 
     paneLayout->addWidget(ctrlTop, 0);
 
@@ -240,22 +288,25 @@ QWidget *BrowsePage::createLeftControlPane() {
 
     auto *scrollContent = new QWidget(scrollArea);
     auto *scrollLayout = new QVBoxLayout(scrollContent);
-    scrollLayout->setContentsMargins(13, 10, 3, 12);
-    scrollLayout->setSpacing(9);
+    scrollLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace3, metrics::kSpace2,
+                                     metrics::kSpace4);
+    scrollLayout->setSpacing(metrics::kSpace3);
 
     // Card 1: Compression ratio
-    auto *ratioCard = new QFrame(scrollContent);
-    ratioCard->setProperty("card", true);
-    auto *ratioLayout = new QVBoxLayout(ratioCard);
-    ratioLayout->setContentsMargins(11, 9, 11, 10);
-    ratioLayout->setSpacing(7);
+    ratioCard_ = new QFrame(scrollContent);
+    ratioCard_->setProperty("card", true);
+    auto *ratioLayout = new QVBoxLayout(ratioCard_);
+    ratioLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                    metrics::kSpace3);
+    ratioLayout->setSpacing(metrics::kSpace2);
 
     auto *ratioHeader = new QHBoxLayout();
     ratioHeader->setContentsMargins(0, 0, 0, 0);
-    auto *ratioTitle = new QLabel(QStringLiteral("压缩效率"), ratioCard);
+    ratioHeader->setSpacing(metrics::kSpace2);
+    auto *ratioTitle = new QLabel(QStringLiteral("压缩效率"), ratioCard_);
     ratioTitle->setProperty("role", QStringLiteral("cardTitle"));
 
-    ratioBadge_ = new QLabel(QStringLiteral("—"), ratioCard);
+    ratioBadge_ = new QLabel(QStringLiteral("—"), ratioCard_);
     ratioBadge_->setProperty("badge", QStringLiteral("accent"));
     ratioBadge_->setFont(monoFont(8.5));
 
@@ -264,41 +315,42 @@ QWidget *BrowsePage::createLeftControlPane() {
     ratioHeader->addWidget(ratioBadge_);
     ratioLayout->addLayout(ratioHeader);
 
-    sizeRatioValue_ = makeKvValue(ratioCard, true);
-    ratioLayout->addLayout(makeKvRow(QStringLiteral("归档 / 原始"), sizeRatioValue_, ratioCard));
+    sizeRatioValue_ = makeKvValue(ratioCard_, true);
+    ratioLayout->addLayout(makeKvRow(QStringLiteral("归档 / 原始"), sizeRatioValue_, ratioCard_));
 
-    ratioBar_ = new QProgressBar(ratioCard);
+    ratioBar_ = new QProgressBar(ratioCard_);
     ratioBar_->setRange(0, kRatioScale);
     ratioBar_->setValue(0);
     ratioBar_->setTextVisible(false);
     ratioBar_->setFixedHeight(kRatioBarHeight);
     ratioLayout->addWidget(ratioBar_);
-    scrollLayout->addWidget(ratioCard);
+    scrollLayout->addWidget(ratioCard_);
 
     // Card 2: Canonical Seed & Summary
-    auto *seedCard = new QFrame(scrollContent);
-    seedCard->setProperty("card", true);
-    auto *seedLayout = new QVBoxLayout(seedCard);
-    seedLayout->setContentsMargins(11, 9, 11, 10);
-    seedLayout->setSpacing(7);
+    seedCard_ = new QFrame(scrollContent);
+    seedCard_->setProperty("card", true);
+    auto *seedLayout = new QVBoxLayout(seedCard_);
+    seedLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                   metrics::kSpace3);
+    seedLayout->setSpacing(metrics::kSpace2);
 
-    auto *seedTitle = new QLabel(QStringLiteral("规范 Seed 与摘要"), seedCard);
+    auto *seedTitle = new QLabel(QStringLiteral("规范 Seed 与摘要"), seedCard_);
     seedTitle->setProperty("role", QStringLiteral("cardTitle"));
     seedLayout->addWidget(seedTitle);
 
     auto *seedActionRow = new QHBoxLayout();
     seedActionRow->setContentsMargins(0, 0, 0, 0);
-    seedActionRow->setSpacing(6);
+    seedActionRow->setSpacing(metrics::kSpace2);
 
-    seedBadge_ = new QLabel(QStringLiteral("—"), seedCard);
+    seedBadge_ = new QLabel(QStringLiteral("—"), seedCard_);
     seedBadge_->setProperty("badge", QStringLiteral("neutral"));
     seedBadge_->setFont(monoFont(8.5));
     seedBadge_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
 
-    copySeedButton_ = new QPushButton(QStringLiteral("复制 Seed"), seedCard);
+    copySeedButton_ = new QPushButton(QStringLiteral("复制 Seed"), seedCard_);
     copySeedButton_->setProperty("variant", QStringLiteral("ghost"));
     copySeedButton_->setProperty("size", QStringLiteral("sm"));
-    copySeedButton_->setIconSize(QSize(12, 12));
+    copySeedButton_->setIconSize(QSize(14, 14));
     copySeedButton_->setEnabled(false);
     copySeedButton_->setAccessibleName(QStringLiteral("复制归档的规范 Seed"));
 
@@ -307,20 +359,19 @@ QWidget *BrowsePage::createLeftControlPane() {
     seedActionRow->addWidget(copySeedButton_);
     seedLayout->addLayout(seedActionRow);
 
-    tierValue_ = makeKvValue(seedCard);
-    countsValue_ = makeKvValue(seedCard, true);
-    genFramesValue_ = makeKvValue(seedCard, true);
-    decodeMemValue_ = makeKvValue(seedCard, true);
+    tierValue_ = makeKvValue(seedCard_);
+    countsValue_ = makeKvValue(seedCard_, true);
+    genFramesValue_ = makeKvValue(seedCard_, true);
+    decodeMemValue_ = makeKvValue(seedCard_, true);
 
-    seedLayout->addLayout(makeKvRow(QStringLiteral("档位"), tierValue_, seedCard));
-    seedLayout->addLayout(
-        makeKvRow(QStringLiteral("文件 / 空目录 / 别名"), countsValue_, seedCard));
-    seedLayout->addLayout(makeKvRow(QStringLiteral("代数 / 帧数"), genFramesValue_, seedCard));
-    seedLayout->addLayout(makeKvRow(QStringLiteral("解包内存预估"), decodeMemValue_, seedCard));
+    seedLayout->addLayout(makeKvRow(QStringLiteral("档位"), tierValue_, seedCard_));
+    seedLayout->addLayout(makeKvRow(QStringLiteral("归档内容"), countsValue_, seedCard_));
+    seedLayout->addLayout(makeKvRow(QStringLiteral("固实结构"), genFramesValue_, seedCard_));
+    seedLayout->addLayout(makeKvRow(QStringLiteral("解包内存预估"), decodeMemValue_, seedCard_));
 
-    recipeLineLabel_ = makeRecipeLineLabel(seedCard);
+    recipeLineLabel_ = makeRecipeLineLabel(seedCard_);
     seedLayout->addWidget(recipeLineLabel_);
-    scrollLayout->addWidget(seedCard);
+    scrollLayout->addWidget(seedCard_);
 
     scrollLayout->addStretch(1);
     scrollArea->setWidget(scrollContent);
@@ -356,13 +407,12 @@ QWidget *BrowsePage::createRightCanvasPane() {
     bar->setMinimumHeight(kCanvasBarMinHeight);
 
     auto *barLayout = new QHBoxLayout(bar);
-    barLayout->setContentsMargins(14, 6, 14, 6);
-    barLayout->setSpacing(8);
+    barLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace1, metrics::kSpace4,
+                                  metrics::kSpace1);
+    barLayout->setSpacing(metrics::kSpace2);
 
     auto *barTitle = new QLabel(QStringLiteral("归档文件清单"), bar);
-    QFont titleFont = barTitle->font();
-    titleFont.setWeight(QFont::DemiBold);
-    barTitle->setFont(titleFont);
+    barTitle->setProperty("role", QStringLiteral("cardTitle"));
 
     filterEdit_ = new QLineEdit(bar);
     filterEdit_->setPlaceholderText(QStringLiteral("筛选归档内路径…"));
@@ -387,13 +437,14 @@ QWidget *BrowsePage::createRightCanvasPane() {
     navBar_->setMinimumHeight(kNavBarMinHeight);
 
     auto *navLayout = new QHBoxLayout(navBar_);
-    navLayout->setContentsMargins(10, 0, 14, 0);
-    navLayout->setSpacing(6);
+    navLayout->setContentsMargins(metrics::kSpace3, 0, metrics::kSpace4, 0);
+    navLayout->setSpacing(metrics::kSpace2);
 
-    upButton_ = new QPushButton(QStringLiteral("↑ 上一级"), navBar_);
+    upButton_ = new QPushButton(QStringLiteral("上一级"), navBar_);
     upButton_->setProperty("variant", QStringLiteral("ghost"));
     upButton_->setProperty("size", QStringLiteral("sm"));
-    upButton_->setToolTip(QStringLiteral("返回上一级文件夹 (Backspace)"));
+    upButton_->setIconSize(QSize(14, 14));
+    upButton_->setToolTip(QStringLiteral("返回上一级 (Backspace)"));
     navLayout->addWidget(upButton_, 0, Qt::AlignVCenter);
 
     auto *navSep = new QFrame(navBar_);
@@ -405,7 +456,7 @@ QWidget *BrowsePage::createRightCanvasPane() {
     breadcrumbContainer_ = new QWidget(navBar_);
     breadcrumbLayout_ = new QHBoxLayout(breadcrumbContainer_);
     breadcrumbLayout_->setContentsMargins(0, 0, 0, 0);
-    breadcrumbLayout_->setSpacing(2);
+    breadcrumbLayout_->setSpacing(metrics::kSpace1);
     navLayout->addWidget(breadcrumbContainer_, 1, Qt::AlignVCenter);
 
     dirSummaryLabel_ = new QLabel(navBar_);
@@ -415,37 +466,56 @@ QWidget *BrowsePage::createRightCanvasPane() {
     navBar_->setVisible(false);
     layout->addWidget(navBar_, 0);
 
-    // Stacked empty state + archive explorer table + empty folder state
+    // Stacked states: 0 = unloaded empty, 1 = table, 2 = empty folder / zero search, 3 = loading
     tableStack_ = new QStackedWidget(canvas);
 
+    // Index 0: Unloaded empty state with dropWell and primary CTA
     auto *emptyPage = new QWidget(tableStack_);
     auto *emptyLayout = new QVBoxLayout(emptyPage);
-    emptyLayout->setContentsMargins(32, 32, 32, 32);
+    emptyLayout->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
+                                    metrics::kSpace8);
 
     auto *emptyFrame = new QFrame(emptyPage);
-    emptyFrame->setProperty("card", true);
+    emptyFrame->setProperty("dropWell", true);
+    emptyFrame->setMinimumWidth(380);
+    emptyFrame->setMaximumWidth(460);
     auto *emptyInner = new QVBoxLayout(emptyFrame);
-    emptyInner->setContentsMargins(28, 36, 28, 36);
-    emptyInner->setSpacing(8);
+    emptyInner->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
+                                   metrics::kSpace8);
+    emptyInner->setSpacing(metrics::kSpace3);
 
-    auto *emptyTitle = new QLabel(QStringLiteral("尚未加载归档"), emptyFrame);
+    emptyIconLabel_ = new QLabel(emptyFrame);
+    emptyIconLabel_->setAlignment(Qt::AlignCenter);
+    emptyIconLabel_->setFixedSize(36, 36);
+
+    auto *emptyTitle = new QLabel(QStringLiteral("选择或拖放 .sarc 归档"), emptyFrame);
     emptyTitle->setAlignment(Qt::AlignCenter);
-    emptyTitle->setProperty("role", QStringLiteral("title"));
+    emptyTitle->setProperty("role", QStringLiteral("pageTitle"));
 
-    auto *emptySub = new QLabel(QStringLiteral("选择或拖放一个 .sarc 归档文件到此处\n"
-                                               "查看压缩摘要、规范 Seed 与归档内文件清单"),
-                                emptyFrame);
+    auto *emptySub = new QLabel(emptyFrame);
     emptySub->setAlignment(Qt::AlignCenter);
     emptySub->setProperty("role", QStringLiteral("muted"));
+    emptySub->setWordWrap(true);
     emptySub->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    setProseText(emptySub, QStringLiteral("查看压缩摘要、规范 Seed 与目录树，\n"
+                                          "支持按路径搜索、按需解压与完整性校验。"));
 
+    emptyOpenButton_ = new QPushButton(QStringLiteral("选择 .sarc 归档…"), emptyFrame);
+    emptyOpenButton_->setProperty("variant", QStringLiteral("primary"));
+    emptyOpenButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
+    emptyOpenButton_->setAccessibleName(QStringLiteral("选择要打开的归档文件"));
+
+    emptyInner->addWidget(emptyIconLabel_, 0, Qt::AlignCenter);
     emptyInner->addWidget(emptyTitle);
     emptyInner->addWidget(emptySub);
+    emptyInner->addSpacing(metrics::kSpace1);
+    emptyInner->addWidget(emptyOpenButton_, 0, Qt::AlignCenter);
 
     emptyLayout->addStretch(1);
     emptyLayout->addWidget(emptyFrame, 0, Qt::AlignCenter);
     emptyLayout->addStretch(1);
 
+    // Index 1: Archive explorer table
     fileTableView_ = new QTableView(tableStack_);
     fileTableView_->setModel(proxyModel_);
     fileTableView_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -455,7 +525,7 @@ QWidget *BrowsePage::createRightCanvasPane() {
     fileTableView_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     fileTableView_->setWordWrap(false);
     fileTableView_->setShowGrid(false);
-    fileTableView_->setIconSize(QSize(15, 15));
+    fileTableView_->setIconSize(QSize(16, 16));
     fileTableView_->verticalHeader()->setVisible(false);
     fileTableView_->verticalHeader()->setDefaultSectionSize(32);
     fileTableView_->setAccessibleName(QStringLiteral("归档文件列表"));
@@ -480,37 +550,102 @@ QWidget *BrowsePage::createRightCanvasPane() {
     fileTableView_->setColumnWidth(ArchiveBrowserModel::ColumnAlias, kColAliasWidth);
     fileTableView_->sortByColumn(ArchiveBrowserModel::ColumnName, Qt::AscendingOrder);
 
-    // Empty folder / empty search state (index 2)
+    // Index 2: Empty folder / zero search results state
     auto *emptyDirPage = new QWidget(tableStack_);
     auto *emptyDirLayout = new QVBoxLayout(emptyDirPage);
-    emptyDirLayout->setContentsMargins(32, 32, 32, 32);
+    emptyDirLayout->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
+                                       metrics::kSpace8);
 
     auto *emptyDirFrame = new QFrame(emptyDirPage);
     emptyDirFrame->setProperty("card", true);
+    emptyDirFrame->setMinimumWidth(340);
+    emptyDirFrame->setMaximumWidth(440);
     auto *emptyDirInner = new QVBoxLayout(emptyDirFrame);
-    emptyDirInner->setContentsMargins(28, 28, 28, 28);
-    emptyDirInner->setSpacing(10);
+    emptyDirInner->setContentsMargins(metrics::kSpace6, metrics::kSpace6, metrics::kSpace6,
+                                      metrics::kSpace6);
+    emptyDirInner->setSpacing(metrics::kSpace3);
 
-    auto *emptyDirTitle = new QLabel(QStringLiteral("当前文件夹为空或无匹配项"), emptyDirFrame);
-    emptyDirTitle->setAlignment(Qt::AlignCenter);
-    emptyDirTitle->setProperty("role", QStringLiteral("title"));
+    emptyDirIconLabel_ = new QLabel(emptyDirFrame);
+    emptyDirIconLabel_->setAlignment(Qt::AlignCenter);
+    emptyDirIconLabel_->setFixedSize(32, 32);
 
-    emptyDirUpButton_ = new QPushButton(QStringLiteral("← 返回上一级"), emptyDirFrame);
+    emptyDirTitleLabel_ = new QLabel(QStringLiteral("此文件夹为空"), emptyDirFrame);
+    emptyDirTitleLabel_->setAlignment(Qt::AlignCenter);
+    emptyDirTitleLabel_->setProperty("role", QStringLiteral("pageTitle"));
+
+    emptyDirSubLabel_ = new QLabel(emptyDirFrame);
+    emptyDirSubLabel_->setAlignment(Qt::AlignCenter);
+    emptyDirSubLabel_->setProperty("role", QStringLiteral("muted"));
+    emptyDirSubLabel_->setWordWrap(true);
+    emptyDirSubLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+
+    emptyDirUpButton_ = new QPushButton(QStringLiteral("返回上一级"), emptyDirFrame);
     emptyDirUpButton_->setProperty("size", QStringLiteral("sm"));
+    emptyDirUpButton_->setIconSize(QSize(14, 14));
 
-    emptyDirInner->addWidget(emptyDirTitle);
+    emptyDirInner->addWidget(emptyDirIconLabel_, 0, Qt::AlignCenter);
+    emptyDirInner->addWidget(emptyDirTitleLabel_);
+    emptyDirInner->addWidget(emptyDirSubLabel_);
     emptyDirInner->addWidget(emptyDirUpButton_, 0, Qt::AlignCenter);
 
     emptyDirLayout->addStretch(1);
     emptyDirLayout->addWidget(emptyDirFrame, 0, Qt::AlignCenter);
     emptyDirLayout->addStretch(1);
 
+    // Index 3: Loading state
+    auto *loadingPage = new QWidget(tableStack_);
+    auto *loadingLayout = new QVBoxLayout(loadingPage);
+    loadingLayout->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
+                                      metrics::kSpace8);
+
+    auto *loadingFrame = new QFrame(loadingPage);
+    loadingFrame->setProperty("card", true);
+    loadingFrame->setMinimumWidth(340);
+    loadingFrame->setMaximumWidth(440);
+    auto *loadingInner = new QVBoxLayout(loadingFrame);
+    loadingInner->setContentsMargins(metrics::kSpace6, metrics::kSpace6, metrics::kSpace6,
+                                     metrics::kSpace6);
+    loadingInner->setSpacing(metrics::kSpace3);
+
+    loadingIconLabel_ = new QLabel(loadingFrame);
+    loadingIconLabel_->setAlignment(Qt::AlignCenter);
+    loadingIconLabel_->setFixedSize(36, 36);
+
+    auto *loadingTitle = new QLabel(QStringLiteral("正在读取归档…"), loadingFrame);
+    loadingTitle->setAlignment(Qt::AlignCenter);
+    loadingTitle->setProperty("role", QStringLiteral("pageTitle"));
+
+    loadingSubLabel_ = new QLabel(loadingFrame);
+    loadingSubLabel_->setAlignment(Qt::AlignCenter);
+    loadingSubLabel_->setProperty("role", QStringLiteral("muted"));
+    loadingSubLabel_->setWordWrap(true);
+    loadingSubLabel_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    setProseText(loadingSubLabel_, QStringLiteral("正在解析归档头、规范 Seed 与目录索引…"));
+
+    loadingProgressBar_ = new QProgressBar(loadingFrame);
+    loadingProgressBar_->setRange(0, 1);
+    loadingProgressBar_->setValue(0);
+    loadingProgressBar_->setTextVisible(false);
+    loadingProgressBar_->setFixedHeight(kRatioBarHeight);
+    loadingProgressBar_->setMinimumWidth(220);
+
+    loadingInner->addWidget(loadingIconLabel_, 0, Qt::AlignCenter);
+    loadingInner->addWidget(loadingTitle);
+    loadingInner->addWidget(loadingSubLabel_);
+    loadingInner->addWidget(loadingProgressBar_, 0, Qt::AlignCenter);
+
+    loadingLayout->addStretch(1);
+    loadingLayout->addWidget(loadingFrame, 0, Qt::AlignCenter);
+    loadingLayout->addStretch(1);
+
     tableStack_->addWidget(emptyPage);
     tableStack_->addWidget(fileTableView_);
     tableStack_->addWidget(emptyDirPage);
-    tableStack_->setCurrentIndex(0);
+    tableStack_->addWidget(loadingPage);
+    tableStack_->setCurrentIndex(kStackEmptyUnloaded);
     layout->addWidget(tableStack_, 1);
 
+    connect(emptyOpenButton_, &QPushButton::clicked, this, &BrowsePage::onBrowseArchiveClicked);
     connect(upButton_, &QPushButton::clicked, this, &BrowsePage::onUpClicked);
     connect(emptyDirUpButton_, &QPushButton::clicked, this, &BrowsePage::onUpClicked);
     connect(filterEdit_, &QLineEdit::textChanged, this, &BrowsePage::onFilterTextChanged);
@@ -533,7 +668,11 @@ void BrowsePage::openArchivePath(const QString &archivePath, bool triggerInspect
     }
     archivePathEdit_->setText(nativePath);
     if (triggerInspect) {
+        setLoadingState(true, nativePath);
         emit inspectRequested(nativePath);
+        if (!running_) {
+            setLoadingState(false);
+        }
     }
 }
 
@@ -541,6 +680,7 @@ void BrowsePage::setArchiveData(const QString &archivePath,
                                 const seedarc::experimental::ArchiveDescription &description,
                                 const seedarc::experimental::ArchiveListing &listing) {
     filterDebounceTimer_->stop();
+    loading_ = false;
     archiveLoaded_ = true;
     loadedArchivePath_ = archivePath;
     loadedFileCount_ = description.files;
@@ -566,7 +706,7 @@ void BrowsePage::setArchiveData(const QString &archivePath,
 
     seedBadge_->setText(loadedSeedHex_);
     tierValue_->setText(tierLabelFromRecipe(description.recipe));
-    countsValue_->setText(QStringLiteral("%1 / %2 / %3")
+    countsValue_->setText(QStringLiteral("%1 文件 · %2 空目录 · %3 别名")
                               .arg(description.files)
                               .arg(description.empty_directories)
                               .arg(description.alias_files));
@@ -584,13 +724,14 @@ void BrowsePage::setArchiveData(const QString &archivePath,
         filterEdit_->clear();
     }
     browserModel_->setListing(listing);
-    navBar_->setVisible(true);
+    syncArchiveChromeVisibility();
     onNavigationChanged();
     emit archiveStateChanged();
 }
 
 void BrowsePage::clearArchiveView() {
     filterDebounceTimer_->stop();
+    loading_ = false;
     archiveLoaded_ = false;
     loadedArchivePath_.clear();
     loadedSeedHex_.clear();
@@ -614,8 +755,8 @@ void BrowsePage::clearArchiveView() {
     }
 
     browserModel_->clear();
-    navBar_->setVisible(false);
-    tableStack_->setCurrentIndex(0);
+    syncArchiveChromeVisibility();
+    syncTableStack();
     updateSelectionCountLabel();
     updateActionStates();
     emit archiveStateChanged();
@@ -625,14 +766,46 @@ void BrowsePage::setRunning(bool running) {
     running_ = running;
     archivePathEdit_->setEnabled(!running);
     browseButton_->setEnabled(!running);
+    if (emptyOpenButton_ != nullptr) {
+        emptyOpenButton_->setEnabled(!running);
+    }
+    if (!running && loading_) {
+        loading_ = false;
+        syncTableStack();
+    }
     updateActionStates();
+}
+
+void BrowsePage::setLoadingState(bool loading, const QString &archivePath) {
+    loading_ = loading;
+    if (loading) {
+        updateLoadingVisuals(archivePath);
+    }
+    syncTableStack();
 }
 
 void BrowsePage::applyThemeColors(const ThemeTokens &tokens) {
     tokens_ = tokens;
-    copySeedButton_->setIcon(makeIcon(IconKind::Copy, tokens_.textSecondary, 12));
-    proxyModel_->setIcons(makeIcon(IconKind::Folder, tokens_.accentFg, 15),
-                          makeIcon(IconKind::File, tokens_.textMuted, 15));
+    configureLineEditClearIcon(archivePathEdit_, tokens_);
+    configureLineEditClearIcon(filterEdit_, tokens_);
+
+    refreshButton_->setIcon(makeIcon(IconKind::Refresh, tokens_.iconMuted, 14));
+    copySeedButton_->setIcon(makeIcon(IconKind::Copy, tokens_.iconMuted, 14));
+    updateUpButtonVisual();
+
+    proxyModel_->setThemeVisuals(makeIcon(IconKind::Folder, tokens_.accentFg, 16),
+                                 makeIcon(IconKind::File, tokens_.iconMuted, 16), tokens_.accentFg);
+
+    const qreal dpr = devicePixelRatioF();
+    if (emptyIconLabel_ != nullptr) {
+        emptyIconLabel_->setPixmap(
+            makeIcon(IconKind::Archive, tokens_.iconMuted, 32).pixmap(QSize(32, 32), dpr));
+    }
+    if (loadingIconLabel_ != nullptr) {
+        loadingIconLabel_->setPixmap(
+            makeIcon(IconKind::Archive, tokens_.accentFg, 32).pixmap(QSize(32, 32), dpr));
+    }
+    updateEmptyDirVisuals();
 }
 
 void BrowsePage::dragEnterEvent(QDragEnterEvent *event) {
@@ -721,12 +894,16 @@ void BrowsePage::onRefreshClicked() {
     }
     const QString path = archivePathEdit_->text().trimmed();
     if (path.isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("未指定归档"),
-                             QStringLiteral("请先选择或输入一个 .sarc 归档文件路径。"));
+        showThemedDialog(this, QMessageBox::Warning, QStringLiteral("未指定归档"),
+                         QStringLiteral("请先选择或输入一个 .sarc 归档文件路径。"));
         archivePathEdit_->setFocus();
         return;
     }
+    setLoadingState(true, path);
     emit inspectRequested(path);
+    if (!running_) {
+        setLoadingState(false);
+    }
 }
 
 void BrowsePage::onVerifyClicked() {
@@ -735,8 +912,8 @@ void BrowsePage::onVerifyClicked() {
     }
     const QString path = archivePathEdit_->text().trimmed();
     if (path.isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("未指定归档"),
-                             QStringLiteral("请先选择或输入要校验的 .sarc 归档文件路径。"));
+        showThemedDialog(this, QMessageBox::Warning, QStringLiteral("未指定归档"),
+                         QStringLiteral("请先选择或输入要校验的 .sarc 归档文件路径。"));
         archivePathEdit_->setFocus();
         return;
     }
@@ -749,8 +926,8 @@ void BrowsePage::onExtractAllClicked() {
     }
     const QString path = archivePathEdit_->text().trimmed();
     if (path.isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("未指定归档"),
-                             QStringLiteral("请先选择或输入要解压的 .sarc 归档文件路径。"));
+        showThemedDialog(this, QMessageBox::Warning, QStringLiteral("未指定归档"),
+                         QStringLiteral("请先选择或输入要解压的 .sarc 归档文件路径。"));
         archivePathEdit_->setFocus();
         return;
     }
@@ -763,15 +940,15 @@ void BrowsePage::onExtractSelectedClicked() {
     }
     const QString path = archivePathEdit_->text().trimmed();
     if (path.isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("未指定归档"),
-                             QStringLiteral("请先选择或输入要解压的 .sarc 归档文件路径。"));
+        showThemedDialog(this, QMessageBox::Warning, QStringLiteral("未指定归档"),
+                         QStringLiteral("请先选择或输入要解压的 .sarc 归档文件路径。"));
         archivePathEdit_->setFocus();
         return;
     }
     const QStringList selected = selectedArchivePaths();
     if (selected.isEmpty()) {
-        QMessageBox::information(this, QStringLiteral("未选择文件"),
-                                 QStringLiteral("请先在文件列表中选择至少一项要解压的文件。"));
+        showThemedDialog(this, QMessageBox::Information, QStringLiteral("未选择文件"),
+                         QStringLiteral("请先在文件列表中选择至少一项要解压的文件。"));
         return;
     }
     emit extractRequested(path, selected);
@@ -868,7 +1045,7 @@ void BrowsePage::rebuildBreadcrumbs() {
 
     const bool searching = browserModel_->isSearching();
     upButton_->setEnabled(archiveLoaded_ && (browserModel_->canGoUp() || searching));
-    upButton_->setText(searching ? QStringLiteral("← 退出搜索") : QStringLiteral("↑ 上一级"));
+    updateUpButtonVisual();
 
     if (!archiveLoaded_) {
         dirSummaryLabel_->clear();
@@ -929,6 +1106,7 @@ void BrowsePage::rebuildBreadcrumbs() {
         auto *ellipsisBtn = new QPushButton(QStringLiteral("…"), breadcrumbContainer_);
         ellipsisBtn->setProperty("variant", QStringLiteral("ghost"));
         ellipsisBtn->setProperty("size", QStringLiteral("sm"));
+        ellipsisBtn->setMinimumWidth(kMinTouchTargetWidth);
         ellipsisBtn->setToolTip(QStringLiteral("跳转到 %1").arg(accum));
         const QString collapsedTarget = accum;
         connect(ellipsisBtn, &QPushButton::clicked, this,
@@ -971,18 +1149,111 @@ void BrowsePage::rebuildBreadcrumbs() {
                                   .arg(browserModel_->fileCount()));
 }
 
+void BrowsePage::syncArchiveChromeVisibility() {
+    if (actionButtonsWidget_ != nullptr) {
+        actionButtonsWidget_->setVisible(archiveLoaded_);
+    }
+    if (ratioCard_ != nullptr) {
+        ratioCard_->setVisible(archiveLoaded_);
+    }
+    if (seedCard_ != nullptr) {
+        seedCard_->setVisible(archiveLoaded_);
+    }
+    if (filterEdit_ != nullptr) {
+        filterEdit_->setVisible(archiveLoaded_);
+    }
+    if (selectionCountLabel_ != nullptr) {
+        selectionCountLabel_->setVisible(archiveLoaded_);
+    }
+    if (navBar_ != nullptr) {
+        navBar_->setVisible(archiveLoaded_);
+    }
+}
+
+void BrowsePage::updateUpButtonVisual() {
+    if (upButton_ == nullptr) {
+        return;
+    }
+    const bool searching = browserModel_->isSearching();
+    if (searching) {
+        upButton_->setText(QStringLiteral("退出搜索"));
+        upButton_->setIcon(makeIcon(IconKind::ArrowLeft, tokens_.iconMuted, 14));
+        upButton_->setToolTip(QStringLiteral("退出全归档搜索 (Backspace)"));
+    } else {
+        upButton_->setText(QStringLiteral("上一级"));
+        upButton_->setIcon(makeIcon(IconKind::ArrowUp, tokens_.iconMuted, 14));
+        upButton_->setToolTip(QStringLiteral("返回上一级 (Backspace)"));
+    }
+}
+
+void BrowsePage::updateEmptyDirVisuals() {
+    if (emptyDirIconLabel_ == nullptr || emptyDirTitleLabel_ == nullptr ||
+        emptyDirSubLabel_ == nullptr || emptyDirUpButton_ == nullptr) {
+        return;
+    }
+    const qreal dpr = devicePixelRatioF();
+    if (browserModel_->isSearching()) {
+        const QString query =
+            filterEdit_ != nullptr ? filterEdit_->text().trimmed() : browserModel_->searchFilter();
+        emptyDirIconLabel_->setPixmap(
+            makeIcon(IconKind::Info, tokens_.iconMuted, 28).pixmap(QSize(28, 28), dpr));
+        emptyDirTitleLabel_->setText(QStringLiteral("未找到匹配的条目"));
+        setProseText(emptyDirSubLabel_,
+                     QStringLiteral("搜索条件 “%1” 未命中任何文件或文件夹。\n"
+                                    "请尝试更换关键词，或清空搜索以返回目录浏览。")
+                         .arg(query));
+        emptyDirUpButton_->setText(QStringLiteral("清空搜索"));
+        emptyDirUpButton_->setIcon(makeIcon(IconKind::Close, tokens_.iconMuted, 14));
+        emptyDirUpButton_->setVisible(true);
+    } else {
+        emptyDirIconLabel_->setPixmap(
+            makeIcon(IconKind::Folder, tokens_.iconMuted, 28).pixmap(QSize(28, 28), dpr));
+        emptyDirTitleLabel_->setText(QStringLiteral("此文件夹为空"));
+        setProseText(emptyDirSubLabel_,
+                     browserModel_->canGoUp()
+                         ? QStringLiteral("当前归档文件夹内没有包含文件或子目录。")
+                         : QStringLiteral("当前归档内没有包含任何文件或子目录。"));
+        emptyDirUpButton_->setText(QStringLiteral("返回上一级"));
+        emptyDirUpButton_->setIcon(makeIcon(IconKind::ArrowUp, tokens_.iconMuted, 14));
+        emptyDirUpButton_->setVisible(browserModel_->canGoUp());
+    }
+}
+
+void BrowsePage::updateLoadingVisuals(const QString &archivePath) {
+    if (loadingSubLabel_ == nullptr) {
+        return;
+    }
+    const QString fileName = QFileInfo(archivePath).fileName();
+    if (fileName.isEmpty()) {
+        setProseText(loadingSubLabel_, QStringLiteral("正在解析归档头、规范 Seed 与目录索引…"));
+    } else {
+        setProseText(loadingSubLabel_,
+                     QStringLiteral("正在解析 %1 的目录索引与摘要信息…").arg(fileName));
+    }
+}
+
 void BrowsePage::syncTableStack() {
+    if (loadingProgressBar_ != nullptr) {
+        if (loading_) {
+            loadingProgressBar_->setRange(0, 0);
+        } else {
+            loadingProgressBar_->setRange(0, 1);
+            loadingProgressBar_->setValue(0);
+        }
+    }
+    if (loading_) {
+        tableStack_->setCurrentIndex(kStackLoading);
+        return;
+    }
     if (!archiveLoaded_) {
-        tableStack_->setCurrentIndex(0);
+        tableStack_->setCurrentIndex(kStackEmptyUnloaded);
         return;
     }
     if (browserModel_->folderCount() == 0 && browserModel_->fileCount() == 0) {
-        emptyDirUpButton_->setVisible(browserModel_->canGoUp() || browserModel_->isSearching());
-        emptyDirUpButton_->setText(browserModel_->isSearching() ? QStringLiteral("← 清空搜索")
-                                                                : QStringLiteral("← 返回上一级"));
-        tableStack_->setCurrentIndex(2);
+        updateEmptyDirVisuals();
+        tableStack_->setCurrentIndex(kStackEmptyOrNoMatch);
     } else {
-        tableStack_->setCurrentIndex(1);
+        tableStack_->setCurrentIndex(kStackFileTable);
     }
 }
 
@@ -991,8 +1262,8 @@ void BrowsePage::updateActionStates() {
     const int selectedCount = selectedRowCount();
 
     refreshButton_->setEnabled(!running_ && hasPath);
-    verifyButton_->setEnabled(!running_ && hasPath);
-    extractAllButton_->setEnabled(!running_ && hasPath);
+    verifyButton_->setEnabled(!running_ && archiveLoaded_ && hasPath);
+    extractAllButton_->setEnabled(!running_ && archiveLoaded_ && hasPath);
     extractSelectedButton_->setEnabled(!running_ && archiveLoaded_ && selectedCount > 0);
     copySeedButton_->setEnabled(archiveLoaded_ && !loadedSeedHex_.isEmpty());
 

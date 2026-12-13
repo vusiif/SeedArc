@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "theme.hpp"
+
 #include <QString>
 
 #include <cstdint>
 #include <optional>
 
+class QAbstractButton;
 class QComboBox;
 class QHBoxLayout;
 class QLabel;
+class QLineEdit;
+class QMessageBox;
+class QVBoxLayout;
 class QWidget;
 
 namespace seedarc::gui {
@@ -17,6 +23,20 @@ void repolish(QWidget *widget);
 
 [[nodiscard]] QLabel *makeFieldLabel(const QString &text, QWidget *parent,
                                      QWidget *buddy = nullptr);
+// Groups a field label and its control tightly (inner = 4px) so parent layouts enforce outer >
+// inner (§3.6).
+[[nodiscard]] QVBoxLayout *makeFieldGroup(const QString &labelText, QWidget *control,
+                                          QWidget *parent, const QString &tooltip = QString(),
+                                          int innerSpacing = metrics::kSpace1);
+// Renders plain multi-line text with comfortable 150% line-height (§4.5).
+void setProseText(QLabel *label, const QString &plainText);
+// Replaces Qt Fusion's heavy circular clear icon with the crisp outline IconKind::Close (§2.7.1).
+void configureLineEditClearIcon(QLineEdit *edit, const ThemeTokens &tokens);
+// Applies SeedArc button hierarchy (primary / destructive / secondary) to a QMessageBox (§2.8,
+// §8.1).
+void styleThemedMessageBox(QMessageBox *box, QAbstractButton *primaryButton = nullptr,
+                           QAbstractButton *destructiveButton = nullptr);
+
 [[nodiscard]] QLabel *makeKvValue(QWidget *parent, bool mono = false);
 [[nodiscard]] QHBoxLayout *makeKvRow(const QString &keyText, QLabel *valueLabel, QWidget *parent);
 [[nodiscard]] QLabel *makeRecipeLineLabel(QWidget *parent);

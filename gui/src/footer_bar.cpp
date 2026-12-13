@@ -163,19 +163,28 @@ FooterBar::FooterBar(QWidget *parent)
     barWidget->setMinimumHeight(kFooterBarHeight);
 
     auto *barLayout = new QHBoxLayout(barWidget);
-    barLayout->setContentsMargins(12, 0, 12, 0);
-    barLayout->setSpacing(8);
+    barLayout->setContentsMargins(metrics::kSpace3, 0, metrics::kSpace3, 0);
+    barLayout->setSpacing(metrics::kSpace3);
+
+    auto *statusGroup = new QHBoxLayout();
+    statusGroup->setContentsMargins(0, 0, 0, 0);
+    statusGroup->setSpacing(metrics::kSpace1);
 
     statusDot_ = new StatusDotWidget(barWidget);
-    barLayout->addWidget(statusDot_, 0, Qt::AlignVCenter);
+    statusGroup->addWidget(statusDot_, 0, Qt::AlignVCenter);
 
+    const QFont kStatusBodyFont = uiFont(9.0);
     statusLabel_ = new QLabel(QStringLiteral("就绪"), barWidget);
-    QFont statusFont = statusLabel_->font();
+    QFont statusFont = kStatusBodyFont;
     statusFont.setWeight(QFont::DemiBold);
     statusLabel_->setFont(statusFont);
-    barLayout->addWidget(statusLabel_, 0, Qt::AlignVCenter);
+    statusLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    statusGroup->addWidget(statusLabel_, 0, Qt::AlignVCenter);
+    barLayout->addLayout(statusGroup, 0);
 
     messageLabel_ = new ElidedLabel(barWidget);
+    messageLabel_->setFont(kStatusBodyFont);
+    messageLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     messageLabel_->setProperty("role", QStringLiteral("secondary"));
     barLayout->addWidget(messageLabel_, 1, Qt::AlignVCenter);
 
@@ -192,12 +201,21 @@ FooterBar::FooterBar(QWidget *parent)
 
     metricsLabel_ = new QLabel(barWidget);
     metricsLabel_->setFont(kMono);
+    metricsLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     metricsLabel_->setProperty("role", QStringLiteral("muted"));
     metricsLabel_->setVisible(false);
     barLayout->addWidget(metricsLabel_, 0, Qt::AlignVCenter);
 
+    metaSeparator_ = new QFrame(barWidget);
+    metaSeparator_->setObjectName(QStringLiteral("NavSeparator"));
+    metaSeparator_->setFrameShape(QFrame::VLine);
+    metaSeparator_->setFixedHeight(14);
+    metaSeparator_->setVisible(false);
+    barLayout->addWidget(metaSeparator_, 0, Qt::AlignVCenter);
+
     metaLabel_ = new QLabel(barWidget);
     metaLabel_->setFont(kMono);
+    metaLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     metaLabel_->setProperty("role", QStringLiteral("muted"));
     metaLabel_->setVisible(false);
     barLayout->addWidget(metaLabel_, 0, Qt::AlignVCenter);
@@ -257,19 +275,28 @@ void FooterBar::setIdleSummary(const QString &leftText, const QString &rightMeta
 
     tone_ = StatusTone::Idle;
     hasElapsed_ = false;
+    metricsVisible_ = false;
     statusLabel_->setText(QStringLiteral("就绪"));
     messageLabel_->setFullText(idleLeftText_);
     progressBar_->setVisible(false);
-    metricsLabel_->setVisible(false);
     cancelButton_->setVisible(false);
     cancelButton_->setEnabled(false);
-    metaLabel_->setVisible(!rightMetaText_.isEmpty());
+    updateMetaVisibility();
 
     detailEdit_->clear();
     detailsButton_->setVisible(false);
     setDetailsExpanded(false);
 
     updateStatusDotColor();
+    updateDrawerSeverity();
+}
+
+void FooterBar::setMetaVisible(bool visible) {
+    if (metaVisible_ == visible) {
+        return;
+    }
+    metaVisible_ = visible;
+    updateMetaVisibility();
 }
 
 void FooterBar::setRunningState(OperationKind kind, const QString &phaseText) {
@@ -290,8 +317,8 @@ void FooterBar::setRunningState(OperationKind kind, const QString &phaseText) {
     progressBar_->setRange(0, 0);
     progressBar_->setVisible(true);
 
-    metaLabel_->setVisible(false);
-    metricsLabel_->setVisible(true);
+    metricsVisible_ = true;
+    updateMetaVisibility();
     updateMetricsLabel();
 
     detailEdit_->clear();
@@ -303,6 +330,7 @@ void FooterBar::setRunningState(OperationKind kind, const QString &phaseText) {
     cancelButton_->setVisible(true);
 
     updateStatusDotColor();
+    updateDrawerSeverity();
 }
 
 void FooterBar::updateProgress(seedarc::experimental::ProgressPhase phase, OperationKind kind,
@@ -355,13 +383,13 @@ void FooterBar::setCompletedState(StatusTone tone, const QString &headline,
     progressBar_->setVisible(false);
     if (hasElapsed_) {
         metricsLabel_->setText(QStringLiteral("用时 %1").arg(formatElapsedMs(elapsedMs_)));
-        metricsLabel_->setVisible(true);
+        metricsVisible_ = true;
     } else {
-        metricsLabel_->setVisible(false);
+        metricsVisible_ = false;
     }
     cancelButton_->setVisible(false);
     cancelButton_->setEnabled(false);
-    metaLabel_->setVisible(!rightMetaText_.isEmpty());
+    updateMetaVisibility();
 
     const QString trimmedDetail = detailText.trimmed();
     detailEdit_->setPlainText(detailText);
@@ -370,6 +398,7 @@ void FooterBar::setCompletedState(StatusTone tone, const QString &headline,
     setDetailsExpanded(hasDetails && autoExpandDrawer);
 
     updateStatusDotColor();
+    updateDrawerSeverity();
 }
 
 void FooterBar::setElapsedMs(qint64 elapsedMs) {
@@ -379,7 +408,8 @@ void FooterBar::setElapsedMs(qint64 elapsedMs) {
         updateMetricsLabel();
     } else if (tone_ != StatusTone::Idle) {
         metricsLabel_->setText(QStringLiteral("用时 %1").arg(formatElapsedMs(elapsedMs_)));
-        metricsLabel_->setVisible(true);
+        metricsVisible_ = true;
+        updateMetaVisibility();
     }
 }
 
@@ -405,7 +435,7 @@ void FooterBar::updateStatusDotColor() {
         dotColor = tokens_.ok;
         break;
     case StatusTone::Running:
-        dotColor = tokens_.accent;
+        dotColor = tokens_.darkMode ? tokens_.accentFg : tokens_.accent;
         break;
     case StatusTone::Warning:
         dotColor = tokens_.warn;
@@ -441,11 +471,39 @@ void FooterBar::updateMetricsLabel() {
     metricsLabel_->setText(elapsed);
 }
 
+void FooterBar::updateMetaVisibility() {
+    if (metricsLabel_ != nullptr) {
+        metricsLabel_->setVisible(metricsVisible_);
+    }
+    const bool showMeta = metaVisible_ && !running_ && !rightMetaText_.isEmpty();
+    if (metaLabel_ != nullptr) {
+        metaLabel_->setVisible(showMeta);
+    }
+    if (metaSeparator_ != nullptr) {
+        metaSeparator_->setVisible(showMeta && metricsVisible_);
+    }
+}
+
+void FooterBar::updateDrawerSeverity() {
+    if (drawerWidget_ == nullptr) {
+        return;
+    }
+    QString severity;
+    if (tone_ == StatusTone::Error) {
+        severity = QStringLiteral("error");
+    } else if (tone_ == StatusTone::Warning) {
+        severity = QStringLiteral("warn");
+    }
+    if (drawerWidget_->property("severity").toString() != severity) {
+        drawerWidget_->setProperty("severity", severity);
+        repolish(drawerWidget_);
+    }
+}
+
 void FooterBar::updateDetailsToggleVisual() {
     detailsButton_->setText(detailsExpanded_ ? QStringLiteral("收起") : QStringLiteral("详情"));
-    detailsButton_->setIcon(
-        makeIcon(detailsExpanded_ ? IconKind::ChevronDown : IconKind::ChevronRight,
-                 tokens_.textSecondary, 12));
+    detailsButton_->setIcon(makeIcon(
+        detailsExpanded_ ? IconKind::ChevronDown : IconKind::ChevronRight, tokens_.iconMuted, 12));
 }
 
 void FooterBar::handleCancelClicked() {

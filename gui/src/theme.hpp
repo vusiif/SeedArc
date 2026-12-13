@@ -19,6 +19,22 @@ class QWidget;
 
 namespace seedarc::gui {
 
+// Shared geometric scale (4px modular steps; >= 25% spacing increments per Refactoring UI §3.2).
+namespace metrics {
+inline constexpr int kSpace1 = 4;
+inline constexpr int kSpace2 = 8;
+inline constexpr int kSpace3 = 12;
+inline constexpr int kSpace4 = 16;
+inline constexpr int kSpace6 = 24;
+inline constexpr int kSpace8 = 32;
+
+inline constexpr int kCtrlPaneWidth = 320;
+inline constexpr int kTopBarMinHeight = 40;
+inline constexpr int kPrimaryBtnHeight = 36;
+inline constexpr int kRadiusSm = 4;
+inline constexpr int kRadiusMd = 6;
+} // namespace metrics
+
 enum class PaletteId : std::uint8_t {
     Cobalt,
     Pine,
@@ -32,19 +48,29 @@ struct PaletteMeta {
     QString key;
     QString displayName;
     QString description;
-    QColor swatchColor;
+    QColor swatchColorDark;
+    QColor swatchColorLight;
+    QColor previewBgDark;
+    QColor previewBgLight;
 };
 
 struct ThemeTokens {
     bool darkMode = true;
 
+    // Monotonic surface-depth ladder:
+    // Dark:  bgRail < bgSunken(bgInput) < bgWindow < bgSurface < bgRaised < bgOverlay < bgHover
+    // Light: bgPressed < bgRail < bgSunken < bgWindow < bgSurface < bgRaised(#fff) == bgOverlay
     QColor bgWindow;
     QColor bgRail;
+    QColor bgSunken;
     QColor bgSurface;
     QColor bgSurface2;
+    QColor bgRaised;
     QColor bgElevated;
+    QColor bgOverlay;
     QColor bgInput;
     QColor bgHover;
+    QColor bgPressed;
     QColor bgStripe;
     QColor bgSelected;
     QColor border;
@@ -54,12 +80,15 @@ struct ThemeTokens {
     QColor text;
     QColor textSecondary;
     QColor textMuted;
+    QColor iconMuted;
 
     QColor accent;
     QColor accentHover;
+    QColor accentPressed;
     QColor accentText;
     QColor accentFg;
     QColor accentSoft;
+    QColor primaryFocus;
 
     QColor ok;
     QColor okSoft;
@@ -80,6 +109,14 @@ enum class IconKind : std::uint8_t {
     Copy,
     ChevronDown,
     ChevronRight,
+    Close,
+    Refresh,
+    Plus,
+    ArrowUp,
+    ArrowLeft,
+    Archive,
+    Warning,
+    Info,
 };
 
 [[nodiscard]] const std::vector<PaletteMeta> &allPalettes();
@@ -104,5 +141,6 @@ void installFullRowHover(QTableView *view);
 [[nodiscard]] QCheckBox *makeCheckBox(const QString &text, QWidget *parent = nullptr);
 
 [[nodiscard]] QIcon makeIcon(IconKind kind, const QColor &color, int sizePx = 16);
+[[nodiscard]] QIcon makeAppIcon();
 
 } // namespace seedarc::gui

@@ -2,13 +2,18 @@
 #include "ui_helpers.hpp"
 
 #include "path_utils.hpp"
-#include "theme.hpp"
 
+#include <QAbstractButton>
+#include <QAction>
 #include <QComboBox>
 #include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QStyle>
+#include <QToolButton>
+#include <QVBoxLayout>
 #include <QVariant>
 #include <QWidget>
 
@@ -40,15 +45,76 @@ void repolish(QWidget *widget) {
 
 QLabel *makeFieldLabel(const QString &text, QWidget *parent, QWidget *buddy) {
     auto *label = new QLabel(text, parent);
-    label->setProperty("role", QStringLiteral("secondary"));
-    QFont f = label->font();
-    f.setPointSizeF(std::max(8.5, f.pointSizeF() - 0.5));
-    f.setWeight(QFont::DemiBold);
-    label->setFont(f);
+    label->setProperty("role", QStringLiteral("sectionTitle"));
+    label->setFont(uiFont(8.5));
     if (buddy != nullptr) {
         label->setBuddy(buddy);
     }
     return label;
+}
+
+QVBoxLayout *makeFieldGroup(const QString &labelText, QWidget *control, QWidget *parent,
+                            const QString &tooltip, int innerSpacing) {
+    auto *group = new QVBoxLayout();
+    group->setContentsMargins(0, 0, 0, 0);
+    group->setSpacing(innerSpacing);
+    auto *label = makeFieldLabel(labelText, parent, control);
+    label->setWordWrap(true);
+    label->setMinimumWidth(0);
+    if (!tooltip.isEmpty()) {
+        label->setToolTip(tooltip);
+    }
+    group->addWidget(label);
+    if (control != nullptr) {
+        group->addWidget(control);
+    }
+    return group;
+}
+
+void setProseText(QLabel *label, const QString &plainText) {
+    if (label == nullptr) {
+        return;
+    }
+    QString escaped = plainText.toHtmlEscaped();
+    escaped.replace(QStringLiteral("\n\n"), QStringLiteral("<br><br>"));
+    escaped.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+    label->setTextFormat(Qt::RichText);
+    label->setText(QStringLiteral("<div style=\"line-height:150%;\">%1</div>").arg(escaped));
+}
+
+void configureLineEditClearIcon(QLineEdit *edit, const ThemeTokens &tokens) {
+    if (edit == nullptr) {
+        return;
+    }
+    edit->setClearButtonEnabled(true);
+    const QIcon icon = makeIcon(IconKind::Close, tokens.iconMuted, 12);
+    for (QAction *action : edit->actions()) {
+        if (action != nullptr) {
+            action->setIcon(icon);
+        }
+    }
+    for (QToolButton *button : edit->findChildren<QToolButton *>()) {
+        if (button != nullptr) {
+            button->setIcon(icon);
+            button->setIconSize(QSize(12, 12));
+        }
+    }
+}
+
+void styleThemedMessageBox(QMessageBox *box, QAbstractButton *primaryButton,
+                           QAbstractButton *destructiveButton) {
+    if (box == nullptr) {
+        return;
+    }
+    box->setWindowIcon(makeAppIcon());
+    if (primaryButton != nullptr) {
+        primaryButton->setProperty("variant", QStringLiteral("primary"));
+        repolish(primaryButton);
+    }
+    if (destructiveButton != nullptr) {
+        destructiveButton->setProperty("variant", QStringLiteral("destructive"));
+        repolish(destructiveButton);
+    }
 }
 
 QLabel *makeKvValue(QWidget *parent, bool mono) {
@@ -57,20 +123,20 @@ QLabel *makeKvValue(QWidget *parent, bool mono) {
     label->setWordWrap(true);
     label->setMinimumWidth(0);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    if (mono) {
-        label->setFont(monoFont());
-    }
+    label->setFont(mono ? monoFont(9.0) : uiFont(9.0));
     return label;
 }
 
 QHBoxLayout *makeKvRow(const QString &keyText, QLabel *valueLabel, QWidget *parent) {
     auto *row = new QHBoxLayout();
     row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(8);
+    row->setSpacing(metrics::kSpace2);
     auto *k = new QLabel(keyText, parent);
     k->setProperty("role", QStringLiteral("muted"));
-    row->addWidget(k, 0, Qt::AlignTop);
-    row->addWidget(valueLabel, 1);
+    k->setFont(uiFont(8.5));
+    k->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    row->addWidget(k, 0, Qt::AlignVCenter);
+    row->addWidget(valueLabel, 1, Qt::AlignVCenter);
     return row;
 }
 

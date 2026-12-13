@@ -6,6 +6,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFontDatabase>
+#include <QIconEngine>
+#include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
@@ -48,8 +50,10 @@ namespace {
 [[nodiscard]] QString resolvedUiFamily() {
     static const QString kFamily = []() {
         const QStringList installed = QFontDatabase::families();
+        // Prefer Segoe UI first so Latin/digits use true 600 Semibold and crisp hinting,
+        // while CJK glyphs automatically fall back to Microsoft YaHei UI.
         for (const QString &candidate :
-             {QStringLiteral("Microsoft YaHei UI"), QStringLiteral("Segoe UI"),
+             {QStringLiteral("Segoe UI"), QStringLiteral("Microsoft YaHei UI"),
               QStringLiteral("PingFang SC"), QStringLiteral("Noto Sans CJK SC")}) {
             if (installed.contains(candidate, Qt::CaseInsensitive)) {
                 return candidate;
@@ -83,11 +87,15 @@ class FullRowHoverDelegate final : public QStyledItemDelegate {
             !(opt.state & QStyle::State_Selected)) {
             painter->fillRect(opt.rect, t.bgHover);
         }
-        // Highlight PackQueueModel collision rows visually in addition to the inline "[冲突]" tag.
-        if (qobject_cast<const PackQueueModel *>(index.model()) != nullptr &&
-            index.data(PackQueueModel::RoleHasCollision).toBool()) {
-            opt.palette.setColor(QPalette::Text, t.err);
-            opt.palette.setColor(QPalette::HighlightedText, t.err);
+        // Format PackQueueModel size column in tabular mono font and highlight collision rows.
+        if (qobject_cast<const PackQueueModel *>(index.model()) != nullptr) {
+            if (index.column() == PackQueueModel::ColumnSize) {
+                opt.font = monoFont(9.0);
+            }
+            if (index.data(PackQueueModel::RoleHasCollision).toBool()) {
+                opt.palette.setColor(QPalette::Text, t.err);
+                opt.palette.setColor(QPalette::HighlightedText, t.err);
+            }
         }
         QStyledItemDelegate::paint(painter, opt, index);
     }
@@ -159,20 +167,20 @@ class StyledComboBox final : public QComboBox {
         }
 
         const ThemeTokens &t = activeThemeTokens();
-        const QColor color = isEnabled() ? t.textSecondary : t.textMuted;
+        const QColor color = isEnabled() ? t.iconMuted : t.textMuted;
 
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
-        QPen pen(color, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        QPen pen(color, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         p.setPen(pen);
         p.setBrush(Qt::NoBrush);
 
         const qreal cx = dropRect.center().x() + 0.5;
         const qreal cy = dropRect.center().y() + 0.5;
         QPainterPath chevron;
-        chevron.moveTo(cx - 3.6, cy - 1.7);
+        chevron.moveTo(cx - 3.5, cy - 1.6);
         chevron.lineTo(cx, cy + 2.0);
-        chevron.lineTo(cx + 3.6, cy - 1.7);
+        chevron.lineTo(cx + 3.5, cy - 1.6);
         p.drawPath(chevron);
     }
 };
@@ -191,84 +199,99 @@ class StyledCheckBox final : public QCheckBox {
 
         QStyleOptionButton opt;
         initStyleOption(&opt);
-        const QRect box = style()->subElementRect(QStyle::SE_CheckBoxIndicator, &opt, this);
-        if (!box.isValid()) {
+        const QRect ind = style()->subElementRect(QStyle::SE_CheckBoxIndicator, &opt, this);
+        if (!ind.isValid()) {
             return;
         }
 
         const ThemeTokens &t = activeThemeTokens();
-        const QColor color = isEnabled() ? t.accentText : t.textMuted;
+        const QColor tickColor = isEnabled() ? t.accentText : t.textMuted;
 
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing, true);
-        QPen pen(color, 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+        QPen pen(tickColor, 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         p.setPen(pen);
         p.setBrush(Qt::NoBrush);
 
-        const QRectF r(box);
-        QPainterPath check;
-        check.moveTo(r.left() + r.width() * 0.24, r.top() + r.height() * 0.53);
-        check.lineTo(r.left() + r.width() * 0.44, r.top() + r.height() * 0.73);
-        check.lineTo(r.left() + r.width() * 0.78, r.top() + r.height() * 0.30);
-        p.drawPath(check);
+        const QRectF r(ind);
+        QPainterPath tick;
+        tick.moveTo(r.left() + r.width() * 0.23, r.top() + r.height() * 0.52);
+        tick.lineTo(r.left() + r.width() * 0.43, r.top() + r.height() * 0.72);
+        tick.lineTo(r.left() + r.width() * 0.78, r.top() + r.height() * 0.29);
+        p.drawPath(tick);
     }
 };
 
-[[nodiscard]] QPixmap renderIconPixmap(IconKind kind, const QColor &color, int sizePx) {
-    constexpr qreal kDpr = 2.0;
-    const int clampedSize = std::max(8, sizePx);
-    const int pixelSize =
-        static_cast<int>(std::lround(static_cast<double>(clampedSize) * static_cast<double>(kDpr)));
+void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRectF &target) {
+    const qreal side = std::min(target.width(), target.height());
+    if (side <= 0.0) {
+        return;
+    }
 
-    QPixmap pixmap(pixelSize, pixelSize);
-    pixmap.setDevicePixelRatio(kDpr);
-    pixmap.fill(Qt::transparent);
-
-    QPainter p(&pixmap);
+    p.save();
     p.setRenderHint(QPainter::Antialiasing, true);
-    const qreal scale = static_cast<qreal>(clampedSize) / 16.0;
+    const qreal ox = target.x() + (target.width() - side) * 0.5;
+    const qreal oy = target.y() + (target.height() - side) * 0.5;
+    p.translate(ox, oy);
+    const qreal scale = side / 16.0;
     p.scale(scale, scale);
 
-    const qreal strokeWidth = (kind == IconKind::File || kind == IconKind::Folder) ? 1.35 : 1.4;
+    // Keep visual stroke weight consistent (~1.4px at 16px, slightly lighter at smaller sizes).
+    qreal strokeWidth = 1.4;
+    if (kind == IconKind::File || kind == IconKind::Folder) {
+        strokeWidth = 1.35;
+    } else if (kind == IconKind::Close || kind == IconKind::ChevronDown ||
+               kind == IconKind::ChevronRight) {
+        strokeWidth = 1.45;
+    }
+
     QPen pen(color, strokeWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     p.setPen(pen);
     p.setBrush(Qt::NoBrush);
 
     switch (kind) {
-    case IconKind::Browse: {
-        p.drawRoundedRect(QRectF(2.2, 2.5, 11.6, 11.0), 2.0, 2.0);
-        p.drawLine(QPointF(8.0, 2.5), QPointF(8.0, 13.5));
-        p.drawLine(QPointF(6.3, 5.0), QPointF(9.7, 5.0));
-        p.drawLine(QPointF(6.3, 8.0), QPointF(9.7, 8.0));
-        p.drawLine(QPointF(6.3, 11.0), QPointF(9.7, 11.0));
+    case IconKind::Browse:
+    case IconKind::Archive: {
+        p.drawRoundedRect(QRectF(2.2, 5.2, 11.6, 8.6), 1.4, 1.4);
+        QPainterPath lid;
+        lid.moveTo(2.4, 5.2);
+        lid.lineTo(4.1, 2.5);
+        lid.lineTo(11.9, 2.5);
+        lid.lineTo(13.6, 5.2);
+        p.drawPath(lid);
+        p.drawLine(QPointF(6.2, 8.6), QPointF(9.8, 8.6));
         break;
     }
     case IconKind::Pack: {
-        p.drawLine(QPointF(8.0, 2.5), QPointF(8.0, 10.0));
-        QPainterPath arrowHead;
-        arrowHead.moveTo(5.2, 7.2);
-        arrowHead.lineTo(8.0, 10.0);
-        arrowHead.lineTo(10.8, 7.2);
-        p.drawPath(arrowHead);
-
+        p.drawLine(QPointF(8.0, 2.4), QPointF(8.0, 9.8));
+        QPainterPath arrow;
+        arrow.moveTo(5.0, 7.0);
+        arrow.lineTo(8.0, 10.0);
+        arrow.lineTo(11.0, 7.0);
+        p.drawPath(arrow);
         QPainterPath tray;
-        tray.moveTo(2.5, 10.5);
-        tray.lineTo(2.5, 12.3);
-        tray.quadTo(2.5, 13.8, 4.0, 13.8);
-        tray.lineTo(12.0, 13.8);
-        tray.quadTo(13.5, 13.8, 13.5, 12.3);
-        tray.lineTo(13.5, 10.5);
+        tray.moveTo(2.8, 10.6);
+        tray.lineTo(2.8, 12.6);
+        tray.quadTo(2.8, 13.6, 3.8, 13.6);
+        tray.lineTo(12.2, 13.6);
+        tray.quadTo(13.2, 13.6, 13.2, 12.6);
+        tray.lineTo(13.2, 10.6);
         p.drawPath(tray);
         break;
     }
     case IconKind::Settings: {
-        p.drawLine(QPointF(2.5, 4.5), QPointF(13.5, 4.5));
-        p.drawLine(QPointF(2.5, 8.0), QPointF(13.5, 8.0));
-        p.drawLine(QPointF(2.5, 11.5), QPointF(13.5, 11.5));
-        p.setBrush(color);
-        p.drawEllipse(QPointF(5.5, 4.5), 1.4, 1.4);
-        p.drawEllipse(QPointF(10.5, 8.0), 1.4, 1.4);
-        p.drawEllipse(QPointF(7.0, 11.5), 1.4, 1.4);
+        // Hollow outline knobs matching the outline icon family (§2.7.1).
+        p.drawLine(QPointF(2.4, 4.3), QPointF(4.2, 4.3));
+        p.drawLine(QPointF(7.2, 4.3), QPointF(13.6, 4.3));
+        p.drawEllipse(QPointF(5.7, 4.3), 1.5, 1.5);
+
+        p.drawLine(QPointF(2.4, 8.0), QPointF(8.8, 8.0));
+        p.drawLine(QPointF(11.8, 8.0), QPointF(13.6, 8.0));
+        p.drawEllipse(QPointF(10.3, 8.0), 1.5, 1.5);
+
+        p.drawLine(QPointF(2.4, 11.7), QPointF(5.3, 11.7));
+        p.drawLine(QPointF(8.3, 11.7), QPointF(13.6, 11.7));
+        p.drawEllipse(QPointF(6.8, 11.7), 1.5, 1.5);
         break;
     }
     case IconKind::Sun: {
@@ -294,18 +317,18 @@ class StyledCheckBox final : public QCheckBox {
     }
     case IconKind::File: {
         QPainterPath doc;
-        doc.moveTo(4.0, 2.0);
-        doc.lineTo(9.5, 2.0);
-        doc.lineTo(13.0, 5.5);
-        doc.lineTo(13.0, 14.0);
-        doc.lineTo(4.0, 14.0);
+        doc.moveTo(3.8, 2.0);
+        doc.lineTo(9.4, 2.0);
+        doc.lineTo(12.8, 5.4);
+        doc.lineTo(12.8, 14.0);
+        doc.lineTo(3.8, 14.0);
         doc.closeSubpath();
         p.drawPath(doc);
 
         QPainterPath fold;
-        fold.moveTo(9.5, 2.0);
-        fold.lineTo(9.5, 5.5);
-        fold.lineTo(13.0, 5.5);
+        fold.moveTo(9.4, 2.0);
+        fold.lineTo(9.4, 5.4);
+        fold.lineTo(12.8, 5.4);
         p.drawPath(fold);
         break;
     }
@@ -355,11 +378,182 @@ class StyledCheckBox final : public QCheckBox {
         p.drawPath(chevron);
         break;
     }
+    case IconKind::Close: {
+        p.drawLine(QPointF(4.4, 4.4), QPointF(11.6, 11.6));
+        p.drawLine(QPointF(11.6, 4.4), QPointF(4.4, 11.6));
+        break;
+    }
+    case IconKind::Refresh: {
+        QPainterPath arc;
+        const QRectF r(3.0, 3.0, 10.0, 10.0);
+        arc.arcMoveTo(r, 40.0);
+        arc.arcTo(r, 40.0, 295.0);
+        p.drawPath(arc);
+        QPainterPath head;
+        head.moveTo(10.8, 3.0);
+        head.lineTo(13.2, 5.4);
+        head.lineTo(10.0, 5.9);
+        p.drawPath(head);
+        break;
+    }
+    case IconKind::Plus: {
+        p.drawLine(QPointF(8.0, 3.2), QPointF(8.0, 12.8));
+        p.drawLine(QPointF(3.2, 8.0), QPointF(12.8, 8.0));
+        break;
+    }
+    case IconKind::ArrowUp: {
+        p.drawLine(QPointF(8.0, 12.6), QPointF(8.0, 3.4));
+        QPainterPath head;
+        head.moveTo(4.5, 6.8);
+        head.lineTo(8.0, 3.3);
+        head.lineTo(11.5, 6.8);
+        p.drawPath(head);
+        break;
+    }
+    case IconKind::ArrowLeft: {
+        p.drawLine(QPointF(12.6, 8.0), QPointF(3.4, 8.0));
+        QPainterPath head;
+        head.moveTo(6.8, 4.5);
+        head.lineTo(3.3, 8.0);
+        head.lineTo(6.8, 11.5);
+        p.drawPath(head);
+        break;
+    }
+    case IconKind::Warning: {
+        QPainterPath tri;
+        tri.moveTo(8.0, 2.4);
+        tri.lineTo(14.0, 13.2);
+        tri.lineTo(2.0, 13.2);
+        tri.closeSubpath();
+        p.drawPath(tri);
+        p.drawLine(QPointF(8.0, 6.2), QPointF(8.0, 9.6));
+        p.drawPoint(QPointF(8.0, 11.4));
+        break;
+    }
+    case IconKind::Info: {
+        p.drawEllipse(QPointF(8.0, 8.0), 5.6, 5.6);
+        p.drawLine(QPointF(8.0, 7.2), QPointF(8.0, 11.2));
+        p.drawPoint(QPointF(8.0, 5.1));
+        break;
+    }
     }
 
-    p.end();
-    return pixmap;
+    p.restore();
 }
+
+// Vector QIconEngine renders crisp strokes at any DPR (100/125/150/200%) without fixed 2x
+// downsampling or runtime 45% alpha double-dimming (§2.7.1, §7.3.3).
+class VectorIconEngine final : public QIconEngine {
+  public:
+    VectorIconEngine(IconKind kind, QColor color, int nominalSizePx)
+        : kind_(kind), color_(std::move(color)), nominalSizePx_(std::max(10, nominalSizePx)) {}
+
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State) override {
+        if (painter == nullptr || !rect.isValid()) {
+            return;
+        }
+        const QColor ink = (mode == QIcon::Disabled) ? activeThemeTokens().textMuted : color_;
+        paintIconGlyph(*painter, kind_, ink, QRectF(rect));
+    }
+
+    [[nodiscard]] QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override {
+        return scaledPixmap(size, mode, state, 1.0);
+    }
+
+    [[nodiscard]] QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state,
+                                       qreal scale) override {
+        const QSize target = size.isValid() ? size : QSize(nominalSizePx_, nominalSizePx_);
+        const qreal dpr = std::max(1.0, scale);
+        QPixmap pm(qRound(target.width() * dpr), qRound(target.height() * dpr));
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter painter(&pm);
+        paint(&painter, QRect(QPoint(0, 0), target), mode, state);
+        return pm;
+    }
+
+    [[nodiscard]] QIconEngine *clone() const override {
+        return new VectorIconEngine(kind_, color_, nominalSizePx_);
+    }
+
+  private:
+    IconKind kind_;
+    QColor color_;
+    int nominalSizePx_;
+};
+
+class AppIconEngine final : public QIconEngine {
+  public:
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode, QIcon::State) override {
+        if (painter == nullptr || !rect.isValid()) {
+            return;
+        }
+        const qreal side = std::min(rect.width(), rect.height());
+        const qreal ox = rect.x() + (rect.width() - side) * 0.5;
+        const qreal oy = rect.y() + (rect.height() - side) * 0.5;
+
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing, true);
+        painter->translate(ox, oy);
+        const qreal s = side / 16.0;
+        painter->scale(s, s);
+
+        QLinearGradient grad(0.0, 0.8, 0.0, 15.2);
+        grad.setColorAt(0.0, QColor(QStringLiteral("#2563eb")));
+        grad.setColorAt(1.0, QColor(QStringLiteral("#1644c0")));
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(grad);
+        painter->drawRoundedRect(QRectF(1.0, 1.0, 14.0, 14.0), 3.4, 3.4);
+
+        QPen glyphPen(QColor(QStringLiteral("#ffffff")), 1.35, Qt::SolidLine, Qt::RoundCap,
+                      Qt::RoundJoin);
+        painter->setPen(glyphPen);
+        painter->setBrush(Qt::NoBrush);
+
+        QPainterPath box;
+        box.moveTo(3.6, 5.2);
+        box.lineTo(12.4, 5.2);
+        box.lineTo(12.4, 12.2);
+        box.lineTo(3.6, 12.2);
+        box.closeSubpath();
+        painter->drawPath(box);
+
+        QPainterPath lid;
+        lid.moveTo(3.6, 5.2);
+        lid.lineTo(4.7, 3.5);
+        lid.lineTo(11.3, 3.5);
+        lid.lineTo(12.4, 5.2);
+        painter->drawPath(lid);
+
+        QPainterPath seed;
+        seed.moveTo(8.0, 6.8);
+        seed.lineTo(10.1, 8.7);
+        seed.lineTo(8.0, 10.6);
+        seed.lineTo(5.9, 8.7);
+        seed.closeSubpath();
+        painter->drawPath(seed);
+
+        painter->restore();
+    }
+
+    [[nodiscard]] QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override {
+        return scaledPixmap(size, mode, state, 1.0);
+    }
+
+    [[nodiscard]] QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state,
+                                       qreal scale) override {
+        const QSize target = size.isValid() ? size : QSize(32, 32);
+        const qreal dpr = std::max(1.0, scale);
+        QPixmap pm(qRound(target.width() * dpr), qRound(target.height() * dpr));
+        pm.setDevicePixelRatio(dpr);
+        pm.fill(Qt::transparent);
+        QPainter painter(&pm);
+        paint(&painter, QRect(QPoint(0, 0), target), mode, state);
+        return pm;
+    }
+
+    [[nodiscard]] QIconEngine *clone() const override { return new AppIconEngine(); }
+};
 
 } // namespace
 
@@ -418,22 +612,9 @@ QCheckBox *makeCheckBox(const QString &text, QWidget *parent) {
 }
 
 QIcon makeIcon(IconKind kind, const QColor &color, int sizePx) {
-    QIcon icon;
-    const QPixmap normalPixmap = renderIconPixmap(kind, color, sizePx);
-    icon.addPixmap(normalPixmap, QIcon::Normal, QIcon::Off);
-    icon.addPixmap(normalPixmap, QIcon::Normal, QIcon::On);
-    icon.addPixmap(normalPixmap, QIcon::Active, QIcon::Off);
-    icon.addPixmap(normalPixmap, QIcon::Active, QIcon::On);
-    icon.addPixmap(normalPixmap, QIcon::Selected, QIcon::Off);
-    icon.addPixmap(normalPixmap, QIcon::Selected, QIcon::On);
-
-    QColor disabledColor = color;
-    disabledColor.setAlpha(std::max(1, (color.alpha() * 45) / 100));
-    const QPixmap disabledPixmap = renderIconPixmap(kind, disabledColor, sizePx);
-    icon.addPixmap(disabledPixmap, QIcon::Disabled, QIcon::Off);
-    icon.addPixmap(disabledPixmap, QIcon::Disabled, QIcon::On);
-
-    return icon;
+    return QIcon(new VectorIconEngine(kind, color, sizePx));
 }
+
+QIcon makeAppIcon() { return QIcon(new AppIconEngine()); }
 
 } // namespace seedarc::gui
