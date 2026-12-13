@@ -172,12 +172,21 @@ struct PackSummary {
     JobsReport jobs;
 };
 
-// Packs the regular files below the directory `input` into a new archive `output` (never
-// replaced), with each file's modification time; directories with nothing below them are
-// recorded, other directories follow from the file paths. Symbolic links, junctions and other
-// reparse points are refused. Every frame is decoded and compared with its input right
-// after it is encoded, the index is checked with the reader's own checks, and the file is re-read
-// against its checksum before it is published; any failure leaves no output.
+// Packs the regular files of `inputs` into a new archive `output` (never replaced), with each
+// file's modification time; directories with nothing below them are recorded, other directories
+// follow from the file paths. One directory alone is stored as its contents (the paths below
+// it). A single file, or each of several inputs (files and directories mixed), is stored under
+// its own name: a file as that name, a directory's files below "name/" (an empty one as an empty
+// directory). Inputs whose stored paths clash (the same name twice, names differing only in case,
+// a path over the limits) are refused (invalid_argument); so is a drive or file system root among
+// several inputs, which has no name. The order of `inputs` does not change the bytes. Symbolic
+// links, junctions and other reparse points are refused. Every frame is decoded and compared with
+// its input right after it is encoded, the index is checked with the reader's own checks, and the
+// file is re-read against its checksum before it is published; any failure leaves no output.
+[[nodiscard]] std::expected<PackSummary, Error>
+pack_tree(std::span<const std::filesystem::path> inputs, const std::filesystem::path &output,
+          const PackOptions &options, std::stop_token stop = {});
+// One input: a directory (stored as its contents) or a file (stored as its name).
 [[nodiscard]] std::expected<PackSummary, Error>
 pack_tree(const std::filesystem::path &input, const std::filesystem::path &output,
           const PackOptions &options, std::stop_token stop = {});
@@ -311,6 +320,12 @@ struct ExtractOptions {
     std::size_t decode_jobs = 1;
     std::size_t write_jobs = 1;
     std::optional<std::uint64_t> memory_budget;
+    // Before the extracted tree gets its final name, every file is checked: its name, identity,
+    // single link and size, and (with this true) its contents re-read from disk against the
+    // CRC32C. false skips only the content re-read, which can be a quarter to a third of the time
+    // (asm-stages, India); the decoded bytes are checked against the CRC32C either way, before
+    // they are written. User decision 2026-12-13: optional, on by default.
+    bool recheck_contents = true;
     // Optional; see ProgressCallback (phases decoding then checking, total = the bytes on_plan
     // gives).
     ProgressCallback on_progress;
@@ -330,16 +345,20 @@ struct AppendSummary {
     std::uint64_t old_archive_bytes = 0;
 };
 // Writes a new archive `output` (never replaced; `archive` is never changed): the archive's
-// generations as they are, then one more holding the regular files below `input`, with their
-// modification times. Without a recipe the new generation takes the last generation's recipe
+// generations as they are, then one more holding the regular files of `inputs` (stored under
+// the paths pack_tree gives them), with their modification times. Without a recipe the new generation takes the last generation's recipe
 // and grouping; with one, its own grouping from the new files. Every old frame is decoded and its
 // files checked before its bytes are copied; the new frames are checked as pack_tree checks
 // them. A path the archive already holds is refused (output_conflict), and so is a path that
-// clashes with one (case, or a file where the archive has a directory); `input` needs at least
-// one file. Empty directories below `input` are recorded, and recorded ones that now hold a file
-// are dropped from the list. PackOptions::max_files bounds the whole new archive. The bytes
+// clashes with one (case, or a file where the archive has a directory), and so are inputs that
+// clash with each other; the inputs need at least one file. Their empty directories are
+// recorded, and recorded ones that now hold a file are dropped from the list. PackOptions::max_files bounds the whole new archive. The bytes
 // depend only on the archive, the files and the recipe; they are not those of packing
 // everything at once (consolidate_archive does that).
+[[nodiscard]] std::expected<AppendSummary, Error>
+append_tree(const std::filesystem::path &archive, std::span<const std::filesystem::path> inputs,
+            const std::filesystem::path &output, const PackOptions &options,
+            std::stop_token stop = {});
 [[nodiscard]] std::expected<AppendSummary, Error>
 append_tree(const std::filesystem::path &archive, const std::filesystem::path &input,
             const std::filesystem::path &output, const PackOptions &options,

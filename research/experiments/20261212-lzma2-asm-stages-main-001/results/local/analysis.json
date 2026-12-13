@@ -1,0 +1,378 @@
+{
+ "asm_rule": {
+  "pass": true,
+  "streams": {
+   "cargo/smaller/0": 0.8403,
+   "cargo/smallest/0": 0.8214,
+   "rustup/smaller/0": 0.7312,
+   "rustup/smallest/0": 0.7365
+  }
+ },
+ "decoders": {
+  "cargo/smaller/0": {
+   "liblzma-c-t1": 0.6593,
+   "ratios_to_liblzma": {
+    "liblzma-c-t1": 1.0,
+    "sdk-asm-t1": 0.8403,
+    "sdk-c-t1": 1.0678
+   },
+   "sdk-asm-t1": 0.554,
+   "sdk-c-t1": 0.704
+  },
+  "cargo/smallest/0": {
+   "liblzma-c-t1": 0.6731,
+   "ratios_to_liblzma": {
+    "liblzma-c-t1": 1.0,
+    "sdk-asm-t1": 0.8214,
+    "sdk-c-t1": 1.056
+   },
+   "sdk-asm-t1": 0.5529,
+   "sdk-c-t1": 0.7108
+  },
+  "cargo/smallest/32": {
+   "liblzma-c-t1": 0.715,
+   "ratios_to_liblzma": {
+    "liblzma-c-t1": 1.0,
+    "sdk-asm-t1": 0.8119,
+    "sdk-c-t1": 1.0747,
+    "sdkmt-asm-t4": 0.3199,
+    "sdkmt-c-t4": 0.4144
+   },
+   "sdk-asm-t1": 0.5805,
+   "sdk-c-t1": 0.7684,
+   "sdkmt-asm-t4": 0.2287,
+   "sdkmt-c-t4": 0.2963
+  },
+  "cargo/smallest/64": {
+   "liblzma-c-t1": 0.7234,
+   "ratios_to_liblzma": {
+    "liblzma-c-t1": 1.0,
+    "sdk-asm-t1": 0.8051,
+    "sdk-c-t1": 1.0611,
+    "sdkmt-asm-t4": 0.2918,
+    "sdkmt-c-t4": 0.3771
+   },
+   "sdk-asm-t1": 0.5824,
+   "sdk-c-t1": 0.7676,
+   "sdkmt-asm-t4": 0.2111,
+   "sdkmt-c-t4": 0.2728
+  },
+  "rustup/smaller/0": {
+   "liblzma-c-t1": 1.738,
+   "ratios_to_liblzma": {
+    "liblzma-c-t1": 1.0,
+    "sdk-asm-t1": 0.7312,
+    "sdk-c-t1": 0.9841
+   },
+   "sdk-asm-t1": 1.2709,
+   "sdk-c-t1": 1.7104
+  },
+  "rustup/smallest/0": {
+   "liblzma-c-t1": 1.7134,
+   "ratios_to_liblzma": {
+    "liblzma-c-t1": 1.0,
+    "sdk-asm-t1": 0.7365,
+    "sdk-c-t1": 0.9884
+   },
+   "sdk-asm-t1": 1.2619,
+   "sdk-c-t1": 1.6936
+  },
+  "rustup/smallest/32": {
+   "liblzma-c-t1": 1.9507,
+   "ratios_to_liblzma": {
+    "liblzma-c-t1": 1.0,
+    "sdk-asm-t1": 0.7345,
+    "sdk-c-t1": 0.9817,
+    "sdkmt-asm-t4": 0.2278,
+    "sdkmt-c-t4": 0.315
+   },
+   "sdk-asm-t1": 1.4328,
+   "sdk-c-t1": 1.915,
+   "sdkmt-asm-t4": 0.4443,
+   "sdkmt-c-t4": 0.6145
+  },
+  "rustup/smallest/64": {
+   "liblzma-c-t1": 1.9077,
+   "ratios_to_liblzma": {
+    "liblzma-c-t1": 1.0,
+    "sdk-asm-t1": 0.7173,
+    "sdk-c-t1": 0.9716,
+    "sdkmt-asm-t4": 0.2282,
+    "sdkmt-c-t4": 0.3114
+   },
+   "sdk-asm-t1": 1.3684,
+   "sdk-c-t1": 1.8535,
+   "sdkmt-asm-t4": 0.4353,
+   "sdkmt-c-t4": 0.594
+  }
+ },
+ "failures": 0,
+ "host": "windows-local",
+ "packs": [
+  {
+   "archive_bytes": 20951870,
+   "level": null,
+   "tier": "medium",
+   "tool": null,
+   "tree": "cargo",
+   "wall_s": 15.53
+  },
+  {
+   "archive_bytes": 18491383,
+   "level": null,
+   "tier": "smaller",
+   "tool": null,
+   "tree": "cargo",
+   "wall_s": 82.2
+  },
+  {
+   "archive_bytes": 18481257,
+   "level": null,
+   "tier": "smallest",
+   "tool": null,
+   "tree": "cargo",
+   "wall_s": 83.73
+  },
+  {
+   "archive_bytes": 50920986,
+   "level": null,
+   "tier": "medium",
+   "tool": null,
+   "tree": "rustup",
+   "wall_s": 9.42
+  },
+  {
+   "archive_bytes": 44642842,
+   "level": null,
+   "tier": "smaller",
+   "tool": null,
+   "tree": "rustup",
+   "wall_s": 64.11
+  },
+  {
+   "archive_bytes": 44053671,
+   "level": null,
+   "tier": "smallest",
+   "tool": null,
+   "tree": "rustup",
+   "wall_s": 66.48
+  }
+ ],
+ "sevenzip_and_copy": {},
+ "stages": {
+  "cargo/medium/j1": {
+   "archive_bytes": 20951870,
+   "crc_s": 0.1027,
+   "decode_s": 0.8833,
+   "extract_check_s": 1.2408,
+   "extract_decode_write_s": 17.5267,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.4506,
+   "extract_publish_s": 0.0019,
+   "extract_s": 19.2255,
+   "files": 14888,
+   "frames": 9,
+   "raw_bytes": 233142221,
+   "read_s": 0.0143,
+   "reps": 3,
+   "verify_s": 1.0231
+  },
+  "cargo/medium/j8": {
+   "archive_bytes": 20951870,
+   "crc_s": 0.1016,
+   "decode_s": 0.8699,
+   "extract_check_s": 0.3634,
+   "extract_decode_write_s": 3.5627,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.4608,
+   "extract_publish_s": 0.0029,
+   "extract_s": 4.4941,
+   "files": 14888,
+   "frames": 9,
+   "raw_bytes": 233142221,
+   "read_s": 0.0144,
+   "reps": 3,
+   "verify_s": 0.2345
+  },
+  "cargo/smaller/j1": {
+   "archive_bytes": 18491383,
+   "crc_s": 0.0956,
+   "decode_s": 0.8152,
+   "extract_check_s": 1.1965,
+   "extract_decode_write_s": 17.1193,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.4693,
+   "extract_publish_s": 0.0026,
+   "extract_s": 18.8108,
+   "files": 14888,
+   "frames": 1,
+   "raw_bytes": 233142221,
+   "read_s": 0.0137,
+   "reps": 3,
+   "verify_s": 0.9684
+  },
+  "cargo/smaller/j8": {
+   "archive_bytes": 18491383,
+   "crc_s": 0.0984,
+   "decode_s": 0.8037,
+   "extract_check_s": 0.3841,
+   "extract_decode_write_s": 4.3293,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.4605,
+   "extract_publish_s": 0.0043,
+   "extract_s": 5.1801,
+   "files": 14888,
+   "frames": 1,
+   "raw_bytes": 233142221,
+   "read_s": 0.0149,
+   "reps": 3,
+   "verify_s": 1.012
+  },
+  "cargo/smallest/j1": {
+   "archive_bytes": 18481257,
+   "crc_s": 0.0978,
+   "decode_s": 0.7726,
+   "extract_check_s": 1.2245,
+   "extract_decode_write_s": 17.3099,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.4644,
+   "extract_publish_s": 0.0022,
+   "extract_s": 19.0242,
+   "files": 14888,
+   "frames": 1,
+   "raw_bytes": 233142221,
+   "read_s": 0.0127,
+   "reps": 3,
+   "verify_s": 0.9844
+  },
+  "cargo/smallest/j8": {
+   "archive_bytes": 18481257,
+   "crc_s": 0.0959,
+   "decode_s": 0.8117,
+   "extract_check_s": 0.3879,
+   "extract_decode_write_s": 4.3108,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.47,
+   "extract_publish_s": 0.003,
+   "extract_s": 5.1604,
+   "files": 14888,
+   "frames": 1,
+   "raw_bytes": 233142221,
+   "read_s": 0.0132,
+   "reps": 3,
+   "verify_s": 0.9731
+  },
+  "rustup/medium/j1": {
+   "archive_bytes": 50920986,
+   "crc_s": 0.1029,
+   "decode_s": 2.2214,
+   "extract_check_s": 0.1874,
+   "extract_decode_write_s": 3.1984,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.0104,
+   "extract_publish_s": 0.0003,
+   "extract_s": 3.388,
+   "files": 283,
+   "frames": 9,
+   "raw_bytes": 241257557,
+   "read_s": 0.0328,
+   "reps": 3,
+   "verify_s": 2.3961
+  },
+  "rustup/medium/j8": {
+   "archive_bytes": 50920986,
+   "crc_s": 0.1021,
+   "decode_s": 2.2107,
+   "extract_check_s": 0.192,
+   "extract_decode_write_s": 0.5332,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.0121,
+   "extract_publish_s": 0.0003,
+   "extract_s": 0.7435,
+   "files": 283,
+   "frames": 9,
+   "raw_bytes": 241257557,
+   "read_s": 0.033,
+   "reps": 3,
+   "verify_s": 0.4037
+  },
+  "rustup/smaller/j1": {
+   "archive_bytes": 44642842,
+   "crc_s": 0.1019,
+   "decode_s": 1.8935,
+   "extract_check_s": 0.177,
+   "extract_decode_write_s": 2.8698,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.008,
+   "extract_publish_s": 0.0003,
+   "extract_s": 3.0589,
+   "files": 283,
+   "frames": 1,
+   "raw_bytes": 241257557,
+   "read_s": 0.0243,
+   "reps": 3,
+   "verify_s": 2.1608
+  },
+  "rustup/smaller/j8": {
+   "archive_bytes": 44642842,
+   "crc_s": 0.1006,
+   "decode_s": 1.8344,
+   "extract_check_s": 0.1722,
+   "extract_decode_write_s": 2.4723,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.014,
+   "extract_publish_s": 0.0003,
+   "extract_s": 2.6605,
+   "files": 283,
+   "frames": 1,
+   "raw_bytes": 241257557,
+   "read_s": 0.0248,
+   "reps": 3,
+   "verify_s": 2.1521
+  },
+  "rustup/smallest/j1": {
+   "archive_bytes": 44053671,
+   "crc_s": 0.1055,
+   "decode_s": 1.7418,
+   "extract_check_s": 0.1734,
+   "extract_decode_write_s": 2.9545,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.0083,
+   "extract_publish_s": 0.0002,
+   "extract_s": 3.138,
+   "files": 283,
+   "frames": 1,
+   "raw_bytes": 241257557,
+   "read_s": 0.0271,
+   "reps": 3,
+   "verify_s": 2.173
+  },
+  "rustup/smallest/j8": {
+   "archive_bytes": 44053671,
+   "crc_s": 0.0954,
+   "decode_s": 1.6878,
+   "extract_check_s": 0.1512,
+   "extract_decode_write_s": 2.2967,
+   "extract_gap_s": 0.0,
+   "extract_pre_s": 0.0129,
+   "extract_publish_s": 0.0003,
+   "extract_s": 2.4611,
+   "files": 283,
+   "frames": 1,
+   "raw_bytes": 241257557,
+   "read_s": 0.0223,
+   "reps": 3,
+   "verify_s": 2.1037
+  }
+ },
+ "streams_same_as_lzma2_mt": {
+  "cargo/smaller/0/1": true,
+  "cargo/smallest/0/1": true,
+  "cargo/smallest/32/4": true,
+  "cargo/smallest/64/4": true,
+  "rustup/smaller/0/1": true,
+  "rustup/smallest/0/1": true,
+  "rustup/smallest/32/4": true,
+  "rustup/smallest/64/4": true
+ }
+}

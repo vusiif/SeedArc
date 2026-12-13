@@ -135,6 +135,16 @@ add_executable(seedarc_decode_bench decode_bench.cpp)
 target_link_libraries(seedarc_decode_bench PRIVATE SeedArc::core)
 target_include_directories(seedarc_decode_bench PRIVATE "${PROJECT_SOURCE_DIR}/core")
 seedarc_target_defaults(seedarc_decode_bench)
+# Extract stages (20261212-lzma2-asm-stages-main-001): where extraction time goes, from the progress reports.
+add_executable(seedarc_extract_stages extract_stages.cpp)
+target_link_libraries(seedarc_extract_stages PRIVATE SeedArc::core)
+target_include_directories(seedarc_extract_stages PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_extract_stages)
+# block-split-r0 section 2 item 2: whole-archive bytes with LZMA2 SDK frames in blocks.
+add_executable(seedarc_block_pack block_pack.cpp)
+target_link_libraries(seedarc_block_pack PRIVATE SeedArc::core)
+target_include_directories(seedarc_block_pack PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_block_pack)
 # DEV-016: production path-profile check for corpus builders (portable).
 add_executable(seedarc_path_check path_check.cpp)
 target_link_libraries(seedarc_path_check PRIVATE SeedArc::core)

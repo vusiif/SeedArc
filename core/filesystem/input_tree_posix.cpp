@@ -304,6 +304,19 @@ std::expected<InputTree, Error> InputTree::open(const std::filesystem::path &inp
     return InputTree{std::move(impl)};
 }
 
+bool InputTree::is_directory() const noexcept { return impl_->directory; }
+
+std::expected<std::string, Error> InputTree::root_name() const {
+    if (impl_->name.empty()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "an input without a name (the file system root) cannot be stored"});
+    }
+    if (auto valid = validate_archive_path(impl_->name); !valid || valid->size() != 1) {
+        return std::unexpected(Error{ErrorCode::unsafe_path, "input name cannot be stored"});
+    }
+    return impl_->name;
+}
+
 std::expected<std::vector<InputEntry>, Error> InputTree::enumerate(const InputLimits &limits,
                                                                    const ObjectId *exclude,
                                                                    std::stop_token stop) const {

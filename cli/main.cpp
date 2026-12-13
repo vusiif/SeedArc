@@ -44,9 +44,9 @@ using seedarc::ErrorCode;
 constexpr std::string_view help =
     "SeedArc - experimental compression project (alpha)\n"
     "Usage:\n"
-    "  seedarc compress <directory> -o <archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
+    "  seedarc compress <input>... -o <archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
-    "  seedarc append <archive> <directory> -o <new-archive>\n"
+    "  seedarc append <archive> <input>... -o <new-archive>\n"
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
@@ -54,7 +54,7 @@ constexpr std::string_view help =
     "  seedarc describe <archive>\n"
     "  seedarc list <archive>\n"
     "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>]\n"
-    "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>]\n"
+    "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [--no-recheck]\n"
     "                  [--jobs N|auto] [--memory-budget <bytes>] [<path>...]\n"
     "  seedarc --help | --version\n"
     "\n"
@@ -72,8 +72,12 @@ constexpr std::string_view help =
     "                             then frame size); also bounds the workers' memory budget\n"
     "\n"
     "Archive format version 1 is frozen: later versions of SeedArc keep reading it. SeedArc is\n"
-    "still alpha software; keep other copies of data you cannot lose. The\n"
-    "regular files below <directory> are packed with their modification times, and so are\n"
+    "still alpha software; keep other copies of data you cannot lose.\n"
+    "\n"
+    "An <input> is a file or a directory. One directory alone is packed as its contents (the\n"
+    "paths below it); a single file, or each of several inputs, is stored under its own name\n"
+    "(a directory's files below name/). Two inputs with the same name, or names differing only in\n"
+    "case, are refused. Regular files are packed with their modification times, and so are\n"
     "empty directories; symbolic links and junctions are refused. Files larger than a frame\n"
     "are split over frames of their own. --max-files (default 2000000, at most 4000000)\n"
     "bounds the files and empty directories packed. Modification times are recorded rounded down\n"
@@ -87,8 +91,9 @@ constexpr std::string_view help =
     ".seedarc-<hex>.tmp next to the output; one may remain only if the process is killed.\n"
     "\n"
     "append writes a new archive: the old one's contents as they are plus a new generation\n"
-    "with the files below <directory>; paths already in the archive are refused. Without\n"
-    "--tier or --recipe the new generation uses the last generation's recipe. consolidate\n"
+    "with the files of the inputs, named as compress names them; paths already in the archive\n"
+    "are refused. Without --tier or --recipe the new generation uses the last generation's\n"
+    "recipe. consolidate\n"
     "repacks every generation into one (by default with the last generation's recipe); it\n"
     "extracts into a temporary directory next to the new archive first, so it needs free space\n"
     "for the whole tree there. extract with paths writes only those files and folders (archive\n"
@@ -99,7 +104,10 @@ constexpr std::string_view help =
     "extract and verify decode frames on --jobs threads (default auto: the processor's\n"
     "threads, at most 8), and extract also writes and checks files on that many; the files and\n"
     "any error reported do not depend on it. --memory-budget bounds the frames decoded at once\n"
-    "(default with more than one thread: half of the memory).\n"
+    "(default with more than one thread: half of the memory). Before the new directory gets\n"
+    "its name, extract re-reads every file it wrote and compares it with the archive's\n"
+    "checksum; --no-recheck skips that re-read (faster). The decoded data is still checked\n"
+    "before it is written, and the names, sizes and links of the files written still are.\n"
     "\n"
     "list reads only the index, never the compressed data. One line per file, tab separated:\n"
     "size, modification time (UTC), generation, frames, the bytes decoded to extract that file\n"
@@ -274,6 +282,7 @@ struct Operands {
     std::optional<std::uint64_t> memory_budget;
     std::optional<std::uint64_t> max_files;
     bool exact_times = false;
+    bool no_recheck = false;                 // extract only
     std::optional<std::uint64_t> max_output; // extract only
     seedarc::experimental::Constraints constraints;
 };
@@ -359,6 +368,12 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.exact_times = true;
+        } else if (is(a, "--no-recheck")) {
+            if (operands.no_recheck) {
+                error = "--no-recheck given twice";
+                return std::nullopt;
+            }
+            operands.no_recheck = true;
         } else if (is(a, "--max-files")) {
             const auto *v = value(i, operands.max_files.has_value(), "--max-files");
             if (v == nullptr) {
@@ -479,7 +494,7 @@ int compress(const Operands &o, std::stop_token stop) {
     if (const auto bad = pack_options(o, true, options, choice)) {
         return *bad;
     }
-    const auto packed = pack_tree(o.positional.front(), *o.output, options, stop);
+    const auto packed = pack_tree(std::span{o.positional}, *o.output, options, stop);
     if (!packed) {
         return report_error(packed.error());
     }
@@ -498,7 +513,8 @@ int append(const Operands &o, std::stop_token stop) {
     if (const auto bad = pack_options(o, false, options, choice)) {
         return *bad;
     }
-    const auto r = append_tree(o.positional[0], o.positional[1], *o.output, options, stop);
+    const auto r = append_tree(o.positional.front(), std::span{o.positional}.subspan(1), *o.output,
+                               options, stop);
     if (!r) {
         return report_error(r.error());
     }
@@ -675,10 +691,11 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error(std::move(problem));
     }
     const auto count = operands->positional.size();
-    if (is_append ? count != 2 : is_extract ? count == 0 : count != 1) {
-        return usage_error(is_append    ? std::string{"append requires an archive and a directory"}
-                           : is_extract ? std::string{"extract requires an archive"}
-                                        : printable(command) + " requires exactly one input path");
+    if (is_append ? count < 2 : is_extract || is_compress ? count == 0 : count != 1) {
+        return usage_error(is_append     ? std::string{"append requires an archive and an input"}
+                           : is_extract  ? std::string{"extract requires an archive"}
+                           : is_compress ? std::string{"compress requires an input"}
+                                         : printable(command) + " requires exactly one input path");
     }
     if ((packs || is_extract) != operands->output.has_value()) {
         return usage_error(packs || is_extract ? printable(command) + " requires -o <path>"
@@ -707,6 +724,9 @@ int run(const std::vector<Argument> &arguments) {
                        : std::min<std::size_t>(std::max(1U, std::thread::hardware_concurrency()), 8);
     if (!is_extract && operands->max_output) {
         return usage_error("--max-output applies only to extract");
+    }
+    if (!is_extract && operands->no_recheck) {
+        return usage_error("--no-recheck applies only to extract");
     }
     if (is_consolidate && operands->exact_times) {
         return usage_error("consolidate keeps the times the archive records; --exact-times "
@@ -741,6 +761,7 @@ int run(const std::vector<Argument> &arguments) {
         options.decode_jobs = threads;
         options.write_jobs = threads;
         options.memory_budget = operands->memory_budget;
+        options.recheck_contents = !operands->no_recheck;
         // The user's choice (expansion-limits.md): warn about a suspicious expansion, then go on;
         // only --max-output refuses.
         options.on_plan = [](std::uint64_t output, std::uint64_t archive_bytes) {

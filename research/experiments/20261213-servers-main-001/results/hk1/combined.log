@@ -1,0 +1,14 @@
+== fuzz solid 14400 s from 17:22:11
+seeds solid: 88
+fuzz solid exit 0
+stat::number_of_executed_units: 1581034
+stat::peak_rss_mb:              398
+corpus solid 124, minimized 82
+== fuzz frame 14400 s from 21:22:31
+seeds frame: 9
+fuzz frame exit 0
+stat::number_of_executed_units: 175847601
+stat::peak_rss_mb:              405
+corpus frame 35, minimized 22
+fuzz artifacts: 0
+== done 01:22:33 final=0

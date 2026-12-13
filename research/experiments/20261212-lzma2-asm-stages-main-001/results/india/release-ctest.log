@@ -1,0 +1,56 @@
+Internal ctest changing into directory: /home/sc/long-tasks/20261212T153020Z-2c2ed9ad/work/release
+Test project /home/sc/long-tasks/20261212T153020Z-2c2ed9ad/work/release
+      Start 15: codec.dictionary_research
+ 1/25 Test #15: codec.dictionary_research ........   Passed    0.05 sec
+      Start 20: codec.boundary
+ 2/25 Test #20: codec.boundary ...................   Passed    1.01 sec
+      Start 21: solid.archive
+ 3/25 Test #21: solid.archive ....................   Passed   18.21 sec
+      Start 24: cli.help
+ 4/25 Test #24: cli.help .........................   Passed    0.02 sec
+      Start 25: cli.short_help
+ 5/25 Test #25: cli.short_help ...................   Passed    0.02 sec
+      Start 26: cli.help_command
+ 6/25 Test #26: cli.help_command .................   Passed    0.02 sec
+      Start 27: cli.version
+ 7/25 Test #27: cli.version ......................   Passed    0.02 sec
+      Start 28: cli.missing
+ 8/25 Test #28: cli.missing ......................   Passed    0.02 sec
+      Start 29: cli.unknown
+ 9/25 Test #29: cli.unknown ......................   Passed    0.02 sec
+      Start 30: cli.extra
+10/25 Test #30: cli.extra ........................   Passed    0.02 sec
+      Start 31: cli.search
+11/25 Test #31: cli.search .......................   Passed    0.02 sec
+      Start 32: cli.benchmark
+12/25 Test #32: cli.benchmark ....................   Passed    0.02 sec
+      Start 33: cli.usage
+13/25 Test #33: cli.usage ........................   Passed    0.17 sec
+      Start 34: cli.missing_archive
+14/25 Test #34: cli.missing_archive ..............   Passed    0.04 sec
+      Start 35: cli.round_trip
+15/25 Test #35: cli.round_trip ...................   Passed    0.19 sec
+      Start 36: cli.tiers
+16/25 Test #36: cli.tiers ........................   Passed    1.24 sec
+      Start 37: cli.old_tiers
+17/25 Test #37: cli.old_tiers ....................   Passed    0.03 sec
+      Start 38: cli.generations
+18/25 Test #38: cli.generations ..................   Passed    0.26 sec
+      Start 39: cli.constraints
+19/25 Test #39: cli.constraints ..................   Passed    0.05 sec
+      Start 40: cli.times_frames
+20/25 Test #40: cli.times_frames .................   Passed    0.91 sec
+      Start 41: cli.posix_refusals
+21/25 Test #41: cli.posix_refusals ...............   Passed    0.04 sec
+      Start 42: golden.v1.decode
+22/25 Test #42: golden.v1.decode .................   Passed    1.16 sec
+      Start 43: golden.v1.reproduce
+23/25 Test #43: golden.v1.reproduce ..............   Passed    1.12 sec
+      Start 44: golden.v1.bad
+24/25 Test #44: golden.v1.bad ....................   Passed    0.15 sec
+      Start 45: golden.v1.bad_reproduce
+25/25 Test #45: golden.v1.bad_reproduce ..........   Passed    0.20 sec
+
+100% tests passed, 0 tests failed out of 25
+
+Total Test time (real) =  25.04 sec

@@ -69,7 +69,13 @@ bool lzma2_sdk_supports(std::uint32_t level, bool extreme) noexcept {
 
 std::expected<std::vector<std::byte>, Error> compress_lzma2_sdk(std::uint32_t level, bool extreme,
                                                                 std::uint32_t dict_size,
-                                                                std::span<const std::byte> input) {
+                                                                std::span<const std::byte> input,
+                                                                std::uint64_t block_bytes,
+                                                                unsigned block_threads) {
+    if (block_threads < 1 || block_threads > 16 || (block_bytes != 0 && block_bytes < (1U << 20))) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "invalid LZMA SDK block size or thread count"});
+    }
     const auto options = preset_options(level, extreme, dict_size, input.size());
     if (!options) {
         return std::unexpected(options.error());
@@ -93,10 +99,14 @@ std::expected<std::vector<std::byte>, Error> compress_lzma2_sdk(std::uint32_t le
                              : (bt ? 16 + options->nice_len / 2 : 4 + options->nice_len / 4);
     props.lzmaProps.numThreads = match_finder_threads;
     props.lzmaProps.reduceSize = input.size();
-    props.blockSize = LZMA2_ENC_PROPS_BLOCK_SIZE_SOLID;
-    props.numBlockThreads_Max = 1;
-    props.numBlockThreads_Reduced = 1;
-    props.numTotalThreads = match_finder_threads;
+    // One block unless research asks for more (lzma_sdk.hpp); the block threads never change the
+    // bytes.
+    const bool blocks = block_bytes != 0 && block_bytes < input.size();
+    const int threads = blocks ? static_cast<int>(block_threads) : 1;
+    props.blockSize = blocks ? block_bytes : LZMA2_ENC_PROPS_BLOCK_SIZE_SOLID;
+    props.numBlockThreads_Max = threads;
+    props.numBlockThreads_Reduced = threads;
+    props.numTotalThreads = match_finder_threads * threads;
 
     std::unique_ptr<CLzma2Enc, EncoderDeleter> encoder{
         Lzma2Enc_Create(&g_Alloc, &g_BigAlloc)};

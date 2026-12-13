@@ -76,12 +76,14 @@ class SafeOutputDirectory {
     // opened with open_owned_child(). require_exact_children succeeds only if the directory holds
     // exactly these basenames (exact spelling) and no named data streams. verify_owned_file
     // re-reads a child with writers and deleters excluded and requires the recorded identity, one
-    // link, no named streams, `size` bytes and the CRC32C. Mismatches are integrity_error.
+    // link, no named streams, `size` bytes and the CRC32C. With no CRC32C given it stops before
+    // the contents: everything else is still required, the bytes are not read. Mismatches are
+    // integrity_error.
     [[nodiscard]] std::expected<void, Error>
     require_exact_children(std::span<const std::string> basenames) const;
     [[nodiscard]] std::expected<void, Error>
     verify_owned_file(std::string_view basename, const ObjectId &expected, std::uint64_t size,
-                      std::uint32_t crc32c, std::stop_token stop = {}) const;
+                      std::optional<std::uint32_t> crc32c, std::stop_token stop = {}) const;
 
     // Rollback support. Both act on an existing child only if it is a non-reparse object of the
     // expected kind on the pinned volume whose identity equals `expected`; nothing is ever

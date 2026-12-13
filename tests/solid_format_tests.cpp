@@ -237,6 +237,23 @@ void parallel_decode_tests(const fs::path &work) {
         faulty("pfault-verify", faults);
     }
     {
+        // recheck_contents = false (user decision 2026-12-13): only the content re-read is
+        // skipped, so a fault that only it sees no longer stops the extraction, and the tree is
+        // the same; the other checks before publication still run.
+        seedarc::experimental::internal::WriteFaults faults;
+        faults.corrupt_verify = true;
+        const seedarc::experimental::internal::ScopedWriteFaults scope{faults};
+        for (const auto &[decode, write] : std::vector<std::pair<std::size_t, std::size_t>>{{1, 1}, {4, 8}}) {
+            auto options = extract_jobs(decode, write);
+            options.recheck_contents = false;
+            const auto out = work / ("pnorecheck-" + std::to_string(write));
+            const auto got = extract_archive(archive, out, {}, options);
+            check(got && got->files == 28 && snapshot(out) == reference && file_times(out) == times,
+                  "extract without the content re-read gives the same tree" +
+                      (got ? std::string{} : ": " + got.error().message));
+        }
+    }
+    {
         std::stop_source stop;
         stop.request_stop();
         check_code(extract_archive(archive, work / "pextract-stopped", {}, extract_jobs(4, 8), stop.get_token()),
