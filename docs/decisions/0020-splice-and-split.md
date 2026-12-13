@@ -116,4 +116,5 @@ ADR-0016 让一个包可以有多代，但"代"只能靠追加产生。用户要
 - 验证（2026-12-13，本机）：
   - MSVC Release（`build/msvc-sdk`，VS 2026）：0 警告（本任务改动的文件）；全量 CTest 48/48 通过（含 `solid.many_files`，共 957 s，与 fuzz 同时跑）。
   - 本机 MSVC libFuzzer + ASan（`msvc-fuzz`）：`seedarc_fuzz_solid` 短跑 300 s，17 889 个输入，没有崩溃，没有产物。
-  - **未运行**：WSL GCC 构建、金样本在 GCC 上逐字节复现（WSL 只经 git 同步，要先提交）；us2 上的 ASan / UBSan / TSan（上传前要征得用户同意）；hk1 fuzz 长跑。
+  - WSL GCC 15.2 Release（提交 `513359d`，WSL 原生目录里的新克隆）：0 警告，全量 CTest 36/36 通过；`golden.v1.reproduce` 通过，即 MSVC 写出的 `spliced.sarc`、`split-out.sarc` 在 GCC 上逐字节复现。
+  - **未运行**：us2 上的 ASan / UBSan / TSan（上传前要征得用户同意）；hk1 fuzz 长跑。
