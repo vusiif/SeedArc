@@ -35,7 +35,9 @@ struct Part {
 
 // Everything the operation needs, built the same way for the check and for the operation.
 struct Plan {
+    // The inputs' indexes, their files closed (see open_inputs); `paths` to open them again.
     std::vector<solid::ArchiveFile> archives;
+    std::vector<std::filesystem::path> paths;
     std::vector<Part> parts;
     solid::Index index; // the new archive's, trailer_offset set: where the trailer will start
     // Per input: one flag per frame, 1 for the frames copied (empty: all of them).
@@ -140,9 +142,13 @@ void report(Plan &p) {
     c.bytes_before_trailer = p.index.trailer_offset;
 }
 
-// Opens every input (each error an issue of its own). False when any failed.
+// Reads every input's index (each error an issue of its own). False when any failed. Each file
+// is closed once its index is read: writing opens one input at a time again (reopen), because
+// keeping max_generations inputs open would hit the per-process limits first (1024 descriptors
+// by default on Linux, 512 C runtime streams on Windows).
 bool open_inputs(Plan &p, std::span<const std::filesystem::path> archives, std::stop_token stop) {
     bool all = true;
+    p.paths.assign(archives.begin(), archives.end());
     for (std::uint32_t i = 0; i < archives.size(); ++i) {
         if (stop.stop_requested()) {
             issue(p, ErrorCode::cancelled, "cancelled");
@@ -156,6 +162,7 @@ bool open_inputs(Plan &p, std::span<const std::filesystem::path> archives, std::
             continue;
         }
         p.input_bytes = saturating_add(p.input_bytes, a->size);
+        a->stream.close();
         p.archives.push_back(std::move(*a));
     }
     return all;
@@ -328,7 +335,17 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
     const auto decode = solid::decode_options(options.jobs, options.memory_budget);
     std::size_t part = 0;
     for (std::uint32_t input = 0; input < p.archives.size(); ++input) {
-        auto &a = p.archives[input];
+        // The input again, alone; it must still be the archive that was planned. A change in a
+        // frame's bytes that leaves the index alone fails the CRC checks while decoding.
+        auto reopened = solid::open_archive(p.paths[input]);
+        const auto name = "archive " + std::to_string(input + 1);
+        if (!reopened) {
+            return std::unexpected(Error{reopened.error().code, name + ": " + reopened.error().message});
+        }
+        if (reopened->size != p.archives[input].size || reopened->index != p.archives[input].index) {
+            return std::unexpected(Error{ErrorCode::io_error, name + " changed after it was checked"});
+        }
+        auto &a = *reopened;
         // new_gen[g]: the new generation of this input's generation g (only chosen ones are read).
         std::vector<std::uint32_t> new_gen(a.index.generations.size(), 0);
         for (; part < p.parts.size() && p.parts[part].input == input; ++part) {

@@ -43,6 +43,7 @@ ADR-0016 让一个包可以有多代，但"代"只能靠追加产生。用户要
 - 每个输入都先经读取端的全部索引检查（严格解析、配方与帧边界、路径清单）。
 - 要搬运的每一帧在复制前都解码，帧里每个文件核对 CRC32C（与追加相同，`visit_files` 的 `VisitStored` 回调）。拆包只解码所选各代的帧：没选中的帧不进新包，不读也不解码。
 - 所有计数和偏移用检查过的算术；超出上限按 `resource_limit` 拒绝。
+- 同一时刻最多打开一个输入：计划时读完各输入的索引就关闭文件，写出时逐个重新打开，并要求大小和索引与计划时完全相同（否则 `io_error`）；帧里的字节若被改动而索引不变，解码时的 CRC 核对会发现。原因：1024 个输入同时打开会先撞上进程的打开文件上限（Linux 默认 1024 个描述符，Windows C 运行库默认 512 个流），见下文实现一节 2026-12-14 的修正。
 
 ### 4. 拼包规则
 
@@ -90,6 +91,7 @@ ADR-0016 让一个包可以有多代，但"代"只能靠追加产生。用户要
 | 路径冲突、输出已存在（含输出就是某个输入） | `output_conflict` |
 | 总代数、文件数、帧数超出上限 | `resource_limit` |
 | 输入的索引或帧不合规 / 校验不过 | 读取端原样返回（`malformed_archive`、`integrity_error`、`unsupported_feature`、`resource_limit`） |
+| 输入在预检之后被换掉或改动（重新打开时大小或索引不同） | `io_error` |
 | 取消 | `cancelled` |
 
 ## 后果
@@ -117,4 +119,9 @@ ADR-0016 让一个包可以有多代，但"代"只能靠追加产生。用户要
   - MSVC Release（`build/msvc-sdk`，VS 2026）：0 警告（本任务改动的文件）；全量 CTest 48/48 通过（含 `solid.many_files`，共 957 s，与 fuzz 同时跑）。
   - 本机 MSVC libFuzzer + ASan（`msvc-fuzz`）：`seedarc_fuzz_solid` 短跑 300 s，17 889 个输入，没有崩溃，没有产物。
   - WSL GCC 15.2 Release（提交 `513359d`，WSL 原生目录里的新克隆）：0 警告，全量 CTest 36/36 通过；`golden.v1.reproduce` 通过，即 MSVC 写出的 `spliced.sarc`、`split-out.sarc` 在 GCC 上逐字节复现。
-  - **未运行**：us2 上的 ASan / UBSan / TSan（上传前要征得用户同意）；hk1 fuzz 长跑。
+  - us2（Intel，无 AVX2）任务 `20261213T150133Z-ad4f5838`，源码 `git archive 218a6eb`（服务器收到的哈希与上传的相同）：GCC 14 Release 0 警告、全量 CTest 49/49；Clang 20 ASan + UBSan 36/36；Clang 20 TSan 8/8（含 `solid.archive` 与 `cli.splice`）；Sanitizer 报告 0，共 111 min。
+  - 服务器批次 [splice-servers](../../research/experiments/20261214-splice-servers-main-001/record.md)（`218a6eb`）：us2 Clang 20 Release 0 警告、全量 49/49（金样本在 Clang 上也逐字节复现），Clang 20 libFuzzer 两路各 8 h（solid 输入上限 128 KiB 共 4 223 817 次、path 70 646 280 次）0 个产物；印度大包（cargo + rustup 三档、整树两半两档）71 项检查全部通过，拼包（``--jobs 4``）比分别打包两个输入快：medium、smallest 约 40–50 倍，fastest 约 2.6 倍，`--jobs` 与内存预算不改字节，拆回逐字节相同，解出 16 258 个文件与清单一致。hk1 solid fuzz 10 h 在跑。
+- **修正（2026-12-14）：同时打开的输入数**。印度那一轮里 1024 个单文件包拼接失败（`archive 1022: cannot open the archive`）：计划阶段把每个输入的文件流一直开着，1021 个归档加标准输入、输出、错误正好是 Linux 的 1024 个描述符上限。Windows 上 MSVC 的 `ifstream` 走 C 运行库的流（默认上限 512），同样做不到第 4 条承诺的 1024 代。
+  - 修法（`splice.cpp`）：`open_inputs` 读完索引即关闭文件，`Plan` 记下各输入路径；`write` 逐个重新打开，大小或索引与计划不同按 `io_error`（`container.hpp` 给 `Index` 加默认的 `operator==`）。接口、格式、字节都不变。
+  - 测试：`splice_tests` 加两项：`max_generations` 个单文件包拼接成功、最后一个拆回逐字节相同、再多一个被拒；预检之后（进度回调里）把一个输入换成别的包，拼包按 `io_error` 失败且无输出。
+  - 验证：MSVC Release 0 警告，`solid.archive`、`cli.splice`、`fuzz.replay.solid` 通过；植入缺陷核对：去掉关闭文件那一行，新测试在 Windows 上失败（2 项），恢复后通过；WSL GCC 15.2 Release 0 警告，`solid.archive`、`cli.splice`、`fuzz.replay.solid`、`golden.*` 共 7 项通过。未在服务器上重跑。

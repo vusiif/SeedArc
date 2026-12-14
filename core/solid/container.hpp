@@ -145,6 +145,7 @@ struct Index {
     std::uint64_t trailer_stored_bytes = 0;
     std::uint64_t trailer_raw_bytes = 0;
     [[nodiscard]] const Generation &generation_of(const Frame &f) const { return generations[f.generation]; }
+    bool operator==(const Index &) const = default;
 };
 
 // ---- writing --------------------------------------------------------------------------------

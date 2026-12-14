@@ -292,6 +292,49 @@ void splice_tests(const fs::path &work) {
                   seen.back().phase == ProgressPhase::checking,
               "splice reports decoding, then checking, each to its total");
     }
+
+    // An input replaced between the check and the copy: refused, no output.
+    {
+        const auto dc = work / "sp-dc.sarc";
+        fs::copy_file(d, dc);
+        SpliceOptions options;
+        bool replaced = false;
+        options.on_progress = [&](const Progress &) {
+            if (!replaced) {
+                replaced = true;
+                fs::copy_file(a2, dc, fs::copy_options::overwrite_existing);
+            }
+        };
+        check_code(splice_archives(std::vector{b, a, dc}, work / "sp-r.sarc", options), ErrorCode::io_error,
+                   "an input replaced after the check is refused");
+        check(replaced && !fs::exists(work / "sp-r.sarc"), "the replaced input leaves no output");
+    }
+
+    // As many inputs as an archive may hold generations. Every input open at once would fail
+    // first on the per-process limits (1024 descriptors on Linux, 512 C runtime streams on
+    // Windows); inputs are opened one at a time.
+    {
+        std::vector<fs::path> many;
+        bool packed = true;
+        for (std::uint32_t i = 0; i < solid::max_generations && packed; ++i) {
+            const auto tree = work / "sp-many" / ("t" + std::to_string(i));
+            write_all(tree / ("f" + std::to_string(i) + ".txt"), text("generation " + std::to_string(i), 1));
+            many.push_back(work / "sp-many" / ("p" + std::to_string(i) + ".sarc"));
+            packed = pack_tree(tree, many.back(), pack_options(recipe, 1u)).has_value();
+        }
+        check(packed, "splice: many inputs packed");
+        const auto all = work / "sp-many.sarc";
+        const auto r = splice(many, all);
+        check(r && r->generations.size() == solid::max_generations, "splice takes max_generations inputs");
+        const auto last = work / "sp-many-last.sarc";
+        check(r && split(all, {solid::max_generations - 1}, last).has_value() &&
+                  read_all(last) == read_all(many.back()),
+              "the last of max_generations inputs splits back out byte for byte");
+        many.push_back(a);
+        const auto c = check_splice(many, work / "sp-y.sarc");
+        check(!c.ok() && has_issue(c, ErrorCode::resource_limit), "one input more is refused");
+        fs::remove_all(work / "sp-many");
+    }
     check(!leftovers(work), "splice and split leave no temporaries");
 }
 } // namespace solid_test
