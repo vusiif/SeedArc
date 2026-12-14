@@ -23,8 +23,16 @@
 # archive in memory (generations chosen by the input's bytes) and requires the reader to accept
 # the result with exactly the index planned.
 # frame: the Zstandard and LZMA2 frame decoders by themselves, full and partial (REV-002 3.3
-# item 9); corpus/frame holds small frames written by make_frame_seeds.py.
-set(SEEDARC_FUZZ_TARGETS path solid frame)
+# item 9); corpus/frame holds small frames written by make_frame_seeds.py, among them Zstandard
+# frames of several blocks and LZMA2 streams of several chunks (review 2026-12-14 R29), and the
+# partial decoder is cut at four points of every frame that decodes whole.
+# x86 (review 2026-12-14 R29): the per-file x86 filter of seed mapping revision 5 (ADR-0019) by
+# itself: the head classifier on any bytes, and decode(encode(file)) == file with the head kept;
+# corpus/x86 holds synthetic heads and bodies written by make_x86_seeds.py (no real binaries).
+# recipe (review 2026-12-14 R29): recipe texts and the seed mapping (solid/recipe.hpp): canonical
+# text and Seed round trips, value mod recipe_count, record revisions; corpus/recipe holds the
+# tier recipes' texts and Seeds and the edges of the numbering, written by make_recipe_seeds.py.
+set(SEEDARC_FUZZ_TARGETS path solid frame x86 recipe)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
