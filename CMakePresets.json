@@ -280,7 +280,9 @@
       "targets": [
         "seedarc_fuzz_path",
         "seedarc_fuzz_solid",
-        "seedarc_fuzz_frame"
+        "seedarc_fuzz_frame",
+        "seedarc_fuzz_x86",
+        "seedarc_fuzz_recipe"
       ]
     },
     {
@@ -354,7 +356,9 @@
       "targets": [
         "seedarc_fuzz_path",
         "seedarc_fuzz_solid",
-        "seedarc_fuzz_frame"
+        "seedarc_fuzz_frame",
+        "seedarc_fuzz_x86",
+        "seedarc_fuzz_recipe"
       ]
     },
     {
