@@ -3,6 +3,7 @@
 // strict rejection of wrong dictionaries / frames, and resource limits. In-memory, portable.
 #include "codec/codec.hpp"
 #include "codec/dictionary.hpp"
+#include "expect_error.hpp"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 namespace codec = seedarc::experimental::codec;
 namespace research = seedarc::experimental::codec::research;
 using seedarc::ErrorCode;
+using test_error::failed_with;
 
 namespace {
 int failures = 0;
@@ -126,7 +128,8 @@ int main() {
     std::vector<std::byte> restored(unseen.size());
     if (other) {
         auto wrong = research::DictionaryDecoder::create(*other);
-        check(wrong && !wrong->decode(frame, restored), "frame for another dictionary rejected");
+        check(wrong && failed_with(wrong->decode(frame, restored), ErrorCode::integrity_error),
+              "frame for another dictionary rejected");
     }
     std::vector<std::byte> plain(unseen.size() - 1);
     auto plain_encoder = codec::Encoder::create(codec::zstd_id, 3);
@@ -134,25 +137,34 @@ int main() {
     // Review 2026-12-14 R30: a frame that did not fit would skip the check below silently.
     check(plain_size && *plain_size != 0, "the plain frame fits");
     if (plain_size && *plain_size != 0) {
-        check(!decoder->decode(std::span{plain}.first(*plain_size), restored),
+        check(failed_with(decoder->decode(std::span{plain}.first(*plain_size), restored),
+                          ErrorCode::integrity_error),
               "frame without the dictionary ID rejected");
     }
     auto trailing = frame;
     trailing.push_back(std::byte{0});
-    check(!decoder->decode(trailing, restored), "trailing input rejected");
+    check(failed_with(decoder->decode(trailing, restored), ErrorCode::integrity_error),
+          "trailing input rejected");
     std::vector<std::byte> short_output(unseen.size() - 1);
-    check(!decoder->decode(frame, short_output), "content size mismatch rejected");
-    check(!decoder->decode(std::span{frame}.first(frame.size() - 1), restored),
+    check(failed_with(decoder->decode(frame, short_output), ErrorCode::integrity_error),
+          "content size mismatch rejected");
+    check(failed_with(decoder->decode(std::span{frame}.first(frame.size() - 1), restored),
+                      ErrorCode::integrity_error),
           "truncated frame rejected");
-    check(!decoder->decode({}, restored), "empty frame rejected");
+    check(failed_with(decoder->decode({}, restored), ErrorCode::integrity_error),
+          "empty frame rejected");
 
     // Limits: capacity range, oversized / non-dictionary inputs, too little training data.
-    check(!research::train_dictionary(samples, sizes, research::max_dictionary_bytes + 1),
-          "capacity above the ceiling rejected");
-    check(!research::train_dictionary(samples, sizes, 16), "capacity below the floor rejected");
+    check(
+        failed_with(research::train_dictionary(samples, sizes, research::max_dictionary_bytes + 1),
+                    ErrorCode::invalid_argument),
+        "capacity above the ceiling rejected");
+    check(failed_with(research::train_dictionary(samples, sizes, 16), ErrorCode::invalid_argument),
+          "capacity below the floor rejected");
     std::vector<std::size_t> bad_sizes = sizes;
     bad_sizes.back() += 1;
-    check(!research::train_dictionary(samples, bad_sizes, 4096),
+    check(failed_with(research::train_dictionary(samples, bad_sizes, 4096),
+                      ErrorCode::invalid_argument),
           "inconsistent sample sizes rejected");
     // Sizes whose sum wraps around to samples.size() (REV-002): refused before the trainer reads.
     const std::array<std::size_t, 2> wrapping{std::numeric_limits<std::size_t>::max(),
@@ -162,17 +174,22 @@ int main() {
           "sample sizes that wrap around rejected");
     const std::vector<std::byte> tiny(64, std::byte{'x'});
     const std::array<std::size_t, 1> one{tiny.size()};
-    check(!research::train_dictionary(tiny, one, 4096), "too little training data fails cleanly");
+    // One 64-byte sample: zstd's trainer refuses it (fewer than 5 samples), reported as
+    // unsupported_feature (dictionary.cpp), not as a crash or a bogus dictionary.
+    check(failed_with(research::train_dictionary(tiny, one, 4096), ErrorCode::unsupported_feature),
+          "too little training data fails cleanly");
     const std::vector<std::byte> huge(research::max_dictionary_bytes + 1, std::byte{0});
     const auto oversized = research::DictionaryDecoder::create(huge);
     check(!oversized && oversized.error().code == ErrorCode::resource_limit,
           "oversized dictionary rejected before allocation");
     const std::vector<std::byte> raw(4096, std::byte{'r'});
-    check(!research::DictionaryDecoder::create(raw) && !research::DictionaryEncoder::create(3, raw),
+    check(failed_with(research::DictionaryDecoder::create(raw), ErrorCode::invalid_argument) &&
+              failed_with(research::DictionaryEncoder::create(3, raw), ErrorCode::invalid_argument),
           "raw content without a dictionary header rejected");
-    check(!research::DictionaryEncoder::create(0, dict) &&
-              !research::DictionaryEncoder::create(20, dict),
-          "out-of-range zstd level rejected");
+    check(
+        failed_with(research::DictionaryEncoder::create(0, dict), ErrorCode::invalid_argument) &&
+            failed_with(research::DictionaryEncoder::create(20, dict), ErrorCode::invalid_argument),
+        "out-of-range zstd level rejected");
 
     // Solid frames themselves are tested in codec_tests.cpp (codec.boundary).
     {
@@ -181,7 +198,8 @@ int main() {
         const auto dict_size = encoder->encode(std::span{block}.first(4096), packed);
         check(dict_size && *dict_size != 0, "the dictionary frame fits");
         if (dict_size && *dict_size != 0) {
-            check(!codec::decompress_solid(std::span{packed}.first(*dict_size), block),
+            check(failed_with(codec::decompress_solid(std::span{packed}.first(*dict_size), block),
+                              ErrorCode::integrity_error),
                   "dictionary frame is not accepted as a solid frame");
         }
     }

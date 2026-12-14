@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <exception>
 #include <expected>
 #include <filesystem>
@@ -122,6 +123,89 @@ inline std::vector<char> blocks(std::size_t size, std::uint64_t seed) {
         for (std::size_t k = 0; k < 8 && k < n; ++k) {
             out[at + k] = static_cast<char>(block >> (8 * k));
         }
+    }
+    return out;
+}
+
+inline void put_le(std::vector<char> &b, std::size_t at, std::uint32_t v, std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) {
+        b[at + i] = static_cast<char>((v >> (8 * i)) & 0xff);
+    }
+}
+
+enum class Head {
+    pe_x64,
+    pe_i386,
+    pe_arm64,
+    elf_exec_x64,
+    elf_dyn_i386,
+    elf_rel_x64,
+    elf_aarch64,
+    macho_x64,
+    macho_arm64,
+    none
+};
+
+// ADR-0019 x86 samples, made here rather than kept as binaries (solid_filter_tests, splice).
+// `size` bytes: noise with many E8 (call rel32) instructions to a few fixed targets, so the x86
+// filter turns them into repeated absolute values; then the head of the given kind.
+inline std::vector<char> x86_image(Head head, std::size_t size, std::uint64_t seed) {
+    auto out = noise(size, seed);
+    for (std::size_t at = 64; at + 5 <= size; at += 23) {
+        const std::uint32_t target = 0x1000U * static_cast<std::uint32_t>(1 + (at / 23) % 5);
+        out[at] = static_cast<char>(0xe8);
+        put_le(out, at + 1, target - static_cast<std::uint32_t>(at + 5), 4);
+    }
+    const auto pe = [&](std::uint32_t machine) {
+        out[0] = 'M';
+        out[1] = 'Z';
+        put_le(out, 0x3c, 0x80, 4);
+        std::memcpy(out.data() + 0x80, "PE\0\0", 4);
+        put_le(out, 0x84, machine, 2);
+    };
+    const auto elf = [&](std::uint32_t type, std::uint32_t machine) {
+        std::memcpy(out.data(),
+                    "\x7f"
+                    "ELF",
+                    4);
+        put_le(out, 16, type, 2);
+        put_le(out, 18, machine, 2);
+    };
+    const auto macho = [&](std::uint32_t cpu) {
+        std::memcpy(out.data(), "\xcf\xfa\xed\xfe", 4);
+        put_le(out, 4, cpu, 4);
+    };
+    switch (head) {
+    case Head::pe_x64:
+        pe(0x8664);
+        break;
+    case Head::pe_i386:
+        pe(0x014c);
+        break;
+    case Head::pe_arm64:
+        pe(0xaa64);
+        break;
+    case Head::elf_exec_x64:
+        elf(2, 62);
+        break;
+    case Head::elf_dyn_i386:
+        elf(3, 3);
+        break;
+    case Head::elf_rel_x64:
+        elf(1, 62);
+        break;
+    case Head::elf_aarch64:
+        elf(3, 183);
+        break;
+    case Head::macho_x64:
+        macho(0x01000007);
+        break;
+    case Head::macho_arm64:
+        macho(0x0100000c);
+        break;
+    case Head::none:
+        out[0] = 'X';
+        break;
     }
     return out;
 }

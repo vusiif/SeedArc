@@ -158,6 +158,61 @@ void splice_tests(const fs::path &work) {
               read_all(work / "sp-d-all.sarc") == read_all(d),
           "every generation chosen keeps a top-level empty directory");
 
+    // Review 2026-12-14 R30: generations whose recipe applies the x86 filter, with files the rule
+    // filters (synthetic call-heavy PE / ELF images), under two different filtered recipes. The
+    // filtered frames are copied as they are: each input splits back out byte for byte.
+    {
+        const std::string x86_dedup = "solid/zstd-1/g1-r0/frame-16MiB/dedup/x86";
+        const auto tree_x = work / "sp-x86-x";
+        write_all(tree_x / "bin" / "app.exe", x86_image(Head::pe_x64, 192 * 1024, 51));
+        write_all(tree_x / "bin" / "app-copy.exe", x86_image(Head::pe_x64, 192 * 1024, 51));
+        write_all(tree_x / "lib" / "libx.so", x86_image(Head::elf_dyn_i386, 64 * 1024, 52));
+        write_all(tree_x / "readme.txt", text("x86 generation ", 40));
+        const auto tree_y = work / "sp-x86-y";
+        write_all(tree_y / "tools" / "tool.exe", x86_image(Head::pe_i386, 96 * 1024, 53));
+        write_all(tree_y / "tools" / "arm.exe", x86_image(Head::pe_arm64, 32 * 1024, 54));
+        const auto x1 = work / "sp-x86-1.sarc";
+        const auto x2 = work / "sp-x86-2.sarc";
+        const auto x1_plain = work / "sp-x86-1-plain.sarc";
+        check(pack_tree(tree_x, x1, pack_options(x86_dedup, 1u)).has_value() &&
+                  pack_tree(tree_y, x2, pack_options(x86, 1u)).has_value() &&
+                  pack_tree(tree_x, x1_plain,
+                            pack_options("solid/zstd-1/g1-r0/frame-16MiB/dedup", 1u))
+                      .has_value(),
+              "splice x86: inputs packed");
+        // The filter did apply to these inputs: the same tree without it is larger.
+        check(fs::file_size(x1) < fs::file_size(x1_plain),
+              "splice x86: the filtered input is smaller than the unfiltered one");
+        const auto xx = work / "sp-x86.sarc";
+        check(check_splice(std::vector{x1, x2}, xx).ok(), "splice x86: the check passes");
+        const auto r = splice({x1, x2}, xx);
+        check(r.has_value(), "splice x86" + (r ? std::string{} : ": " + r.error().message));
+        const auto dx = describe_archive(xx);
+        check(dx && dx->generations.size() == 2 && dx->generations[0].recipe == x86_dedup &&
+                  dx->generations[1].recipe == x86 && dx->recipe == x86,
+              "splice x86: both filtered recipes kept, generation by generation");
+        check(verify_archive(xx).has_value(), "splice x86: the result verifies");
+        const auto out_xx = work / "sp-x86-out";
+        check(extract_archive(xx, out_xx).has_value(), "splice x86: the result extracts");
+        check_same_tree(snapshot(out_xx), merged(snapshot(tree_x), snapshot(tree_y)),
+                        "splice x86: the result holds both filtered inputs");
+        check(splice({x1, x2}, work / "sp-x86-j4.sarc", 4).has_value() &&
+                  read_all(work / "sp-x86-j4.sarc") == read_all(xx),
+              "splice x86: bytes do not depend on the thread count");
+        check(split(xx, {0}, work / "sp-x86-s0.sarc").has_value() &&
+                  read_all(work / "sp-x86-s0.sarc") == read_all(x1),
+              "split x86: the first filtered input back byte for byte");
+        check(split(xx, {1}, work / "sp-x86-s1.sarc").has_value() &&
+                  read_all(work / "sp-x86-s1.sarc") == read_all(x2),
+              "split x86: the second filtered input back byte for byte");
+        // With an unfiltered (revision 4) generation in front: A, then the filtered X1.
+        const auto ax = work / "sp-a-x86.sarc";
+        check(splice({a, x1}, ax).has_value() && verify_archive(ax).has_value() &&
+                  split(ax, {1}, work / "sp-a-x86-1.sarc").has_value() &&
+                  read_all(work / "sp-a-x86-1.sarc") == read_all(x1),
+              "splice x86 after a revision 4 generation, and split back out");
+    }
+
     // An archive with no files may come first only.
     check_code(splice({a, e}, work / "sp-ae.sarc"), ErrorCode::invalid_argument,
                "an archive without files after the first is refused");
@@ -255,9 +310,9 @@ void splice_tests(const fs::path &work) {
             write_all(work / "sp-frame.sarc", damaged);
             const auto c = check_splice(std::vector{work / "sp-frame.sarc", b}, work / "sp-y.sarc");
             const auto r = splice({work / "sp-frame.sarc", b}, work / "sp-y.sarc");
-            check(c.ok() && !r &&
-                      (r.error().code == ErrorCode::integrity_error ||
-                       r.error().code == ErrorCode::malformed_archive),
+            // The frame is decoded before its stored bytes are copied (solid::visit_files): the
+            // damage is a decoding or file checksum failure, as in extract_archive.
+            check(c.ok() && !r && r.error().code == ErrorCode::integrity_error,
                   "a damaged frame passes the check and fails the splice");
         }
         auto truncated = bytes;

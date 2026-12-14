@@ -4,93 +4,9 @@
 #include "codec/x86_filter.hpp"
 #include "solid_test_support.hpp"
 
-#include <cstring>
-
 namespace solid_test {
 namespace {
 namespace xc = seedarc::experimental::codec;
-
-void put_le(std::vector<char> &b, std::size_t at, std::uint32_t v, std::size_t n) {
-    for (std::size_t i = 0; i < n; ++i) {
-        b[at + i] = static_cast<char>((v >> (8 * i)) & 0xff);
-    }
-}
-
-enum class Head {
-    pe_x64,
-    pe_i386,
-    pe_arm64,
-    elf_exec_x64,
-    elf_dyn_i386,
-    elf_rel_x64,
-    elf_aarch64,
-    macho_x64,
-    macho_arm64,
-    none
-};
-
-// `size` bytes: noise with many E8 (call rel32) instructions to a few fixed targets, so the x86
-// filter turns them into repeated absolute values; then the head of the given kind.
-std::vector<char> image(Head head, std::size_t size, std::uint64_t seed) {
-    auto out = noise(size, seed);
-    for (std::size_t at = 64; at + 5 <= size; at += 23) {
-        const std::uint32_t target = 0x1000U * static_cast<std::uint32_t>(1 + (at / 23) % 5);
-        out[at] = static_cast<char>(0xe8);
-        put_le(out, at + 1, target - static_cast<std::uint32_t>(at + 5), 4);
-    }
-    const auto pe = [&](std::uint32_t machine) {
-        out[0] = 'M';
-        out[1] = 'Z';
-        put_le(out, 0x3c, 0x80, 4);
-        std::memcpy(out.data() + 0x80, "PE\0\0", 4);
-        put_le(out, 0x84, machine, 2);
-    };
-    const auto elf = [&](std::uint32_t type, std::uint32_t machine) {
-        std::memcpy(out.data(),
-                    "\x7f"
-                    "ELF",
-                    4);
-        put_le(out, 16, type, 2);
-        put_le(out, 18, machine, 2);
-    };
-    const auto macho = [&](std::uint32_t cpu) {
-        std::memcpy(out.data(), "\xcf\xfa\xed\xfe", 4);
-        put_le(out, 4, cpu, 4);
-    };
-    switch (head) {
-    case Head::pe_x64:
-        pe(0x8664);
-        break;
-    case Head::pe_i386:
-        pe(0x014c);
-        break;
-    case Head::pe_arm64:
-        pe(0xaa64);
-        break;
-    case Head::elf_exec_x64:
-        elf(2, 62);
-        break;
-    case Head::elf_dyn_i386:
-        elf(3, 3);
-        break;
-    case Head::elf_rel_x64:
-        elf(1, 62);
-        break;
-    case Head::elf_aarch64:
-        elf(3, 183);
-        break;
-    case Head::macho_x64:
-        macho(0x01000007);
-        break;
-    case Head::macho_arm64:
-        macho(0x0100000c);
-        break;
-    case Head::none:
-        out[0] = 'X';
-        break;
-    }
-    return out;
-}
 
 std::span<const std::byte> bytes_of(const std::vector<char> &v) {
     return std::as_bytes(std::span{v});
@@ -100,21 +16,21 @@ std::span<std::byte> bytes_of(std::vector<char> &v) { return std::as_writable_by
 void rule_tests() {
     for (const auto head :
          {Head::pe_x64, Head::pe_i386, Head::elf_exec_x64, Head::elf_dyn_i386, Head::macho_x64}) {
-        check(xc::x86_filter_applies(bytes_of(image(head, 8192, 1))),
+        check(xc::x86_filter_applies(bytes_of(x86_image(head, 8192, 1))),
               "x86 rule accepts head kind " + std::to_string(static_cast<int>(head)));
     }
     for (const auto head :
          {Head::pe_arm64, Head::elf_rel_x64, Head::elf_aarch64, Head::macho_arm64, Head::none}) {
-        check(!xc::x86_filter_applies(bytes_of(image(head, 8192, 1))),
+        check(!xc::x86_filter_applies(bytes_of(x86_image(head, 8192, 1))),
               "x86 rule refuses head kind " + std::to_string(static_cast<int>(head)));
     }
-    check(!xc::x86_filter_applies(bytes_of(image(Head::pe_x64, xc::x86_head_bytes, 2))),
+    check(!xc::x86_filter_applies(bytes_of(x86_image(Head::pe_x64, xc::x86_head_bytes, 2))),
           "x86 rule: a file of exactly the head is not filtered");
-    check(xc::x86_filter_applies(bytes_of(image(Head::pe_x64, xc::x86_head_bytes + 1, 2))),
+    check(xc::x86_filter_applies(bytes_of(x86_image(Head::pe_x64, xc::x86_head_bytes + 1, 2))),
           "x86 rule: one byte past the head is");
     check(!xc::x86_filter_applies({}), "x86 rule: an empty file");
     // The PE header pointer: its 6 bytes (signature and machine) must lie inside the head.
-    auto pe = image(Head::pe_x64, 8192, 3);
+    auto pe = x86_image(Head::pe_x64, 8192, 3);
     std::memcpy(pe.data() + 4090, "PE\0\0", 4);
     put_le(pe, 4094, 0x8664, 2);
     put_le(pe, 0x3c, 4090, 4);
@@ -130,7 +46,7 @@ void rule_tests() {
     // most 4 bytes at the end as they are).
     for (const std::size_t size : {std::size_t{4097}, std::size_t{4100}, std::size_t{4101},
                                    std::size_t{4102}, std::size_t{70'000}}) {
-        const auto original = image(Head::pe_x64, size, 4);
+        const auto original = x86_image(Head::pe_x64, size, 4);
         auto work = original;
         xc::x86_filter_encode(bytes_of(work));
         const bool head_same = std::equal(work.begin(), work.begin() + 4096, original.begin());
@@ -146,7 +62,7 @@ void rule_tests() {
     // A fixed vector (revision 5 semantics): E8 00000000 at file offset 4096 is a call to 4101,
     // stored as that absolute address.
     std::vector<char> v(4096 + 16, 0);
-    auto head = image(Head::pe_x64, 4096, 5);
+    auto head = x86_image(Head::pe_x64, 4096, 5);
     std::copy(head.begin(), head.end(), v.begin());
     v[4096] = static_cast<char>(0xe8);
     xc::x86_filter_encode(bytes_of(v));
@@ -182,15 +98,15 @@ void archive_filter_tests(const fs::path &work) {
 
     // 1. Files the rule filters (and an alias of one), next to ones it leaves alone.
     const auto tree = work / "x86-tree";
-    const auto app = image(Head::pe_x64, 256 * 1024, 11);
+    const auto app = x86_image(Head::pe_x64, 256 * 1024, 11);
     write_all(tree / "app.exe", app);
     write_all(tree / "app-copy.exe", app);
-    write_all(tree / "lib" / "libx.so", image(Head::elf_dyn_i386, 64 * 1024, 12));
-    write_all(tree / "tool", image(Head::macho_x64, 20 * 1024, 13));
-    write_all(tree / "edge-4097.exe", image(Head::pe_x64, 4097, 14));
-    write_all(tree / "edge-4100.exe", image(Head::pe_i386, 4100, 15));
-    write_all(tree / "edge-4096.exe", image(Head::pe_x64, 4096, 16));
-    write_all(tree / "arm.exe", image(Head::pe_arm64, 64 * 1024, 17));
+    write_all(tree / "lib" / "libx.so", x86_image(Head::elf_dyn_i386, 64 * 1024, 12));
+    write_all(tree / "tool", x86_image(Head::macho_x64, 20 * 1024, 13));
+    write_all(tree / "edge-4097.exe", x86_image(Head::pe_x64, 4097, 14));
+    write_all(tree / "edge-4100.exe", x86_image(Head::pe_i386, 4100, 15));
+    write_all(tree / "edge-4096.exe", x86_image(Head::pe_x64, 4096, 16));
+    write_all(tree / "arm.exe", x86_image(Head::pe_arm64, 64 * 1024, 17));
     write_all(tree / "notes.txt", text("not an image ", 200));
     write_all(tree / "empty", {});
     const auto a_plain = work / "x86-plain.sarc";
@@ -219,9 +135,10 @@ void archive_filter_tests(const fs::path &work) {
     // 2. Nothing the rule filters: a split image (above the frame limit), a non-x86 image, a head
     // of exactly 4096 bytes, text. The frames are those of the recipe without the filter.
     const auto none = work / "x86-none";
-    write_all(none / "big.exe", image(Head::pe_x64, static_cast<std::size_t>(2 * limit + 777), 21));
-    write_all(none / "arm.exe", image(Head::pe_arm64, 64 * 1024, 22));
-    write_all(none / "edge-4096.exe", image(Head::pe_x64, 4096, 23));
+    write_all(none / "big.exe",
+              x86_image(Head::pe_x64, static_cast<std::size_t>(2 * limit + 777), 21));
+    write_all(none / "arm.exe", x86_image(Head::pe_arm64, 64 * 1024, 22));
+    write_all(none / "edge-4096.exe", x86_image(Head::pe_x64, 4096, 23));
     write_all(none / "notes.txt", text("plain ", 100));
     const auto n_plain = work / "x86-none-plain.sarc";
     const auto n_x86 = work / "x86-none-on.sarc";

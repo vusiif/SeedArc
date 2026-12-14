@@ -194,7 +194,8 @@ void parallel_decode_tests(const fs::path &work) {
                 extract_archive(damaged, work / "pdecode-bad1", {}, extract_jobs(1, 1));
             const auto bad8 =
                 extract_archive(damaged, work / "pdecode-bad8", {}, extract_jobs(4, 8));
-            check(!bad1 && !bad8 && bad1.error().code == bad8.error().code &&
+            check(!bad1 && !bad8 && bad1.error().code == ErrorCode::integrity_error &&
+                      bad1.error().code == bad8.error().code &&
                       bad1.error().message == bad8.error().message,
                   "parallel extract: damage reported as with one thread");
         }
@@ -224,13 +225,14 @@ void parallel_decode_tests(const fs::path &work) {
     // Write faults reach the writing threads; the error is the one a single thread meets first,
     // nothing is published and no staging directory remains.
     const auto faulty = [&](const char *name,
-                            const seedarc::experimental::internal::WriteFaults &faults) {
+                            const seedarc::experimental::internal::WriteFaults &faults,
+                            ErrorCode code) {
         const seedarc::experimental::internal::ScopedWriteFaults scope{faults};
         const auto one =
             extract_archive(archive, work / (std::string{name} + "-1"), {}, extract_jobs(1, 1));
         const auto many =
             extract_archive(archive, work / (std::string{name} + "-8"), {}, extract_jobs(4, 8));
-        check(!one && !many && one.error().code == many.error().code &&
+        check(!one && !many && one.error().code == code && one.error().code == many.error().code &&
                   one.error().message == many.error().message,
               std::string{"parallel extract: "} + name + " fails as with one thread" +
                   (many ? "" : " (" + many.error().message + ")"));
@@ -241,14 +243,14 @@ void parallel_decode_tests(const fs::path &work) {
     {
         seedarc::experimental::internal::WriteFaults faults;
         faults.fail_write_at = 0; // every file with bytes: each lane fails, the earliest is kept
-        faulty("pfault-write", faults);
+        faulty("pfault-write", faults, ErrorCode::io_error);
     }
     {
         // Review 2026-12-14 C4: an exception thrown on a writing thread (here std::bad_alloc from
         // the test hook) is an error like any other, not std::terminate.
         seedarc::experimental::internal::WriteFaults faults;
         faults.after_write = [](std::uint64_t) { throw std::bad_alloc{}; };
-        faulty("pfault-throw", faults);
+        faulty("pfault-throw", faults, ErrorCode::resource_limit);
         const seedarc::experimental::internal::ScopedWriteFaults scope{faults};
         check_code(extract_archive(archive, work / "pfault-throw-x", {}, extract_jobs(4, 8)),
                    ErrorCode::resource_limit,
@@ -257,18 +259,18 @@ void parallel_decode_tests(const fs::path &work) {
     {
         seedarc::experimental::internal::WriteFaults faults;
         faults.fail_commit = true;
-        faulty("pfault-commit", faults);
+        faulty("pfault-commit", faults, ErrorCode::io_error);
     }
     {
         seedarc::experimental::internal::WriteFaults faults;
         faults.corrupt_read_back = true;
-        faulty("pfault-readback", faults);
+        faulty("pfault-readback", faults, ErrorCode::integrity_error);
     }
     {
         // P3: the check before publication fails for every file; the earliest one is reported.
         seedarc::experimental::internal::WriteFaults faults;
         faults.corrupt_verify = true;
-        faulty("pfault-verify", faults);
+        faulty("pfault-verify", faults, ErrorCode::integrity_error);
     }
     {
         // recheck_contents = false (user decision 2026-12-13): only the content re-read is
@@ -304,7 +306,8 @@ void parallel_decode_tests(const fs::path &work) {
         const auto with =
             extract_archive(damaged, work / "pnorecheck-bad-a", {}, extract_jobs(4, 8));
         const auto without = extract_archive(damaged, work / "pnorecheck-bad-b", {}, options);
-        check(!with && !without && with.error().code == without.error().code &&
+        check(!with && !without && with.error().code == ErrorCode::integrity_error &&
+                  with.error().code == without.error().code &&
                   with.error().message == without.error().message,
               "no re-read: a damaged frame gives the same error");
         check(!fs::exists(work / "pnorecheck-readback") && !fs::exists(work / "pnorecheck-bad-b"),
@@ -546,7 +549,7 @@ void split_tests(const fs::path &work) {
         write_all(work / "split-damaged.sarc", damaged);
         const auto one = extract_archive(work / "split-damaged.sarc", work / "split-damaged-1", {},
                                          extract_jobs(1, 1));
-        bool same = opened.has_value() && !one;
+        bool same = opened.has_value() && !one && one.error().code == ErrorCode::integrity_error;
         for (const auto &[decode, write] : {std::pair{1, 4}, std::pair{4, 4}, std::pair{4, 1}}) {
             const auto many = extract_archive(work / "split-damaged.sarc", work / "split-damaged-n",
                                               {}, extract_jobs(decode, write));
@@ -681,15 +684,10 @@ void split_tests(const fs::path &work) {
     const auto bytes = read_all(a1);
     const auto refused = [&](const std::string &what,
                              const std::function<void(solid::Index &)> &change,
-                             std::optional<ErrorCode> code = ErrorCode::malformed_archive) {
+                             ErrorCode code = ErrorCode::malformed_archive) {
         const auto image = rewritten(bytes, change);
         check(!image.empty(), "rewrite for: " + what);
-        const auto opened = solid::open_archive_bytes(image);
-        if (code) {
-            check_code(opened, *code, what);
-        } else {
-            check(!opened.has_value(), what);
-        }
+        check_code(solid::open_archive_bytes(image), code, what);
     };
     const auto entry = [](solid::Index &m, std::string_view path) -> solid::Entry & {
         return *std::ranges::find(m.entries, path, &solid::Entry::path);
@@ -712,10 +710,14 @@ void split_tests(const fs::path &work) {
             [&](auto &m) { m.directories = {"e1", "e2", "e2/sub"}; });
     refused("directories out of order", [&](auto &m) { m.directories = {"e2/sub", "e1"}; });
     refused("a repeated directory", [&](auto &m) { m.directories = {"e1", "e1"}; });
+    // Both pass the structural checks and are refused by the manifest checks (ADR-0005): the
+    // same path as a file and a directory, and a ".." component.
     refused(
         "a directory named like a file", [&](auto &m) { m.directories = {"a.txt", "e1"}; },
-        std::nullopt);
-    refused("a bad directory path", [&](auto &m) { m.directories = {"../e1"}; }, std::nullopt);
+        ErrorCode::unsafe_path);
+    refused(
+        "a bad directory path", [&](auto &m) { m.directories = {"../e1"}; },
+        ErrorCode::unsafe_path);
     // Review 2026-12-14 R28: file paths that would leave the output or name something other than
     // a file there, every checksum right. Opening refuses them, and so does a whole extraction,
     // which writes nothing.
@@ -745,8 +747,9 @@ void split_tests(const fs::path &work) {
     {
         auto longer = rewritten(bytes, [](solid::Index &) {});
         longer.push_back(std::byte{0});
-        check(!solid::open_archive_bytes(longer).has_value(),
-              "a byte after the archive's end is refused");
+        // The footer magic is no longer the last eight bytes.
+        check_code(solid::open_archive_bytes(longer), ErrorCode::malformed_archive,
+                   "a byte after the archive's end is refused");
     }
     // More than the old M3 limit of 100 000 manifest entries: v1 readers accept 4 000 000 empty
     // directories (ADR-0017 item 4), so the path checks must not stop at 100 000.
@@ -937,7 +940,7 @@ void split_tests(const fs::path &work) {
         const auto image =
             rewritten(bytes, [&](solid::Index &m) { entry(m, "z.txt").path = path; });
         const auto opened = solid::open_archive_bytes(image);
-        check(!image.empty() && !opened &&
+        check(!image.empty() && !opened && opened.error().code == ErrorCode::unsafe_path &&
                   opened.error().message.find("colliding") != std::string::npos,
               std::string{what} +
                   (opened ? std::string{" (got success)"} : " (" + opened.error().message + ")"));
@@ -949,7 +952,7 @@ void split_tests(const fs::path &work) {
         const auto image =
             rewritten(bytes, [](solid::Index &m) { m.directories = {"E2/other", "e1", "e2/sub"}; });
         const auto opened = solid::open_archive_bytes(image);
-        check(!image.empty() && !opened &&
+        check(!image.empty() && !opened && opened.error().code == ErrorCode::unsafe_path &&
                   opened.error().message.find("colliding") != std::string::npos,
               "an implied directory spelled two ways" +
                   (opened ? std::string{" (got success)"} : " (" + opened.error().message + ")"));
@@ -1117,6 +1120,7 @@ void split_tests(const fs::path &work) {
             rewritten(empty_bytes, [](solid::Index &m) { m.frames[0].raw = 2; });
         const auto empty_refused = solid::open_archive_bytes(empty_image);
         check(!empty_image.empty() && !empty_refused &&
+                  empty_refused.error().code == ErrorCode::malformed_archive &&
                   empty_refused.error().message.find("do not follow the recipe") !=
                       std::string::npos,
               "an all-empty frame claiming two bytes" +
@@ -1320,10 +1324,11 @@ void generation_tests(const fs::path &work) {
     // Index damage across generations, past the trailer checksum.
     const auto bytes = read_all(g2);
     const auto refused = [&](const std::string &what,
-                             const std::function<void(solid::Index &)> &change) {
+                             const std::function<void(solid::Index &)> &change,
+                             ErrorCode code = ErrorCode::malformed_archive) {
         const auto image = rewritten(bytes, change);
         check(!image.empty(), "rewrite for: " + what);
-        check(!solid::open_archive_bytes(image).has_value(), what);
+        check_code(solid::open_archive_bytes(image), code, what);
     };
     check(solid::open_archive_bytes(rewritten(bytes, [](solid::Index &) {})).has_value(),
           "an unchanged two-generation rewrite is accepted");
@@ -1340,8 +1345,11 @@ void generation_tests(const fs::path &work) {
         e.frame = m.entries.front().frame;
         e.frame_offset = m.entries.front().frame_offset;
     });
-    refused("a path in two generations",
-            [](auto &m) { m.entries.back().path = m.entries.front().path; });
+    // Every structural check passes (one group, sizes unchanged); the manifest finds the
+    // duplicate path across the generations.
+    refused(
+        "a path in two generations",
+        [](auto &m) { m.entries.back().path = m.entries.front().path; }, ErrorCode::unsafe_path);
     refused("a generation dropped", [](auto &m) {
         m.generations.pop_back();
         m.generations[0].end_file = static_cast<std::uint32_t>(m.entries.size());

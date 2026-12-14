@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "expect_error.hpp"
 #include "safe_output_internal.hpp"
 #include "seedarc/crc32c.hpp"
 #include "seedarc/safe_output.hpp"
@@ -19,7 +20,10 @@
 
 namespace fs = std::filesystem;
 using namespace seedarc::experimental;
+using seedarc::ErrorCode;
 using seedarc_test::set_junction;
+using test_error::failed_with;
+using test_error::failed_with_any;
 
 namespace {
 int failures = 0;
@@ -73,12 +77,17 @@ void budget_and_volume_unit_tests() {
           "file allowed in deepest directory");
     check(admit_output_component(0, max_output_path_units - 256, 255, false).has_value(),
           "path units exactly at budget");
-    check(!admit_output_component(0, max_output_path_units - 256, 256, false),
+    check(failed_with(admit_output_component(0, max_output_path_units - 256, 256, false),
+                      ErrorCode::resource_limit),
           "path units one over budget");
-    check(!admit_output_component(0, max_output_path_units, 0, false), "path already at budget");
-    check(!admit_output_component(0, static_cast<std::size_t>(-1), 1, false),
+    check(failed_with(admit_output_component(0, max_output_path_units, 0, false),
+                      ErrorCode::resource_limit),
+          "path already at budget");
+    check(failed_with(admit_output_component(0, static_cast<std::size_t>(-1), 1, false),
+                      ErrorCode::resource_limit),
           "path units overflow guarded");
-    check(!admit_output_component(0, 2, static_cast<std::size_t>(-1), false),
+    check(failed_with(admit_output_component(0, 2, static_cast<std::size_t>(-1), false),
+                      ErrorCode::resource_limit),
           "component units overflow guarded");
 }
 
@@ -432,7 +441,12 @@ void staging_tests(const SafeOutputDirectory &directory, const fs::path &output)
         fs::create_directory(staging_path / "sub-target");
         check(set_junction(staging_path / "sub", staging_path / "sub-target"),
               "junction substitute for a staged directory");
-        check(!staged->open_owned_child("sub", sub_id), "junction substitute rejected");
+        // Opened without traversal and refused as a reparse object (unsafe_path), or refused by
+        // the NT open itself under OBJ_DONT_REPARSE (STATUS_REPARSE_POINT_ENCOUNTERED, io_error):
+        // which of the two depends on the Windows build.
+        check(failed_with_any(staged->open_owned_child("sub", sub_id),
+                              {ErrorCode::unsafe_path, ErrorCode::io_error}),
+              "junction substitute rejected");
         check_code(staged->remove_owned_child("sub", sub_id, true), ErrorCode::unsafe_path,
                    "rollback refuses to remove the junction");
         check(RemoveDirectoryW((staging_path / "sub").c_str()) != 0 &&
@@ -507,7 +521,8 @@ void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) 
         if (file) {
             auto moved = std::move(*file);
             check(file->bytes_written() == 0 && file->checksum() == 0 &&
-                      file->identity() == ObjectId{} && !file->append(abc),
+                      file->identity() == ObjectId{} &&
+                      failed_with(file->append(abc), ErrorCode::io_error),
                   "a moved-from session is empty and refuses writes");
             check(moved.bytes_written() == abc.size(), "the moved-to session keeps the state");
         }
@@ -610,19 +625,27 @@ int main(int argc, char *argv[]) {
         check(written.has_value(), "validated atomic no-replace commit");
         check(read(output / "new") == "abc", "persist exact bytes");
         check(directory->write_new_file("empty", {}, 0).has_value(), "empty file commit");
-        check(!directory->write_new_file("existing", bytes, crc), "existing target rejected");
-        check(!directory->write_new_file("hardlink", bytes, crc),
+        check(failed_with(directory->write_new_file("existing", bytes, crc),
+                          ErrorCode::output_conflict),
+              "existing target rejected");
+        check(failed_with(directory->write_new_file("hardlink", bytes, crc),
+                          ErrorCode::output_conflict),
               "existing hardlink target rejected");
-        check(!directory->write_new_file("junction", bytes, crc),
+        check(failed_with(directory->write_new_file("junction", bytes, crc),
+                          ErrorCode::output_conflict),
               "existing junction target rejected");
         // The existence probe does not traverse the junction (OBJ_DONT_REPARSE): still a name
         // that exists, reported as a conflict (REV-002 4.2 item 9).
         check_code(directory->create_staging_child("junction"), seedarc::ErrorCode::output_conflict,
                    "a junction at the staging target name is an existing name");
-        check(!directory->write_new_file("../escaped", bytes, crc), "traversal rejected");
-        check(!directory->write_new_file("nested/file", bytes, crc),
+        check(failed_with(directory->write_new_file("../escaped", bytes, crc),
+                          ErrorCode::unsafe_path),
+              "traversal rejected");
+        check(failed_with(directory->write_new_file("nested/file", bytes, crc),
+                          ErrorCode::unsafe_path),
               "multiple components rejected");
-        check(!directory->write_new_file("bad-crc", bytes, crc ^ 1),
+        check(failed_with(directory->write_new_file("bad-crc", bytes, crc ^ 1),
+                          ErrorCode::integrity_error),
               "checksum failure cleans temporary");
         std::stop_source stop;
         stop.request_stop();
@@ -632,16 +655,26 @@ int main(int argc, char *argv[]) {
             check(!cancelled && cancelled.error().code == seedarc::ErrorCode::cancelled,
                   "cancel before write reports cancelled");
         }
-        check(!directory->discard_empty(), "existing directory cannot be deleted by primitive");
-        check(!directory->create_child("existing"), "directory create cannot replace file");
-        check(!directory->create_child("junction"), "directory create cannot follow junction");
+        check(failed_with(directory->discard_empty(), ErrorCode::unsafe_path),
+              "existing directory cannot be deleted by primitive");
+        // FILE_CREATE on an existing name: STATUS_OBJECT_NAME_COLLISION, ERROR_ALREADY_EXISTS.
+        check(failed_with(directory->create_child("existing"), ErrorCode::output_conflict),
+              "directory create cannot replace file");
+        // On a junction the name collision may be reported, or the reparse point met under
+        // OBJ_DONT_REPARSE first (io_error), depending on the Windows build.
+        check(failed_with_any(directory->create_child("junction"),
+                              {ErrorCode::output_conflict, ErrorCode::io_error}),
+              "directory create cannot follow junction");
         {
             auto child = directory->create_child("child");
             check(child.has_value(), "atomic new directory creation");
             if (child) {
-                check(!child->write_new_file("bad", bytes, crc ^ 1), "child checksum cleanup");
+                check(failed_with(child->write_new_file("bad", bytes, crc ^ 1),
+                                  ErrorCode::integrity_error),
+                      "child checksum cleanup");
                 check(child->discard_empty().has_value(), "owned empty directory handle cleanup");
-                check(!child->write_new_file("after-discard", bytes, crc),
+                check(failed_with(child->write_new_file("after-discard", bytes, crc),
+                                  ErrorCode::io_error),
                       "reject discarded handle");
             }
         }
@@ -660,12 +693,17 @@ int main(int argc, char *argv[]) {
             std::cerr << "FAIL: exception in staging / prefix tests: " << e.what() << '\n';
             ++failures;
         }
-        check(!SafeOutputDirectory::open_existing(output / "junction"),
+        // As for the junction substitute in staging_tests: unsafe_path or, when the NT open
+        // meets the reparse point first, io_error.
+        check(failed_with_any(SafeOutputDirectory::open_existing(output / "junction"),
+                              {ErrorCode::unsafe_path, ErrorCode::io_error}),
               "reject junction in output root");
-        check(!SafeOutputDirectory::open_existing(output / ".." / "outside"),
+        check(failed_with(SafeOutputDirectory::open_existing(output / ".." / "outside"),
+                          ErrorCode::unsafe_path),
               "reject dot components in root");
         for (const auto name : {"C:relative", "\\\\server\\share", "\\\\?\\C:\\x"}) {
-            check(!SafeOutputDirectory::open_existing(name), "reject unsupported root namespace");
+            check(failed_with(SafeOutputDirectory::open_existing(name), ErrorCode::unsafe_path),
+                  "reject unsupported root namespace");
         }
         {
             auto mutation = directory->create_child("mutation");
