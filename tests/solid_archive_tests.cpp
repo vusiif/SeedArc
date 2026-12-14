@@ -11,6 +11,12 @@
 #include <stdexcept>
 #include <stop_token>
 
+#ifdef _WIN32
+#include "win_test_support.hpp"
+#else
+#include <sys/stat.h>
+#endif
+
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
 namespace {
@@ -468,6 +474,23 @@ void deep_tests(const fs::path &work) {
     std::error_code ignored;
     fs::remove_all(native(chain_root), ignored);
 
+#ifdef _WIN32
+    // Review 2026-12-14 R9: device paths are refused before they are opened, and a trailing
+    // separator after "\\?\X:" is kept (stripping it named the volume device).
+    for (const auto *device : {L"\\\\.\\NUL", L"\\\\.\\pipe\\seedarc-none", L"//./NUL"}) {
+        check_code(in::InputTree::open(fs::path{device}), ErrorCode::unsupported_feature,
+                   "a device path is refused");
+    }
+    {
+        // Opened only (the drive is not walked): "\\?\X:\" is the root directory.
+        const auto drive = fs::absolute(work).root_name().wstring(); // "X:"
+        auto root = in::InputTree::open(fs::path{L"\\\\?\\" + drive + L"\\"});
+        check(root && root->is_directory(),
+              "\\\\?\\X:\\ opens the drive's root directory" +
+                  (root ? std::string{} : " (" + root.error().message + ")"));
+        check(root && !root->root_name(), "which has no name to be stored under");
+    }
+#endif
     // A single-file input that is the excluded object (the archive being written) lists nothing,
     // as in a directory walk.
     const auto lone = work / "lone.bin";
@@ -584,6 +607,83 @@ void input_file_tests(const fs::path &work) {
                       });
     check(same, "second reader starts at 0 and reads the whole file");
     check(second->confirm_unchanged().has_value(), "second reader ends at the enumerated size");
+
+    // Review 2026-12-14 R27: links on the input side are refused, inside a tree and as the input
+    // itself, and so are pack and append with them; nothing is written.
+    const auto options = pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u);
+    const auto refused_input = [&](const fs::path &input, const std::string &what) {
+        const auto out = work / "linked.sarc";
+        check_code(pack_tree(input, out, options), ErrorCode::unsupported_feature, what);
+        check(!fs::exists(out) && !leftovers(work), what + ": nothing written");
+    };
+    const auto outside = work / "outside";
+    write_all(outside / "secret", text("outside ", 4));
+#ifdef _WIN32
+    {
+        const auto linked = work / "junction-tree";
+        write_all(linked / "plain", text("p", 3));
+        fs::create_directory(linked / "jump");
+        check(seedarc_test::set_junction(linked / "jump", outside),
+              "create a junction in the input");
+        refused_input(linked, "a junction inside the input");
+        refused_input(linked / "jump", "a junction as the input");
+        fs::remove(linked / "jump"); // removes the junction, not its target
+        fs::remove_all(linked);
+    }
+#else
+    {
+        const auto linked = work / "symlink-tree";
+        write_all(linked / "plain", text("p", 3));
+        fs::create_directory_symlink(outside, linked / "jump");
+        refused_input(linked, "a directory symlink inside the input");
+        refused_input(linked / "jump", "a directory symlink as the input");
+        fs::remove(linked / "jump");
+        fs::create_symlink(outside / "missing", linked / "dangling");
+        refused_input(linked, "a dangling symlink inside the input");
+        fs::remove(linked / "dangling");
+        check(::mkfifo((linked / "fifo").c_str(), 0600) == 0, "create a FIFO in the input");
+        refused_input(linked, "a FIFO inside the input");
+        refused_input(linked / "fifo", "a FIFO as the input");
+        fs::remove(linked / "fifo");
+        // append: the archive is fine, the new input holds a link.
+        check(pack_tree(linked, work / "base.sarc", options).has_value(), "pack the plain tree");
+        const auto more = work / "more";
+        write_all(more / "x", text("x", 3));
+        fs::create_directory_symlink(outside, more / "jump");
+        check_code(append_tree(work / "base.sarc", more, work / "base-2.sarc", options),
+                   ErrorCode::unsupported_feature, "append with a symlink in the input");
+        check(!fs::exists(work / "base-2.sarc") && !leftovers(work), "append: nothing written");
+        fs::remove(more / "jump");
+        for (const auto *name : {"symlink-tree", "more", "base.sarc"}) {
+            fs::remove_all(work / name);
+        }
+    }
+#endif
+    fs::remove_all(outside);
+
+    // A file that changes size after the listing, before its frame is read: refused, nothing
+    // written. One thread, so frame 1 is read only after frame 0 is reported.
+    {
+        const auto changing = work / "changing";
+        write_all(changing / "a", blocks((16u << 20) + 4096, 41)); // fills frame 0, spills into 1
+        write_all(changing / "z", text("late ", 100));
+        auto watched = options;
+        bool changed = false;
+        watched.on_progress = [&](const Progress &p) {
+            if (p.phase == ProgressPhase::encoding && p.done != 0 && !changed) {
+                changed = true;
+                std::ofstream{changing / "z", std::ios::binary | std::ios::app} << "more";
+            }
+        };
+        const auto packed = pack_tree(changing, work / "changing.sarc", watched);
+        check(changed, "the file was changed during the pack");
+        check(!packed && packed.error().code == ErrorCode::io_error &&
+                  packed.error().message.find("changed") != std::string::npos,
+              "a file changed after the listing is refused" +
+                  (packed ? std::string{} : ": " + packed.error().message));
+        check(!fs::exists(work / "changing.sarc") && !leftovers(work), "and nothing is written");
+        fs::remove_all(changing);
+    }
 }
 
 // GUI-001: progress reports. Phases in order, each from 0 and (when complete) ending at its total;

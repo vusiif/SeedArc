@@ -131,6 +131,8 @@ int main() {
     std::vector<std::byte> plain(unseen.size() - 1);
     auto plain_encoder = codec::Encoder::create(codec::zstd_id, 3);
     const auto plain_size = plain_encoder->encode(unseen, plain);
+    // Review 2026-12-14 R30: a frame that did not fit would skip the check below silently.
+    check(plain_size && *plain_size != 0, "the plain frame fits");
     if (plain_size && *plain_size != 0) {
         check(!decoder->decode(std::span{plain}.first(*plain_size), restored),
               "frame without the dictionary ID rejected");
@@ -176,6 +178,7 @@ int main() {
         std::vector<std::byte> block(4096);
         std::vector<std::byte> packed(4095);
         const auto dict_size = encoder->encode(std::span{block}.first(4096), packed);
+        check(dict_size && *dict_size != 0, "the dictionary frame fits");
         if (dict_size && *dict_size != 0) {
             check(!codec::decompress_solid(std::span{packed}.first(*dict_size), block),
                   "dictionary frame is not accepted as a solid frame");

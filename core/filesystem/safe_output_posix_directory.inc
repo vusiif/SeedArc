@@ -102,15 +102,17 @@ SafeOutputDirectory::create_child(std::string_view basename) const {
     if (auto admitted = impl_->admit(name->size(), true); !admitted) {
         return std::unexpected(admitted.error());
     }
+    // 0755, not 0777: open_new_directory would take the group and other write bits away anyway
+    // (no sticky bit), so the final mode is the same, and a permissive umask no longer leaves a
+    // moment in which others may write to it (review 2026-12-14 R3).
     if (::mkdirat(impl_->fd.get(), name->c_str(),
-                  impl_->private_tree ? private_directory_mode : 0777) != 0) {
+                  impl_->private_tree ? private_directory_mode : 0755) != 0) {
         return std::unexpected(posix_error("create directory"));
     }
-    // REV-002 4.2 item 8: a later step failing takes the new directory back out. The parent is
-    // protected (only we can add or rename names in it) and rmdir only removes an empty
-    // directory, so this cannot remove anything another program put there.
+    // REV-002 4.2 item 8: a later step failing takes the new directory back out, only if it is
+    // still an empty directory of ours (rmdir refuses a non-empty one).
     const auto rollback = [&](const std::string &created) {
-        (void)::unlinkat(impl_->fd.get(), created.c_str(), AT_REMOVEDIR);
+        remove_new_directory(impl_->fd.get(), created, impl_->device);
     };
     auto fd = open_new_directory(impl_->fd.get(), *name, impl_->device, impl_->private_tree);
     if (!fd) {
@@ -227,12 +229,17 @@ SafeOutputDirectory::create_staging_child(std::string_view final_basename) const
     if (::mkdirat(impl_->fd.get(), temp_name->c_str(), private_directory_mode) != 0) {
         return std::unexpected(posix_error("create staging directory"));
     }
+    // Review 2026-12-14 R4: a failure after mkdirat takes the staging directory back out, as
+    // create_child does; it used to stay behind as an empty .seedarc-*.tmp.
     auto fd = open_new_directory(impl_->fd.get(), *temp_name, impl_->device, true);
     if (!fd) {
+        remove_new_directory(impl_->fd.get(), *temp_name, impl_->device);
         return std::unexpected(fd.error());
     }
+    const auto created = *temp_name;
     auto staged = impl_->child(std::move(*fd), std::move(*temp_name), units, true);
     if (!staged) {
+        remove_new_directory(impl_->fd.get(), created, impl_->device);
         return std::unexpected(staged.error());
     }
     (*staged)->parent = impl_;

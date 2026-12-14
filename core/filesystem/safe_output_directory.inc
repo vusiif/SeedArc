@@ -534,6 +534,10 @@ std::expected<void, Error> SafeOutputDirectory::discard_empty() {
     const auto result = mark_delete_directory(impl_->handle.get());
     if (result) {
         impl_->discarded = true;
+        // The name goes only when the handle closes; until then the parent is not empty and
+        // its own discard_empty would wait and fail (review 2026-12-14 R6). Nothing uses the
+        // handle of a discarded directory.
+        impl_->handle.close();
     }
     return result;
 #else

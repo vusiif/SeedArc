@@ -9,6 +9,11 @@
 
 #include <cstring>
 
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/stat.h>
+#endif
+
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
 namespace {
@@ -264,6 +269,28 @@ void parallel_decode_tests(const fs::path &work) {
                   "extract without the content re-read gives the same tree" +
                       (got ? std::string{} : ": " + got.error().message));
         }
+    }
+    {
+        // Review 2026-12-14 R26: without the re-read, the read-back at commit and the decoded
+        // data's checksums still refuse, and nothing is published.
+        auto options = extract_jobs(4, 8);
+        options.recheck_contents = false;
+        {
+            seedarc::experimental::internal::WriteFaults faults;
+            faults.corrupt_read_back = true;
+            const seedarc::experimental::internal::ScopedWriteFaults scope{faults};
+            check_code(extract_archive(archive, work / "pnorecheck-readback", {}, options),
+                       ErrorCode::integrity_error, "no re-read: a bad read-back is still refused");
+        }
+        const auto damaged = work / "pdecode-damaged.sarc"; // two frames damaged, above
+        const auto with =
+            extract_archive(damaged, work / "pnorecheck-bad-a", {}, extract_jobs(4, 8));
+        const auto without = extract_archive(damaged, work / "pnorecheck-bad-b", {}, options);
+        check(!with && !without && with.error().code == without.error().code &&
+                  with.error().message == without.error().message,
+              "no re-read: a damaged frame gives the same error");
+        check(!fs::exists(work / "pnorecheck-readback") && !fs::exists(work / "pnorecheck-bad-b"),
+              "no re-read: nothing is published after a refusal");
     }
     {
         std::stop_source stop;
@@ -587,6 +614,24 @@ void split_tests(const fs::path &work) {
         if (kept != kept.zero()) {
             check(read_all(work / "e10.sarc") != read_all(work / "e70.sarc"), "exact times differ below 100 ns");
         }
+#ifdef __linux__
+        // Review 2026-12-14 R8: a time past 2262 saturates as on Windows; Linux used to refuse
+        // the file. Year 2300 (ext4 keeps times up to 2446).
+        {
+            const struct timespec far[2] = {{0, UTIME_OMIT}, {10'413'792'000, 0}};
+            if (::utimensat(AT_FDCWD, (timed / "f").c_str(), far, 0) == 0) {
+                const auto packed = pack_tree(timed, work / "t-far.sarc", pack_options(recipe, 1u));
+                const auto sf = stored(work / "t-far.sarc");
+                check(packed && sf && *sf > 9'000'000'000'000'000'000,
+                      "a time after 2262 saturates" +
+                          (packed ? "" : ": " + packed.error().message));
+                fs::remove(work / "t-far.sarc");
+            } else {
+                check(false, "set a modification time in 2300");
+            }
+            fs::last_write_time(timed / "f", base);
+        }
+#endif
         // Before 1970 (a negative count): rounded towards the past, still a multiple of 100.
         fs::last_write_time(timed / "f", fs::last_write_time(timed / "f") - std::chrono::hours(24 * 365 * 60));
         const auto old_default = pack_tree(timed, work / "t-old.sarc", pack_options(recipe, 1u));
@@ -636,6 +681,38 @@ void split_tests(const fs::path &work) {
     refused("a repeated directory", [&](auto &m) { m.directories = {"e1", "e1"}; });
     refused("a directory named like a file", [&](auto &m) { m.directories = {"a.txt", "e1"}; }, std::nullopt);
     refused("a bad directory path", [&](auto &m) { m.directories = {"../e1"}; }, std::nullopt);
+    // Review 2026-12-14 R28: file paths that would leave the output or name something other than
+    // a file there, every checksum right. Opening refuses them, and so does a whole extraction,
+    // which writes nothing.
+    for (const auto *bad : {"../escape", "a/../../escape", "/rooted", "C:/drive", "a:stream",
+                            "NUL.txt", "com1", "trail.", "a\\b", "./a"}) {
+        const auto image = rewritten(bytes, [&](solid::Index &m) { entry(m, "z.txt").path = bad; });
+        check(!image.empty(), std::string{"rewrite with the path "} + bad);
+        check_code(solid::open_archive_bytes(image), ErrorCode::unsafe_path,
+                   std::string{"the file path "} + bad);
+    }
+    {
+        const auto image =
+            rewritten(bytes, [&](solid::Index &m) { entry(m, "z.txt").path = "../escape"; });
+        const auto file = work / "escape.sarc";
+        {
+            std::ofstream image_file{file, std::ios::binary};
+            image_file.write(reinterpret_cast<const char *>(image.data()),
+                             static_cast<std::streamsize>(image.size()));
+        }
+        check_code(extract_archive(file, work / "escape-out", {}, extract_jobs(1, 1)),
+                   ErrorCode::unsafe_path, "extracting an archive with ../escape");
+        check(!fs::exists(work / "escape-out") && !fs::exists(work / "escape") && !leftovers(work),
+              "writes nothing, inside or outside the output");
+        fs::remove(file);
+    }
+    // Bytes after the end of the archive: the trailer is no longer at the end.
+    {
+        auto longer = rewritten(bytes, [](solid::Index &) {});
+        longer.push_back(std::byte{0});
+        check(!solid::open_archive_bytes(longer).has_value(),
+              "a byte after the archive's end is refused");
+    }
     // More than the old M3 limit of 100 000 manifest entries: v1 readers accept 4 000 000 empty
     // directories (ADR-0017 item 4), so the path checks must not stop at 100 000.
     {

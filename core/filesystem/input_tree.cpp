@@ -291,11 +291,20 @@ std::expected<InputTree, Error> InputTree::open(const std::filesystem::path &inp
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid input path"});
     }
     auto native = absolute.lexically_normal().native();
-    while (native.size() > 3 && (native.back() == L'\\' || native.back() == L'/')) {
+    // A separator after "X:" stays (review 2026-12-14 R9): "\\?\C:\" is the root directory,
+    // "\\?\C:" the volume device.
+    while (native.size() > 3 && (native.back() == L'\\' || native.back() == L'/') &&
+           native[native.size() - 2] != L':') {
         native.pop_back();
     }
     if (native.find(L'\0') != std::wstring::npos) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid input path"});
+    }
+    // Device paths ("\\.\NUL", "\\.\pipe\x", "\\.\C:") name no file: opening one may already act
+    // (a pipe connection), so they are refused before anything is opened.
+    if (native.starts_with(L"\\\\.\\") || native.starts_with(L"//./")) {
+        return std::unexpected(
+            Error{ErrorCode::unsupported_feature, "a device path is not an input"});
     }
     const auto separator = native.find_last_of(L"\\/");
     auto name = separator == std::wstring::npos ? native : native.substr(separator + 1);
@@ -317,6 +326,12 @@ std::expected<InputTree, Error> InputTree::open(const std::filesystem::path &inp
                             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
     if (!root.valid()) {
         return std::unexpected(win_error("open input"));
+    }
+    // Only files and directories on a disk volume; a volume device or other device opened by
+    // another spelling is refused before it is read (review 2026-12-14 R9).
+    if (GetFileType(root.get()) != FILE_TYPE_DISK) {
+        return std::unexpected(
+            Error{ErrorCode::unsupported_feature, "the input is not a file or directory"});
     }
     const auto info = describe(root.get());
     if (!info) {
@@ -456,11 +471,14 @@ std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry,
         }
         auto &into = cache != nullptr && i < max_cached_directories ? cache->impl_->handles
                                                                      : transient;
+        into.push_back(std::move(*directory));
+        parent = into.back().get();
+        // The name after the handle (review 2026-12-14 R7): if copying it throws, the cache
+        // holds a handle without a name, which the next call trims; a name without a handle
+        // would make it take handles.back() of the wrong level, or of an empty vector.
         if (&into != &transient) {
             cache->impl_->names.push_back(entry.components[i]);
         }
-        into.push_back(std::move(*directory));
-        parent = into.back().get();
     }
     auto file = open_child(parent, entry.components.back(), file_access, false, entry.path);
     if (!file) {

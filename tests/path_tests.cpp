@@ -20,6 +20,21 @@ int main() {
     for (const auto name : {"file.txt", ".config", "folder/sub/file"}) {
         check(validate_archive_path(name).has_value(), "valid ASCII relative path");
     }
+    // Review 2026-12-14 R30: the canonical order. '/' sorts before every other byte, so a
+    // directory's subtree follows it at once ("a/z" before "a.d" and "a-b"), unlike plain byte
+    // order; bytes compare unsigned (UTF-8 after ASCII); a strict weak order.
+    {
+        const std::vector<std::string> sorted{"a",     "a/b", "a/z", "a-b",      "a.d",
+                                              "a.d/x", "ab",  "b",   "\xc3\xa9", "\xe4\xb8\xad"};
+        for (std::size_t i = 0; i < sorted.size(); ++i) {
+            check(!archive_path_less(sorted[i], sorted[i]), "archive_path_less is irreflexive");
+            for (std::size_t j = i + 1; j < sorted.size(); ++j) {
+                check(archive_path_less(sorted[i], sorted[j]) &&
+                          !archive_path_less(sorted[j], sorted[i]),
+                      "archive_path_less: component order, '/' first, unsigned bytes");
+            }
+        }
+    }
     // ADR-0005: the same answers on every platform.
     // CJK, NFC e-acute, the Hangul syllable GA, an emoji directory with an Arabic name.
     for (const auto name : {"\xe4\xb8\xad\xe6\x96\x87.txt", "caf\xc3\xa9", "\xea\xb0\x80",

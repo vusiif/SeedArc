@@ -184,6 +184,9 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
     }
     impl_->file.retain();
     impl_->finished = true;
+    // Opened without sharing: verify_owned_file would meet a sharing violation while this
+    // object lives (review 2026-12-14 R6). Nothing uses the handle once finished.
+    impl_->file.close();
     return {};
 #else
     (void)expected_size;

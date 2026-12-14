@@ -199,14 +199,15 @@ std::expected<Fd, Error> open_new_directory(int parent, const std::string &name,
     if (auto kind = require_kind(*status, device, true); !kind) {
         return std::unexpected(kind.error());
     }
-    const auto children = list_names(fd.get());
-    if (!children) {
-        return std::unexpected(children.error());
-    }
-    if (status->st_uid != ::geteuid() || !children->empty()) {
+    const auto replaced = [] {
         return std::unexpected(
             Error{ErrorCode::unsafe_path, "new directory was replaced by another object"});
+    };
+    if (status->st_uid != ::geteuid()) {
+        return replaced();
     }
+    // Review 2026-12-14 R3: the modes are narrowed first and the directory is checked for
+    // emptiness last, so nothing can be added between the check and the narrowing.
     if (private_tree && ::fchmod(fd.get(), private_directory_mode) != 0) {
         return std::unexpected(posix_error("restrict new directory"));
     }
@@ -218,7 +219,25 @@ std::expected<Fd, Error> open_new_directory(int parent, const std::string &name,
         ::fchmod(fd.get(), (status->st_mode & 07777) & ~shared_write) != 0) {
         return std::unexpected(posix_error("restrict new directory"));
     }
+    const auto children = list_names(fd.get());
+    if (!children) {
+        return std::unexpected(children.error());
+    }
+    if (!children->empty()) {
+        return replaced();
+    }
     return fd;
+}
+
+// Takes back a directory this call created with mkdirat when a later step failed (review
+// 2026-12-14 R4): only if the name still holds an empty directory of ours on the pinned device.
+// rmdir refuses a non-empty directory, so nothing put inside it is ever removed.
+void remove_new_directory(int parent, const std::string &name, dev_t device) noexcept {
+    struct stat status{};
+    if (::fstatat(parent, name.c_str(), &status, AT_SYMLINK_NOFOLLOW) == 0 &&
+        S_ISDIR(status.st_mode) && status.st_dev == device && status.st_uid == ::geteuid()) {
+        (void)::unlinkat(parent, name.c_str(), AT_REMOVEDIR);
+    }
 }
 
 // Publishes an O_TMPFILE without replacement. AT_EMPTY_PATH needs CAP_DAC_READ_SEARCH before

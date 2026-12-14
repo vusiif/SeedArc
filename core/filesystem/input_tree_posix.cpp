@@ -51,15 +51,22 @@ struct ObjectInfo {
     ObjectId id;
 };
 
+// Review 2026-12-14 R8: as on Windows, a time outside the int64 nanosecond range (years
+// 1677..2262) saturates instead of refusing the file (input_tree.hpp, unix_nanoseconds).
+std::int64_t saturated_nanoseconds(const struct timespec &when) noexcept {
+    std::int64_t time = 0;
+    if (__builtin_mul_overflow(static_cast<std::int64_t>(when.tv_sec), std::int64_t{1'000'000'000},
+                               &time) ||
+        __builtin_add_overflow(time, static_cast<std::int64_t>(when.tv_nsec), &time)) {
+        return when.tv_sec < 0 ? std::numeric_limits<std::int64_t>::min()
+                               : std::numeric_limits<std::int64_t>::max();
+    }
+    return time;
+}
+
 // Only directories and regular files are described; everything else is rejected by the caller.
 std::expected<ObjectInfo, Error> describe(const struct stat &status) {
-    std::int64_t time = 0;
-    if (__builtin_mul_overflow(static_cast<std::int64_t>(status.st_mtim.tv_sec),
-                               std::int64_t{1'000'000'000}, &time) ||
-        __builtin_add_overflow(time, static_cast<std::int64_t>(status.st_mtim.tv_nsec), &time)) {
-        return std::unexpected(
-            Error{ErrorCode::unsupported_feature, "input modification time is out of range"});
-    }
+    const auto time = saturated_nanoseconds(status.st_mtim);
     if (status.st_size < 0) {
         return std::unexpected(Error{ErrorCode::io_error, "input reports a negative size"});
     }
@@ -432,9 +439,11 @@ std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry,
             return std::unexpected(with_path(posix_error("open input"), entry.path));
         }
         if (cache != nullptr && i < max_cached_directories) {
-            cache->impl_->names.push_back(entry.components[i]);
+            // The name after the descriptor (review 2026-12-14 R7): a throw leaves at most a
+            // descriptor without a name, which the next call trims.
             cache->impl_->fds.push_back(std::move(next));
             current = cache->impl_->fds.back().get();
+            cache->impl_->names.push_back(entry.components[i]);
         } else {
             parent = std::move(next);
             current = parent.get();

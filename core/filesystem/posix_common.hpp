@@ -13,6 +13,7 @@
 #include <expected>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include <sys/stat.h>
@@ -49,11 +50,13 @@ class Fd {
     int value_;
 };
 
-// EEXIST is an output conflict; everything else an I/O error.
+// EEXIST is an output conflict; everything else an I/O error. The text comes from
+// generic_category(), which is safe to call from several threads; std::strerror is not
+// (review 2026-12-14 R5: decode, verify and input threads report errors at the same time).
 [[nodiscard]] inline Error posix_error(std::string stage, int code = errno) {
     return {code == EEXIST ? ErrorCode::output_conflict : ErrorCode::io_error,
-            std::move(stage) + ": " + std::strerror(code) + " (errno " + std::to_string(code) +
-                ")"};
+            std::move(stage) + ": " + std::generic_category().message(code) + " (errno " +
+                std::to_string(code) + ")"};
 }
 
 // Device number plus inode number (the inode in the first 8 bytes, little-endian independent

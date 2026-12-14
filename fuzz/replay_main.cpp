@@ -38,6 +38,12 @@ int main(int argc, char *argv[]) {
         std::ifstream stream(input, std::ios::binary);
         const std::vector<char> bytes{std::istreambuf_iterator<char>{stream},
                                       std::istreambuf_iterator<char>{}};
+        // An input that cannot be read fails the replay instead of replaying nothing (review
+        // 2026-12-14 R29).
+        if (!stream.is_open() || stream.bad()) {
+            std::cerr << "cannot read input: " << input.string() << '\n';
+            return 1;
+        }
         LLVMFuzzerTestOneInput(reinterpret_cast<const std::uint8_t *>(bytes.data()), bytes.size());
         ++replayed;
     }

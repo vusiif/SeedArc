@@ -94,3 +94,52 @@ R3–R9（文件系统）、R20–R25（CLI 与构建）、R26–R30（测试和
 两项都只在 MSVC 和 WSL 上验证过：
 - C5 让检查真正走到多线程，但还没跑 TSan。
 - R15 未在服务器上复测内存峰值。
+
+### 第三批（2026-12-14，已实现，未提交）
+
+文件系统：
+
+| 编号 | 核实 | 处理 | 植入缺陷核对 |
+| --- | --- | --- | --- |
+| R3 | 属实。umask 为 0 时新目录先是 0777；判空发生在收紧权限之前，两步之间别人能往里放东西 | 非私有目录改用 `mkdirat(0755)`（最终权限与原来完全相同），先收紧权限再判空 | 竞态无法稳定复现；现有的 umask 测试保证最终权限不变 |
+| R4 | `create_staging_child` 部分属实：失败时留下空的 `.seedarc-*.tmp`。`create_child` 的回滚只能删空目录，而且父目录受保护，所以不是安全缺陷 | 两处都改用 `remove_new_directory`：先核对是我们自己的空目录、在同一设备上，再 `rmdir` | 没有测试：只有 fstat 失败或内存不足才走到这条路径，不为它加故障注入 |
+| R5 | 属实（POSIX 不保证 `strerror` 线程安全） | 改用 `std::generic_category().message` | 不适用 |
+| R6 | 属实 | 新增 `Handle::close()`；discard、commit、fail 之后立即关闭句柄 | 旧代码下，外层目录 discard 等 2 秒后报 145（目录非空），仍被持有的已提交文件也无法校验；新代码立即成功 |
+| R7 | (a) 无法利用：`finish` 会核对卷、id、大小和时间；以重解析点本身打开的目录下没有子项。(b) 属实：名字先于句柄入缓存，抛 `bad_alloc` 后两数组失步，下一次调用可能对空 vector 取 `back()` | 两端都改为先存句柄、后存名字 | 没有测试（需要在 push_back 里注入 OOM） |
+| R8 | 属实 | Linux 上超出范围的时间改为饱和，与头文件的承诺和 Windows 一致 | 在 2300 年的文件上，旧代码拒绝，新代码打包成功 |
+| R9 | 属实 | 保留 `\\?\X:\` 末尾的分隔符；打开前拒绝 `\\.\` 设备路径；打开后要求 `FILE_TYPE_DISK` | 旧代码下 `\\?\X:\` 打不开（错误 87）；设备路径的报错码不对 |
+
+CLI 与构建：
+
+| 编号 | 核实 | 处理 | 核对 |
+| --- | --- | --- | --- |
+| R20 | 属实。路径规则拒收 C0 和 DEL，但放行 C1、BiDi 控制符和 U+2028/2029。路径规则是冻结的 v1 格式，所以只能在输出端处理 | 错误消息一律转义成 `<U+XXXX>`；`list` 只在输出到终端时转义（到管道时逐字节输出）；JSON 另外转义 DEL、C1、BiDi 和 U+2028/2029 | 植入：旧的 `report_error` 原样输出 U+202E，测试失败 |
+| R21 | 属实 | 支持 `--`，帮助和 README 已写明 | 植入：去掉 `--` 后报 "unknown option: --" |
+| R22 | 属实 | `main` 无论返回什么退出码都检查 flush；写不出时报错，原来是 0 的改为 5 | Linux 上 `/dev/full`：旧代码静默退出 5，新代码给出 "cannot write the output" |
+| R23 | 属实 | 有控制台时临时切到 UTF-8 输出，结束后恢复原代码页；命令行转换移进 `try`，并用 `unique_ptr` 管理；无法转成 UTF-8 的路径报用法错误 2 | 控制台显示没有自动化测试 |
+| R24 | 属实 | `sync_with_stdio(false)`；`utc_text` 改为一次 `std::format`；输出失败（断管）就停止 | 没有量测 |
+| R25 | 一半属实：README 漏了 `splice` / `split`，已补。preset 的 PATH 说法不对：build 和 test preset 默认继承 configure preset 的环境 | 加固选项延后：实际用的工具链大多已默认开启（Ubuntu 的 GCC 默认 PIE、RELRO、stack-protector-strong、`_FORTIFY_SOURCE`；MSVC 链接器默认 DYNAMICBASE、NXCOMPAT、HIGHENTROPYVA）。剩下的 `/guard:cf`、`-z now` 会改变计时基线，需要先在 in1 上量测，再请公子决定 | — |
+
+测试与 fuzz（都是补覆盖面；这些路径的行为本来就是对的，没有植入缺陷可核对）：
+
+- **R26**：不做内容重读时，提交时回读出错照样拒绝；帧损坏时，报错与做重读时相同；拒绝后什么都不发布。
+- **R27**：
+  - Windows：输入树里有 junction，或输入本身就是 junction，都被拒绝。
+  - Linux：目录符号链接、悬空符号链接、FIFO 被拒绝（在树里或作为输入本身）；带符号链接的 `append` 也被拒绝。
+  - 两端：文件在列出之后改变大小，打包被拒绝、不留任何东西。
+- **R28**：文件路径为 `../`、绝对路径、盘符、ADS、保留设备名、`\`、`./` 时，打开即拒绝；完整解压不在输出目录内外写任何东西；归档末尾多出一个字节被拒绝。
+- **R29**：
+  - `solid_fuzz` 对每个输入同时跑单线程和双线程解码做差分检查，成败、错误码、消息和交付的字节必须一致；`listing_of` 改为必须成功。
+  - `replay_main` 读不了输入时返回失败。
+  - 未做：新的 x86 / recipe fuzzer、把 `frame_fuzz` 扩到多块。
+- **R30**：
+  - 补了 `archive_path_less` 的顺序测试。
+  - `codec_dictionary_tests` 中两处可能被静默跳过的断言，改为先断言前提成立。
+  - CLI 的 `expect_same_tree` 现在连目录也比对。
+  - 未做：把 80 多处裸 `!result` 换成精确的 ErrorCode、`splice` 的真实 x86 样本等，工作量大、收益分散，留作单独的整理。
+
+第三批验证：
+- MSVC Release：0 警告，全量 CTest 35/35。
+- WSL GCC 15.2：0 警告，全量 36/36。R8、R22 两项在 Linux 上做了植入缺陷核对，旧代码下测试失败，恢复后通过。
+- WSL Clang ASan+UBSan：0 警告，全量 36/36，无 Sanitizer 报告（710 秒）。
+- TSan 和 libFuzzer 实跑都未进行，solid_fuzz 的差分检查只在已有语料的回放中跑过。

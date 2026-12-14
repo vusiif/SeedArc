@@ -27,7 +27,11 @@ class Handle {
   public:
     explicit Handle(HANDLE value = INVALID_HANDLE_VALUE, bool cleanup = false) noexcept
         : value_(value), cleanup_(cleanup) {}
-    ~Handle() {
+    ~Handle() { close(); }
+    // Closes now, as the destructor would (marking the object for deletion first with
+    // `cleanup`). A delete marked through the handle takes effect only at close: callers close
+    // as soon as they are done (review 2026-12-14 R6).
+    void close() noexcept {
         if (valid()) {
             if (cleanup_) {
                 FILE_DISPOSITION_INFO disposition{TRUE};
@@ -35,6 +39,7 @@ class Handle {
                                            sizeof(disposition));
             }
             CloseHandle(value_);
+            value_ = INVALID_HANDLE_VALUE;
         }
     }
     Handle(Handle &&other) noexcept

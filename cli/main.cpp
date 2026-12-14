@@ -12,14 +12,17 @@
 #include <cstdint>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <new>
 #include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -29,12 +32,14 @@
 #endif
 #include <windows.h>
 
+#include <io.h>
 #include <shellapi.h>
 #else
 #include <csignal>
 #include <ctime>
 
 #include <signal.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -50,7 +55,8 @@ constexpr std::string_view help =
     "  seedarc append <archive> <input>... -o <new-archive>\n"
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
-    "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
+    "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe "
+    "<recipe>]\n"
     "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
     "  seedarc splice <archive> <archive>... -o <new-archive> [--check] [--json]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
@@ -62,6 +68,7 @@ constexpr std::string_view help =
     "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [--no-recheck]\n"
     "                  [--jobs N|auto] [--memory-budget <bytes>] [<path>...]\n"
     "  seedarc --help | --version\n"
+    "Operands after -- are never taken as options (paths that begin with '-').\n"
     "\n"
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
     "recipe text or its 0x Seed value; a tier only names a recipe, and the archive records the\n"
@@ -88,7 +95,8 @@ constexpr std::string_view help =
     "empty directories; symbolic links and junctions are refused. Files larger than a frame\n"
     "are split over frames of their own. --max-files (default 2000000, at most 4000000)\n"
     "bounds the files and empty directories packed. Modification times are recorded rounded down\n"
-    "to 100 ns, as NTFS keeps them, so the same files copied between Windows and Linux pack to the\n"
+    "to 100 ns, as NTFS keeps them, so the same files copied between Windows and Linux pack to "
+    "the\n"
     "same bytes; --exact-times keeps every nanosecond the file system gives instead (consolidate\n"
     "always keeps the times the archive records). Every frame is decoded and checked while the\n"
     "archive is written. describe prints the recipe and sizes as JSON; list prints every file\n"
@@ -205,8 +213,65 @@ int exit_code(ErrorCode code) {
     return 5;
 }
 
+// The code point of the UTF-8 sequence starting at text[i] if it is one a terminal acts on or
+// that reorders or breaks the visible line: C0 and DEL, C1 (U+0080..U+009F, 8-bit CSI and OSC
+// among them), the bidirectional marks, embeddings, overrides and isolates (U+061C, U+200E,
+// U+200F, U+202A..U+202E, U+2066..U+2069) and the line and paragraph separators (U+2028,
+// U+2029); with its length in bytes. Archive paths may hold all but C0 and DEL (ADR-0005).
+std::optional<std::pair<char32_t, std::size_t>> control_at(std::string_view text, std::size_t i) {
+    const auto b = [&](std::size_t k) { return static_cast<unsigned char>(text[i + k]); };
+    const auto c = b(0);
+    if (c < 0x20 || c == 0x7f) {
+        return std::pair{static_cast<char32_t>(c), std::size_t{1}};
+    }
+    if (c == 0xc2 && i + 1 < text.size() && b(1) >= 0x80 && b(1) <= 0x9f) {
+        return std::pair{static_cast<char32_t>(b(1)), std::size_t{2}};
+    }
+    if (c == 0xd8 && i + 1 < text.size() && b(1) == 0x9c) {
+        return std::pair{char32_t{0x061c}, std::size_t{2}};
+    }
+    if ((c == 0xe2) && i + 2 < text.size() && (b(1) == 0x80 || b(1) == 0x81)) {
+        const auto cp = static_cast<char32_t>(0x2000 + ((b(1) & 0x3f) << 6) + (b(2) & 0x3f));
+        if (cp == 0x200e || cp == 0x200f || (cp >= 0x2028 && cp <= 0x202e) ||
+            (cp >= 0x2066 && cp <= 0x2069)) {
+            return std::pair{cp, std::size_t{3}};
+        }
+    }
+    return std::nullopt;
+}
+
+// Text for a person's terminal: every control_at code point shown as <U+XXXX> (review
+// 2026-12-14 R20: an archive path could move the cursor, set the window title or reorder what
+// is shown). Everything else is unchanged.
+std::string terminal_text(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        if (const auto control = control_at(text, i)) {
+            constexpr char hex[] = "0123456789ABCDEF";
+            out += "<U+";
+            for (int shift = 12; shift >= 0; shift -= 4) {
+                out += hex[(control->first >> shift) & 15];
+            }
+            out += '>';
+            i += control->second;
+        } else {
+            out += text[i++];
+        }
+    }
+    return out;
+}
+
+bool stdout_is_terminal() {
+#ifdef _WIN32
+    return _isatty(_fileno(stdout)) != 0;
+#else
+    return ::isatty(STDOUT_FILENO) != 0;
+#endif
+}
+
 int report_error(const Error &error) {
-    std::cerr << "seedarc: " << error.message << '\n';
+    std::cerr << "seedarc: " << terminal_text(error.message) << '\n';
     return exit_code(error.code);
 }
 
@@ -452,6 +517,13 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 error = "--max-output requires a number of bytes";
                 return std::nullopt;
             }
+        } else if (is(a, "--")) {
+            // Everything after "--" is an operand, so a path may begin with '-' (review
+            // 2026-12-14 R21).
+            operands.positional.insert(operands.positional.end(),
+                                       arguments.begin() + static_cast<std::ptrdiff_t>(i) + 1,
+                                       arguments.end());
+            break;
         } else if (!a.empty() && a.front() == '-') {
             error = "unknown option: " + printable(a);
             return std::nullopt;
@@ -608,29 +680,41 @@ int consolidate(const Operands &o, std::stop_token stop) {
 }
 
 // Archive paths from the command line: UTF-8, '/' separated (on Windows '\' is taken as '/').
-std::vector<std::string> archive_paths(std::span<const fs::path> given) {
+// A path with no UTF-8 spelling (an unpaired surrogate on Windows) is a usage error, not an
+// unexpected failure (review 2026-12-14 R23).
+std::optional<std::vector<std::string>> archive_paths(std::span<const fs::path> given) {
     std::vector<std::string> out;
     for (const auto &p : given) {
-        const auto u = p.generic_u8string();
-        out.emplace_back(reinterpret_cast<const char *>(u.data()), u.size());
+        try {
+            const auto u = p.generic_u8string();
+            out.emplace_back(reinterpret_cast<const char *>(u.data()), u.size());
+        } catch (const std::system_error &) {
+            return std::nullopt;
+        }
     }
     return out;
 }
 
+// JSON string; besides what JSON requires, DEL, C1, the bidirectional controls and U+2028 /
+// U+2029 are escaped too (review 2026-12-14 R20), so the text is safe to show and to embed.
 std::string json_string(std::string_view value) {
     std::string out = "\"";
-    for (const auto raw : value) {
-        const auto c = static_cast<unsigned char>(raw);
-        if (c == '"' || c == '\\') {
+    for (std::size_t i = 0; i < value.size();) {
+        const auto raw = value[i];
+        if (raw == '"' || raw == '\\') {
             out += '\\';
             out += raw;
-        } else if (c < 0x20) {
+            ++i;
+        } else if (const auto control = control_at(value, i)) {
             constexpr char hex[] = "0123456789abcdef";
-            out += "\\u00";
-            out += hex[c >> 4];
-            out += hex[c & 15];
+            out += "\\u";
+            for (int shift = 12; shift >= 0; shift -= 4) {
+                out += hex[(control->first >> shift) & 15];
+            }
+            i += control->second;
         } else {
             out += raw;
+            ++i;
         }
     }
     return out + '"';
@@ -714,7 +798,7 @@ int print_check(const seedarc::experimental::GenerationsCheck &c, bool json) {
                   << " frames, " << c.bytes_before_trailer << " bytes before the trailer\n";
     } else {
         for (const auto &issue : c.issues) {
-            std::cerr << "seedarc: " << issue.message << '\n';
+            std::cerr << "seedarc: " << terminal_text(issue.message) << '\n';
         }
     }
     if (!std::cout) {
@@ -774,13 +858,11 @@ std::string utc_text(std::int64_t ns) {
         in_day += per_day;
     }
     const year_month_day ymd{sys_days{days{days_since}}};
-    const auto two = [](std::int64_t v) { return std::string(v < 10 ? "0" : "") + std::to_string(v); };
-    auto fraction = std::to_string(in_day % 1'000'000'000);
-    fraction.insert(0, 9 - fraction.size(), '0');
     const auto seconds = in_day / 1'000'000'000;
-    return std::to_string(static_cast<int>(ymd.year())) + "-" + two(static_cast<unsigned>(ymd.month())) +
-           "-" + two(static_cast<unsigned>(ymd.day())) + "T" + two(seconds / 3600) + ":" +
-           two(seconds / 60 % 60) + ":" + two(seconds % 60) + "." + fraction + "Z";
+    // One formatting call (review 2026-12-14 R24: about 15 strings per line before).
+    return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:09}Z", static_cast<int>(ymd.year()),
+                       static_cast<unsigned>(ymd.month()), static_cast<unsigned>(ymd.day()),
+                       seconds / 3600, seconds / 60 % 60, seconds % 60, in_day % 1'000'000'000);
 }
 
 int list(const fs::path &archive) {
@@ -789,19 +871,29 @@ int list(const fs::path &archive) {
         return report_error(l.error());
     }
     std::uint64_t bytes = 0;
-    std::cout << "size\tmodified (UTC)\tgeneration\tframes\tdecode bytes\talias\tpath\n";
     for (const auto &f : l->files) {
         bytes += f.size;
+    }
+    // Paths go to a terminal escaped (R20); to a pipe or file byte for byte.
+    const bool terminal = stdout_is_terminal();
+    const auto shown = [terminal](const std::string &path) {
+        return terminal ? terminal_text(path) : path;
+    };
+    std::cout << "size\tmodified (UTC)\tgeneration\tframes\tdecode bytes\talias\tpath\n";
+    for (const auto &f : l->files) {
+        if (!std::cout) {
+            return 5; // a closed pipe (| head): stop, main reports it (review 2026-12-14 R24)
+        }
         std::cout << f.size << '\t' << utc_text(f.modified) << '\t' << f.generation << '\t'
                   << f.first_frame;
         if (f.frames > 1) {
             std::cout << '-' << f.first_frame + f.frames - 1;
         }
-        std::cout << '\t' << f.decode_bytes << '\t' << (f.alias ? "alias" : "-") << '\t' << f.path
-                  << '\n';
+        std::cout << '\t' << f.decode_bytes << '\t' << (f.alias ? "alias" : "-") << '\t'
+                  << shown(f.path) << '\n';
     }
     for (const auto &d : l->empty_directories) {
-        std::cout << "-\t-\t-\t-\t-\t-\t" << d << "/\n";
+        std::cout << "-\t-\t-\t-\t-\t-\t" << shown(d) << "/\n";
     }
     std::cout << l->files.size() << " files, " << bytes << " bytes, " << l->empty_directories.size()
               << " empty directories\n";
@@ -924,7 +1016,11 @@ int run(const std::vector<Argument> &arguments) {
         return splice_or_split(*operands, is_splice, threads, stop);
     }
     if (is_extract) {
-        const auto selected = archive_paths(std::span{operands->positional}.subspan(1));
+        const auto chosen = archive_paths(std::span{operands->positional}.subspan(1));
+        if (!chosen) {
+            return usage_error("a path to extract is not valid Unicode");
+        }
+        const auto &selected = *chosen;
         seedarc::experimental::ExtractOptions options;
         options.max_output_bytes = operands->max_output;
         options.decode_jobs = threads;
@@ -960,30 +1056,60 @@ int run(const std::vector<Argument> &arguments) {
               << " frames\n";
     return std::cout ? 0 : 5;
 }
+
+#ifdef _WIN32
+// Output is UTF-8: a console shows it as such while the command runs, and gets its own code
+// page back afterwards (review 2026-12-14 R23). Nothing changes without a console.
+struct Utf8Console {
+    UINT previous = GetConsoleOutputCP(); // 0 without a console
+    Utf8Console() {
+        if (previous != 0 && previous != CP_UTF8) {
+            SetConsoleOutputCP(CP_UTF8);
+        }
+    }
+    ~Utf8Console() {
+        if (previous != 0 && previous != CP_UTF8) {
+            SetConsoleOutputCP(previous);
+        }
+    }
+    Utf8Console(const Utf8Console &) = delete;
+    Utf8Console &operator=(const Utf8Console &) = delete;
+};
+#endif
 } // namespace
 
 int main(int argc, char *argv[]) {
-    std::vector<Argument> arguments;
+    // Only iostreams write the output, so they need not stay in step with C stdio (review
+    // 2026-12-14 R24: a listing of millions of lines).
+    std::ios::sync_with_stdio(false);
 #ifdef _WIN32
-    (void)argc;
-    (void)argv;
-    int count = 0;
-    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), &count);
-    if (wide == nullptr) {
-        return report_error({ErrorCode::io_error, "cannot read the command line"});
-    }
-    arguments.assign(wide, wide + count);
-    LocalFree(wide);
-#else
-    arguments.assign(argv, argv + argc);
+    const Utf8Console console;
 #endif
     // REV-002 4.1 item 6: output that fails only when the buffer is flushed at exit, and an
     // exception that escapes a command, end with exit code 5 and a message, not success or a
-    // crash.
+    // crash. Reading the arguments is inside too (R23: it allocates).
     try {
+        std::vector<Argument> arguments;
+#ifdef _WIN32
+        (void)argc;
+        (void)argv;
+        int count = 0;
+        const std::unique_ptr<wchar_t *, decltype(&LocalFree)> wide{
+            CommandLineToArgvW(GetCommandLineW(), &count), &LocalFree};
+        if (wide == nullptr) {
+            return report_error({ErrorCode::io_error, "cannot read the command line"});
+        }
+        arguments.assign(wide.get(), wide.get() + count);
+#else
+        arguments.assign(argv, argv + argc);
+#endif
         const int code = run(arguments);
-        if (!std::cout.flush() && code == 0) {
-            return report_error({ErrorCode::io_error, "cannot write the output"});
+        // Whatever the command returned, output that could not be written is reported (review
+        // 2026-12-14 R22: a command that already returned 5 for it, or a failed check whose
+        // JSON was lost, used to end without a word).
+        if (!std::cout.flush()) {
+            const auto written = report_error({ErrorCode::io_error, "cannot write the output"});
+            return code == 0 ? written : code;
         }
         return code;
     } catch (const std::bad_alloc &) {

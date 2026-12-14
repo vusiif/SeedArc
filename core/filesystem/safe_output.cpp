@@ -216,6 +216,9 @@ struct SafeOutputFile::Impl {
                 error.message += "; " + cleanup.error().message + "; temporary " +
                                  ascii_for_message(temp_name) + " retried at handle close";
             }
+            // The temporary goes when its handle closes: now, not when this object is
+            // destroyed (review 2026-12-14 R6).
+            file.close();
         }
         return std::unexpected(std::move(error));
     }

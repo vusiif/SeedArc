@@ -128,7 +128,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
         return 0;
     }
     // list (REV-002 3.3 item 9): one line per entry, frame ranges as the index gives them.
-    if (const auto listed = solid::listing_of(m)) {
+    // Review 2026-12-14 R29: an accepted index always lists (sizes are bounded above).
+    const auto listed = solid::listing_of(m);
+    require(listed.has_value());
+    {
         require(listed->files.size() == m.entries.size() &&
                 listed->empty_directories.size() == m.directories.size());
         for (std::size_t i = 0; i < m.entries.size(); ++i) {
@@ -164,6 +167,26 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
         {}, stored, {}, options);
     require(!visited || (seen == m.entries.size() && bytes_seen == expected_bytes &&
                          next_stored == m.frames.size()));
+    // Review 2026-12-14 R29: the other decoder on the same input, as a differential check. Both
+    // must succeed or fail alike (code and message), and deliver the same pieces.
+    {
+        solid::DecodeOptions other;
+        other.jobs = options.jobs == 1 ? 2 : 1;
+        std::uint64_t other_seen = 0, other_bytes = 0;
+        const auto again = solid::visit_files(
+            *archive,
+            [&](const solid::Entry &, std::span<const std::byte> piece,
+                const solid::Piece &where) -> std::expected<void, seedarc::Error> {
+                other_seen += where.last ? 1 : 0;
+                other_bytes += piece.size();
+                return {};
+            },
+            {}, {}, {}, other);
+        require(again.has_value() == visited.has_value());
+        require(visited ? (other_seen == seen && other_bytes == bytes_seen)
+                        : (again.error().code == visited.error().code &&
+                           again.error().message == visited.error().message));
+    }
     if (visited) {
         split_property(bytes, m);
     }

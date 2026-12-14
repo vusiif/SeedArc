@@ -7,6 +7,7 @@
 #include <aclapi.h>
 
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -193,6 +194,33 @@ void fault_injection_tests(const SafeOutputDirectory &directory, const fs::path 
         }}.join();
         check(other_thread_ok, "fault injection does not leak across threads");
     }
+}
+
+// Review 2026-12-14 R6: a discarded child that is still held does not keep its name, so the
+// parent can be discarded at once (it used to wait 2 s and fail with "not empty"); a committed
+// file still held can be verified.
+void held_handles_test(const SafeOutputDirectory &directory, const fs::path &output) {
+    auto outer = directory.create_child("held-outer");
+    auto inner = outer ? outer->create_child("held-inner") : std::move(outer);
+    check(outer && inner, "create two nested directories");
+    if (outer && inner) {
+        check(inner->discard_empty().has_value(), "discard the inner directory");
+        const auto started = std::chrono::steady_clock::now();
+        check(outer->discard_empty().has_value(), "discard the outer one while the inner is held");
+        check(std::chrono::steady_clock::now() - started < std::chrono::milliseconds(500),
+              "without waiting for the inner handle");
+        check(!fs::exists(output / "held-outer"), "both are gone");
+    }
+    const std::array<std::byte, 3> bytes{std::byte{'a'}, std::byte{'b'}, std::byte{'c'}};
+    auto file = directory.begin_file("held-file");
+    if (!file || !file->append(bytes) || !file->commit(bytes.size())) {
+        check(false, "write a file and commit it");
+        return;
+    }
+    const auto id = file->identity();
+    check(directory.verify_owned_file("held-file", id, bytes.size(), crc32c(bytes)).has_value(),
+          "a committed file can be verified while its object lives");
+    check(directory.remove_owned_child("held-file", id, false).has_value(), "and removed");
 }
 
 void depth_limit_test(const SafeOutputDirectory &directory, const fs::path &output) {
@@ -618,6 +646,7 @@ int main(int argc, char *argv[]) {
         check(MoveFileExW((outside / "movable").c_str(), (output / "moved-in").c_str(), 0) != 0,
               "other programs can still move files into a pinned directory");
         fault_injection_tests(*directory, output);
+        held_handles_test(*directory, output);
         depth_limit_test(*directory, output);
         try { // the fixtures use std::filesystem, which throws; report it as a failure
             staging_tests(*directory, output);
