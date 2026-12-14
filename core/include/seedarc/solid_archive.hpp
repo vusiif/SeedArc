@@ -144,7 +144,8 @@ struct PackOptions {
     std::string recipe;
     // Frame encoder workers, 1-16. Unset: chosen from the memory budget (ADR-0009).
     std::optional<unsigned> jobs;
-    // Budget for the automatic choice. Unset: memory_budget_percent of the physical memory.
+    // Budget for the automatic choice. Unset: memory_budget_percent (1 to 100, else
+    // invalid_argument) of the physical memory.
     std::optional<std::uint64_t> memory_budget;
     std::uint32_t memory_budget_percent = 50;
     // Files (empty directories counted too) above this fail with resource_limit before anything

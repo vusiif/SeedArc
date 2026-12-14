@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "solid/layout.hpp"
+#include "solid/worker_errors.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <limits>
 #include <map>
 #include <mutex>
+#include <new>
 #include <optional>
+#include <system_error>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -37,7 +40,7 @@ std::expected<void, Error> for_each_task(std::size_t count, std::size_t threads,
             if (k >= count || k > first_failure.load()) {
                 return;
             }
-            if (auto done = task(k); !done) {
+            if (auto done = catching("planning frames", [&] { return task(k); }); !done) {
                 const std::scoped_lock lock{error_mutex};
                 if (k < first_failure.load()) {
                     first_error = std::move(done.error());
@@ -51,9 +54,16 @@ std::expected<void, Error> for_each_task(std::size_t count, std::size_t threads,
         work();
     } else {
         std::vector<std::jthread> pool;
-        pool.reserve(pool_size);
-        for (std::size_t t = 0; t < pool_size; ++t) {
-            pool.emplace_back(work);
+        try {
+            pool.reserve(pool_size);
+            for (std::size_t t = 0; t < pool_size; ++t) {
+                pool.emplace_back(work);
+            }
+        } catch (const std::system_error &) { // fewer threads: the work still gets done
+        } catch (const std::bad_alloc &) {
+        }
+        if (pool.empty()) {
+            work();
         }
     } // joins
     if (first_error) {
@@ -136,6 +146,11 @@ std::expected<std::vector<FramePlan>, Error> plan_frames(std::span<Entry> entrie
                     const auto i = members[m];
                     bool matched = false;
                     for (const auto j : firsts) {
+                        // A class can hold many files of one size and CRC32C, each compared in
+                        // full: a stop is seen between comparisons (review 2026-12-14 R19).
+                        if (stop.stop_requested()) {
+                            return std::unexpected(cancelled());
+                        }
                         const auto equal = files.same(j, i);
                         if (!equal) {
                             return std::unexpected(equal.error());

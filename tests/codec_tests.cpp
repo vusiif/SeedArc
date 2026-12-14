@@ -230,6 +230,38 @@ void solid_frame_tests() {
         auto extra = *solid;
         extra.push_back(std::byte{0});
         check(!codec::decompress_solid(extra, back), "trailing bytes after the frame rejected");
+        // Review 2026-12-14 R1: the same blocks under a rewritten header that declares a window of
+        // 2^(10 + e) and a 4-byte content size. Single-shot zstd decodes it whatever the window;
+        // the reader refuses windows above 2^27, as the format says.
+        const auto reheaded = [&](unsigned e) {
+            const auto fhd = std::to_integer<unsigned>((*solid)[4]);
+            const bool single = ((fhd >> 5) & 1U) != 0;
+            const std::size_t dict_bytes[] = {0, 1, 2, 4};
+            const std::size_t fcs_bytes[] = {single ? 1U : 0U, 2, 4, 8};
+            const auto header =
+                4 + 1 + (single ? 0 : 1) + dict_bytes[fhd & 3U] + fcs_bytes[fhd >> 6];
+            std::vector<std::byte> out(solid->begin(), solid->begin() + 4); // the magic number
+            out.push_back(std::byte{0x80}); // 4-byte content size, a window descriptor, no checksum
+            out.push_back(static_cast<std::byte>(e << 3));
+            for (int i = 0; i < 4; ++i) {
+                out.push_back(static_cast<std::byte>((twice.size() >> (8 * i)) & 0xFF));
+            }
+            out.insert(out.end(), solid->begin() + static_cast<std::ptrdiff_t>(header),
+                       solid->end());
+            return out;
+        };
+        std::ranges::fill(back, std::byte{0});
+        check(codec::decompress_solid(reheaded(17), back).has_value() && back == twice,
+              "a frame with a 2^27 window decodes");
+        const auto wide = codec::decompress_solid(reheaded(18), back);
+        check(!wide && wide.error().code == ErrorCode::resource_limit,
+              "a frame with a 2^28 window is refused");
+        auto skippable = *solid;
+        skippable[0] = std::byte{0x50}; // 0x184D2A50: a skippable frame's magic number
+        skippable[1] = std::byte{0x2A};
+        skippable[2] = std::byte{0x4D};
+        skippable[3] = std::byte{0x18};
+        check(!codec::decompress_solid(skippable, back), "a skippable frame is refused");
         check(!codec::compress_solid({}, 9) && !codec::compress_solid(twice, 0),
               "empty input and bad level rejected");
         // Truncated frames (partial recovery): every produced byte is a correct prefix.

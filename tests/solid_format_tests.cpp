@@ -222,6 +222,17 @@ void parallel_decode_tests(const fs::path &work) {
         faulty("pfault-write", faults);
     }
     {
+        // Review 2026-12-14 C4: an exception thrown on a writing thread (here std::bad_alloc from
+        // the test hook) is an error like any other, not std::terminate.
+        seedarc::experimental::internal::WriteFaults faults;
+        faults.after_write = [](std::uint64_t) { throw std::bad_alloc{}; };
+        faulty("pfault-throw", faults);
+        const seedarc::experimental::internal::ScopedWriteFaults scope{faults};
+        check_code(extract_archive(archive, work / "pfault-throw-x", {}, extract_jobs(4, 8)),
+                   ErrorCode::resource_limit,
+                   "parallel extract: out of memory on a writer is resource_limit");
+    }
+    {
         seedarc::experimental::internal::WriteFaults faults;
         faults.fail_commit = true;
         faulty("pfault-commit", faults);
@@ -412,6 +423,55 @@ void split_tests(const fs::path &work) {
                                                  }),
                   "list: each alias of a split file decodes its size");
         }
+    }
+    // Review 2026-12-14 R15: an LZMA2 frame's decoder holds a dictionary as large as the frame,
+    // so a budget of three times (raw + stored) fits one decoding thread, not two.
+    {
+        write_all(work / "lz-tree" / "two", blocks(limit + limit / 2, 24));
+        const auto lz = work / "lz.sarc";
+        check(pack_tree(work / "lz-tree", lz, pack_options("solid/lzma2-1/g1-r0/frame-16MiB", 2u))
+                  .has_value(),
+              "pack an LZMA2 archive of two frames");
+        const auto opened = solid::open_archive(lz);
+        if (opened && opened->index.frames.size() == 2) {
+            const std::vector<std::size_t> order{0, 1};
+            std::uint64_t largest = 0;
+            for (const auto &f : opened->index.frames) {
+                largest = std::max(largest, f.raw + f.stored);
+            }
+            solid::DecodeOptions options;
+            options.jobs = 4;
+            options.memory_budget = 3 * largest;
+            check(solid::decode_workers(opened->index, order, options) == 1,
+                  "an LZMA2 budget counts the dictionary");
+            options.memory_budget = 16 * largest; // the decoder estimate is about 3x a frame
+            check(solid::decode_workers(opened->index, order, options) == 2,
+                  "a larger budget fits both frames");
+        } else {
+            check(false, "the LZMA2 archive has two frames");
+        }
+        fs::remove_all(work / "lz-tree");
+    }
+    // Review 2026-12-14 R19 (checked, not a defect here): three frames and four workers, so every
+    // frame is taken at once; a stop requested when the first is written still cancels, because
+    // the archive writer checks the stop on each write.
+    {
+        write_all(work / "stop-tree" / "three", blocks(2 * limit + 5, 23));
+        for (const unsigned jobs : {1u, 4u}) {
+            std::stop_source stop;
+            auto options = pack_options("solid/zstd-1/g1-r0/frame-16MiB", jobs);
+            options.on_progress = [&](const Progress &p) {
+                if (p.phase == ProgressPhase::encoding && p.done > 0 && p.done < p.total) {
+                    stop.request_stop();
+                }
+            };
+            const auto out = work / ("stop-" + std::to_string(jobs) + ".sarc");
+            check_code(pack_tree(work / "stop-tree", out, options, stop.get_token()),
+                       ErrorCode::cancelled,
+                       "pack stopped after its first frame, jobs " + std::to_string(jobs));
+            check(!fs::exists(out) && !leftovers(work), "and writes nothing");
+        }
+        fs::remove_all(work / "stop-tree");
     }
     // Review 2026-12-14 C3: a parallel extract stopped while a split file is half written reports
     // why it stopped, as one thread does, not "a split file ended early".
@@ -766,6 +826,107 @@ void split_tests(const fs::path &work) {
               "a directory of 65 components" + (deep_opened
                                                     ? std::string{" (got success)"}
                                                     : " (" + deep_opened.error().message + ")"));
+    }
+    // Review 2026-12-14 R10: parse_index itself requires generation 0 right after the header, as
+    // the writer's own read-back calls it without gen_records. The index shifted by 8 bytes
+    // throughout (the record, its body's own offset, the frames, the trailer) is consistent but
+    // for the gap.
+    {
+        const auto opened = solid::open_archive_bytes(rewritten(bytes, [](solid::Index &) {}));
+        const auto reparse =
+            [&](std::uint64_t shift) -> std::expected<solid::Index, seedarc::Error> {
+            auto index = opened->index;
+            auto &g0 = index.generations[0];
+            g0.record_offset += shift;
+            for (int i = 0; i < 8; ++i) { // the body starts with its own offset, 8 bytes LE
+                g0.body[static_cast<std::size_t>(i)] =
+                    static_cast<std::byte>((g0.record_offset >> (8 * i)) & 0xFF);
+            }
+            for (auto &f : index.frames) {
+                f.offset += shift;
+            }
+            index.trailer_offset += shift;
+            const auto tail = solid::tail(index);
+            if (!tail) {
+                return std::unexpected(tail.error());
+            }
+            const auto footer = solid::parse_footer(std::span{*tail}.last(solid::footer_bytes),
+                                                    index.trailer_offset + tail->size());
+            if (!footer) {
+                return std::unexpected(footer.error());
+            }
+            const auto raw = solid::decode_trailer(
+                std::span{*tail}.first(static_cast<std::size_t>(footer->trailer_size)));
+            if (!raw) {
+                return std::unexpected(raw.error());
+            }
+            const std::vector<std::vector<std::byte>> records{solid::gen_record(g0.body)};
+            return solid::parse_index(solid::header(index.trailer_level), records, *raw, *footer);
+        };
+        check(opened && opened->index.generations.size() == 1 && reparse(0).has_value(),
+              "parse_index takes the index as written");
+        const auto shifted = opened ? reparse(8) : std::expected<solid::Index, seedarc::Error>{};
+        check(opened && !shifted && shifted.error().code == ErrorCode::malformed_archive,
+              "parse_index refuses generation 0 away from the header" +
+                  (shifted ? std::string{" (got success)"} : " (" + shifted.error().message + ")"));
+    }
+    // Review 2026-12-14 R12: trailer_raw_bytes matches what tail() writes, and check_index_limits
+    // refuses sizes past 2^64 and a trailer past max_trailer_raw.
+    {
+        const auto opened = solid::open_archive_bytes(rewritten(bytes, [](solid::Index &) {}));
+        check(opened &&
+                  solid::trailer_raw_bytes(opened->index) == opened->index.trailer_raw_bytes &&
+                  solid::check_index_limits(opened->index).has_value(),
+              "trailer_raw_bytes is the raw trailer's size");
+        solid::Index huge;
+        huge.entries.resize(2);
+        huge.entries[0].size = std::uint64_t{1} << 63;
+        huge.entries[1].size = std::uint64_t{1} << 63;
+        check_code(solid::check_index_limits(huge), ErrorCode::resource_limit, "sizes past 2^64");
+        huge.entries[1].size -= 1;
+        check(solid::check_index_limits(huge).has_value(), "sizes up to 2^64 - 1");
+        // A trailer past 256 MiB is not built here (it would take that much memory); the limit
+        // is one comparison against the exact size checked above.
+    }
+    // Review 2026-12-14 R16: several inputs of one name are refused, even when their files would
+    // not collide (two directories "dir" used to be merged into one).
+    {
+        write_all(work / "in-a" / "dir" / "one.txt", text("one ", 10));
+        write_all(work / "in-b" / "dir" / "two.txt", text("two ", 10));
+        write_all(work / "in-c" / "DIR" / "three.txt", text("three ", 10));
+        write_all(work / "in-d" / "dir", text("a file ", 10));
+        const auto options = pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u);
+        for (const auto &[second, what] :
+             {std::pair{work / "in-b" / "dir", "two directories of one name"},
+              std::pair{work / "in-c" / "DIR", "names differing in case"},
+              std::pair{work / "in-d" / "dir", "a file and a directory of one name"}}) {
+            const std::vector<fs::path> inputs{work / "in-a" / "dir", second};
+            check_code(pack_tree(inputs, work / "in.sarc", options), ErrorCode::invalid_argument,
+                       what);
+            check(!fs::exists(work / "in.sarc") && !leftovers(work), "and nothing is written");
+        }
+        const std::vector<fs::path> distinct{work / "in-a" / "dir",
+                                             work / "in-c" / "DIR" / "three.txt"};
+        check(pack_tree(distinct, work / "in.sarc", options).has_value(),
+              "inputs of different names pack");
+    }
+    // Review 2026-12-14 R18: memory_budget_percent outside 1..100 is refused before anything is
+    // written; a set memory_budget makes it unused.
+    {
+        write_all(work / "pct" / "f.txt", text("percent ", 10));
+        for (const std::uint32_t pct : {0u, 101u}) {
+            auto options = pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u);
+            options.memory_budget_percent = pct;
+            check_code(pack_tree(work / "pct", work / "pct.sarc", options),
+                       ErrorCode::invalid_argument,
+                       "memory_budget_percent " + std::to_string(pct) + " refused");
+            check(!fs::exists(work / "pct.sarc") && !leftovers(work), "and nothing is written");
+        }
+        auto options = pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u);
+        options.memory_budget_percent = 0;
+        options.memory_budget = std::uint64_t{1} << 30;
+        check(pack_tree(work / "pct", work / "pct.sarc", options).has_value(),
+              "an explicit memory_budget leaves the percent unused");
     }
     // REV-002 3.3 item 9: recipe frames without dedup, and an all-empty frame.
     {

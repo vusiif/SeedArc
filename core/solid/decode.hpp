@@ -69,6 +69,11 @@ struct DecodeOptions {
 // `jobs` and `budget` as the public options give them: an unset budget with more than one job
 // becomes half of the memory this process may use (none when that is unknown).
 [[nodiscard]] DecodeOptions decode_options(std::size_t jobs, std::optional<std::uint64_t> budget);
+// The decoding threads visit_files uses for the frames `order`: options.jobs, at most one per
+// frame, and with a memory budget only as many as fit, each frame counted with its decoder's
+// own state (codec::solid_decoder_memory).
+[[nodiscard]] std::size_t decode_workers(const Index &m, const std::vector<std::size_t> &order,
+                                         const DecodeOptions &options);
 // `wanted`, when not empty, has one flag per frame: frames whose flag is 0 are neither read nor
 // decoded (a split file's frames must be all wanted or all not).
 [[nodiscard]] std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &each,

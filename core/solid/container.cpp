@@ -312,6 +312,42 @@ std::vector<std::byte> gen_record(std::span<const std::byte> body) {
     return out;
 }
 
+std::uint64_t trailer_raw_bytes(const Index &index) noexcept {
+    // As tail() writes it: counts, then per generation offset 8, file end 4, body length 4 and
+    // the body; per file a 2-byte length, the path and 36 bytes; the frame count and 29 bytes
+    // per frame; the directory count and per directory a 2-byte length and the path.
+    std::uint64_t n = 12;
+    for (const auto &g : index.generations) {
+        n += 16 + g.body.size();
+    }
+    for (const auto &e : index.entries) {
+        n += 2 + e.path.size() + 36;
+    }
+    n += 4 + 29 * std::uint64_t{index.frames.size()};
+    n += 4;
+    for (const auto &d : index.directories) {
+        n += 2 + d.size();
+    }
+    return n;
+}
+
+std::expected<void, Error> check_index_limits(const Index &index) {
+    std::uint64_t total = 0;
+    for (const auto &e : index.entries) {
+        if (e.size > std::numeric_limits<std::uint64_t>::max() - total) {
+            return std::unexpected(Error{ErrorCode::resource_limit,
+                                         "the files' sizes would add up to more than 2^64 bytes"});
+        }
+        total += e.size;
+    }
+    if (trailer_raw_bytes(index) > max_trailer_raw) {
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "the index would be larger than " +
+                                                 std::to_string(max_trailer_raw >> 20) + " MiB"});
+    }
+    return {};
+}
+
 std::expected<std::vector<std::byte>, Error> tail(const Index &index) {
     if (index.entries.size() > max_archive_files || index.directories.size() > max_archive_files) {
         return std::unexpected(Error{ErrorCode::resource_limit, "too many files for one archive"});
@@ -493,8 +529,11 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
     std::uint32_t files_before = 0;
     for (std::uint32_t g = 0; g < *ngens; ++g) {
         const auto off = t.get(8), after = t.get(4), blen = t.get(4);
+        // Generation 0 follows the header directly (review 2026-12-14 R10: checked here too, not
+        // only by the callers that read the records from there).
         if (!blen || *blen > max_record_body || raw_trailer.size() - t.at < *blen ||
-            *off > m.trailer_offset || m.trailer_offset - *off < record_overhead + *blen) {
+            *off > m.trailer_offset || m.trailer_offset - *off < record_overhead + *blen ||
+            (g == 0 && *off != header_bytes)) {
             return std::unexpected(malformed("bad generation entry"));
         }
         const auto copy = raw_trailer.subspan(t.at, static_cast<std::size_t>(*blen));

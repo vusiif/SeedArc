@@ -230,6 +230,10 @@ void plan_splice(Plan &p, std::span<const std::filesystem::path> archives,
                   " files and empty directories");
         return;
     }
+    if (auto ok = solid::check_index_limits(p.index); !ok) {
+        issue(p, ok.error().code, ok.error().message);
+        return;
+    }
     p.check.path_conflicts = exact_conflicts(p);
     if (p.check.path_conflicts > max_listed_conflicts) {
         issue(p, ErrorCode::output_conflict,
@@ -290,6 +294,10 @@ void plan_split(Plan &p, const std::filesystem::path &archive,
     if (p.index.entries.empty() && p.index.directories.empty()) {
         issue(p, ErrorCode::invalid_argument,
               "the generations chosen hold no files and no empty directory would be kept");
+    }
+    // A part of a valid archive is within its limits; checked anyway, as for splice.
+    if (auto ok = solid::check_index_limits(p.index); !ok) {
+        issue(p, ok.error().code, ok.error().message);
     }
 }
 

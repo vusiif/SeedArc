@@ -283,24 +283,6 @@ class Delivery {
     std::map<SplitRange, Crc32c> running_; // CRC32C state per split range with pieces to come
 };
 
-// Decoding threads for `order`: the requested jobs, at most one per frame, and with a memory
-// budget only as many as fit (the frames being decoded plus the one being handed over).
-std::size_t decode_workers(const Index &m, const std::vector<std::size_t> &order,
-                           const DecodeOptions &options) {
-    auto jobs = std::min(std::clamp<std::size_t>(options.jobs, 1, max_decode_jobs), order.size());
-    if (jobs > 1 && options.memory_budget) {
-        std::uint64_t per_frame = 1;
-        for (const auto f : order) {
-            // Both come from checked index fields: raw below the frame limit, stored below the
-            // archive size, so the sum does not wrap.
-            per_frame = std::max(per_frame, m.frames[f].raw + m.frames[f].stored);
-        }
-        const auto fit = *options.memory_budget / per_frame;
-        jobs = fit < 2 ? 1 : static_cast<std::size_t>(std::min<std::uint64_t>(jobs, fit - 1));
-    }
-    return std::max<std::size_t>(jobs, 1);
-}
-
 std::expected<void, Error> visit_sequential(ArchiveFile &archive, const std::vector<std::size_t> &order,
                                             const std::vector<std::vector<const Entry *>> &members,
                                             bool keep_stored, Delivery &delivery,
@@ -428,6 +410,28 @@ std::expected<void, Error> visit_parallel(ArchiveFile &archive, const std::vecto
     return {};
 }
 } // namespace
+
+// Decoding threads for `order`: the requested jobs, at most one per frame, and with a memory
+// budget only as many as fit (the frames being decoded plus the one being handed over).
+std::size_t decode_workers(const Index &m, const std::vector<std::size_t> &order,
+                           const DecodeOptions &options) {
+    auto jobs = std::min(std::clamp<std::size_t>(options.jobs, 1, max_decode_jobs), order.size());
+    if (jobs > 1 && options.memory_budget) {
+        std::uint64_t per_frame = 1;
+        for (const auto f : order) {
+            // Both come from checked index fields: raw below the frame limit, stored below the
+            // archive size, so the sum does not wrap. The decoder's own state comes on top:
+            // for LZMA2 a dictionary as large as the output (review 2026-12-14 R15).
+            const auto &frame = m.frames[f];
+            const auto decoder =
+                codec::solid_decoder_memory(m.generation_of(frame).recipe.fields.codec, frame.raw);
+            per_frame = std::max({per_frame, frame.raw + frame.stored, decoder.value_or(0)});
+        }
+        const auto fit = *options.memory_budget / per_frame;
+        jobs = fit < 2 ? 1 : static_cast<std::size_t>(std::min<std::uint64_t>(jobs, fit - 1));
+    }
+    return std::max<std::size_t>(jobs, 1);
+}
 
 DecodeOptions decode_options(std::size_t jobs, std::optional<std::uint64_t> budget) {
     DecodeOptions out;

@@ -14,6 +14,7 @@
 #include "solid/inspect.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
+#include "solid/worker_errors.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -464,7 +465,11 @@ class Staging {
     // together, so a lane keeps reusing its chain. A failure at position i stops the runs after
     // it, while everything before i is still checked: the error kept is the earliest one.
     std::expected<void, Error> check_files(const std::vector<std::size_t> &files, std::size_t jobs) {
-        constexpr std::size_t run = 64;
+        // Files are taken in runs: up to 64 at a time, fewer for a small tree so that every thread
+        // gets some (review 2026-12-14 C5: with a fixed 64, trees of up to 64 files were checked
+        // by one thread, and the tests never ran the others).
+        const auto run =
+            std::clamp<std::size_t>(files.size() / (std::max<std::size_t>(jobs, 1) * 4), 1, 64);
         const auto *faults = internal::active_write_faults();
         std::atomic<std::size_t> next{0};
         std::atomic<std::size_t> failed{files.size()};
@@ -485,7 +490,8 @@ class Staging {
                 for (auto i = start; i < end && i < failed.load(); ++i) {
                     auto r = stop_.stop_requested()
                                  ? std::expected<void, Error>{std::unexpected(cancelled())}
-                                 : verify_file(files[i], lane);
+                                 : solid::catching("checking a file",
+                                                   [&] { return verify_file(files[i], lane); });
                     if (!r) {
                         const std::lock_guard lock(mutex);
                         if (i < failed.load()) {
@@ -575,14 +581,16 @@ class ParallelWrite {
         : staging_(staging), max_frames_(std::max<std::size_t>(max_frames, 1)), stop_(std::move(stop)),
           faults_(internal::active_write_faults()) {
         jobs = std::clamp<std::size_t>(jobs, 1, max_write_jobs);
-        lanes_.resize(jobs);
-        queues_.resize(jobs);
-        threads_.reserve(jobs);
         try {
+            lanes_.resize(jobs);
+            queues_.resize(jobs);
+            threads_.reserve(jobs);
             for (std::size_t i = 0; i < jobs; ++i) {
                 threads_.emplace_back([this, i] { run(i); });
             }
         } catch (const std::system_error &) {
+            started_ = false;
+        } catch (const std::bad_alloc &) {
             started_ = false;
         }
     }
@@ -724,7 +732,10 @@ class ParallelWrite {
             solid::Piece piece;
             piece.offset = t.offset;
             piece.last = t.last;
-            if (auto r = staging_.write(*t.entry_record, t.entry, t.bytes, piece, lane); !r) {
+            if (auto r = solid::catching(
+                    "writing a file",
+                    [&] { return staging_.write(*t.entry_record, t.entry, t.bytes, piece, lane); });
+                !r) {
                 fail(t.sequence, r.error());
             }
         }
@@ -802,8 +813,14 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
             if (!staging.picked(entry)) {
                 return {}; // shares a frame with a picked file
             }
+            // The writing step runs under solid::catching on every thread, so an exception from
+            // it is the same error for one writer as for several.
             if (auto w = writers ? writers->push(e, entry, bytes, piece)
-                                 : staging.write(e, entry, bytes, piece, staging.main_lane());
+                                 : solid::catching("writing a file",
+                                                   [&] {
+                                                       return staging.write(e, entry, bytes, piece,
+                                                                            staging.main_lane());
+                                                   });
                 !w) {
                 return w;
             }

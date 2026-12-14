@@ -4,6 +4,7 @@
 #include "seedarc/solid_archive.hpp"
 
 #include "filesystem/input_tree.hpp"
+#include "seedarc/archive_path.hpp"
 #include "seedarc/crc32c.hpp"
 #include "seedarc/safe_output.hpp"
 #include "solid/container.hpp"
@@ -281,16 +282,29 @@ std::expected<Listing, Error> list_input(std::span<const std::filesystem::path> 
             out.trees.push_back(std::move(*tree));
         }
         out.named = out.trees.size() > 1 || !out.trees.front().is_directory();
-        // Every directory's name before any walk: a nameless one (a drive root) is refused at once.
+        // Every input's name before any walk: a nameless one (a drive root) is refused at once,
+        // and so are two inputs of the same name or names differing only in case (review
+        // 2026-12-14 R16: two directories "dir" were merged when their files did not collide).
         std::vector<std::string> prefixes(out.trees.size());
+        std::vector<PathEntry> names;
         for (std::size_t t = 0; out.named && t < out.trees.size(); ++t) {
+            auto name = out.trees[t].root_name();
+            if (!name) {
+                return std::unexpected(name.error());
+            }
+            names.push_back({*name, out.trees[t].is_directory()});
             if (out.trees[t].is_directory()) {
-                auto name = out.trees[t].root_name();
-                if (!name) {
-                    return std::unexpected(name.error());
-                }
                 out.directories.push_back(*name);
                 prefixes[t] = std::move(*name) + "/";
+            }
+        }
+        if (names.size() > 1) {
+            PathLimits limits;
+            limits.max_entries = names.size();
+            limits.max_metadata_bytes = std::numeric_limits<std::size_t>::max();
+            if (auto ok = validate_manifest_paths(names, limits); !ok) {
+                return std::unexpected(Error{ErrorCode::invalid_argument,
+                                             "the inputs' paths clash: " + ok.error().message});
             }
         }
         std::uint64_t listed_entries = 0;
@@ -414,6 +428,13 @@ std::expected<JobsReport, Error> write_generation(SafeOutputFile &out, solid::In
                                                   solid::ProgressReporter &progress,
                                                   std::stop_token stop,
                                                   const solid::PackHooks *research = nullptr) {
+    // Review 2026-12-14 R18: 0 would leave no budget at all, above 100 more than the memory there
+    // is; refused before any file is read.
+    if (!options.memory_budget &&
+        (options.memory_budget_percent == 0 || options.memory_budget_percent > 100)) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "memory_budget_percent must be between 1 and 100"});
+    }
     auto &gen = index.generations.back();
     const auto g = static_cast<std::uint32_t>(index.generations.size() - 1);
     gen.record_offset = out.bytes_written();
@@ -788,6 +809,12 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     const auto input_bytes = add_entries(index, gen, files, options.time_resolution_ns);
     if (!input_bytes) {
         return std::unexpected(input_bytes.error());
+    }
+    // The old and new files together (review 2026-12-14 R12): their sizes within 2^64, and the
+    // index so far within the trailer limit; the new frames are counted when the trailer is
+    // written.
+    if (auto ok = solid::check_index_limits(index); !ok) {
+        return std::unexpected(ok.error());
     }
     // Clashes the exact-path test above cannot see (case, a file where the archive has a
     // directory), before anything is written.

@@ -166,6 +166,12 @@ struct Index {
 // Trailer and footer for `index` (generations with their bodies and file ranges, frames and
 // entries complete, frame offsets absolute); `index.trailer_offset` must be where the tail starts.
 [[nodiscard]] std::expected<std::vector<std::byte>, Error> tail(const Index &index);
+// The raw trailer tail() would write for `index`, in bytes, without building it.
+[[nodiscard]] std::uint64_t trailer_raw_bytes(const Index &index) noexcept;
+// The limits a reader applies to the index as a whole, checked before anything is written
+// (review 2026-12-14 R12): the files' sizes add up within 2^64, and the raw trailer is at most
+// max_trailer_raw. Frames not yet in `index` are not counted.
+[[nodiscard]] std::expected<void, Error> check_index_limits(const Index &index);
 
 // ---- reading --------------------------------------------------------------------------------
 // The header's trailer level when the header is valid.

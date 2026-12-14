@@ -5,6 +5,7 @@
 #include "codec/solid.hpp"
 #include "codec/x86_filter.hpp"
 #include "seedarc/crc32c.hpp"
+#include "solid/worker_errors.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -12,6 +13,7 @@
 #include <mutex>
 #include <new>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <utility>
 
@@ -171,8 +173,10 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                                                const EncodeOptions &options,
                                                const DeliverFrame &deliver, std::stop_token stop) {
     const auto count = plan.size();
-    std::vector<std::expected<std::vector<std::byte>, Error>> encoded(
-        count, std::unexpected(Error{ErrorCode::io_error, "frame not encoded"}));
+    // Empty until encode_one sets the slot (every path through it does); nothing reads a slot
+    // before its frame is encoded. Review 2026-12-14 R17: a placeholder Error per frame was a
+    // heap allocation per frame (its message is past the small-string buffer).
+    std::vector<std::expected<std::vector<std::byte>, Error>> encoded(count);
     std::vector<std::uint32_t> piece_crc(count, 0); // split files: the CRC32C of each piece
     // Joins, encodes, then decodes the frame and compares it with what was joined.
     const auto encode_one = [&](std::size_t f) {
@@ -354,58 +358,68 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     // so each delivery sees the previous one's writes.
     bool delivering = false;
     std::optional<Error> deliver_error;
+    bool started = false;
     {
         std::vector<std::jthread> pool;
-        pool.reserve(workers);
-        for (std::size_t w = 0; w < workers; ++w) {
-            pool.emplace_back([&] {
-                for (;;) {
-                    std::size_t f = 0;
-                    {
+        // Threads that start take every frame between them: one is enough.
+        try {
+            pool.reserve(workers);
+            for (std::size_t w = 0; w < workers; ++w) {
+                pool.emplace_back([&] {
+                    for (;;) {
+                        std::size_t f = 0;
+                        {
+                            std::unique_lock lock(mutex);
+                            progress.wait(lock, [&] {
+                                return failed || next_take == count ||
+                                       next_take < next_deliver + window;
+                            });
+                            if (!failed && stop.stop_requested()) {
+                                failed = stopped = true;
+                                progress.notify_all();
+                            }
+                            if (failed || next_take == count) {
+                                return;
+                            }
+                            f = next_take++;
+                        }
+                        encode_one(f);
                         std::unique_lock lock(mutex);
-                        progress.wait(lock, [&] {
-                            return failed || next_take == count ||
-                                   next_take < next_deliver + window;
-                        });
-                        if (!failed && stop.stop_requested()) {
-                            failed = stopped = true;
+                        done[f] = 1;
+                        failed = failed || !encoded[f];
+                        progress.notify_all();
+                        if (delivering) {
+                            continue; // the thread writing now takes this frame when its turn comes
+                        }
+                        delivering = true;
+                        while (!failed && next_deliver < count && done[next_deliver] != 0) {
+                            const auto d = next_deliver;
+                            lock.unlock();
+                            // Only this thread touches frame d's slot now: done, not yet delivered.
+                            auto r = catching("writing a frame", [&] { return deliver_frame(d); });
+                            lock.lock();
+                            if (!r) {
+                                deliver_error = r.error();
+                                failed = true;
+                                break;
+                            }
+                            // Counted once written, so the window still bounds the bytes held.
+                            ++next_deliver;
                             progress.notify_all();
                         }
-                        if (failed || next_take == count) {
-                            return;
-                        }
-                        f = next_take++;
-                    }
-                    encode_one(f);
-                    std::unique_lock lock(mutex);
-                    done[f] = 1;
-                    failed = failed || !encoded[f];
-                    progress.notify_all();
-                    if (delivering) {
-                        continue; // the thread writing now takes this frame when its turn comes
-                    }
-                    delivering = true;
-                    while (!failed && next_deliver < count && done[next_deliver] != 0) {
-                        const auto d = next_deliver;
-                        lock.unlock();
-                        // Only this thread touches frame d's slot now: done, not yet delivered.
-                        auto r = deliver_frame(d);
-                        lock.lock();
-                        if (!r) {
-                            deliver_error = r.error();
-                            failed = true;
-                            break;
-                        }
-                        // Counted once written, so the window still bounds the bytes held.
-                        ++next_deliver;
+                        delivering = false;
                         progress.notify_all();
                     }
-                    delivering = false;
-                    progress.notify_all();
-                }
-            });
+                });
+            }
+        } catch (const std::system_error &) {
+        } catch (const std::bad_alloc &) {
         }
+        started = !pool.empty();
     } // joins
+    if (!started) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "cannot start packing threads"});
+    }
     if (deliver_error) {
         return std::unexpected(*deliver_error);
     }

@@ -83,6 +83,19 @@ std::expected<void, Error> decompress_solid(std::span<const std::byte> frame,
     if (frame.empty() || output.empty() || output.size() > max_solid_bytes) {
         return std::unexpected(corrupt("empty or oversized solid frame"));
     }
+    // Review 2026-12-14 R1: single-shot decoding ignores ZSTD_d_windowLogMax (zstd applies it
+    // to streaming only) and, depending on the build, accepts legacy frame formats. So the
+    // header is checked here: a current zstd frame (its magic number, not skippable, not
+    // legacy) whose window is at most 2^max_solid_window_log, as the writer makes them.
+    ZSTD_frameHeader header{};
+    if (ZSTD_getFrameHeader(&header, frame.data(), frame.size()) != 0 ||
+        header.frameType != ZSTD_frame) {
+        return std::unexpected(corrupt("not a zstd frame"));
+    }
+    if (header.windowSize > (std::uint64_t{1} << max_solid_window_log)) {
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "zstd solid frame window is too large"});
+    }
     const auto size = ZSTD_findFrameCompressedSize(frame.data(), frame.size());
     if (!zstd_ok(size) || size != frame.size()) {
         return std::unexpected(corrupt("not exactly one zstd frame"));

@@ -101,6 +101,10 @@ void splice_tests(const fs::path &work) {
                   pre.generations.size() == 2 && opened &&
                   pre.bytes_before_trailer == opened->index.trailer_offset,
               "check_splice predicts the spliced archive");
+        // Review 2026-12-14 R12: the size the plan checks against the trailer limit is exact
+        // for two generations and empty directories too.
+        check(opened && solid::trailer_raw_bytes(opened->index) == opened->index.trailer_raw_bytes,
+              "trailer_raw_bytes is exact for a spliced archive");
     }
     check(verify_archive(ab).has_value(), "splice: the result verifies");
     const auto out_ab = work / "sp-ab-out";
