@@ -31,6 +31,8 @@ add_executable(seedarc_gui WIN32
     src/motion.cpp
     src/extract_target_dialog.hpp
     src/extract_target_dialog.cpp
+    src/split_archive_dialog.hpp
+    src/split_archive_dialog.cpp
     src/footer_bar.hpp
     src/footer_bar.cpp
     src/compression_strategy_widget.hpp
@@ -41,6 +43,8 @@ add_executable(seedarc_gui WIN32
     src/append_page.cpp
     src/consolidate_page.hpp
     src/consolidate_page.cpp
+    src/splice_page.hpp
+    src/splice_page.cpp
     src/browse_page.hpp
     src/browse_page.cpp
     src/settings_page.hpp

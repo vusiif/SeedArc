@@ -23,7 +23,6 @@
 #include <QIdentityProxyModel>
 #include <QLabel>
 #include <QLineEdit>
-#include <QList>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -39,7 +38,6 @@
 
 #include <cmath>
 #include <filesystem>
-#include <system_error>
 
 namespace seedarc::gui {
 
@@ -53,6 +51,7 @@ constexpr int kGenColSeedWidth = 108;
 
 void showWarningDialog(QWidget *parent, const QString &title, const QString &text) {
     QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::NoButton, parent);
+    box.setTextFormat(Qt::PlainText);
     auto *okBtn = box.addButton(QStringLiteral("确定"), QMessageBox::AcceptRole);
     box.setDefaultButton(okBtn);
     styleThemedMessageBox(&box, okBtn);
@@ -111,8 +110,9 @@ QWidget *makeStatChip(const QString &caption, QLabel *&valueOut, QWidget *parent
     cap->setFont(uiFont(8.0));
 
     valueOut = new QLabel(QStringLiteral("—"), chip);
+    valueOut->setTextFormat(Qt::PlainText);
     valueOut->setFont(mono ? monoFont(9.0) : uiFont(9.0));
-    valueOut->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    valueOut->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     lay->addWidget(cap);
     lay->addWidget(valueOut);
@@ -329,6 +329,7 @@ QWidget *ConsolidatePage::createLeftControlPane() {
     runtimeStack->setSpacing(0);
 
     runtimeCollapsedHint_ = new QLabel(runtimeCard_);
+    runtimeCollapsedHint_->setTextFormat(Qt::PlainText);
     runtimeCollapsedHint_->setProperty("role", QStringLiteral("muted"));
     runtimeCollapsedHint_->setWordWrap(true);
     runtimeCollapsedHint_->setMinimumWidth(0);
@@ -380,6 +381,7 @@ QWidget *ConsolidatePage::createLeftControlPane() {
     maxFilesEdit_->setAccessibleName(QStringLiteral("最大文件数上限"));
 
     maxFilesHintLabel_ = new QLabel(runtimeBody_);
+    maxFilesHintLabel_->setTextFormat(Qt::PlainText);
     maxFilesHintLabel_->setProperty("role", QStringLiteral("errorHint"));
     maxFilesHintLabel_->setWordWrap(true);
     maxFilesHintLabel_->setMinimumWidth(0);
@@ -512,6 +514,7 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
     barLayout->setSpacing(metrics::kSpace2);
 
     canvasArchiveLabel_ = new QLabel(QStringLiteral("整理预览与代构成"), bar);
+    canvasArchiveLabel_->setTextFormat(Qt::PlainText);
     canvasArchiveLabel_->setProperty("role", QStringLiteral("cardTitle"));
 
     canvasGenCountBadge_ = new QLabel(QStringLiteral("未选择归档"), bar);
@@ -670,6 +673,7 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
     emptySelectButton_->setIconSize(QSize(14, 14));
 
     sourceErrorLabel_ = new QLabel(dropFrame_);
+    sourceErrorLabel_->setTextFormat(Qt::PlainText);
     sourceErrorLabel_->setProperty("role", QStringLiteral("errorHint"));
     sourceErrorLabel_->setAlignment(Qt::AlignCenter);
     sourceErrorLabel_->setWordWrap(true);
@@ -803,11 +807,11 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
     leftoverLayout->addLayout(leftoverHeader);
 
     leftoverTextLabel_ = new QLabel(leftoverBanner_);
+    leftoverTextLabel_->setTextFormat(Qt::PlainText);
     leftoverTextLabel_->setFont(monoFont(8.5));
     leftoverTextLabel_->setWordWrap(true);
     leftoverTextLabel_->setMinimumWidth(0);
-    leftoverTextLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse |
-                                                Qt::TextSelectableByKeyboard);
+    leftoverTextLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     leftoverLayout->addWidget(leftoverTextLabel_);
 
     resultLayout->addWidget(leftoverBanner_);
@@ -848,9 +852,8 @@ void ConsolidatePage::applyRuntimeToWidgets(const RuntimeConfig &runtime) {
 }
 
 void ConsolidatePage::initializeDefaults(const AppSettings &defaults) {
-    defaultCompression_ = defaults.compression;
     defaultRuntime_ = defaults.runtime;
-    strategyWidget_->setConfig(defaultCompression_);
+    strategyWidget_->setConfig(defaults.compression);
     strategyWidget_->setInheritLastGeneration(true);
     applyRuntimeToWidgets(defaultRuntime_);
     updateRuntimeToggleVisual();
@@ -863,7 +866,6 @@ void ConsolidatePage::syncDefaults(const AppSettings &previousDefaults,
     const bool runMatchedPrev = parsedMaxFiles().has_value() &&
                                 currentRuntimeConfig().packRuntimeEquals(previousDefaults.runtime);
 
-    defaultCompression_ = newDefaults.compression;
     defaultRuntime_ = newDefaults.runtime;
 
     if (compMatchedPrev) {
@@ -899,9 +901,6 @@ void ConsolidatePage::setSourceArchivePath(const QString &archivePath, bool trig
             canvasGenCountBadge_->setProperty("badge", QStringLiteral("accent"));
             repolish(canvasGenCountBadge_);
             emit describeArchiveRequested(normalized);
-            if (!running_ && !sourceLoaded_) {
-                clearSourceArchiveDescription();
-            }
         }
     }
     updateActionStates();
@@ -922,7 +921,7 @@ void ConsolidatePage::setSourceArchiveDescription(
     const QFileInfo fi(sourceArchivePath_);
     canvasArchiveLabel_->setText(fi.fileName().isEmpty() ? QStringLiteral("整理预览与代构成")
                                                          : fi.fileName());
-    canvasArchiveLabel_->setToolTip(sourceArchivePath_);
+    canvasArchiveLabel_->setToolTip(plainToolTip(sourceArchivePath_));
 
     const auto genCount = description.generations.size();
     canvasGenCountBadge_->setText(QStringLiteral("%1 代").arg(genCount));
@@ -945,11 +944,13 @@ void ConsolidatePage::setSourceArchiveDescription(
                                        .arg(description.empty_directories)
                                  : QStringLiteral("%1 文件").arg(description.files));
     statRawBytesValue_->setText(formatBytes(description.raw_bytes));
-    statRawBytesValue_->setToolTip(formatBytesDetailed(description.raw_bytes));
+    statRawBytesValue_->setToolTip(plainToolTip(formatBytesDetailed(description.raw_bytes)));
     statExpandedBytesValue_->setText(formatBytes(description.expanded_bytes));
-    statExpandedBytesValue_->setToolTip(formatBytesDetailed(description.expanded_bytes));
+    statExpandedBytesValue_->setToolTip(
+        plainToolTip(formatBytesDetailed(description.expanded_bytes)));
     statArchiveBytesValue_->setText(formatBytes(description.archive_bytes));
-    statArchiveBytesValue_->setToolTip(formatBytesDetailed(description.archive_bytes));
+    statArchiveBytesValue_->setToolTip(
+        plainToolTip(formatBytesDetailed(description.archive_bytes)));
     statsRowWidget_->setVisible(true);
 
     generationsModel_->setGenerations(description.generations);
@@ -1054,7 +1055,7 @@ void ConsolidatePage::showConsolidateResult(
     repolish(resultStatusBadge_);
 
     resultPathValue_->setText(fi.fileName().isEmpty() ? outputArchivePath : fi.fileName());
-    resultPathValue_->setToolTip(outputArchivePath);
+    resultPathValue_->setToolTip(plainToolTip(outputArchivePath));
     resultGenDeltaValue_->setText(QStringLiteral("%1 代 → 1 代").arg(summary.generations_before));
 
     const QString deltaPct =
@@ -1062,9 +1063,9 @@ void ConsolidatePage::showConsolidateResult(
     resultSizeDeltaValue_->setText(QStringLiteral("%1 → %2（%3）")
                                        .arg(formatBytes(summary.archive_bytes_before),
                                             formatBytes(summary.packed.archive_bytes), deltaPct));
-    resultSizeDeltaValue_->setToolTip(
+    resultSizeDeltaValue_->setToolTip(plainToolTip(
         QStringLiteral("%1 → %2").arg(formatBytesDetailed(summary.archive_bytes_before),
-                                      formatBytesDetailed(summary.packed.archive_bytes)));
+                                      formatBytesDetailed(summary.packed.archive_bytes))));
 
     resultCountsValue_->setText(QStringLiteral("%1 文件 / %2 空目录 / %3 帧")
                                     .arg(summary.packed.files)
@@ -1294,10 +1295,17 @@ void ConsolidatePage::onSourcePathCommitted() {
     }
     const QString entered = sourceArchiveEdit_->text().trimmed();
     const QString normalized = entered.isEmpty() ? QString() : QDir::toNativeSeparators(entered);
-    if (normalized == sourceArchivePath_) {
+    if (normalized.isEmpty()) {
+        if (sourceArchivePath_.isEmpty() && !sourceLoaded_) {
+            return;
+        }
+        setSourceArchivePath({}, false);
         return;
     }
-    setSourceArchivePath(normalized, !normalized.isEmpty());
+    if (sourceLoaded_ && normalizedArchivePathsEqual(normalized, sourceArchivePath_)) {
+        return;
+    }
+    setSourceArchivePath(normalized, true);
 }
 
 void ConsolidatePage::onBrowseOutputClicked() {

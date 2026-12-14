@@ -229,7 +229,6 @@ QWidget *SettingsPage::createLeftControlPane() {
 
 QWidget *SettingsPage::createRightCanvasPane() {
     auto *canvas = new QWidget(this);
-    rightCanvas_ = canvas;
     canvas->setObjectName(QStringLiteral("CanvasPane"));
     canvas->setAttribute(Qt::WA_StyledBackground, true);
 
@@ -376,6 +375,7 @@ QWidget *SettingsPage::createRightCanvasPane() {
     rightLayout->addLayout(limitsGrid);
 
     runtimeValidationHint_ = new QLabel(rightCard);
+    runtimeValidationHint_->setTextFormat(Qt::PlainText);
     runtimeValidationHint_->setProperty("role", QStringLiteral("errorHint"));
     runtimeValidationHint_->setWordWrap(true);
     runtimeValidationHint_->setVisible(false);
@@ -455,8 +455,13 @@ QWidget *SettingsPage::createRightCanvasPane() {
     modeGroup_->addButton(lightModeButton_, 0);
     modeLayout->addWidget(darkModeButton_, 1);
     modeLayout->addWidget(lightModeButton_, 1);
-    appearanceSection->addLayout(
-        makeFieldGroup(QStringLiteral("界面深浅主题"), modeBox, rightCard));
+    auto *modeFieldGroup = new QVBoxLayout();
+    modeFieldGroup->setContentsMargins(0, 0, 0, 0);
+    modeFieldGroup->setSpacing(metrics::kSpace1);
+    modeFieldGroup->addWidget(
+        makeFieldLabel(QStringLiteral("界面深浅主题"), rightCard, darkModeButton_));
+    modeFieldGroup->addWidget(modeBox);
+    appearanceSection->addLayout(modeFieldGroup);
 
     rightLayout->addLayout(appearanceSection);
 
@@ -664,75 +669,90 @@ void SettingsPage::onUserEdited(bool fromAppearance) {
     AppSettings next = currentSettings_;
 
     if (fromAppearance) {
+        AppearanceConfig chosen = displayedAppearance_;
         if (auto *checkedPalette = paletteGroup_->checkedButton(); checkedPalette != nullptr) {
-            displayedAppearance_.paletteId = checkedPalette->property("paletteKey").toString();
+            chosen.paletteId = checkedPalette->property("paletteKey").toString();
         }
-        displayedAppearance_.darkMode = darkModeButton_->isChecked();
-        next.appearance = displayedAppearance_;
+        chosen.darkMode = darkModeButton_->isChecked();
+        const bool appearanceChanged = (chosen != displayedAppearance_);
+        displayedAppearance_ = chosen;
+        next.appearance = chosen;
+
+        const bool changed = (next != currentSettings_);
+        if (changed) {
+            currentSettings_ = next;
+        }
+        updateSummaryCard();
+        if (changed) {
+            emit settingsChanged(currentSettings_);
+        }
+        if (appearanceChanged) {
+            emit appearanceExplicitlySelected(chosen);
+        }
+        return;
+    }
+
+    if (strategyWidget_->isValid()) {
+        next.compression = strategyWidget_->config();
+    }
+
+    if (packJobsCombo_->currentIndex() > 0) {
+        next.runtime.packJobs = packJobsCombo_->currentData(Qt::UserRole).toUInt();
     } else {
-        if (strategyWidget_->isValid()) {
-            next.compression = strategyWidget_->config();
-        }
+        next.runtime.packJobs = std::nullopt;
+    }
 
-        if (packJobsCombo_->currentIndex() > 0) {
-            next.runtime.packJobs = packJobsCombo_->currentData(Qt::UserRole).toUInt();
-        } else {
-            next.runtime.packJobs = std::nullopt;
-        }
+    if (extractJobsCombo_->currentIndex() > 0) {
+        next.runtime.extractJobs =
+            static_cast<std::size_t>(extractJobsCombo_->currentData(Qt::UserRole).toUInt());
+    } else {
+        next.runtime.extractJobs = std::nullopt;
+    }
 
-        if (extractJobsCombo_->currentIndex() > 0) {
-            next.runtime.extractJobs =
-                static_cast<std::size_t>(extractJobsCombo_->currentData(Qt::UserRole).toUInt());
-        } else {
-            next.runtime.extractJobs = std::nullopt;
-        }
+    if (memBudgetCombo_->currentIndex() > 0) {
+        next.runtime.memoryBudgetBytes =
+            static_cast<std::uint64_t>(memBudgetCombo_->currentData(Qt::UserRole).toULongLong());
+    } else {
+        next.runtime.memoryBudgetBytes = std::nullopt;
+    }
 
-        if (memBudgetCombo_->currentIndex() > 0) {
-            next.runtime.memoryBudgetBytes = static_cast<std::uint64_t>(
-                memBudgetCombo_->currentData(Qt::UserRole).toULongLong());
-        } else {
-            next.runtime.memoryBudgetBytes = std::nullopt;
-        }
+    QStringList validationErrors;
 
-        QStringList validationErrors;
+    // Validate maxFiles
+    const QString maxFilesRaw = maxFilesEdit_->text().trimmed();
+    bool maxFilesOk = false;
+    const qulonglong maxFilesVal = maxFilesRaw.toULongLong(&maxFilesOk);
+    if (maxFilesOk && maxFilesVal >= 1ULL &&
+        maxFilesVal <= seedarc::experimental::max_archive_files) {
+        next.runtime.maxFiles = static_cast<std::uint64_t>(maxFilesVal);
+        maxFilesEdit_->setProperty("invalid", false);
+    } else {
+        maxFilesEdit_->setProperty("invalid", true);
+        validationErrors.push_back(QStringLiteral("最大文件数需为 1 至 %1 的整数（未保存）")
+                                       .arg(seedarc::experimental::max_archive_files));
+    }
+    repolish(maxFilesEdit_);
 
-        // Validate maxFiles
-        const QString maxFilesRaw = maxFilesEdit_->text().trimmed();
-        bool maxFilesOk = false;
-        const qulonglong maxFilesVal = maxFilesRaw.toULongLong(&maxFilesOk);
-        if (maxFilesOk && maxFilesVal >= 1ULL &&
-            maxFilesVal <= seedarc::experimental::max_archive_files) {
-            next.runtime.maxFiles = static_cast<std::uint64_t>(maxFilesVal);
-            maxFilesEdit_->setProperty("invalid", false);
-        } else {
-            maxFilesEdit_->setProperty("invalid", true);
-            validationErrors.push_back(QStringLiteral("最大文件数需为 1 至 %1 的整数（未保存）")
-                                           .arg(seedarc::experimental::max_archive_files));
-        }
-        repolish(maxFilesEdit_);
+    // Validate maxOutputBytes
+    const QString maxOutRaw = maxOutputEdit_->text().trimmed();
+    if (maxOutRaw.isEmpty()) {
+        next.runtime.maxOutputBytes = std::nullopt;
+        maxOutputEdit_->setProperty("invalid", false);
+    } else if (const auto parsed = parseByteSize(maxOutRaw); parsed.has_value() && *parsed > 0) {
+        next.runtime.maxOutputBytes = *parsed;
+        maxOutputEdit_->setProperty("invalid", false);
+    } else {
+        maxOutputEdit_->setProperty("invalid", true);
+        validationErrors.push_back(
+            QStringLiteral("解压输出上限格式无效（例如：512 MiB、4 GiB；未保存）"));
+    }
+    repolish(maxOutputEdit_);
 
-        // Validate maxOutputBytes
-        const QString maxOutRaw = maxOutputEdit_->text().trimmed();
-        if (maxOutRaw.isEmpty()) {
-            next.runtime.maxOutputBytes = std::nullopt;
-            maxOutputEdit_->setProperty("invalid", false);
-        } else if (const auto parsed = parseByteSize(maxOutRaw);
-                   parsed.has_value() && *parsed > 0) {
-            next.runtime.maxOutputBytes = *parsed;
-            maxOutputEdit_->setProperty("invalid", false);
-        } else {
-            maxOutputEdit_->setProperty("invalid", true);
-            validationErrors.push_back(
-                QStringLiteral("解压输出上限格式无效（例如：512 MiB、4 GiB；未保存）"));
-        }
-        repolish(maxOutputEdit_);
-
-        if (validationErrors.isEmpty()) {
-            runtimeValidationHint_->setVisible(false);
-        } else {
-            runtimeValidationHint_->setText(validationErrors.join(QStringLiteral("；")));
-            runtimeValidationHint_->setVisible(true);
-        }
+    if (validationErrors.isEmpty()) {
+        runtimeValidationHint_->setVisible(false);
+    } else {
+        runtimeValidationHint_->setText(validationErrors.join(QStringLiteral("；")));
+        runtimeValidationHint_->setVisible(true);
     }
 
     const bool changed = (next != currentSettings_);

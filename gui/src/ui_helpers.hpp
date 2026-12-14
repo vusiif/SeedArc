@@ -31,6 +31,10 @@ void repolish(QWidget *widget);
                                           int innerSpacing = metrics::kSpace1);
 // Renders plain multi-line text with comfortable 150% line-height (§4.5).
 void setProseText(QLabel *label, const QString &plainText);
+// Escapes untrusted plain text for QToolTip so Qt never interprets embedded HTML tags.
+[[nodiscard]] QString plainToolTip(const QString &plainText);
+// Escapes '&' as '&&' so dynamic file/folder names on QPushButton do not become mnemonics.
+[[nodiscard]] QString escapeButtonMnemonic(QString text);
 // Replaces Qt Fusion's heavy circular clear icon with the crisp outline IconKind::Close (§2.7.1).
 void configureLineEditClearIcon(QLineEdit *edit, const ThemeTokens &tokens);
 // Applies SeedArc button hierarchy (primary / destructive / secondary) to a QMessageBox (§2.8,

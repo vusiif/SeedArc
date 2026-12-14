@@ -4,6 +4,7 @@
 #include "motion.hpp"
 #include "pack_queue_model.hpp"
 
+#include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QEasingCurve>
@@ -17,6 +18,7 @@
 #include <QPen>
 #include <QPixmap>
 #include <QPointF>
+#include <QPointer>
 #include <QRectF>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -89,9 +91,42 @@ namespace {
     return kFamilies;
 }
 
+void paintCheckmarkGlyph(QPainter &painter, const QRectF &indicatorRect, const QColor &tickColor,
+                         qreal progress) {
+    if (!indicatorRect.isValid() || progress <= 0.01) {
+        return;
+    }
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setOpacity(painter.opacity() * std::clamp(progress, 0.0, 1.0));
+    QPen pen(tickColor, 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+
+    const QPointF p0(indicatorRect.left() + indicatorRect.width() * 0.23,
+                     indicatorRect.top() + indicatorRect.height() * 0.52);
+    const QPointF p1(indicatorRect.left() + indicatorRect.width() * 0.43,
+                     indicatorRect.top() + indicatorRect.height() * 0.72);
+    const QPointF p2(indicatorRect.left() + indicatorRect.width() * 0.78,
+                     indicatorRect.top() + indicatorRect.height() * 0.29);
+
+    QPainterPath tick;
+    tick.moveTo(p0);
+    if (progress < 0.45) {
+        const qreal seg = progress / 0.45;
+        tick.lineTo(p0 + (p1 - p0) * seg);
+    } else {
+        tick.lineTo(p1);
+        const qreal seg = (progress - 0.45) / 0.55;
+        tick.lineTo(p1 + (p2 - p1) * seg);
+    }
+    painter.drawPath(tick);
+    painter.restore();
+}
+
 class FullRowHoverDelegate final : public QStyledItemDelegate {
   public:
-    explicit FullRowHoverDelegate(QTableView *view)
+    explicit FullRowHoverDelegate(QAbstractItemView *view)
         : QStyledItemDelegate(view), view_(view), hoverAnim_(new QVariantAnimation(this)) {
         hoverAnim_->setEasingCurve(QEasingCurve::OutCubic);
         connect(hoverAnim_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
@@ -170,12 +205,30 @@ class FullRowHoverDelegate final : public QStyledItemDelegate {
             }
         }
         QStyledItemDelegate::paint(painter, opt, index);
+
+        // Draw crisp vector checkmark on checkable table cells styled via QTableView::indicator.
+        const QVariant checkVar = index.data(Qt::CheckStateRole);
+        if (checkVar.isValid() && static_cast<Qt::CheckState>(checkVar.toInt()) == Qt::Checked) {
+            QStyleOptionViewItem checkOpt(opt);
+            initStyleOption(&checkOpt, index);
+            const QWidget *styleWidget =
+                (checkOpt.widget != nullptr) ? checkOpt.widget : view_.data();
+            if (styleWidget != nullptr && styleWidget->style() != nullptr) {
+                const QRect ind = styleWidget->style()->subElementRect(
+                    QStyle::SE_ItemViewItemCheckIndicator, &checkOpt, styleWidget);
+                if (ind.isValid()) {
+                    const bool enabled = (checkOpt.state & QStyle::State_Enabled) != 0;
+                    paintCheckmarkGlyph(*painter, QRectF(ind), enabled ? t.accentText : t.textMuted,
+                                        1.0);
+                }
+            }
+        }
     }
 
   private:
     void repaintRow(int row) {
-        if (view_ == nullptr || view_->model() == nullptr || row < 0 ||
-            row >= view_->model()->rowCount()) {
+        if (view_ == nullptr || view_->model() == nullptr || view_->viewport() == nullptr ||
+            row < 0 || row >= view_->model()->rowCount()) {
             return;
         }
         const QModelIndex first = view_->model()->index(row, 0);
@@ -185,7 +238,7 @@ class FullRowHoverDelegate final : public QStyledItemDelegate {
         }
     }
 
-    QTableView *view_ = nullptr;
+    QPointer<QAbstractItemView> view_;
     QVariantAnimation *hoverAnim_ = nullptr;
     int hoveredRow_ = -1;
     int fadingOutRow_ = -1;
@@ -194,12 +247,13 @@ class FullRowHoverDelegate final : public QStyledItemDelegate {
 
 class FullRowHoverFilter final : public QObject {
   public:
-    FullRowHoverFilter(QTableView *view, FullRowHoverDelegate *delegate)
+    FullRowHoverFilter(QAbstractItemView *view, FullRowHoverDelegate *delegate)
         : QObject(view), view_(view), delegate_(delegate) {}
 
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
-        if (watched == view_->viewport() && event != nullptr) {
+        if (view_ != nullptr && delegate_ != nullptr && watched == view_->viewport() &&
+            event != nullptr) {
             if (event->type() == QEvent::MouseMove) {
                 const auto *me = static_cast<QMouseEvent *>(event);
                 const QModelIndex idx = view_->indexAt(me->pos());
@@ -212,8 +266,8 @@ class FullRowHoverFilter final : public QObject {
     }
 
   private:
-    QTableView *view_ = nullptr;
-    FullRowHoverDelegate *delegate_ = nullptr;
+    QPointer<QAbstractItemView> view_;
+    QPointer<FullRowHoverDelegate> delegate_;
 };
 
 class StyledComboBox final : public QComboBox {
@@ -334,28 +388,7 @@ class StyledCheckBox final : public QCheckBox {
         const QColor tickColor = isEnabled() ? t.accentText : t.textMuted;
 
         QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing, true);
-        p.setOpacity(progress);
-        QPen pen(tickColor, 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-        p.setPen(pen);
-        p.setBrush(Qt::NoBrush);
-
-        const QRectF r(ind);
-        const QPointF p0(r.left() + r.width() * 0.23, r.top() + r.height() * 0.52);
-        const QPointF p1(r.left() + r.width() * 0.43, r.top() + r.height() * 0.72);
-        const QPointF p2(r.left() + r.width() * 0.78, r.top() + r.height() * 0.29);
-
-        QPainterPath tick;
-        tick.moveTo(p0);
-        if (progress < 0.45) {
-            const qreal seg = progress / 0.45;
-            tick.lineTo(p0 + (p1 - p0) * seg);
-        } else {
-            tick.lineTo(p1);
-            const qreal seg = (progress - 0.45) / 0.55;
-            tick.lineTo(p1 + (p2 - p1) * seg);
-        }
-        p.drawPath(tick);
+        paintCheckmarkGlyph(p, QRectF(ind), tickColor, progress);
     }
 
   private:
@@ -381,8 +414,7 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
     qreal strokeWidth = 1.4;
     if (kind == IconKind::File || kind == IconKind::Folder) {
         strokeWidth = 1.35;
-    } else if (kind == IconKind::Close || kind == IconKind::ChevronDown ||
-               kind == IconKind::ChevronRight) {
+    } else if (kind == IconKind::Close) {
         strokeWidth = 1.45;
     }
 
@@ -482,22 +514,6 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         p.drawPath(backDoc);
         break;
     }
-    case IconKind::ChevronDown: {
-        QPainterPath chevron;
-        chevron.moveTo(4.0, 6.0);
-        chevron.lineTo(8.0, 10.2);
-        chevron.lineTo(12.0, 6.0);
-        p.drawPath(chevron);
-        break;
-    }
-    case IconKind::ChevronRight: {
-        QPainterPath chevron;
-        chevron.moveTo(6.0, 4.0);
-        chevron.lineTo(10.2, 8.0);
-        chevron.lineTo(6.0, 12.0);
-        p.drawPath(chevron);
-        break;
-    }
     case IconKind::Close: {
         p.drawLine(QPointF(4.4, 4.4), QPointF(11.6, 11.6));
         p.drawLine(QPointF(11.6, 4.4), QPointF(4.4, 11.6));
@@ -527,6 +543,15 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         head.moveTo(4.5, 6.8);
         head.lineTo(8.0, 3.3);
         head.lineTo(11.5, 6.8);
+        p.drawPath(head);
+        break;
+    }
+    case IconKind::ArrowDown: {
+        p.drawLine(QPointF(8.0, 3.4), QPointF(8.0, 12.6));
+        QPainterPath head;
+        head.moveTo(4.5, 9.2);
+        head.lineTo(8.0, 12.7);
+        head.lineTo(11.5, 9.2);
         p.drawPath(head);
         break;
     }
@@ -654,6 +679,57 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         hands.lineTo(8.0, 8.0);
         hands.lineTo(10.2, 9.4);
         p.drawPath(hands);
+        break;
+    }
+    case IconKind::Splice: {
+        // Two streams on the left merging smoothly into a single output arrow on the right.
+        QPainterPath topStream;
+        topStream.moveTo(2.4, 4.2);
+        topStream.lineTo(4.6, 4.2);
+        topStream.cubicTo(7.0, 4.2, 7.0, 8.0, 9.2, 8.0);
+        p.drawPath(topStream);
+
+        QPainterPath bottomStream;
+        bottomStream.moveTo(2.4, 11.8);
+        bottomStream.lineTo(4.6, 11.8);
+        bottomStream.cubicTo(7.0, 11.8, 7.0, 8.0, 9.2, 8.0);
+        p.drawPath(bottomStream);
+
+        p.drawLine(QPointF(9.2, 8.0), QPointF(13.5, 8.0));
+        QPainterPath head;
+        head.moveTo(11.0, 5.4);
+        head.lineTo(13.6, 8.0);
+        head.lineTo(11.0, 10.6);
+        p.drawPath(head);
+        break;
+    }
+    case IconKind::Split: {
+        // One input stream branching into two selected output streams on the right.
+        p.drawLine(QPointF(2.4, 8.0), QPointF(6.4, 8.0));
+
+        QPainterPath topBranch;
+        topBranch.moveTo(6.4, 8.0);
+        topBranch.cubicTo(8.6, 8.0, 8.6, 4.2, 11.0, 4.2);
+        topBranch.lineTo(13.4, 4.2);
+        p.drawPath(topBranch);
+
+        QPainterPath topHead;
+        topHead.moveTo(11.4, 2.2);
+        topHead.lineTo(13.5, 4.2);
+        topHead.lineTo(11.4, 6.2);
+        p.drawPath(topHead);
+
+        QPainterPath bottomBranch;
+        bottomBranch.moveTo(6.4, 8.0);
+        bottomBranch.cubicTo(8.6, 8.0, 8.6, 11.8, 11.0, 11.8);
+        bottomBranch.lineTo(13.4, 11.8);
+        p.drawPath(bottomBranch);
+
+        QPainterPath bottomHead;
+        bottomHead.moveTo(11.4, 9.8);
+        bottomHead.lineTo(13.5, 11.8);
+        bottomHead.lineTo(11.4, 13.8);
+        p.drawPath(bottomHead);
         break;
     }
     }

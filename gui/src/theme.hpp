@@ -36,8 +36,6 @@ inline constexpr int kCaptionControlsWidth = 144;
 #else
 inline constexpr int kCaptionControlsWidth = 0;
 #endif
-inline constexpr int kRadiusSm = 4;
-inline constexpr int kRadiusMd = 6;
 } // namespace metrics
 
 enum class PaletteId : std::uint8_t {
@@ -69,9 +67,7 @@ struct ThemeTokens {
     QColor bgRail;
     QColor bgSunken;
     QColor bgSurface;
-    QColor bgSurface2;
     QColor bgRaised;
-    QColor bgElevated;
     QColor bgOverlay;
     QColor bgInput;
     QColor bgHover;
@@ -110,12 +106,11 @@ enum class IconKind : std::uint8_t {
     File,
     Folder,
     Copy,
-    ChevronDown,
-    ChevronRight,
     Close,
     Refresh,
     Plus,
     ArrowUp,
+    ArrowDown,
     ArrowLeft,
     Archive,
     Warning,
@@ -127,6 +122,8 @@ enum class IconKind : std::uint8_t {
     Append,
     Consolidate,
     History,
+    Splice,
+    Split,
 };
 
 [[nodiscard]] const std::vector<PaletteMeta> &allPalettes();

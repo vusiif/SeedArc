@@ -62,13 +62,21 @@ constexpr int kDrawerMaxHeight = 140;
         return QStringLiteral("追加中…");
     case OperationKind::Consolidate:
         return QStringLiteral("整理解压中…");
+    case OperationKind::CheckSplice:
+        return QStringLiteral("预检拼包…");
+    case OperationKind::Splice:
+        return QStringLiteral("拼包中…");
+    case OperationKind::CheckSplit:
+        return QStringLiteral("预检拆包…");
+    case OperationKind::Split:
+        return QStringLiteral("拆包中…");
     case OperationKind::None:
         break;
     }
     return QStringLiteral("处理中…");
 }
 
-[[nodiscard]] QString completedToneLabel(FooterBar::StatusTone tone, const QString &headline) {
+[[nodiscard]] QString completedToneLabel(FooterBar::StatusTone tone) {
     switch (tone) {
     case FooterBar::StatusTone::Idle:
         return QStringLiteral("就绪");
@@ -77,10 +85,9 @@ constexpr int kDrawerMaxHeight = 140;
     case FooterBar::StatusTone::Success:
         return QStringLiteral("完成");
     case FooterBar::StatusTone::Warning:
-        if (headline.contains(QStringLiteral("取消"))) {
-            return QStringLiteral("已取消");
-        }
         return QStringLiteral("注意");
+    case FooterBar::StatusTone::Cancelled:
+        return QStringLiteral("已取消");
     case FooterBar::StatusTone::Error:
         return QStringLiteral("失败");
     }
@@ -185,6 +192,7 @@ class FooterBar::StatusDotWidget final : public QWidget {
 class FooterBar::ElidedLabel final : public QLabel {
   public:
     explicit ElidedLabel(QWidget *parent = nullptr) : QLabel(parent) {
+        setTextFormat(Qt::PlainText);
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
         setMinimumWidth(0);
     }
@@ -224,7 +232,7 @@ class FooterBar::ElidedLabel final : public QLabel {
         }
         const QString elided = fontMetrics().elidedText(fullText_, Qt::ElideRight, availableWidth);
         QLabel::setText(elided);
-        setToolTip(elided != fullText_ ? fullText_ : QString());
+        setToolTip(elided != fullText_ ? plainToolTip(fullText_) : QString());
     }
 
     QString fullText_;
@@ -256,6 +264,7 @@ FooterBar::FooterBar(QWidget *parent)
 
     const QFont kStatusBodyFont = uiFont(9.0);
     statusLabel_ = new QLabel(QStringLiteral("就绪"), barWidget);
+    statusLabel_->setTextFormat(Qt::PlainText);
     QFont statusFont = kStatusBodyFont;
     statusFont.setWeight(QFont::DemiBold);
     statusLabel_->setFont(statusFont);
@@ -281,6 +290,7 @@ FooterBar::FooterBar(QWidget *parent)
     const QFont kMono = monoFont(8.5);
 
     metricsLabel_ = new QLabel(barWidget);
+    metricsLabel_->setTextFormat(Qt::PlainText);
     metricsLabel_->setFont(kMono);
     metricsLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     metricsLabel_->setProperty("role", QStringLiteral("muted"));
@@ -295,6 +305,7 @@ FooterBar::FooterBar(QWidget *parent)
     barLayout->addWidget(metaSeparator_, 0, Qt::AlignVCenter);
 
     metaLabel_ = new QLabel(barWidget);
+    metaLabel_->setTextFormat(Qt::PlainText);
     metaLabel_->setFont(uiFont(8.5));
     metaLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     metaLabel_->setProperty("role", QStringLiteral("muted"));
@@ -422,7 +433,12 @@ void FooterBar::setRunningState(OperationKind kind, const QString &phaseText) {
 
     detailEdit_->clear();
     detailsButton_->setVisible(false);
-    setDetailsExpanded(false);
+    detailsExpanded_ = false;
+    if (drawerSection_ != nullptr) {
+        drawerSection_->setExpandedImmediate(false);
+    }
+    detailsButton_->setChecked(false);
+    updateDetailsToggleVisual();
 
     cancelButton_->setText(QStringLiteral("取消"));
     cancelButton_->setEnabled(true);
@@ -474,17 +490,18 @@ void FooterBar::updateProgress(seedarc::experimental::ProgressPhase phase, Opera
 }
 
 void FooterBar::setCompletedState(StatusTone tone, const QString &headline,
-                                  const QString &detailText, bool autoExpandDrawer) {
+                                  const QString &detailText, bool autoExpandDrawer,
+                                  bool showElapsed) {
     running_ = false;
     cancelling_ = false;
     tone_ = tone;
 
-    statusLabel_->setText(completedToneLabel(tone, headline));
+    statusLabel_->setText(completedToneLabel(tone));
     messageLabel_->setFullText(headline);
 
     progressBar_->setVisible(false);
     animateProgressBar(progressBar_, 0, 0);
-    if (hasElapsed_) {
+    if (showElapsed && hasElapsed_) {
         metricsLabel_->setText(QStringLiteral("用时 %1").arg(formatElapsedMs(elapsedMs_)));
         metricsVisible_ = true;
     } else {
@@ -547,6 +564,7 @@ void FooterBar::updateStatusDotColor() {
         dotColor = tokens_.darkMode ? tokens_.accentFg : tokens_.accent;
         break;
     case StatusTone::Warning:
+    case StatusTone::Cancelled:
         dotColor = tokens_.warn;
         break;
     case StatusTone::Error:
@@ -601,7 +619,7 @@ void FooterBar::updateDrawerSeverity() {
     QString severity;
     if (tone_ == StatusTone::Error) {
         severity = QStringLiteral("error");
-    } else if (tone_ == StatusTone::Warning) {
+    } else if (tone_ == StatusTone::Warning || tone_ == StatusTone::Cancelled) {
         severity = QStringLiteral("warn");
     }
     if (drawerWidget_->property("severity").toString() != severity) {

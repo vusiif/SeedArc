@@ -8,6 +8,7 @@
 #include "settings_store.hpp"
 
 #include <QEventLoop>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -152,6 +153,38 @@ class OperationWaiter {
                                  consolidateSummary = summary;
                                  markDone();
                              }));
+        conns_.push_back(
+            QObject::connect(&runner, &OperationRunner::spliceCheckFinished,
+                             [this](const QStringList &archivePaths, const QString &outputArchive,
+                                    const seedarc::experimental::GenerationsCheck &check) {
+                                 checkedSpliceArchives = archivePaths;
+                                 checkedSpliceOutput = outputArchive;
+                                 spliceCheck = check;
+                                 markDone();
+                             }));
+        conns_.push_back(
+            QObject::connect(&runner, &OperationRunner::spliceFinished,
+                             [this](const seedarc::experimental::SpliceSummary &summary) {
+                                 spliceSummary = summary;
+                                 markDone();
+                             }));
+        conns_.push_back(QObject::connect(
+            &runner, &OperationRunner::splitCheckFinished,
+            [this](const QString &archivePath, const QList<std::uint32_t> &generations,
+                   const QString &outputArchive,
+                   const seedarc::experimental::GenerationsCheck &check) {
+                checkedSplitArchive = archivePath;
+                checkedSplitGenerations = generations;
+                checkedSplitOutput = outputArchive;
+                splitCheck = check;
+                markDone();
+            }));
+        conns_.push_back(
+            QObject::connect(&runner, &OperationRunner::splitFinished,
+                             [this](const seedarc::experimental::SplitSummary &summary) {
+                                 splitSummary = summary;
+                                 markDone();
+                             }));
         conns_.push_back(QObject::connect(&runner, &OperationRunner::operationCancelled,
                                           [this](OperationKind kind) {
                                               cancelledKind = kind;
@@ -205,6 +238,15 @@ class OperationWaiter {
     std::optional<QString> describedArchivePath;
     std::optional<seedarc::experimental::AppendSummary> appendSummary;
     std::optional<seedarc::experimental::ConsolidateSummary> consolidateSummary;
+    std::optional<QStringList> checkedSpliceArchives;
+    std::optional<QString> checkedSpliceOutput;
+    std::optional<seedarc::experimental::GenerationsCheck> spliceCheck;
+    std::optional<seedarc::experimental::SpliceSummary> spliceSummary;
+    std::optional<QString> checkedSplitArchive;
+    std::optional<QList<std::uint32_t>> checkedSplitGenerations;
+    std::optional<QString> checkedSplitOutput;
+    std::optional<seedarc::experimental::GenerationsCheck> splitCheck;
+    std::optional<seedarc::experimental::SplitSummary> splitSummary;
     std::optional<OperationKind> cancelledKind;
     std::optional<FailureEvent> failure;
 
@@ -270,6 +312,42 @@ makeConsolidateReq(const QString &archivePath, const QString &outputArchive,
     req.outputArchive = outputArchive;
     req.inheritLastRecipe = inheritLastRecipe;
     req.compression.tierName = tierName;
+    return req;
+}
+
+[[nodiscard]] inline SpliceCheckRequest makeSpliceCheckReq(const QStringList &archivePaths,
+                                                           const QString &outputArchive) {
+    SpliceCheckRequest req;
+    req.archivePaths = archivePaths;
+    req.outputArchive = outputArchive;
+    return req;
+}
+
+[[nodiscard]] inline SpliceRequest makeSpliceReq(const QStringList &archivePaths,
+                                                 const QString &outputArchive) {
+    SpliceRequest req;
+    req.archivePaths = archivePaths;
+    req.outputArchive = outputArchive;
+    return req;
+}
+
+[[nodiscard]] inline SplitCheckRequest makeSplitCheckReq(const QString &archivePath,
+                                                         const QList<std::uint32_t> &generations,
+                                                         const QString &outputArchive) {
+    SplitCheckRequest req;
+    req.archivePath = archivePath;
+    req.generations = generations;
+    req.outputArchive = outputArchive;
+    return req;
+}
+
+[[nodiscard]] inline SplitRequest makeSplitReq(const QString &archivePath,
+                                               const QList<std::uint32_t> &generations,
+                                               const QString &outputArchive) {
+    SplitRequest req;
+    req.archivePath = archivePath;
+    req.generations = generations;
+    req.outputArchive = outputArchive;
     return req;
 }
 

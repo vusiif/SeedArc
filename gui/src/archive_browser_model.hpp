@@ -37,8 +37,7 @@ class ArchiveBrowserModel : public QAbstractTableModel {
     enum Role : int {
         RoleSort = Qt::UserRole,
         RoleIsDirectory = Qt::UserRole + 1,
-        RoleArchivePath = Qt::UserRole + 2,
-        RoleIsParentNav = Qt::UserRole + 3,
+        RoleIsParentNav = Qt::UserRole + 2,
     };
 
     explicit ArchiveBrowserModel(QObject *parent = nullptr);
@@ -76,6 +75,7 @@ class ArchiveBrowserModel : public QAbstractTableModel {
     [[nodiscard]] bool isParentNavAt(int row) const noexcept;
     [[nodiscard]] bool isDirectoryAt(int row) const noexcept;
     [[nodiscard]] QString archivePathAt(int row) const;
+    [[nodiscard]] int compareRowsForSort(int leftRow, int rightRow, int column) const;
 
     [[nodiscard]] int folderCount() const noexcept { return currentFolderCount_; }
     [[nodiscard]] int fileCount() const noexcept { return currentFileCount_; }

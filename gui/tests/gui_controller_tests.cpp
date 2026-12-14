@@ -8,14 +8,17 @@
 #include "test_support.hpp"
 
 #include <QElapsedTimer>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -41,9 +44,15 @@ using seedarc::experimental::expansion_is_suspicious;
 using seedarc::experimental::expansion_warn_min_bytes;
 using seedarc::experimental::expansion_warn_ratio;
 using seedarc::experimental::find_tier;
+using seedarc::experimental::GenerationsCheck;
+using seedarc::experimental::GenerationSource;
 using seedarc::experimental::ListedFile;
+using seedarc::experimental::PlanIssue;
 using seedarc::experimental::ProgressPhase;
 using seedarc::experimental::resolve_recipe;
+using seedarc::experimental::SpliceSummary;
+using seedarc::experimental::SplitSummary;
+using seedarc::experimental::verify_archive;
 using seedarc::gui::AppendRequest;
 using seedarc::gui::ArchiveBrowserModel;
 using seedarc::gui::ArchiveSortProxyModel;
@@ -55,9 +64,34 @@ using seedarc::gui::fromFsPath;
 using seedarc::gui::OperationKind;
 using seedarc::gui::OperationRunner;
 using seedarc::gui::PackRequest;
+using seedarc::gui::SpliceCheckRequest;
+using seedarc::gui::SpliceRequest;
+using seedarc::gui::SplitCheckRequest;
+using seedarc::gui::SplitRequest;
 using seedarc::gui::toFsPath;
 using seedarc::gui::VerifyRequest;
 using namespace seedarc::gui::test_support;
+
+[[nodiscard]] bool hasIssueCode(const GenerationsCheck &check, ErrorCode code) {
+    return std::ranges::any_of(check.issues,
+                               [code](const PlanIssue &issue) { return issue.code == code; });
+}
+
+[[nodiscard]] std::uint32_t readLe32(const std::vector<std::uint8_t> &bytes, std::size_t offset) {
+    std::uint32_t v = 0;
+    for (std::size_t i = 0; i < 4; ++i) {
+        v |= static_cast<std::uint32_t>(bytes[offset + i]) << (8U * i);
+    }
+    return v;
+}
+
+[[nodiscard]] std::uint64_t readLe64(const std::vector<std::uint8_t> &bytes, std::size_t offset) {
+    std::uint64_t v = 0;
+    for (std::size_t i = 0; i < 8; ++i) {
+        v |= static_cast<std::uint64_t>(bytes[offset + i]) << (8U * i);
+    }
+    return v;
+}
 
 } // namespace
 
@@ -78,6 +112,14 @@ class GuiControllerTests : public QObject {
     void consolidateRoundTripAndExplicitRecipe();
     void cancelAppendAndConsolidateBothPhases();
     void describeArchiveAsync();
+    void spliceRoundTripAndSources();
+    void splitNoRecompressionByteIdentical();
+    void spliceConflictPreflight();
+    void splitSelectionAndValidation();
+    void spliceCorruptedFrameAndTruncatedInput();
+    void cancelSpliceAndSplitCleanup();
+    void spliceAndSplitOutputConflict();
+    void preflightCheckCancellationWins();
 };
 
 void GuiControllerTests::roundTripChineseTreeAndSelectiveExtract() {
@@ -550,10 +592,12 @@ void GuiControllerTests::cancellationMatrixAndEventLoopResponsiveness() {
             }
         };
 
+        PackRequest packCancelReq =
+            makePackReq(largeSrcDir, cancelledArchive, QStringLiteral("faster"));
+        packCancelReq.runtime.packJobs = 1u;
         gapTimer.start();
         heartbeat.start();
-        QVERIFY(
-            runner.startPack(makePackReq(largeSrcDir, cancelledArchive, QStringLiteral("faster"))));
+        QVERIFY(runner.startPack(packCancelReq));
         QVERIFY(waiter.wait(120000));
         heartbeat.stop();
 
@@ -806,17 +850,42 @@ void GuiControllerTests::singleFileAndMixedMultiInputRoundTrip() {
         QCOMPARE(snap->mtimesNs.at(singleFileName), expectedMtimeNs);
     }
 
-    // B: mixed multi-input (files + nested directory with empty subdir)
+    // B: mixed multi-input (files + nested directory with empty subdir) full round-trip
     {
         const QString fileA = temp.filePath(QStringLiteral("mixed/a/独立文件A.txt"));
         const QString fileB = temp.filePath(QStringLiteral("mixed/b/数据B.bin"));
         const QString mixedDir = temp.filePath(QStringLiteral("mixed/c/混合目录"));
+        const fs::path mixedNestedFile =
+            toFsPath(mixedDir) / toFsPath(QStringLiteral("子目录/说明.txt"));
+        const fs::path mixedEmptySubdir = toFsPath(mixedDir) / toFsPath(QStringLiteral("空子目录"));
         QVERIFY(writeUtf8Text(toFsPath(fileA), "独立文件 A。\n"));
         QVERIFY(writeBytes(toFsPath(fileB), makeDeterministicBytes(16 * 1024 + 99, 701)));
-        QVERIFY(writeUtf8Text(toFsPath(mixedDir) / toFsPath(QStringLiteral("子目录/说明.txt")),
-                              "混合目录内部文本。\n"));
-        fs::create_directories(toFsPath(mixedDir) / toFsPath(QStringLiteral("空子目录")), ec);
+        QVERIFY(writeUtf8Text(mixedNestedFile, "混合目录内部文本。\n"));
+        fs::create_directories(mixedEmptySubdir, ec);
         QVERIFY(!ec);
+
+        setMtimeNs(toFsPath(fileA), kBaseTimeNs + 100LL);
+        setMtimeNs(toFsPath(fileB), kBaseTimeNs + 2'000'000'300LL);
+        setMtimeNs(mixedNestedFile, kBaseTimeNs + 4'000'000'700LL);
+
+        const auto bytesA = readBytes(toFsPath(fileA));
+        const auto bytesB = readBytes(toFsPath(fileB));
+        const auto bytesNested = readBytes(mixedNestedFile);
+        QVERIFY(bytesA.has_value() && bytesB.has_value() && bytesNested.has_value());
+
+        TreeSnapshot expectedMixed;
+        expectedMixed.files.emplace(QStringLiteral("独立文件A.txt"), *bytesA);
+        expectedMixed.files.emplace(QStringLiteral("数据B.bin"), *bytesB);
+        expectedMixed.files.emplace(QStringLiteral("混合目录/子目录/说明.txt"), *bytesNested);
+        expectedMixed.mtimesNs.emplace(QStringLiteral("独立文件A.txt"),
+                                       floorTo100Ns(readMtimeNs(toFsPath(fileA))));
+        expectedMixed.mtimesNs.emplace(QStringLiteral("数据B.bin"),
+                                       floorTo100Ns(readMtimeNs(toFsPath(fileB))));
+        expectedMixed.mtimesNs.emplace(QStringLiteral("混合目录/子目录/说明.txt"),
+                                       floorTo100Ns(readMtimeNs(mixedNestedFile)));
+        expectedMixed.directories.insert(QStringLiteral("混合目录"));
+        expectedMixed.directories.insert(QStringLiteral("混合目录/子目录"));
+        expectedMixed.directories.insert(QStringLiteral("混合目录/空子目录"));
 
         const QString archivePath = temp.filePath(QStringLiteral("混合多输入.sarc"));
         PackRequest req;
@@ -827,10 +896,29 @@ void GuiControllerTests::singleFileAndMixedMultiInputRoundTrip() {
             OperationWaiter waiter(runner);
             QVERIFY(runner.startPack(req));
             QVERIFY(waiter.wait());
+            QVERIFY2(!waiter.failure.has_value(),
+                     waiter.failure ? qPrintable(waiter.failure->message) : "");
             QVERIFY(waiter.packSummary.has_value());
             QCOMPARE(waiter.packSummary->files, std::uint64_t{3});
             QCOMPARE(waiter.packSummary->empty_directories, std::uint64_t{1});
         }
+
+        const QString extractDir = temp.filePath(QStringLiteral("mixed_extract_out"));
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startExtract(makeExtractReq(archivePath, extractDir)));
+            QVERIFY(waiter.wait());
+            QVERIFY2(!waiter.failure.has_value(),
+                     waiter.failure ? qPrintable(waiter.failure->message) : "");
+            QVERIFY(waiter.extractSummary.has_value());
+            QCOMPARE(waiter.extractSummary->files, std::uint64_t{3});
+        }
+
+        const auto mixedSnap = snapshotTree(toFsPath(extractDir));
+        QVERIFY(mixedSnap.has_value());
+        QCOMPARE(mixedSnap->files, expectedMixed.files);
+        QCOMPARE(mixedSnap->directories, expectedMixed.directories);
+        QCOMPARE(mixedSnap->mtimesNs, expectedMixed.mtimesNs);
     }
 
     // C: case-colliding multi-input rejected cleanly
@@ -1064,7 +1152,6 @@ void GuiControllerTests::appendRoundTripUnicodeAndEmptyDir() {
         QVERIFY(summary.recipe_from_last);
         QCOMPARE(summary.old_archive_bytes, static_cast<std::uint64_t>(origArchiveBytes->size()));
         QVERIFY(summary.added.archive_bytes > 0);
-        QVERIFY(summary.added.files >= 2);
         QCOMPARE(summary.added.files, std::uint64_t{2});
         QCOMPARE(summary.added.empty_directories, std::uint64_t{2});
         QCOMPARE(summary.added.recipe, gen0Summary.recipe);
@@ -1524,13 +1611,13 @@ void GuiControllerTests::cancelAppendAndConsolidateBothPhases() {
         QElapsedTimer elapsed;
 
         QTimer pollTimer;
-        pollTimer.setInterval(5);
+        pollTimer.setInterval(2);
         QObject::connect(&pollTimer, &QTimer::timeout, [&]() {
             if (cancelRequested) {
                 return;
             }
             const bool stagingPresent = !isDirEmpty(outParentFs);
-            if (stagingPresent || elapsed.elapsed() >= 40) {
+            if (stagingPresent || elapsed.elapsed() >= 15000) {
                 cancelRequested = true;
                 sawStagingDirBeforeCancel = stagingPresent;
                 sawZeroProgressBeforeCancel = waiter.progressEvents.empty();
@@ -1554,6 +1641,9 @@ void GuiControllerTests::cancelAppendAndConsolidateBothPhases() {
               static_cast<long long>(elapsedMs), sawStagingDirBeforeCancel ? 1 : 0,
               sawZeroProgressBeforeCancel ? 1 : 0, waiter.progressEvents.size());
 
+        QVERIFY2(
+            sawStagingDirBeforeCancel,
+            "Consolidate extraction-phase cancel must observe staging directory before cancel");
         QVERIFY2(sawZeroProgressBeforeCancel,
                  "Consolidate extraction-phase cancel must trigger before any progressChanged");
         QVERIFY2(waiter.progressEvents.empty(),
@@ -1731,6 +1821,1048 @@ void GuiControllerTests::describeArchiveAsync() {
         QVERIFY(waiter.failure.has_value());
         QCOMPARE(waiter.failure->kind, OperationKind::Describe);
         QCOMPARE(waiter.failure->code, ErrorCode::invalid_argument);
+    }
+}
+
+void GuiControllerTests::spliceRoundTripAndSources() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    std::error_code ec;
+
+    constexpr std::int64_t kBaseTimeNs = 1715000000000000000LL;
+
+    // 1. Pack archive A (fastest) with files + empty directory "empty_a"
+    const QString srcADir = temp.filePath(QStringLiteral("splice_a_src"));
+    const fs::path srcAFs = toFsPath(srcADir);
+    const fs::path fileA1 = srcAFs / "alpha/readme_a.txt";
+    const fs::path fileA2 = srcAFs / "alpha/nested/data_a.bin";
+    const fs::path emptyA = srcAFs / "empty_a";
+    QVERIFY(writeUtf8Text(fileA1, "SeedArc splice archive A text payload.\nLine 2.\n"));
+    QVERIFY(writeBytes(fileA2, makeDeterministicBytes(32 * 1024 + 19, 1001)));
+    fs::create_directories(emptyA, ec);
+    QVERIFY(!ec);
+    setMtimeNs(fileA1, kBaseTimeNs + 100LL);
+    setMtimeNs(fileA2, kBaseTimeNs + 2'000'000'300LL);
+
+    const auto snapA = snapshotTree(srcAFs);
+    QVERIFY(snapA.has_value());
+    QCOMPARE(snapA->files.size(), std::size_t{2});
+
+    // 2. Pack archive B (faster, different tier) with distinct files including Chinese names
+    const QString srcBDir = temp.filePath(QStringLiteral("splice_b_src"));
+    const fs::path srcBFs = toFsPath(srcBDir);
+    const fs::path fileB1 = srcBFs / toFsPath(QStringLiteral("中文目录/说明文档.txt"));
+    const fs::path fileB2 = srcBFs / toFsPath(QStringLiteral("中文目录/子目录/二进制数据.bin"));
+    QVERIFY(writeUtf8Text(fileB1, "SeedArc 拼包归档 B 中文说明。\n保留原始配方不重压。\n"));
+    QVERIFY(writeBytes(fileB2, makeDeterministicBytes(28 * 1024 + 77, 2002)));
+    setMtimeNs(fileB1, kBaseTimeNs + 5'000'000'500LL);
+    setMtimeNs(fileB2, kBaseTimeNs + 9'000'000'900LL);
+
+    const auto snapB = snapshotTree(srcBFs);
+    QVERIFY(snapB.has_value());
+    QCOMPARE(snapB->files.size(), std::size_t{2});
+
+    TreeSnapshot expectedUnion = *snapA;
+    for (const auto &[path, bytes] : snapB->files) {
+        expectedUnion.files.emplace(path, bytes);
+    }
+    for (const auto &[path, mtime] : snapB->mtimesNs) {
+        expectedUnion.mtimesNs.emplace(path, mtime);
+    }
+    for (const auto &dir : snapB->directories) {
+        expectedUnion.directories.insert(dir);
+    }
+
+    OperationRunner runner;
+    const QString archiveA = temp.filePath(QStringLiteral("archive_a.sarc"));
+    const QString archiveB = temp.filePath(QStringLiteral("archive_b.sarc"));
+    seedarc::experimental::PackSummary packSummaryA;
+    seedarc::experimental::PackSummary packSummaryB;
+
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(makePackReq(srcADir, archiveA, QStringLiteral("fastest"))));
+        QVERIFY(waiter.wait());
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.packSummary.has_value());
+        packSummaryA = *waiter.packSummary;
+    }
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(makePackReq(srcBDir, archiveB, QStringLiteral("faster"))));
+        QVERIFY(waiter.wait());
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.packSummary.has_value());
+        packSummaryB = *waiter.packSummary;
+    }
+    QVERIFY(packSummaryA.recipe != packSummaryB.recipe);
+
+    const auto origBytesA = readBytes(toFsPath(archiveA));
+    const auto origBytesB = readBytes(toFsPath(archiveB));
+    QVERIFY(origBytesA.has_value() && origBytesB.has_value());
+
+    const QString spliceOutDir = temp.filePath(QStringLiteral("splice_out_dir"));
+    fs::create_directories(toFsPath(spliceOutDir), ec);
+    QVERIFY(!ec);
+    const QString splicedArchive = spliceOutDir + QStringLiteral("/spliced_ab.sarc");
+    const QStringList inputArchives{archiveA, archiveB};
+
+    // 3. Preflight check via startCheckSplice
+    GenerationsCheck checkResult;
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startCheckSplice(makeSpliceCheckReq(inputArchives, splicedArchive)));
+        QVERIFY(runner.isRunning());
+        QCOMPARE(runner.currentOperation(), OperationKind::CheckSplice);
+        QVERIFY(waiter.wait());
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(!runner.isRunning());
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.spliceCheck.has_value());
+        QCOMPARE(waiter.checkedSpliceArchives.value_or(QStringList{}), inputArchives);
+        QCOMPARE(waiter.checkedSpliceOutput.value_or(QString{}), splicedArchive);
+
+        checkResult = *waiter.spliceCheck;
+        QVERIFY(checkResult.ok());
+        QCOMPARE(checkResult.path_conflicts, std::uint64_t{0});
+        QCOMPARE(checkResult.generations.size(), std::size_t{2});
+        QCOMPARE(checkResult.generations[0].input, std::uint32_t{0});
+        QCOMPARE(checkResult.generations[0].generation, std::uint32_t{0});
+        QCOMPARE(checkResult.generations[1].input, std::uint32_t{1});
+        QCOMPARE(checkResult.generations[1].generation, std::uint32_t{0});
+        QCOMPARE(checkResult.files, std::uint64_t{4});
+        QCOMPARE(checkResult.empty_directories, std::uint64_t{1});
+        QVERIFY(checkResult.bytes_before_trailer > 0);
+        // Preflight is read-only and must write nothing
+        QVERIFY(!fs::exists(toFsPath(splicedArchive)));
+        QVERIFY(isDirEmpty(toFsPath(spliceOutDir)));
+    }
+
+    // 4. Execute splice via startSplice
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(inputArchives, splicedArchive)));
+        QVERIFY(runner.isRunning());
+        QCOMPARE(runner.currentOperation(), OperationKind::Splice);
+        QVERIFY(waiter.wait());
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(!runner.isRunning());
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.spliceSummary.has_value());
+
+        const SpliceSummary &summary = *waiter.spliceSummary;
+        QCOMPARE(summary.generations.size(), std::size_t{2});
+        QCOMPARE(summary.generations[0].input, std::uint32_t{0});
+        QCOMPARE(summary.generations[0].generation, std::uint32_t{0});
+        QCOMPARE(summary.generations[1].input, std::uint32_t{1});
+        QCOMPARE(summary.generations[1].generation, std::uint32_t{0});
+        QCOMPARE(summary.files, std::uint64_t{4});
+        QCOMPARE(summary.empty_directories, std::uint64_t{1});
+        QVERIFY(summary.archive_bytes > checkResult.bytes_before_trailer);
+        QCOMPARE(summary.input_archive_bytes,
+                 static_cast<std::uint64_t>(origBytesA->size() + origBytesB->size()));
+        verifyMonotonicProgress(waiter.progressEvents,
+                                {ProgressPhase::decoding, ProgressPhase::checking});
+        QVERIFY(!hasSeedarcTempLeftovers(toFsPath(spliceOutDir)));
+    }
+
+    // Input archives must remain byte-for-byte untouched
+    QCOMPARE(readBytes(toFsPath(archiveA)), origBytesA);
+    QCOMPARE(readBytes(toFsPath(archiveB)), origBytesB);
+
+    // 5. describe_archive confirms 2 generations with exact original recipes preserved
+    const auto desc = describe_archive(toFsPath(splicedArchive));
+    QVERIFY(desc.has_value());
+    QCOMPARE(desc->generations.size(), std::size_t{2});
+    QCOMPARE(desc->generations[0].index, std::uint32_t{0});
+    QCOMPARE(desc->generations[0].recipe, packSummaryA.recipe);
+    QCOMPARE(desc->generations[0].recipe_seed, packSummaryA.recipe_seed);
+    QCOMPARE(desc->generations[1].index, std::uint32_t{1});
+    QCOMPARE(desc->generations[1].recipe, packSummaryB.recipe);
+    QCOMPARE(desc->generations[1].recipe_seed, packSummaryB.recipe_seed);
+    QCOMPARE(desc->files, std::uint64_t{4});
+    QCOMPARE(desc->empty_directories, std::uint64_t{1});
+
+    // 6. Extract spliced archive and verify byte-for-byte union of A and B + empty_a preserved
+    const QString extractDir = temp.filePath(QStringLiteral("spliced_extracted"));
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startExtract(makeExtractReq(splicedArchive, extractDir)));
+        QVERIFY(waiter.wait());
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.extractSummary.has_value());
+        QCOMPARE(waiter.extractSummary->files, std::uint64_t{4});
+    }
+
+    const auto extractedSnap = snapshotTree(toFsPath(extractDir));
+    QVERIFY(extractedSnap.has_value());
+    QCOMPARE(extractedSnap->files, expectedUnion.files);
+    QCOMPARE(extractedSnap->directories, expectedUnion.directories);
+    QCOMPARE(extractedSnap->mtimesNs, expectedUnion.mtimesNs);
+    QVERIFY(extractedSnap->directories.contains(QStringLiteral("empty_a")));
+}
+
+void GuiControllerTests::splitNoRecompressionByteIdentical() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    std::error_code ec;
+
+    // Build archive A (fastest, with empty dir) and archive B (faster, with Chinese files)
+    const QString srcADir = temp.filePath(QStringLiteral("b2_src_a"));
+    const fs::path srcAFs = toFsPath(srcADir);
+    QVERIFY(writeUtf8Text(srcAFs / "a_root/doc_a.txt", "Archive A content for B2 test.\n"));
+    QVERIFY(writeBytes(srcAFs / "a_root/bin_a.dat", makeDeterministicBytes(24 * 1024 + 13, 3001)));
+    fs::create_directories(srcAFs / "empty_a", ec);
+    QVERIFY(!ec);
+
+    const QString srcBDir = temp.filePath(QStringLiteral("b2_src_b"));
+    const fs::path srcBFs = toFsPath(srcBDir);
+    QVERIFY(writeUtf8Text(srcBFs / toFsPath(QStringLiteral("中文分包/文档_b.txt")),
+                          "Archive B 中文内容：拆包不重压逐字节校验。\n"));
+    QVERIFY(writeBytes(srcBFs / toFsPath(QStringLiteral("中文分包/块数据_b.bin")),
+                       makeDeterministicBytes(40 * 1024 + 51, 3002)));
+
+    OperationRunner runner;
+    const QString archiveA = temp.filePath(QStringLiteral("b2_a.sarc"));
+    const QString archiveB = temp.filePath(QStringLiteral("b2_b.sarc"));
+    const QString splicedArchive = temp.filePath(QStringLiteral("b2_spliced.sarc"));
+
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(makePackReq(srcADir, archiveA, QStringLiteral("fastest"))));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.packSummary.has_value());
+    }
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(makePackReq(srcBDir, archiveB, QStringLiteral("faster"))));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.packSummary.has_value());
+    }
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(QStringList{archiveA, archiveB}, splicedArchive)));
+        QVERIFY(waiter.wait());
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.spliceSummary.has_value());
+    }
+
+    const auto origBytesB = readBytes(toFsPath(archiveB));
+    const auto splicedBytes = readBytes(toFsPath(splicedArchive));
+    QVERIFY(origBytesB.has_value() && !origBytesB->empty());
+    QVERIFY(splicedBytes.has_value() && !splicedBytes->empty());
+
+    // 1. Split generation {1} -> must be byte-for-byte identical to original archive B
+    const QString splitBOutDir = temp.filePath(QStringLiteral("b2_split_b_dir"));
+    fs::create_directories(toFsPath(splitBOutDir), ec);
+    QVERIFY(!ec);
+    const QString splitBPath = splitBOutDir + QStringLiteral("/split_gen1.sarc");
+    const QList<std::uint32_t> onlyGen1{1u};
+
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startCheckSplit(makeSplitCheckReq(splicedArchive, onlyGen1, splitBPath)));
+        QVERIFY(runner.isRunning());
+        QCOMPARE(runner.currentOperation(), OperationKind::CheckSplit);
+        QVERIFY(waiter.wait());
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(!waiter.failure.has_value());
+        QVERIFY(waiter.splitCheck.has_value());
+        QCOMPARE(waiter.checkedSplitArchive.value_or(QString{}), splicedArchive);
+        QCOMPARE(waiter.checkedSplitGenerations.value_or(QList<std::uint32_t>{}), onlyGen1);
+        QCOMPARE(waiter.checkedSplitOutput.value_or(QString{}), splitBPath);
+        QVERIFY(waiter.splitCheck->ok());
+        QCOMPARE(waiter.splitCheck->generations.size(), std::size_t{1});
+        QCOMPARE(waiter.splitCheck->generations[0].input, std::uint32_t{0});
+        QCOMPARE(waiter.splitCheck->generations[0].generation, std::uint32_t{1});
+        QVERIFY(waiter.splitCheck->bytes_before_trailer > 0);
+        QVERIFY(isDirEmpty(toFsPath(splitBOutDir)));
+    }
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startSplit(makeSplitReq(splicedArchive, onlyGen1, splitBPath)));
+        QVERIFY(runner.isRunning());
+        QCOMPARE(runner.currentOperation(), OperationKind::Split);
+        QVERIFY(waiter.wait());
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.splitSummary.has_value());
+        QCOMPARE(waiter.splitSummary->generations.size(), std::size_t{1});
+        QCOMPARE(waiter.splitSummary->generations[0].input, std::uint32_t{0});
+        QCOMPARE(waiter.splitSummary->generations[0].generation, std::uint32_t{1});
+        verifyMonotonicProgress(waiter.progressEvents,
+                                {ProgressPhase::decoding, ProgressPhase::checking});
+        QVERIFY(!hasSeedarcTempLeftovers(toFsPath(splitBOutDir)));
+    }
+
+    const auto splitGen1Bytes = readBytes(toFsPath(splitBPath));
+    QVERIFY(splitGen1Bytes.has_value());
+    QCOMPARE(*splitGen1Bytes, *origBytesB);
+
+    // 2. Split ALL generations {0, 1} -> must be byte-for-byte identical to spliced archive
+    const QString splitAllOutDir = temp.filePath(QStringLiteral("b2_split_all_dir"));
+    fs::create_directories(toFsPath(splitAllOutDir), ec);
+    QVERIFY(!ec);
+    const QString splitAllPath = splitAllOutDir + QStringLiteral("/split_all.sarc");
+    const QList<std::uint32_t> allGens{0u, 1u};
+
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startCheckSplit(makeSplitCheckReq(splicedArchive, allGens, splitAllPath)));
+        QVERIFY(waiter.wait());
+        QVERIFY(!waiter.failure.has_value());
+        QVERIFY(waiter.splitCheck.has_value());
+        QVERIFY(waiter.splitCheck->ok());
+        QCOMPARE(waiter.splitCheck->generations.size(), std::size_t{2});
+        QVERIFY(isDirEmpty(toFsPath(splitAllOutDir)));
+    }
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startSplit(makeSplitReq(splicedArchive, allGens, splitAllPath)));
+        QVERIFY(waiter.wait());
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.splitSummary.has_value());
+        QCOMPARE(waiter.splitSummary->generations.size(), std::size_t{2});
+        QCOMPARE(waiter.splitSummary->generations[0].generation, std::uint32_t{0});
+        QCOMPARE(waiter.splitSummary->generations[1].generation, std::uint32_t{1});
+        QVERIFY(!hasSeedarcTempLeftovers(toFsPath(splitAllOutDir)));
+    }
+
+    const auto splitAllBytes = readBytes(toFsPath(splitAllPath));
+    QVERIFY(splitAllBytes.has_value());
+    QCOMPARE(*splitAllBytes, *splicedBytes);
+    QCOMPARE(readBytes(toFsPath(splicedArchive)), splicedBytes);
+}
+
+void GuiControllerTests::spliceConflictPreflight() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    std::error_code ec;
+    OperationRunner runner;
+
+    // Pair 1: exact duplicate paths (2 colliding paths)
+    const QString src1A = temp.filePath(QStringLiteral("conf_exact_a"));
+    const QString src1B = temp.filePath(QStringLiteral("conf_exact_b"));
+    QVERIFY(writeUtf8Text(toFsPath(src1A) / "docs/hello.txt", "Exact A hello\n"));
+    QVERIFY(writeUtf8Text(toFsPath(src1A) / "shared/common.txt", "Exact A common\n"));
+    QVERIFY(writeUtf8Text(toFsPath(src1A) / "only_a.txt", "Only A\n"));
+    QVERIFY(writeUtf8Text(toFsPath(src1B) / "docs/hello.txt", "Exact B hello\n"));
+    QVERIFY(writeUtf8Text(toFsPath(src1B) / "shared/common.txt", "Exact B common\n"));
+    QVERIFY(writeUtf8Text(toFsPath(src1B) / "only_b.txt", "Only B\n"));
+
+    const QString arc1A = temp.filePath(QStringLiteral("conf_exact_a.sarc"));
+    const QString arc1B = temp.filePath(QStringLiteral("conf_exact_b.sarc"));
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(src1A, arc1A)));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(src1B, arc1B)));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+
+    const QString outDir1 = temp.filePath(QStringLiteral("conf_exact_out"));
+    fs::create_directories(toFsPath(outDir1), ec);
+    QVERIFY(!ec);
+    const QString outExact = outDir1 + QStringLiteral("/should_not_exist_exact.sarc");
+
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startCheckSplice(makeSpliceCheckReq(QStringList{arc1A, arc1B}, outExact)));
+        QVERIFY(waiter.wait());
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(!waiter.failure.has_value());
+        QVERIFY(waiter.spliceCheck.has_value());
+        const auto &check = *waiter.spliceCheck;
+        QVERIFY(!check.ok());
+        QCOMPARE(check.path_conflicts, std::uint64_t{2});
+        QCOMPARE(check.issues.size(), std::size_t{2});
+        QVERIFY(std::ranges::all_of(check.issues, [](const PlanIssue &issue) {
+            return issue.code == ErrorCode::output_conflict;
+        }));
+        const bool namesHello = std::ranges::any_of(check.issues, [](const PlanIssue &issue) {
+            return issue.message.find("docs/hello.txt") != std::string::npos;
+        });
+        const bool namesCommon = std::ranges::any_of(check.issues, [](const PlanIssue &issue) {
+            return issue.message.find("shared/common.txt") != std::string::npos;
+        });
+        QVERIFY2(namesHello, "Preflight exact-conflict issues must mention docs/hello.txt");
+        QVERIFY2(namesCommon, "Preflight exact-conflict issues must mention shared/common.txt");
+        QVERIFY(!fs::exists(toFsPath(outExact)));
+        QVERIFY(isDirEmpty(toFsPath(outDir1)));
+    }
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(QStringList{arc1A, arc1B}, outExact)));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.failure.has_value());
+        QCOMPARE(waiter.failure->kind, OperationKind::Splice);
+        QCOMPARE(waiter.failure->code, ErrorCode::output_conflict);
+        QVERIFY(!fs::exists(toFsPath(outExact)));
+        QVERIFY(isDirEmpty(toFsPath(outDir1)));
+    }
+
+    // Pair 2: case-only colliding path ("Notes.TXT" vs "notes.txt")
+    const QString src2A = temp.filePath(QStringLiteral("conf_case_a"));
+    const QString src2B = temp.filePath(QStringLiteral("conf_case_b"));
+    QVERIFY(writeUtf8Text(toFsPath(src2A) / "Notes.TXT", "Upper case notes\n"));
+    QVERIFY(writeUtf8Text(toFsPath(src2B) / "notes.txt", "Lower case notes\n"));
+
+    const QString arc2A = temp.filePath(QStringLiteral("conf_case_a.sarc"));
+    const QString arc2B = temp.filePath(QStringLiteral("conf_case_b.sarc"));
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(src2A, arc2A)));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(src2B, arc2B)));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+
+    const QString outDir2 = temp.filePath(QStringLiteral("conf_case_out"));
+    fs::create_directories(toFsPath(outDir2), ec);
+    QVERIFY(!ec);
+    const QString outCase = outDir2 + QStringLiteral("/should_not_exist_case.sarc");
+
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startCheckSplice(makeSpliceCheckReq(QStringList{arc2A, arc2B}, outCase)));
+        QVERIFY(waiter.wait());
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(!waiter.failure.has_value());
+        QVERIFY(waiter.spliceCheck.has_value());
+        const auto &check = *waiter.spliceCheck;
+        QVERIFY(!check.ok());
+        QVERIFY(hasIssueCode(check, ErrorCode::output_conflict));
+        QVERIFY(!fs::exists(toFsPath(outCase)));
+        QVERIFY(isDirEmpty(toFsPath(outDir2)));
+    }
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(QStringList{arc2A, arc2B}, outCase)));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.failure.has_value());
+        QCOMPARE(waiter.failure->kind, OperationKind::Splice);
+        QCOMPARE(waiter.failure->code, ErrorCode::output_conflict);
+        QVERIFY(!fs::exists(toFsPath(outCase)));
+        QVERIFY(isDirEmpty(toFsPath(outDir2)));
+    }
+}
+
+void GuiControllerTests::splitSelectionAndValidation() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    std::error_code ec;
+    OperationRunner runner;
+
+    // 1. Build a 3-generation archive (gen 0, gen 1, gen 2 with distinct files)
+    const QString g0Dir = temp.filePath(QStringLiteral("b4_g0"));
+    const QString g1Dir = temp.filePath(QStringLiteral("b4_g1"));
+    const QString g2Dir = temp.filePath(QStringLiteral("b4_g2"));
+
+    QVERIFY(writeUtf8Text(toFsPath(g0Dir) / "g0/alpha.txt", "Generation 0 alpha text.\n"));
+    QVERIFY(writeBytes(toFsPath(g0Dir) / "g0/bin0.dat", makeDeterministicBytes(16 * 1024 + 5, 40)));
+    QVERIFY(writeUtf8Text(toFsPath(g1Dir) / "g1/beta.txt", "Generation 1 beta text.\n"));
+    QVERIFY(writeBytes(toFsPath(g1Dir) / "g1/bin1.dat", makeDeterministicBytes(12 * 1024 + 7, 41)));
+    QVERIFY(writeUtf8Text(toFsPath(g2Dir) / toFsPath(QStringLiteral("g2/中文/gamma.txt")),
+                          "Generation 2 gamma 中文文本。\n"));
+    QVERIFY(writeBytes(toFsPath(g2Dir) / "g2/bin2.dat", makeDeterministicBytes(20 * 1024 + 9, 42)));
+
+    const auto snapG0 = snapshotTree(toFsPath(g0Dir));
+    const auto snapG1 = snapshotTree(toFsPath(g1Dir));
+    const auto snapG2 = snapshotTree(toFsPath(g2Dir));
+    QVERIFY(snapG0.has_value() && snapG1.has_value() && snapG2.has_value());
+
+    const QString g0Arc = temp.filePath(QStringLiteral("b4_g0.sarc"));
+    const QString g01Arc = temp.filePath(QStringLiteral("b4_g01.sarc"));
+    const QString threeGenArc = temp.filePath(QStringLiteral("b4_three_gen.sarc"));
+
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(g0Dir, g0Arc, QStringLiteral("fastest"))));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startAppend(
+            makeAppendReq(g0Arc, QStringList{g1Dir}, g01Arc, false, QStringLiteral("faster"))));
+        QVERIFY(w.wait() && w.appendSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startAppend(makeAppendReq(g01Arc, QStringList{g2Dir}, threeGenArc, false,
+                                                 QStringLiteral("fastest"))));
+        QVERIFY(w.wait() && w.appendSummary.has_value());
+    }
+
+    const auto origDesc = describe_archive(toFsPath(threeGenArc));
+    QVERIFY(origDesc.has_value());
+    QCOMPARE(origDesc->generations.size(), std::size_t{3});
+
+    // 2. Split {2, 0} (deliberately unsorted -> must renumber in original order: gen 0 then gen 2)
+    const QString split02Dir = temp.filePath(QStringLiteral("b4_split_02_dir"));
+    fs::create_directories(toFsPath(split02Dir), ec);
+    QVERIFY(!ec);
+    const QString split02Arc = split02Dir + QStringLiteral("/split_2_0.sarc");
+    const QList<std::uint32_t> unsortedSelection{2u, 0u};
+
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(
+            runner.startCheckSplit(makeSplitCheckReq(threeGenArc, unsortedSelection, split02Arc)));
+        QVERIFY(waiter.wait());
+        QVERIFY(!waiter.failure.has_value());
+        QVERIFY(waiter.splitCheck.has_value());
+        const auto &check = *waiter.splitCheck;
+        QVERIFY(check.ok());
+        QCOMPARE(check.generations.size(), std::size_t{2});
+        QCOMPARE(check.generations[0].input, std::uint32_t{0});
+        QCOMPARE(check.generations[0].generation, std::uint32_t{0});
+        QCOMPARE(check.generations[1].input, std::uint32_t{0});
+        QCOMPARE(check.generations[1].generation, std::uint32_t{2});
+        QVERIFY(isDirEmpty(toFsPath(split02Dir)));
+    }
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startSplit(makeSplitReq(threeGenArc, unsortedSelection, split02Arc)));
+        QVERIFY(waiter.wait());
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.splitSummary.has_value());
+        QCOMPARE(waiter.splitSummary->generations.size(), std::size_t{2});
+        QCOMPARE(waiter.splitSummary->generations[0].generation, std::uint32_t{0});
+        QCOMPARE(waiter.splitSummary->generations[1].generation, std::uint32_t{2});
+        QVERIFY(!hasSeedarcTempLeftovers(toFsPath(split02Dir)));
+    }
+
+    const auto splitDesc = describe_archive(toFsPath(split02Arc));
+    QVERIFY(splitDesc.has_value());
+    QCOMPARE(splitDesc->generations.size(), std::size_t{2});
+    QCOMPARE(splitDesc->generations[0].index, std::uint32_t{0});
+    QCOMPARE(splitDesc->generations[0].recipe, origDesc->generations[0].recipe);
+    QCOMPARE(splitDesc->generations[1].index, std::uint32_t{1});
+    QCOMPARE(splitDesc->generations[1].recipe, origDesc->generations[2].recipe);
+
+    const QString extract02Dir = temp.filePath(QStringLiteral("b4_extract_02"));
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startExtract(makeExtractReq(split02Arc, extract02Dir)));
+        QVERIFY(waiter.wait());
+        QVERIFY2(!waiter.failure.has_value(),
+                 waiter.failure ? qPrintable(waiter.failure->message) : "");
+        QVERIFY(waiter.extractSummary.has_value());
+    }
+
+    std::map<QString, std::vector<std::uint8_t>> expected02Files = snapG0->files;
+    for (const auto &[path, bytes] : snapG2->files) {
+        expected02Files.emplace(path, bytes);
+    }
+
+    const auto extracted02Snap = snapshotTree(toFsPath(extract02Dir));
+    QVERIFY(extracted02Snap.has_value());
+    QCOMPARE(extracted02Snap->files, expected02Files);
+    for (const auto &[path, bytes] : snapG1->files) {
+        (void)bytes;
+        QVERIFY(!extracted02Snap->files.contains(path));
+    }
+
+    // 3. Invalid selections via both startCheckSplit and startSplit: {}, {5}, {1, 1}
+    auto verifyInvalidSelection = [&](const QList<std::uint32_t> &gens, const QString &tag) {
+        const QString outDir = temp.filePath(QStringLiteral("b4_invalid_") + tag);
+        std::error_code localEc;
+        fs::create_directories(toFsPath(outDir), localEc);
+        QVERIFY(!localEc);
+        const QString outArc = outDir + QStringLiteral("/invalid.sarc");
+
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startCheckSplit(makeSplitCheckReq(threeGenArc, gens, outArc)));
+            QVERIFY(waiter.wait());
+            QCOMPARE(waiter.terminalCount, 1);
+            QVERIFY(!waiter.failure.has_value());
+            QVERIFY(waiter.splitCheck.has_value());
+            QVERIFY(!waiter.splitCheck->ok());
+            QVERIFY(hasIssueCode(*waiter.splitCheck, ErrorCode::invalid_argument));
+            QVERIFY(!fs::exists(toFsPath(outArc)));
+            QVERIFY(isDirEmpty(toFsPath(outDir)));
+        }
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startSplit(makeSplitReq(threeGenArc, gens, outArc)));
+            QVERIFY(waiter.wait());
+            QCOMPARE(waiter.terminalCount, 1);
+            QVERIFY(waiter.failure.has_value());
+            QCOMPARE(waiter.failure->kind, OperationKind::Split);
+            QCOMPARE(waiter.failure->code, ErrorCode::invalid_argument);
+            QVERIFY(!waiter.failure->message.isEmpty());
+            QVERIFY(!fs::exists(toFsPath(outArc)));
+            QVERIFY(isDirEmpty(toFsPath(outDir)));
+        }
+    };
+
+    verifyInvalidSelection(QList<std::uint32_t>{}, QStringLiteral("empty"));
+    verifyInvalidSelection(QList<std::uint32_t>{5u}, QStringLiteral("oob"));
+    verifyInvalidSelection(QList<std::uint32_t>{1u, 1u}, QStringLiteral("dup"));
+}
+
+void GuiControllerTests::spliceCorruptedFrameAndTruncatedInput() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    std::error_code ec;
+    OperationRunner runner;
+
+    // 1. Pack valid archive A and archive B (distinct files, sizeable frame payload)
+    const QString srcADir = temp.filePath(QStringLiteral("b5_src_a"));
+    const QString srcBDir = temp.filePath(QStringLiteral("b5_src_b"));
+    QVERIFY(writeUtf8Text(toFsPath(srcADir) / "a/info.txt", "Archive A valid content.\n"));
+    QVERIFY(writeBytes(toFsPath(srcADir) / "a/blob.bin", makeDeterministicBytes(32 * 1024, 5001)));
+    QVERIFY(writeUtf8Text(toFsPath(srcBDir) / "b/info.txt", "Archive B valid content.\n"));
+    QVERIFY(writeBytes(toFsPath(srcBDir) / "b/blob.bin", makeDeterministicBytes(64 * 1024, 5002)));
+
+    const QString arcA = temp.filePath(QStringLiteral("b5_a.sarc"));
+    const QString arcB = temp.filePath(QStringLiteral("b5_b.sarc"));
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(srcADir, arcA, QStringLiteral("fastest"))));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(srcBDir, arcB, QStringLiteral("fastest"))));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+
+    const auto bytesB = readBytes(toFsPath(arcB));
+    QVERIFY(bytesB.has_value());
+    QVERIFY(bytesB->size() > 64);
+    // Container v1 layout: header (32) | GEN0 ("SARCGEN1" + u32 len + body + u32 crc) | frames |
+    // trailer | footer (24, starts with u64 trailer_offset)
+    QCOMPARE(std::memcmp(bytesB->data() + 32, "SARCGEN1", 8), 0);
+    const std::uint32_t genBodyLen = readLe32(*bytesB, 40);
+    const std::size_t frameStart = std::size_t{32} + 16 + static_cast<std::size_t>(genBodyLen);
+    const std::uint64_t trailerOffset = readLe64(*bytesB, bytesB->size() - 24);
+    QVERIFY(trailerOffset > frameStart);
+    QVERIFY(trailerOffset < bytesB->size() - 24);
+
+    // 2. Flip a byte inside B's frame payload: index stays intact, frame decode fails
+    std::vector<std::uint8_t> corruptBytesB = *bytesB;
+    const std::size_t flipPos =
+        frameStart + static_cast<std::size_t>((trailerOffset - frameStart) / 2);
+    corruptBytesB[flipPos] ^= std::uint8_t{0xFFu};
+
+    const QString arcBCorrupt = temp.filePath(QStringLiteral("b5_b_corrupt.sarc"));
+    QVERIFY(writeBytes(toFsPath(arcBCorrupt), corruptBytesB));
+    QVERIFY(describe_archive(toFsPath(arcBCorrupt)).has_value());
+    QVERIFY(!verify_archive(toFsPath(arcBCorrupt)).has_value());
+
+    const QString corruptOutDir = temp.filePath(QStringLiteral("b5_corrupt_out"));
+    fs::create_directories(toFsPath(corruptOutDir), ec);
+    QVERIFY(!ec);
+    const QString corruptOutArc = corruptOutDir + QStringLiteral("/corrupt_splice.sarc");
+
+    // Preflight does NOT decode frames -> check.ok() == true
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startCheckSplice(
+            makeSpliceCheckReq(QStringList{arcA, arcBCorrupt}, corruptOutArc)));
+        QVERIFY(waiter.wait());
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(!waiter.failure.has_value());
+        QVERIFY(waiter.spliceCheck.has_value());
+        QVERIFY(waiter.spliceCheck->ok());
+        QVERIFY(!fs::exists(toFsPath(corruptOutArc)));
+        QVERIFY(isDirEmpty(toFsPath(corruptOutDir)));
+    }
+    // Formal splice decodes frames -> fails with integrity_error / malformed_archive, zero
+    // leftovers
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(QStringList{arcA, arcBCorrupt}, corruptOutArc)));
+        QVERIFY(waiter.wait());
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(waiter.failure.has_value());
+        QCOMPARE(waiter.failure->kind, OperationKind::Splice);
+        QVERIFY(waiter.failure->code == ErrorCode::integrity_error ||
+                waiter.failure->code == ErrorCode::malformed_archive);
+        QVERIFY(!waiter.failure->message.isEmpty());
+        QVERIFY(!fs::exists(toFsPath(corruptOutArc)));
+        QVERIFY(isDirEmpty(toFsPath(corruptOutDir)));
+    }
+
+    // 3. Truncated second input (half of archive B) -> preflight reports !ok() with input == 1
+    std::vector<std::uint8_t> truncBytesB(
+        bytesB->begin(), bytesB->begin() + static_cast<std::ptrdiff_t>(bytesB->size() / 2));
+    const QString arcBTrunc = temp.filePath(QStringLiteral("b5_b_trunc.sarc"));
+    QVERIFY(writeBytes(toFsPath(arcBTrunc), truncBytesB));
+
+    const QString truncOutDir = temp.filePath(QStringLiteral("b5_trunc_out"));
+    fs::create_directories(toFsPath(truncOutDir), ec);
+    QVERIFY(!ec);
+    const QString truncOutArc = truncOutDir + QStringLiteral("/trunc_splice.sarc");
+
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(
+            runner.startCheckSplice(makeSpliceCheckReq(QStringList{arcA, arcBTrunc}, truncOutArc)));
+        QVERIFY(waiter.wait());
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(!waiter.failure.has_value());
+        QVERIFY(waiter.spliceCheck.has_value());
+        const auto &check = *waiter.spliceCheck;
+        QVERIFY(!check.ok());
+        const bool pointsToSecondInput =
+            std::ranges::any_of(check.issues, [](const PlanIssue &issue) {
+                return issue.code == ErrorCode::malformed_archive && issue.input.has_value() &&
+                       *issue.input == std::uint32_t{1} && !issue.message.empty();
+            });
+        QVERIFY2(pointsToSecondInput,
+                 "Preflight must flag malformed_archive on input index 1 for truncated archive B");
+        QVERIFY(!fs::exists(toFsPath(truncOutArc)));
+        QVERIFY(isDirEmpty(toFsPath(truncOutDir)));
+    }
+}
+
+void GuiControllerTests::cancelSpliceAndSplitCleanup() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    std::error_code ec;
+    OperationRunner runner;
+
+    // Build two multi-frame, 36 MiB archives (72 MiB total; 3 frames each at the 16 MiB frame
+    // limit) so single-threaded frame decoding & copying takes measurable time for reliable
+    // mid-operation cancellation.
+    const QString srcADir = temp.filePath(QStringLiteral("b6_src_a"));
+    const QString srcBDir = temp.filePath(QStringLiteral("b6_src_b"));
+    const fs::path srcAFs = toFsPath(srcADir);
+    const fs::path srcBFs = toFsPath(srcBDir);
+
+    for (int i = 0; i < 9; ++i) {
+        QVERIFY(writeBytes(
+            srcAFs / toFsPath(QStringLiteral("a_chunk_%1.bin").arg(i, 2, 10, QLatin1Char('0'))),
+            makeDeterministicBytes(4 * 1024 * 1024, 61000ULL + static_cast<std::uint64_t>(i))));
+        QVERIFY(writeBytes(
+            srcBFs / toFsPath(QStringLiteral("b_chunk_%1.bin").arg(i, 2, 10, QLatin1Char('0'))),
+            makeDeterministicBytes(4 * 1024 * 1024, 62000ULL + static_cast<std::uint64_t>(i))));
+    }
+
+    const QString arcA = temp.filePath(QStringLiteral("b6_a.sarc"));
+    const QString arcB = temp.filePath(QStringLiteral("b6_b.sarc"));
+    {
+        PackRequest reqA = makePackReq(srcADir, arcA, QStringLiteral("fastest"));
+        reqA.compression.maxExtractBytes = std::uint64_t{16} * 1024 * 1024;
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(reqA));
+        QVERIFY(w.wait(120000));
+        QVERIFY2(!w.failure.has_value(), w.failure ? qPrintable(w.failure->message) : "");
+        QVERIFY(w.packSummary.has_value());
+        QVERIFY(w.packSummary->frames >= 3);
+    }
+    {
+        PackRequest reqB = makePackReq(srcBDir, arcB, QStringLiteral("fastest"));
+        reqB.compression.maxExtractBytes = std::uint64_t{16} * 1024 * 1024;
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(reqB));
+        QVERIFY(w.wait(120000));
+        QVERIFY2(!w.failure.has_value(), w.failure ? qPrintable(w.failure->message) : "");
+        QVERIFY(w.packSummary.has_value());
+        QVERIFY(w.packSummary->frames >= 3);
+    }
+
+    // (a) Cancel Splice inside progressChanged -> OperationKind::Splice + zero leftovers
+    {
+        const QString outDir = temp.filePath(QStringLiteral("b6_splice_cancel_out"));
+        fs::create_directories(toFsPath(outDir), ec);
+        QVERIFY(!ec);
+        const QString outArc = outDir + QStringLiteral("/aborted_splice.sarc");
+
+        OperationWaiter waiter(runner);
+        bool cancelRequested = false;
+        QElapsedTimer elapsed;
+        waiter.onProgress = [&](ProgressPhase phase, quint64 done, quint64 /*total*/) {
+            if (!cancelRequested && phase == ProgressPhase::decoding && done > 0) {
+                cancelRequested = true;
+                runner.cancel();
+            }
+        };
+
+        SpliceRequest req = makeSpliceReq(QStringList{arcA, arcB}, outArc);
+        req.runtime.extractJobs = std::size_t{1};
+        elapsed.start();
+        QVERIFY(runner.startSplice(req));
+        QVERIFY(waiter.wait(120000));
+
+        qInfo("Splice cancel: elapsed=%lld ms, progressEvents=%zu",
+              static_cast<long long>(elapsed.elapsed()), waiter.progressEvents.size());
+
+        QVERIFY(cancelRequested);
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(waiter.cancelledKind.has_value());
+        QCOMPARE(*waiter.cancelledKind, OperationKind::Splice);
+        QVERIFY(!fs::exists(toFsPath(outArc)));
+        QVERIFY(isDirEmpty(toFsPath(outDir)));
+    }
+
+    // Build complete 2-gen 72 MiB archive for Split cancellation test
+    const QString fullSpliced = temp.filePath(QStringLiteral("b6_full_spliced.sarc"));
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(QStringList{arcA, arcB}, fullSpliced)));
+        QVERIFY(w.wait(120000));
+        QVERIFY2(!w.failure.has_value(), w.failure ? qPrintable(w.failure->message) : "");
+        QVERIFY(w.spliceSummary.has_value());
+        QVERIFY(w.spliceSummary->frames >= 6);
+    }
+
+    // (b) Cancel Split inside progressChanged -> OperationKind::Split + zero leftovers
+    {
+        const QString outDir = temp.filePath(QStringLiteral("b6_split_cancel_out"));
+        fs::create_directories(toFsPath(outDir), ec);
+        QVERIFY(!ec);
+        const QString outArc = outDir + QStringLiteral("/aborted_split.sarc");
+
+        OperationWaiter waiter(runner);
+        bool cancelRequested = false;
+        QElapsedTimer elapsed;
+        waiter.onProgress = [&](ProgressPhase phase, quint64 done, quint64 /*total*/) {
+            if (!cancelRequested && phase == ProgressPhase::decoding && done > 0) {
+                cancelRequested = true;
+                runner.cancel();
+            }
+        };
+
+        SplitRequest req = makeSplitReq(fullSpliced, QList<std::uint32_t>{0u, 1u}, outArc);
+        req.runtime.extractJobs = std::size_t{1};
+        elapsed.start();
+        QVERIFY(runner.startSplit(req));
+        QVERIFY(waiter.wait(120000));
+
+        qInfo("Split cancel: elapsed=%lld ms, progressEvents=%zu",
+              static_cast<long long>(elapsed.elapsed()), waiter.progressEvents.size());
+
+        QVERIFY(cancelRequested);
+        QCOMPARE(waiter.terminalCount, 1);
+        QVERIFY(waiter.cancelledKind.has_value());
+        QCOMPARE(*waiter.cancelledKind, OperationKind::Split);
+        QVERIFY(!fs::exists(toFsPath(outArc)));
+        QVERIFY(isDirEmpty(toFsPath(outDir)));
+    }
+}
+
+void GuiControllerTests::spliceAndSplitOutputConflict() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    OperationRunner runner;
+
+    const QString srcA = temp.filePath(QStringLiteral("b7_src_a"));
+    const QString srcB = temp.filePath(QStringLiteral("b7_src_b"));
+    QVERIFY(writeUtf8Text(toFsPath(srcA) / "a.txt", "Output conflict test A.\n"));
+    QVERIFY(writeUtf8Text(toFsPath(srcB) / "b.txt", "Output conflict test B.\n"));
+
+    const QString arcA = temp.filePath(QStringLiteral("b7_a.sarc"));
+    const QString arcB = temp.filePath(QStringLiteral("b7_b.sarc"));
+    const QString twoGen = temp.filePath(QStringLiteral("b7_two_gen.sarc"));
+
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(srcA, arcA)));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(srcB, arcB)));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(QStringList{arcA, arcB}, twoGen)));
+        QVERIFY(w.wait() && w.spliceSummary.has_value());
+    }
+
+    const auto origA = readBytes(toFsPath(arcA));
+    const auto origB = readBytes(toFsPath(arcB));
+    const auto origTwoGen = readBytes(toFsPath(twoGen));
+    QVERIFY(origA.has_value() && origB.has_value() && origTwoGen.has_value());
+
+    // 1. Existing output file -> preflight & op report output_conflict, sentinel untouched
+    const QString existingOut = temp.filePath(QStringLiteral("b7_existing_out.sarc"));
+    QVERIFY(writeUtf8Text(toFsPath(existingOut), "SENTINEL_STAGE_B_EXISTING_OUTPUT_DO_NOT_TOUCH"));
+    const auto sentinelBytes = readBytes(toFsPath(existingOut));
+    QVERIFY(sentinelBytes.has_value());
+
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startCheckSplice(makeSpliceCheckReq(QStringList{arcA, arcB}, existingOut)));
+        QVERIFY(w.wait());
+        QVERIFY(w.spliceCheck.has_value());
+        QVERIFY(!w.spliceCheck->ok());
+        QVERIFY(hasIssueCode(*w.spliceCheck, ErrorCode::output_conflict));
+        QCOMPARE(readBytes(toFsPath(existingOut)), sentinelBytes);
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(QStringList{arcA, arcB}, existingOut)));
+        QVERIFY(w.wait());
+        QVERIFY(w.failure.has_value());
+        QCOMPARE(w.failure->kind, OperationKind::Splice);
+        QCOMPARE(w.failure->code, ErrorCode::output_conflict);
+        QCOMPARE(readBytes(toFsPath(existingOut)), sentinelBytes);
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startCheckSplit(
+            makeSplitCheckReq(twoGen, QList<std::uint32_t>{0u}, existingOut)));
+        QVERIFY(w.wait());
+        QVERIFY(w.splitCheck.has_value());
+        QVERIFY(!w.splitCheck->ok());
+        QVERIFY(hasIssueCode(*w.splitCheck, ErrorCode::output_conflict));
+        QCOMPARE(readBytes(toFsPath(existingOut)), sentinelBytes);
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startSplit(makeSplitReq(twoGen, QList<std::uint32_t>{0u}, existingOut)));
+        QVERIFY(w.wait());
+        QVERIFY(w.failure.has_value());
+        QCOMPARE(w.failure->kind, OperationKind::Split);
+        QCOMPARE(w.failure->code, ErrorCode::output_conflict);
+        QCOMPARE(readBytes(toFsPath(existingOut)), sentinelBytes);
+    }
+
+    // 2. Output path == one of the input archives -> output_conflict, inputs untouched
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startCheckSplice(makeSpliceCheckReq(QStringList{arcA, arcB}, arcA)));
+        QVERIFY(w.wait());
+        QVERIFY(w.spliceCheck.has_value());
+        QVERIFY(!w.spliceCheck->ok());
+        QVERIFY(hasIssueCode(*w.spliceCheck, ErrorCode::output_conflict));
+        QCOMPARE(readBytes(toFsPath(arcA)), origA);
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startCheckSplice(makeSpliceCheckReq(QStringList{arcA, arcB}, arcB)));
+        QVERIFY(w.wait());
+        QVERIFY(w.spliceCheck.has_value());
+        QVERIFY(!w.spliceCheck->ok());
+        QVERIFY(hasIssueCode(*w.spliceCheck, ErrorCode::output_conflict));
+        QCOMPARE(readBytes(toFsPath(arcB)), origB);
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(QStringList{arcA, arcB}, arcA)));
+        QVERIFY(w.wait());
+        QVERIFY(w.failure.has_value());
+        QCOMPARE(w.failure->kind, OperationKind::Splice);
+        QCOMPARE(w.failure->code, ErrorCode::output_conflict);
+        QCOMPARE(readBytes(toFsPath(arcA)), origA);
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(
+            runner.startCheckSplit(makeSplitCheckReq(twoGen, QList<std::uint32_t>{0u}, twoGen)));
+        QVERIFY(w.wait());
+        QVERIFY(w.splitCheck.has_value());
+        QVERIFY(!w.splitCheck->ok());
+        QVERIFY(hasIssueCode(*w.splitCheck, ErrorCode::output_conflict));
+        QCOMPARE(readBytes(toFsPath(twoGen)), origTwoGen);
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startSplit(makeSplitReq(twoGen, QList<std::uint32_t>{0u}, twoGen)));
+        QVERIFY(w.wait());
+        QVERIFY(w.failure.has_value());
+        QCOMPARE(w.failure->kind, OperationKind::Split);
+        QCOMPARE(w.failure->code, ErrorCode::output_conflict);
+        QCOMPARE(readBytes(toFsPath(twoGen)), origTwoGen);
+    }
+}
+
+void GuiControllerTests::preflightCheckCancellationWins() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    std::error_code ec;
+    OperationRunner runner;
+
+    const QString srcA = temp.filePath(QStringLiteral("c1_src_a"));
+    const QString srcB = temp.filePath(QStringLiteral("c1_src_b"));
+    QVERIFY(writeUtf8Text(toFsPath(srcA) / "a.txt", "Preflight cancel test A.\n"));
+    QVERIFY(writeUtf8Text(toFsPath(srcB) / "b.txt", "Preflight cancel test B.\n"));
+
+    const QString arcA = temp.filePath(QStringLiteral("c1_a.sarc"));
+    const QString arcB = temp.filePath(QStringLiteral("c1_b.sarc"));
+    const QString twoGen = temp.filePath(QStringLiteral("c1_two_gen.sarc"));
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(srcA, arcA)));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(srcB, arcB)));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startSplice(makeSpliceReq(QStringList{arcA, arcB}, twoGen)));
+        QVERIFY(w.wait() && w.spliceSummary.has_value());
+    }
+
+    const QString outDir = temp.filePath(QStringLiteral("c1_cancel_out"));
+    fs::create_directories(toFsPath(outDir), ec);
+    QVERIFY(!ec);
+
+    // 1. CheckSplice cancelled immediately on UI thread -> cancelWinsOnFinish guarantees
+    //    operationCancelled(CheckSplice) with zero stray spliceCheckFinished signals.
+    {
+        const QString outArc = outDir + QStringLiteral("/cancelled_splice_check.sarc");
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startCheckSplice(makeSpliceCheckReq(QStringList{arcA, arcB}, outArc)));
+        QVERIFY(runner.isRunning());
+        QCOMPARE(runner.currentOperation(), OperationKind::CheckSplice);
+        runner.cancel();
+        QVERIFY(waiter.wait(30000));
+
+        QCOMPARE(waiter.terminalCount, 1);
+        QCOMPARE(waiter.runningHistory, (std::vector<bool>{true, false}));
+        QVERIFY(waiter.cancelledKind.has_value());
+        QCOMPARE(*waiter.cancelledKind, OperationKind::CheckSplice);
+        QVERIFY(!waiter.spliceCheck.has_value());
+        QVERIFY(!waiter.failure.has_value());
+        QVERIFY(!runner.isRunning());
+        QVERIFY(isDirEmpty(toFsPath(outDir)));
+    }
+
+    // 2. CheckSplit cancelled immediately on UI thread -> cancelWinsOnFinish guarantees
+    //    operationCancelled(CheckSplit) with zero stray splitCheckFinished signals.
+    {
+        const QString outArc = outDir + QStringLiteral("/cancelled_split_check.sarc");
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startCheckSplit(
+            makeSplitCheckReq(twoGen, QList<std::uint32_t>{0u, 1u}, outArc)));
+        QVERIFY(runner.isRunning());
+        QCOMPARE(runner.currentOperation(), OperationKind::CheckSplit);
+        runner.cancel();
+        QVERIFY(waiter.wait(30000));
+
+        QCOMPARE(waiter.terminalCount, 1);
+        QCOMPARE(waiter.runningHistory, (std::vector<bool>{true, false}));
+        QVERIFY(waiter.cancelledKind.has_value());
+        QCOMPARE(*waiter.cancelledKind, OperationKind::CheckSplit);
+        QVERIFY(!waiter.splitCheck.has_value());
+        QVERIFY(!waiter.failure.has_value());
+        QVERIFY(!runner.isRunning());
+        QVERIFY(isDirEmpty(toFsPath(outDir)));
     }
 }
 

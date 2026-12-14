@@ -38,10 +38,7 @@
 #include <QVBoxLayout>
 #include <QVariant>
 
-#include <algorithm>
-#include <array>
 #include <filesystem>
-#include <system_error>
 
 namespace seedarc::gui {
 
@@ -64,6 +61,7 @@ void setCardOverridden(QFrame *card, bool overridden) {
 
 void showWarningDialog(QWidget *parent, const QString &title, const QString &text) {
     QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::NoButton, parent);
+    box.setTextFormat(Qt::PlainText);
     auto *okBtn = box.addButton(QStringLiteral("确定"), QMessageBox::AcceptRole);
     box.setDefaultButton(okBtn);
     styleThemedMessageBox(&box, okBtn);
@@ -259,6 +257,7 @@ QWidget *PackPage::createLeftControlPane() {
     runtimeStack->setSpacing(0);
 
     runtimeCollapsedHint_ = new QLabel(runtimeCard_);
+    runtimeCollapsedHint_->setTextFormat(Qt::PlainText);
     runtimeCollapsedHint_->setProperty("role", QStringLiteral("muted"));
     runtimeCollapsedHint_->setWordWrap(true);
     runtimeCollapsedHint_->setMinimumWidth(0);
@@ -308,6 +307,7 @@ QWidget *PackPage::createLeftControlPane() {
     maxFilesEdit_->setAccessibleName(QStringLiteral("本次最大文件数"));
 
     maxFilesHintLabel_ = new QLabel(runtimeBody_);
+    maxFilesHintLabel_->setTextFormat(Qt::PlainText);
     maxFilesHintLabel_->setProperty("role", QStringLiteral("errorHint"));
     maxFilesHintLabel_->setWordWrap(true);
     maxFilesHintLabel_->setMinimumWidth(0);
@@ -595,12 +595,13 @@ QWidget *PackPage::createRightCanvasPane() {
                                       metrics::kSpace2);
     summaryLayout->setSpacing(metrics::kSpace3);
 
-    queueRuleLabel_ = new QLabel(
-        QStringLiteral("单目录存内部路径；单文件或多输入各自按名称存入根目录"), queueSummaryBar_);
+    queueRuleLabel_ = new QLabel(queueSummaryBar_);
+    queueRuleLabel_->setTextFormat(Qt::PlainText);
     queueRuleLabel_->setProperty("role", QStringLiteral("secondary"));
     queueRuleLabel_->setWordWrap(true);
 
     queueTotalLabel_ = new QLabel(QStringLiteral("合计 0 B"), queueSummaryBar_);
+    queueTotalLabel_->setTextFormat(Qt::PlainText);
     queueTotalLabel_->setFont(uiFont(8.5));
     queueTotalLabel_->setProperty("role", QStringLiteral("secondary"));
 
@@ -726,7 +727,7 @@ void PackPage::showPackResult(const QString &outputArchivePath,
     resultRatioBadge_->setText(ratioText);
     const QFileInfo fi(outputArchivePath);
     resultPathValue_->setText(fi.fileName().isEmpty() ? outputArchivePath : fi.fileName());
-    resultPathValue_->setToolTip(outputArchivePath);
+    resultPathValue_->setToolTip(plainToolTip(outputArchivePath));
     resultSeedValue_->setText(formatSeedHex(summary.recipe_seed));
     resultCountsValue_->setText(QStringLiteral("%1 文件 / %2 空目录 / %3 帧")
                                     .arg(summary.files)
@@ -780,10 +781,6 @@ bool PackPage::isCompressionOverridden() const {
 bool PackPage::isRuntimeOverridden() const {
     return !parsedMaxFiles().has_value() ||
            !currentRuntimeConfig().packRuntimeEquals(defaultRuntime_);
-}
-
-bool PackPage::isAnyOverridden() const {
-    return isCompressionOverridden() || isRuntimeOverridden();
 }
 
 std::optional<std::uint64_t> PackPage::parsedMaxFiles() const {
@@ -899,9 +896,9 @@ void PackPage::addInputPaths(const QStringList &paths) {
 
     if (res.added > 0) {
         maybeSuggestOutputPath();
-    } else if (!queueNotice_.isEmpty()) {
-        updateQueueVisuals();
     }
+    updateQueueVisuals();
+    updateActionStates();
 }
 
 void PackPage::maybeSuggestOutputPath() {

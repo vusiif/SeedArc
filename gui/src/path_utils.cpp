@@ -304,6 +304,12 @@ QString errorTitle(seedarc::ErrorCode code) {
 }
 
 QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationKind kind) {
+    if (kind == OperationKind::CheckSplice) {
+        return QStringLiteral("预检拼包…");
+    }
+    if (kind == OperationKind::CheckSplit) {
+        return QStringLiteral("预检拆包…");
+    }
     switch (phase) {
     case seedarc::experimental::ProgressPhase::preparing:
         if (kind == OperationKind::Append) {
@@ -325,6 +331,9 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
         if (kind == OperationKind::Verify) {
             return QStringLiteral("校验中…");
         }
+        if (kind == OperationKind::Splice || kind == OperationKind::Split) {
+            return QStringLiteral("校验并复制帧…");
+        }
         return QStringLiteral("解压中…");
     case seedarc::experimental::ProgressPhase::checking:
         if (kind == OperationKind::Append) {
@@ -332,6 +341,12 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
         }
         if (kind == OperationKind::Consolidate) {
             return QStringLiteral("检查重压归档…");
+        }
+        if (kind == OperationKind::Splice) {
+            return QStringLiteral("检查拼包归档…");
+        }
+        if (kind == OperationKind::Split) {
+            return QStringLiteral("检查拆包归档…");
         }
         return QStringLiteral("检查中…");
     }

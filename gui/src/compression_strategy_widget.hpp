@@ -64,9 +64,11 @@ class CompressionStrategyWidget : public QWidget {
     bool inheritModeEnabled_ = false;
     bool inheritLastGeneration_ = false;
     bool exactTimesVisible_ = true;
+    bool showingInheritedInSeedEdit_ = false;
     qreal chevronProgress_ = 0.0;
 
     QString lastPresetTierName_;
+    QString savedCustomSeed_;
     QString inheritBadgeText_ = QStringLiteral("沿用上一代");
     QString inheritedRecipe_;
     std::optional<std::uint32_t> inheritedCanonicalSeed_;

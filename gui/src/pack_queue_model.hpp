@@ -58,9 +58,7 @@ class PackQueueModel : public QAbstractTableModel {
     };
 
     enum Role : int {
-        RoleSortValue = Qt::UserRole,
-        RoleHasCollision = Qt::UserRole + 1,
-        RoleIsScanning = Qt::UserRole + 2,
+        RoleHasCollision = Qt::UserRole,
     };
 
     explicit PackQueueModel(QObject *parent = nullptr);
@@ -106,8 +104,7 @@ class PackQueueModel : public QAbstractTableModel {
         bool truncated = false;
     };
 
-    void ensureScanWorkerStarted();
-    void enqueueDirectoryScan(std::uint64_t entryId, const std::filesystem::path &dirPath);
+    [[nodiscard]] bool ensureScanWorkerStarted();
     void scanWorkerLoop();
     void applyScanResult(std::uint64_t entryId, const ScanOutcome &outcome);
     void cancelAllScans();

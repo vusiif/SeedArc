@@ -17,8 +17,8 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include <array>
 #include <filesystem>
-#include <system_error>
 
 namespace seedarc::gui {
 
@@ -27,18 +27,42 @@ namespace {
 constexpr int kExtractDialogMinWidth = 540;
 constexpr int kMaxSuggestedSuffix = 200;
 
-bool fsEntryExists(const std::filesystem::path &path) {
-    std::error_code ec;
-    const auto status = std::filesystem::symlink_status(path, ec);
-    return !ec && std::filesystem::exists(status);
+bool isWindowsReservedDeviceName(const QString &name) {
+    const qsizetype dotPos = name.indexOf(QLatin1Char('.'));
+    const QString stem = (dotPos >= 0 ? name.left(dotPos) : name).trimmed().toUpper();
+    static constexpr std::array<QLatin1StringView, 22> kReserved{
+        QLatin1StringView("CON"),  QLatin1StringView("PRN"),  QLatin1StringView("AUX"),
+        QLatin1StringView("NUL"),  QLatin1StringView("COM1"), QLatin1StringView("COM2"),
+        QLatin1StringView("COM3"), QLatin1StringView("COM4"), QLatin1StringView("COM5"),
+        QLatin1StringView("COM6"), QLatin1StringView("COM7"), QLatin1StringView("COM8"),
+        QLatin1StringView("COM9"), QLatin1StringView("LPT1"), QLatin1StringView("LPT2"),
+        QLatin1StringView("LPT3"), QLatin1StringView("LPT4"), QLatin1StringView("LPT5"),
+        QLatin1StringView("LPT6"), QLatin1StringView("LPT7"), QLatin1StringView("LPT8"),
+        QLatin1StringView("LPT9"),
+    };
+    for (const QLatin1StringView reserved : kReserved) {
+        if (stem == reserved) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool isValidNewFolderName(const QString &name) {
     if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")) {
         return false;
     }
-    if (name.contains(QLatin1Char('/')) || name.contains(QLatin1Char('\\')) ||
-        name.contains(QLatin1Char(':'))) {
+    if (name.endsWith(QLatin1Char('.')) || name.back().isSpace()) {
+        return false;
+    }
+    for (const QChar ch : name) {
+        const char16_t u = ch.unicode();
+        if (u < 0x20U || u == u'<' || u == u'>' || u == u':' || u == u'"' || u == u'/' ||
+            u == u'\\' || u == u'|' || u == u'?' || u == u'*') {
+            return false;
+        }
+    }
+    if (isWindowsReservedDeviceName(name)) {
         return false;
     }
     return true;
@@ -46,6 +70,7 @@ bool isValidNewFolderName(const QString &name) {
 
 void showThemedWarning(QWidget *parent, const QString &title, const QString &text) {
     QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::Ok, parent);
+    box.setTextFormat(Qt::PlainText);
     styleThemedMessageBox(&box, box.button(QMessageBox::Ok));
     box.exec();
 }
@@ -61,12 +86,12 @@ QString suggestExtractFolderName(const QString &parentDir, const QString &archiv
     const QString baseCandidate = baseName + QStringLiteral("_extracted");
     const std::filesystem::path parentFs = toFsPath(parentDir);
 
-    if (!fsEntryExists(parentFs / toFsPath(baseCandidate))) {
+    if (!fsPathExists(fromFsPath(parentFs / toFsPath(baseCandidate)))) {
         return baseCandidate;
     }
     for (int i = 2; i <= kMaxSuggestedSuffix; ++i) {
         const QString candidate = QStringLiteral("%1_%2").arg(baseCandidate).arg(i);
-        if (!fsEntryExists(parentFs / toFsPath(candidate))) {
+        if (!fsPathExists(fromFsPath(parentFs / toFsPath(candidate)))) {
             return candidate;
         }
     }
@@ -123,9 +148,11 @@ ExtractTargetDialog::ExtractTargetDialog(const QString &title, const QString &de
     rootLayout->addLayout(makeFieldGroup(QStringLiteral("解压目录名"), folderNameEdit_, this));
 
     previewLabel_ = makeRecipeLineLabel(this);
+    previewLabel_->setTextFormat(Qt::PlainText);
     rootLayout->addLayout(makeFieldGroup(QStringLiteral("最终解压路径"), previewLabel_, this));
 
     validationLabel_ = new QLabel(this);
+    validationLabel_->setTextFormat(Qt::PlainText);
     validationLabel_->setWordWrap(true);
     rootLayout->addWidget(validationLabel_);
 
@@ -190,8 +217,10 @@ void ExtractTargetDialog::updatePreviewAndValidation() {
         return;
     }
     if (!isValidNewFolderName(folderName)) {
-        setValidation(QStringLiteral("请输入合法的新目录名（不能包含路径分隔符或为 . / ..）。"),
-                      "warnHint", true);
+        setValidation(
+            QStringLiteral(
+                "请输入合法的新目录名（不能包含非法字符、尾随句点或 Windows 保留设备名）。"),
+            "warnHint", true);
         return;
     }
     if (fsPathExists(composed)) {
@@ -214,7 +243,8 @@ void ExtractTargetDialog::validateAndAccept() {
     if (!isValidNewFolderName(folderName)) {
         showThemedWarning(
             this, QStringLiteral("目录名称无效"),
-            QStringLiteral("请输入合法的新目录名（不能为空，也不能包含 /、\\、: 或 . / ..）。"));
+            QStringLiteral("请输入合法的新目录名（不能为空，不能包含 / \\ : * ? \" < > | "
+                           "或控制字符，不能以句点结尾，也不能使用 . / .. 或 Windows 保留名）。"));
         folderNameEdit_->setFocus();
         return;
     }

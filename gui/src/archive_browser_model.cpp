@@ -4,6 +4,7 @@
 #include "path_utils.hpp"
 
 #include <QByteArray>
+#include <QChar>
 
 #include <algorithm>
 #include <limits>
@@ -25,6 +26,15 @@ namespace {
     return path;
 }
 
+[[nodiscard]] QString escapePlainToolTip(const QString &plainText) {
+    if (plainText.isEmpty()) {
+        return {};
+    }
+    QString escaped = plainText.toHtmlEscaped();
+    escaped.replace(QLatin1Char('\n'), QStringLiteral("<br/>"));
+    return QStringLiteral("<qt>%1</qt>").arg(escaped);
+}
+
 [[nodiscard]] std::uint64_t saturatingAdd(std::uint64_t a, std::uint64_t b) noexcept {
     if (a > std::numeric_limits<std::uint64_t>::max() - b) {
         return std::numeric_limits<std::uint64_t>::max();
@@ -35,6 +45,23 @@ namespace {
 [[nodiscard]] bool isPureAscii(const QString &text) noexcept {
     for (const QChar ch : text) {
         if (ch.unicode() > 0x7FU) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Returns true when every Unicode scalar value in `text` is caseless and invariant under case
+// folding (e.g., CJK/Chinese, digits, punctuation), enabling zero-allocation raw UTF-8 matching.
+[[nodiscard]] bool isCaseInvariantQuery(const QString &text) {
+    const auto ucs4 = text.toUcs4();
+    for (const char32_t cp : ucs4) {
+        const QChar::Category cat = QChar::category(cp);
+        if (cat == QChar::Letter_Uppercase || cat == QChar::Letter_Lowercase ||
+            cat == QChar::Letter_Titlecase) {
+            return false;
+        }
+        if (QChar::toCaseFolded(cp) != cp || QChar::toLower(cp) != cp || QChar::toUpper(cp) != cp) {
             return false;
         }
     }
@@ -107,9 +134,6 @@ QVariant ArchiveBrowserModel::data(const QModelIndex &index, int role) const {
     }
     if (role == RoleIsDirectory) {
         return row.isDirectory;
-    }
-    if (role == RoleArchivePath) {
-        return row.archivePath;
     }
 
     if (role == Qt::DisplayRole) {
@@ -191,7 +215,8 @@ QVariant ArchiveBrowserModel::data(const QModelIndex &index, int role) const {
         }
         switch (index.column()) {
         case ColumnName:
-            return row.isDirectory ? QStringLiteral("%1/").arg(row.archivePath) : row.archivePath;
+            return escapePlainToolTip(row.isDirectory ? QStringLiteral("%1/").arg(row.archivePath)
+                                                      : row.archivePath);
         case ColumnSize:
             if (row.isDirectory) {
                 return QStringLiteral("共 %1 个文件，%2 个子文件夹（%3）")
@@ -347,12 +372,23 @@ void ArchiveBrowserModel::setListing(seedarc::experimental::ArchiveListing listi
         (void)ensureDirectoryChain(fromArchivePath(emptyDir));
     }
 
+    std::string_view lastDir;
+    std::size_t lastDirIdx = 0;
+    bool hasLastDir = false;
     for (std::size_t i = 0; i < files_.size(); ++i) {
         const std::string &rawPath = files_[i].path;
         const std::size_t slash = rawPath.find_last_of("/\\");
         std::size_t dirIdx = 0;
         if (slash != std::string::npos && slash > 0) {
-            dirIdx = ensureDirectoryChain(fromArchivePath(std::string_view{rawPath.data(), slash}));
+            const std::string_view parentDir{rawPath.data(), slash};
+            if (hasLastDir && parentDir == lastDir) {
+                dirIdx = lastDirIdx;
+            } else {
+                dirIdx = ensureDirectoryChain(fromArchivePath(parentDir));
+                lastDir = parentDir;
+                lastDirIdx = dirIdx;
+                hasLastDir = true;
+            }
         }
         nodes_[dirIdx].fileIndices.push_back(i);
     }
@@ -480,6 +516,49 @@ QString ArchiveBrowserModel::archivePathAt(int row) const {
     return rows_[static_cast<std::size_t>(row)].archivePath;
 }
 
+int ArchiveBrowserModel::compareRowsForSort(int leftRow, int rightRow, int column) const {
+    if (leftRow < 0 || rightRow < 0 || static_cast<std::size_t>(leftRow) >= rows_.size() ||
+        static_cast<std::size_t>(rightRow) >= rows_.size()) {
+        return 0;
+    }
+
+    const ViewRow &left = rows_[static_cast<std::size_t>(leftRow)];
+    const ViewRow &right = rows_[static_cast<std::size_t>(rightRow)];
+
+    switch (column) {
+    case ColumnName:
+        return left.sortName.compare(right.sortName, Qt::CaseSensitive);
+    case ColumnSize:
+        return left.size < right.size ? -1 : (left.size > right.size ? 1 : 0);
+    case ColumnModified: {
+        const std::int64_t lMod =
+            left.hasModified ? left.modified : std::numeric_limits<std::int64_t>::min();
+        const std::int64_t rMod =
+            right.hasModified ? right.modified : std::numeric_limits<std::int64_t>::min();
+        return lMod < rMod ? -1 : (lMod > rMod ? 1 : 0);
+    }
+    case ColumnGeneration: {
+        const std::uint32_t lGen = left.isDirectory ? 0u : left.generation;
+        const std::uint32_t rGen = right.isDirectory ? 0u : right.generation;
+        return lGen < rGen ? -1 : (lGen > rGen ? 1 : 0);
+    }
+    case ColumnFrames: {
+        const std::uint64_t lVal =
+            left.isDirectory ? left.directItems : static_cast<std::uint64_t>(left.frames);
+        const std::uint64_t rVal =
+            right.isDirectory ? right.directItems : static_cast<std::uint64_t>(right.frames);
+        return lVal < rVal ? -1 : (lVal > rVal ? 1 : 0);
+    }
+    case ColumnAlias: {
+        const int lKind = left.isDirectory ? 0 : (left.alias ? 2 : 1);
+        const int rKind = right.isDirectory ? 0 : (right.alias ? 2 : 1);
+        return lKind < rKind ? -1 : (lKind > rKind ? 1 : 0);
+    }
+    default:
+        return 0;
+    }
+}
+
 void ArchiveBrowserModel::rebuildVisibleRows() {
     beginResetModel();
     rows_.clear();
@@ -494,20 +573,43 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
         const std::uint32_t targetGen = *generationFilter_;
         const bool hasQuery = !searchQuery_.isEmpty();
         const bool asciiQuery = hasQuery && isPureAscii(searchQuery_);
+        const bool exactUtf8Query = hasQuery && !asciiQuery && isCaseInvariantQuery(searchQuery_);
         const QByteArray lowerAsciiQuery =
             asciiQuery ? searchQuery_.toLower().toLatin1() : QByteArray{};
+        const QByteArray exactUtf8Bytes = exactUtf8Query ? searchQuery_.toUtf8() : QByteArray{};
         const std::string_view lowerNeedle(lowerAsciiQuery.constData(),
                                            static_cast<std::size_t>(lowerAsciiQuery.size()));
+        const std::string_view exactUtf8Needle(exactUtf8Bytes.constData(),
+                                               static_cast<std::size_t>(exactUtf8Bytes.size()));
+
+        if (!hasQuery) {
+            std::size_t genFileCount = 0;
+            for (const auto &file : files_) {
+                if (file.generation == targetGen) {
+                    ++genFileCount;
+                }
+            }
+            rows_.reserve(genFileCount);
+        }
 
         for (const auto &file : files_) {
             if (file.generation != targetGen) {
                 continue;
             }
-            if (hasQuery && asciiQuery && !asciiContainsI(file.path, lowerNeedle)) {
-                continue;
+            if (hasQuery) {
+                if (asciiQuery) {
+                    if (!asciiContainsI(file.path, lowerNeedle)) {
+                        continue;
+                    }
+                } else if (exactUtf8Query) {
+                    if (file.path.find(exactUtf8Needle) == std::string::npos) {
+                        continue;
+                    }
+                }
             }
             const QString fullPath = normalizeArchiveDirPath(fromArchivePath(file.path));
-            if (hasQuery && !asciiQuery && !fullPath.contains(searchQuery_, Qt::CaseInsensitive)) {
+            if (hasQuery && !asciiQuery && !exactUtf8Query &&
+                !fullPath.contains(searchQuery_, Qt::CaseInsensitive)) {
                 continue;
             }
             if (hasQuery && rows_.size() >= kMaxSearchResults) {
@@ -581,10 +683,14 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
     } else {
         // Bounded global case-insensitive search across folders and files.
         const bool asciiQuery = isPureAscii(searchQuery_);
+        const bool exactUtf8Query = !asciiQuery && isCaseInvariantQuery(searchQuery_);
         const QByteArray lowerAsciiQuery =
             asciiQuery ? searchQuery_.toLower().toLatin1() : QByteArray{};
+        const QByteArray exactUtf8Bytes = exactUtf8Query ? searchQuery_.toUtf8() : QByteArray{};
         const std::string_view lowerNeedle(lowerAsciiQuery.constData(),
                                            static_cast<std::size_t>(lowerAsciiQuery.size()));
+        const std::string_view exactUtf8Needle(exactUtf8Bytes.constData(),
+                                               static_cast<std::size_t>(exactUtf8Bytes.size()));
 
         for (std::size_t i = 1; i < nodes_.size(); ++i) {
             const DirNode &node = nodes_[i];
@@ -617,9 +723,14 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
                     if (!asciiContainsI(file.path, lowerNeedle)) {
                         continue;
                     }
+                } else if (exactUtf8Query) {
+                    if (file.path.find(exactUtf8Needle) == std::string::npos) {
+                        continue;
+                    }
                 }
                 const QString fullPath = normalizeArchiveDirPath(fromArchivePath(file.path));
-                if (!asciiQuery && !fullPath.contains(searchQuery_, Qt::CaseInsensitive)) {
+                if (!asciiQuery && !exactUtf8Query &&
+                    !fullPath.contains(searchQuery_, Qt::CaseInsensitive)) {
                     continue;
                 }
                 if (rows_.size() >= kMaxSearchResults) {
@@ -652,6 +763,22 @@ ArchiveSortProxyModel::ArchiveSortProxyModel(QObject *parent) : QSortFilterProxy
 
 bool ArchiveSortProxyModel::lessThan(const QModelIndex &sourceLeft,
                                      const QModelIndex &sourceRight) const {
+    if (const auto *model = qobject_cast<const ArchiveBrowserModel *>(sourceModel());
+        model != nullptr) {
+        const int leftRow = sourceLeft.row();
+        const int rightRow = sourceRight.row();
+        const bool leftIsParent = model->isParentNavAt(leftRow);
+        const bool rightIsParent = model->isParentNavAt(rightRow);
+        if (leftIsParent != rightIsParent) {
+            return sortOrder() == Qt::AscendingOrder ? leftIsParent : !leftIsParent;
+        }
+        const bool leftIsDir = model->isDirectoryAt(leftRow);
+        const bool rightIsDir = model->isDirectoryAt(rightRow);
+        if (leftIsDir != rightIsDir) {
+            return sortOrder() == Qt::AscendingOrder ? leftIsDir : !leftIsDir;
+        }
+        return model->compareRowsForSort(leftRow, rightRow, sourceLeft.column()) < 0;
+    }
     const bool leftIsParent = sourceLeft.data(ArchiveBrowserModel::RoleIsParentNav).toBool();
     const bool rightIsParent = sourceRight.data(ArchiveBrowserModel::RoleIsParentNav).toBool();
     if (leftIsParent != rightIsParent) {

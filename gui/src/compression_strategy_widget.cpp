@@ -22,7 +22,6 @@
 #include <QVBoxLayout>
 #include <QVariant>
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -219,6 +218,7 @@ void CompressionStrategyWidget::setupUi() {
     previewGroup->addWidget(recipeLineLabel_);
 
     statusHintLabel_ = new QLabel(this);
+    statusHintLabel_->setTextFormat(Qt::PlainText);
     statusHintLabel_->setProperty("role", QStringLiteral("muted"));
     statusHintLabel_->setWordWrap(true);
     statusHintLabel_->setMinimumWidth(0);
@@ -244,6 +244,7 @@ void CompressionStrategyWidget::setupUi() {
         foldButton_->setAccessibleName(QStringLiteral("展开或收起约束与时间精度"));
 
         foldSummaryLabel_ = new QLabel(this);
+        foldSummaryLabel_->setTextFormat(Qt::PlainText);
         foldSummaryLabel_->setProperty("role", QStringLiteral("muted"));
         foldSummaryLabel_->setFont(uiFont(8.5));
         foldSummaryLabel_->setVisible(false);
@@ -361,6 +362,7 @@ void CompressionStrategyWidget::setupUi() {
         const QString selectedKey = tierCombo_->itemData(index, Qt::UserRole).toString();
         if (selectedKey == kCustomTierKey) {
             // Keep the currently displayed canonical Seed ready for editing.
+            savedCustomSeed_ = seedEdit_->text();
             onUserEdited();
             seedEdit_->setFocus(Qt::OtherFocusReason);
             seedEdit_->selectAll();
@@ -372,10 +374,11 @@ void CompressionStrategyWidget::setupUi() {
         onUserEdited();
     });
 
-    connect(seedEdit_, &QLineEdit::textChanged, this, [this](const QString &) {
+    connect(seedEdit_, &QLineEdit::textChanged, this, [this](const QString &text) {
         if (updatingUi_) {
             return;
         }
+        savedCustomSeed_ = text;
         if (!isCustomMode()) {
             const int customIdx = tierCombo_->findData(QString(kCustomTierKey), Qt::UserRole);
             if (customIdx >= 0) {
@@ -394,6 +397,7 @@ void CompressionStrategyWidget::setupUi() {
                                              Qt::UserRole);
         }
         if (presetIdx >= 0) {
+            savedCustomSeed_.clear();
             updatingUi_ = true;
             tierCombo_->setCurrentIndex(presetIdx);
             updatingUi_ = false;
@@ -479,6 +483,8 @@ void CompressionStrategyWidget::applyConfigToWidgets(const CompressionConfig &co
     }
 
     const QString custom = config.customRecipeOrSeed.trimmed();
+    savedCustomSeed_ = custom;
+    showingInheritedInSeedEdit_ = false;
     if (!custom.isEmpty()) {
         const int customIdx = tierCombo_->findData(QString(kCustomTierKey), Qt::UserRole);
         if (customIdx >= 0) {
@@ -504,7 +510,8 @@ CompressionConfig CompressionStrategyWidget::config() const {
     const QString fallbackTier = fromArchivePath(seedarc::experimental::default_tier);
     if (isCustomMode()) {
         cfg.tierName = lastPresetTierName_.isEmpty() ? fallbackTier : lastPresetTierName_;
-        cfg.customRecipeOrSeed = seedEdit_->text().trimmed();
+        cfg.customRecipeOrSeed =
+            (isInheritingLastGeneration() ? savedCustomSeed_ : seedEdit_->text()).trimmed();
     } else {
         const QString tierKey = tierCombo_->currentData(Qt::UserRole).toString();
         cfg.tierName = tierKey.isEmpty() ? fallbackTier : tierKey;
@@ -623,7 +630,7 @@ void CompressionStrategyWidget::updateConstraintEnablement() {
     maxDecodeMemCombo_->setToolTip(disabledTip);
     maxPackMemCombo_->setToolTip(disabledTip);
 
-    clearSeedButton_->setVisible(customMode);
+    clearSeedButton_->setVisible(customMode && !inheriting);
     clearSeedButton_->setEnabled(strategyInteractive && customMode);
 }
 
@@ -645,7 +652,8 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
             const QString inheritedHex = inheritedCanonicalSeed_.has_value()
                                              ? formatSeedHex(*inheritedCanonicalSeed_)
                                              : QStringLiteral("—");
-            if (!isCustomMode() && seedEdit_->text() != inheritedHex) {
+            showingInheritedInSeedEdit_ = true;
+            if (seedEdit_->text() != inheritedHex) {
                 updatingUi_ = true;
                 seedEdit_->setText(inheritedHex);
                 updatingUi_ = false;
@@ -679,7 +687,8 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
         const QString inheritedHex = lastResolution_.canonicalSeed.has_value()
                                          ? formatSeedHex(*lastResolution_.canonicalSeed)
                                          : QStringLiteral("—");
-        if (!isCustomMode() && seedEdit_->text() != inheritedHex) {
+        showingInheritedInSeedEdit_ = true;
+        if (seedEdit_->text() != inheritedHex) {
             updatingUi_ = true;
             seedEdit_->setText(inheritedHex);
             updatingUi_ = false;
@@ -703,6 +712,14 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
     }
 
     const bool customMode = isCustomMode();
+    if (showingInheritedInSeedEdit_) {
+        showingInheritedInSeedEdit_ = false;
+        if (customMode && seedEdit_->text() != savedCustomSeed_) {
+            updatingUi_ = true;
+            seedEdit_->setText(savedCustomSeed_);
+            updatingUi_ = false;
+        }
+    }
     const CompressionConfig cfg = config();
 
     if (customMode && cfg.customRecipeOrSeed.isEmpty()) {
@@ -725,6 +742,11 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
     }
 
     if (!lastResolution_.valid) {
+        if (!customMode && seedEdit_->text() != QStringLiteral("—")) {
+            updatingUi_ = true;
+            seedEdit_->setText(QStringLiteral("—"));
+            updatingUi_ = false;
+        }
         recipeLineLabel_->setText(QStringLiteral("—"));
         canonicalSeedEdit_->setText(QStringLiteral("—"));
         canonicalChangedBadge_->setVisible(false);
@@ -804,7 +826,7 @@ void CompressionStrategyWidget::updateDetailsToggleVisual() {
     const CompressionConfig cfg = config();
     const bool inheriting = isInheritingLastGeneration();
     int activeExtras = 0;
-    if (!inheriting) {
+    if (!inheriting && !isCustomMode()) {
         if (cfg.fastDecode) {
             ++activeExtras;
         }

@@ -17,6 +17,7 @@ namespace {
 constexpr unsigned kMinJobs = 1;
 constexpr unsigned kMaxJobs = 16;
 constexpr qsizetype kMaxCustomRecipeLength = 256;
+constexpr qsizetype kMaxRecentArchiveLength = 4096;
 constexpr int kMaxRecentArchives = 6;
 
 constexpr std::array<const char *, 5> kValidPalettes{"cobalt", "pine", "amber", "ink", "nord"};
@@ -93,7 +94,27 @@ constexpr auto kKeyRecentArchives = "recent/archives";
             return {};
         }
     }
+    const QString normalized = normalizeSeedOrRecipeInput(trimmed);
+    if (normalized.isEmpty()) {
+        return {};
+    }
+    if (!seedarc::experimental::resolve_recipe(normalized.toUtf8().toStdString()).has_value()) {
+        return {};
+    }
     return trimmed;
+}
+
+[[nodiscard]] QString sanitizeRecentArchiveEntry(const QString &raw) {
+    const QString trimmed = raw.trimmed();
+    if (trimmed.isEmpty() || trimmed.size() > kMaxRecentArchiveLength) {
+        return {};
+    }
+    for (const QChar ch : trimmed) {
+        if (ch.unicode() < 0x20U || ch.unicode() == 0x7FU) {
+            return {};
+        }
+    }
+    return QDir::toNativeSeparators(trimmed);
 }
 
 [[nodiscard]] bool readStrictBool(const QSettings &settings, const char *key, bool fallback) {
@@ -411,7 +432,7 @@ QStringList SettingsStore::loadRecentArchives() const {
     QStringList out;
     out.reserve(std::min<qsizetype>(raw.size(), kMaxRecentArchives));
     for (const QString &entry : raw) {
-        const QString cleaned = QDir::toNativeSeparators(entry.trimmed());
+        const QString cleaned = sanitizeRecentArchiveEntry(entry);
         if (cleaned.isEmpty()) {
             continue;
         }
@@ -437,7 +458,7 @@ QStringList SettingsStore::loadRecentArchives() const {
 }
 
 QStringList SettingsStore::recordRecentArchive(const QString &archivePath) const {
-    const QString cleaned = QDir::toNativeSeparators(archivePath.trimmed());
+    const QString cleaned = sanitizeRecentArchiveEntry(archivePath);
     QStringList list = loadRecentArchives();
     if (cleaned.isEmpty()) {
         return list;

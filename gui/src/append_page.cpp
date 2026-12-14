@@ -38,7 +38,6 @@
 #include <QVariant>
 
 #include <filesystem>
-#include <system_error>
 
 namespace seedarc::gui {
 
@@ -50,6 +49,7 @@ constexpr int kColSizeWidth = 136;
 
 void showWarningDialog(QWidget *parent, const QString &title, const QString &text) {
     QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::NoButton, parent);
+    box.setTextFormat(Qt::PlainText);
     auto *okBtn = box.addButton(QStringLiteral("确定"), QMessageBox::AcceptRole);
     box.setDefaultButton(okBtn);
     styleThemedMessageBox(&box, okBtn);
@@ -229,6 +229,7 @@ QWidget *AppendPage::createLeftControlPane() {
     summaryLayout->addWidget(sourceLastRecipeLabel_);
 
     sourceErrorLabel_ = new QLabel(sourceSummaryCard_);
+    sourceErrorLabel_->setTextFormat(Qt::PlainText);
     sourceErrorLabel_->setProperty("role", QStringLiteral("errorHint"));
     sourceErrorLabel_->setWordWrap(true);
     sourceErrorLabel_->setMinimumWidth(0);
@@ -311,6 +312,7 @@ QWidget *AppendPage::createLeftControlPane() {
     runtimeStack->setSpacing(0);
 
     runtimeCollapsedHint_ = new QLabel(runtimeCard_);
+    runtimeCollapsedHint_->setTextFormat(Qt::PlainText);
     runtimeCollapsedHint_->setProperty("role", QStringLiteral("muted"));
     runtimeCollapsedHint_->setWordWrap(true);
     runtimeCollapsedHint_->setMinimumWidth(0);
@@ -362,6 +364,7 @@ QWidget *AppendPage::createLeftControlPane() {
     maxFilesEdit_->setAccessibleName(QStringLiteral("最大文件数上限"));
 
     maxFilesHintLabel_ = new QLabel(runtimeBody_);
+    maxFilesHintLabel_->setTextFormat(Qt::PlainText);
     maxFilesHintLabel_->setProperty("role", QStringLiteral("errorHint"));
     maxFilesHintLabel_->setWordWrap(true);
     maxFilesHintLabel_->setMinimumWidth(0);
@@ -677,10 +680,12 @@ QWidget *AppendPage::createRightCanvasPane() {
     summaryLayout->setSpacing(metrics::kSpace3);
 
     queueRuleLabel_ = new QLabel(queueSummaryBar_);
+    queueRuleLabel_->setTextFormat(Qt::PlainText);
     queueRuleLabel_->setProperty("role", QStringLiteral("muted"));
     queueRuleLabel_->setWordWrap(true);
 
     queueTotalLabel_ = new QLabel(QStringLiteral("合计 0 B"), queueSummaryBar_);
+    queueTotalLabel_->setTextFormat(Qt::PlainText);
     queueTotalLabel_->setFont(uiFont(8.5));
     queueTotalLabel_->setProperty("role", QStringLiteral("secondary"));
 
@@ -730,9 +735,8 @@ void AppendPage::applyRuntimeToWidgets(const RuntimeConfig &runtime) {
 }
 
 void AppendPage::initializeDefaults(const AppSettings &defaults) {
-    defaultCompression_ = defaults.compression;
     defaultRuntime_ = defaults.runtime;
-    strategyWidget_->setConfig(defaultCompression_);
+    strategyWidget_->setConfig(defaults.compression);
     strategyWidget_->setInheritLastGeneration(true);
     applyRuntimeToWidgets(defaultRuntime_);
     updateRuntimeToggleVisual();
@@ -744,7 +748,6 @@ void AppendPage::syncDefaults(const AppSettings &previousDefaults, const AppSett
     const bool runMatchedPrev = parsedMaxFiles().has_value() &&
                                 currentRuntimeConfig().packRuntimeEquals(previousDefaults.runtime);
 
-    defaultCompression_ = newDefaults.compression;
     defaultRuntime_ = newDefaults.runtime;
 
     if (compMatchedPrev) {
@@ -780,9 +783,6 @@ void AppendPage::setSourceArchivePath(const QString &archivePath, bool triggerDe
             sourceStatusBadge_->setProperty("badge", QStringLiteral("accent"));
             repolish(sourceStatusBadge_);
             emit describeArchiveRequested(normalized);
-            if (!running_ && !sourceLoaded_) {
-                clearSourceArchiveDescription();
-            }
         }
     }
     updateActionStates();
@@ -809,7 +809,8 @@ void AppendPage::setSourceArchiveDescription(
                                    .arg(description.files)
                                    .arg(description.empty_directories));
     sourceArchiveBytesValue_->setText(formatBytes(description.archive_bytes));
-    sourceArchiveBytesValue_->setToolTip(formatBytesDetailed(description.archive_bytes));
+    sourceArchiveBytesValue_->setToolTip(
+        plainToolTip(formatBytesDetailed(description.archive_bytes)));
     sourceLastSeedValue_->setText(formatSeedHex(description.recipe_seed));
 
     const QString recipeText = fromArchivePath(description.recipe);
@@ -905,7 +906,7 @@ void AppendPage::showAppendResult(const QString &outputArchivePath,
 
     resultGenBadge_->setText(genBadge);
     resultPathValue_->setText(fi.fileName().isEmpty() ? outputArchivePath : fi.fileName());
-    resultPathValue_->setToolTip(outputArchivePath);
+    resultPathValue_->setToolTip(plainToolTip(outputArchivePath));
     resultGenValue_->setText(summary.recipe_from_last
                                  ? QStringLiteral("%1（沿用上一代）").arg(genBadge)
                                  : QStringLiteral("%1（指定配方）").arg(genBadge));
@@ -918,9 +919,9 @@ void AppendPage::showAppendResult(const QString &outputArchivePath,
 
     resultSizeValue_->setText(QStringLiteral("%1 → %2").arg(
         formatBytes(summary.old_archive_bytes), formatBytes(summary.added.archive_bytes)));
-    resultSizeValue_->setToolTip(
+    resultSizeValue_->setToolTip(plainToolTip(
         QStringLiteral("%1 → %2").arg(formatBytesDetailed(summary.old_archive_bytes),
-                                      formatBytesDetailed(summary.added.archive_bytes)));
+                                      formatBytesDetailed(summary.added.archive_bytes))));
 
     openOutputButton_->setEnabled(!running_ && !lastOutputArchivePath_.isEmpty());
     resultCard_->setVisible(true);
@@ -1242,10 +1243,17 @@ void AppendPage::onSourcePathCommitted() {
     }
     const QString entered = sourceArchiveEdit_->text().trimmed();
     const QString normalized = entered.isEmpty() ? QString() : QDir::toNativeSeparators(entered);
-    if (normalized == sourceArchivePath_) {
+    if (normalized.isEmpty()) {
+        if (sourceArchivePath_.isEmpty() && !sourceLoaded_) {
+            return;
+        }
+        setSourceArchivePath({}, false);
         return;
     }
-    setSourceArchivePath(normalized, !normalized.isEmpty());
+    if (sourceLoaded_ && normalizedArchivePathsEqual(normalized, sourceArchivePath_)) {
+        return;
+    }
+    setSourceArchivePath(normalized, true);
 }
 
 void AppendPage::onBrowseOutputClicked() {

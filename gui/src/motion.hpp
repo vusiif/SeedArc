@@ -25,9 +25,6 @@ class CollapsibleSection final : public QWidget {
   public:
     explicit CollapsibleSection(QWidget *content, QWidget *parent = nullptr);
 
-    [[nodiscard]] bool isExpanded() const noexcept { return expanded_; }
-    [[nodiscard]] QWidget *contentWidget() const noexcept { return content_; }
-
     void setExpanded(bool expanded);
     void setExpandedImmediate(bool expanded);
 
@@ -38,7 +35,7 @@ class CollapsibleSection final : public QWidget {
   private:
     [[nodiscard]] int computeTargetHeight() const;
 
-    QWidget *content_ = nullptr;
+    QPointer<QWidget> content_;
     QVariantAnimation *heightAnim_ = nullptr;
     bool expanded_ = false;
     qreal lastProgress_ = 0.0;

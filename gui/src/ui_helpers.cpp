@@ -8,7 +8,6 @@
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
-#include <QFont>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -16,13 +15,13 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QStyle>
+#include <QTextDocument>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QVariant>
 #include <QWidget>
 
-#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <system_error>
@@ -87,6 +86,18 @@ void setProseText(QLabel *label, const QString &plainText) {
     label->setText(QStringLiteral("<div style=\"line-height:150%;\">%1</div>").arg(escaped));
 }
 
+QString plainToolTip(const QString &plainText) {
+    if (plainText.isEmpty()) {
+        return {};
+    }
+    return Qt::convertFromPlainText(plainText);
+}
+
+QString escapeButtonMnemonic(QString text) {
+    text.replace(QLatin1Char('&'), QStringLiteral("&&"));
+    return text;
+}
+
 void configureLineEditClearIcon(QLineEdit *edit, const ThemeTokens &tokens) {
     if (edit == nullptr) {
         return;
@@ -111,6 +122,7 @@ void styleThemedMessageBox(QMessageBox *box, QAbstractButton *primaryButton,
     if (box == nullptr) {
         return;
     }
+    box->setTextFormat(Qt::PlainText);
     box->setWindowIcon(makeAppIcon());
     if (primaryButton != nullptr) {
         primaryButton->setProperty("variant", QStringLiteral("primary"));
@@ -124,10 +136,11 @@ void styleThemedMessageBox(QMessageBox *box, QAbstractButton *primaryButton,
 
 QLabel *makeKvValue(QWidget *parent, bool mono) {
     auto *label = new QLabel(QStringLiteral("—"), parent);
+    label->setTextFormat(Qt::PlainText);
     label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
     label->setWordWrap(true);
     label->setMinimumWidth(0);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
     label->setFont(mono ? monoFont(9.0) : uiFont(9.0));
     return label;
 }
@@ -147,11 +160,12 @@ QHBoxLayout *makeKvRow(const QString &keyText, QLabel *valueLabel, QWidget *pare
 
 QLabel *makeRecipeLineLabel(QWidget *parent) {
     auto *label = new QLabel(QStringLiteral("—"), parent);
+    label->setTextFormat(Qt::PlainText);
     label->setProperty("role", QStringLiteral("recipeLine"));
     label->setFont(monoFont(8.5));
     label->setWordWrap(true);
     label->setMinimumWidth(0);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
     return label;
 }
 

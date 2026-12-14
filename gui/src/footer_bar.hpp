@@ -29,6 +29,7 @@ class FooterBar : public QWidget {
         Running,
         Success,
         Warning,
+        Cancelled,
         Error,
     };
 
@@ -40,13 +41,10 @@ class FooterBar : public QWidget {
     void updateProgress(seedarc::experimental::ProgressPhase phase, OperationKind kind,
                         quint64 done, quint64 total);
     void setCompletedState(StatusTone tone, const QString &headline, const QString &detailText,
-                           bool autoExpandDrawer = false);
+                           bool autoExpandDrawer = false, bool showElapsed = true);
     void setElapsedMs(qint64 elapsedMs);
     void setDetailsExpanded(bool expanded);
     void applyThemeColors(const ThemeTokens &tokens);
-
-    [[nodiscard]] StatusTone statusTone() const noexcept { return tone_; }
-    [[nodiscard]] bool isDetailsExpanded() const noexcept { return detailsExpanded_; }
 
   signals:
     void cancelRequested();

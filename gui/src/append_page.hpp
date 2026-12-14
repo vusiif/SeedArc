@@ -96,7 +96,6 @@ class AppendPage : public QWidget {
     PackQueueModel *queueModel_ = nullptr;
     ThemeTokens tokens_;
 
-    CompressionConfig defaultCompression_;
     RuntimeConfig defaultRuntime_;
 
     bool running_ = false;

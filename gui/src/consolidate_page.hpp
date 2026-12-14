@@ -88,7 +88,6 @@ class ConsolidatePage : public QWidget {
     ArchiveGenerationsModel *generationsModel_ = nullptr;
     ThemeTokens tokens_;
 
-    CompressionConfig defaultCompression_;
     RuntimeConfig defaultRuntime_;
 
     bool running_ = false;

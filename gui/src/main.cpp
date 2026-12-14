@@ -28,7 +28,7 @@ int main(int argc, char *argv[]) {
                                       QStringLiteral("mode"));
     const QCommandLineOption pageOpt(
         QStringLiteral("page"),
-        QStringLiteral("Initial page (browse|pack|append|consolidate|settings)"),
+        QStringLiteral("Initial page (browse|pack|append|consolidate|splice|settings)"),
         QStringLiteral("name"));
     const QCommandLineOption openOpt(QStringLiteral("open"),
                                      QStringLiteral("Open an archive in Browse page"),
@@ -55,15 +55,17 @@ int main(int argc, char *argv[]) {
 
     const QString pageStr = parser.value(pageOpt).trimmed().toLower();
     if (pageStr == QStringLiteral("browse")) {
-        window.selectModule(0);
+        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Browse);
     } else if (pageStr == QStringLiteral("pack")) {
-        window.selectModule(1);
+        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Pack);
     } else if (pageStr == QStringLiteral("append")) {
-        window.selectModule(2);
+        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Append);
     } else if (pageStr == QStringLiteral("consolidate")) {
-        window.selectModule(3);
+        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Consolidate);
+    } else if (pageStr == QStringLiteral("splice")) {
+        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Splice);
     } else if (pageStr == QStringLiteral("settings")) {
-        window.selectModule(4);
+        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Settings);
     }
 
     const QString openPath = parser.value(openOpt).trimmed();
