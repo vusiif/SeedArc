@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+// The CLI's command line (moved out of main.cpp unchanged, review 2026-12-14 batch 4).
+#include "seedarc/solid_archive.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace seedarc::cli {
+namespace fs = std::filesystem;
+
+// Command line arguments stay in the native encoding so that non-ASCII paths survive.
+using Argument = fs::path::string_type;
+
+bool is(const Argument &argument, std::string_view text);
+// For echoing user input in messages; anything outside printable ASCII becomes '?'.
+std::string printable(const Argument &argument);
+// Tier names and recipes are ASCII; anything else cannot match one.
+std::optional<std::string> ascii(const Argument &argument);
+std::optional<std::uint64_t> parse_unsigned(const Argument &text);
+
+struct Operands {
+    std::vector<fs::path> positional;
+    std::optional<fs::path> output;
+    std::optional<Argument> tier;
+    std::optional<Argument> recipe;
+    bool jobs_given = false;
+    std::optional<unsigned> jobs; // given but unset: auto
+    std::optional<std::uint64_t> memory_budget;
+    std::optional<std::uint64_t> max_files;
+    bool exact_times = false;
+    bool no_recheck = false;                               // extract only
+    std::optional<std::uint64_t> max_output;               // extract only
+    std::optional<std::vector<std::uint32_t>> generations; // split only
+    bool check_only = false;                               // splice and split
+    bool json = false;                                     // splice and split
+    seedarc::experimental::Constraints constraints;
+};
+
+// "0,2,5": generation numbers, comma separated, each at most a u32.
+std::optional<std::vector<std::uint32_t>> parse_generations(const Argument &text);
+// The options and operands after the command (arguments[2] on); `error` says why on nullopt.
+std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, std::string &error);
+} // namespace seedarc::cli

@@ -3,18 +3,18 @@
 // docs/core-port-plan.md section 3.3); append, consolidate and extraction of selected paths (P7,
 // ADR-0016); splice and split (ADR-0020). Format version 1 is frozen (ADR-0017); the program
 // itself is still alpha.
+#include "args.hpp"
+#include "console.hpp"
+#include "output.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "seedarc/version.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
-#include <format>
 #include <iostream>
-#include <limits>
 #include <memory>
 #include <new>
 #include <optional>
@@ -32,20 +32,14 @@
 #endif
 #include <windows.h>
 
-#include <io.h>
 #include <shellapi.h>
-#else
-#include <csignal>
-#include <ctime>
-
-#include <signal.h>
-#include <unistd.h>
 #endif
 
 namespace {
 namespace fs = std::filesystem;
 using seedarc::Error;
 using seedarc::ErrorCode;
+using namespace seedarc::cli;
 
 constexpr std::string_view help =
     "SeedArc - experimental compression project (alpha)\n"
@@ -142,398 +136,6 @@ constexpr std::string_view help =
     "Exit codes: 0 success, 1 damaged or invalid archive, 2 usage error, 3 not implemented,\n"
     "4 cancelled, 5 I/O, conflict, limit, unsupported or path error.\n"
     "Planned commands (not implemented): search, benchmark\n";
-
-// Command line arguments stay in the native encoding so that non-ASCII paths survive.
-using Argument = fs::path::string_type;
-
-bool is(const Argument &argument, std::string_view text) {
-    return std::ranges::equal(argument, text, [](Argument::value_type left, char right) {
-        return left == static_cast<Argument::value_type>(static_cast<unsigned char>(right));
-    });
-}
-
-// For echoing user input in messages; anything outside printable ASCII becomes '?'.
-std::string printable(const Argument &argument) {
-    std::string text;
-    for (const auto c : argument) {
-        text += c >= 0x20 && c < 0x7f ? static_cast<char>(c) : '?';
-    }
-    return text;
-}
-
-// Tier names and recipes are ASCII; anything else cannot match one.
-std::optional<std::string> ascii(const Argument &argument) {
-    std::string text;
-    for (const auto c : argument) {
-        if (c < 0x20 || c >= 0x7f) {
-            return std::nullopt;
-        }
-        text += static_cast<char>(c);
-    }
-    return text;
-}
-
-std::optional<std::uint64_t> parse_unsigned(const Argument &text) {
-    if (text.empty() || text.size() > 20) {
-        return std::nullopt;
-    }
-    std::uint64_t value = 0;
-    for (const auto c : text) {
-        if (c < '0' || c > '9') {
-            return std::nullopt;
-        }
-        const auto digit = static_cast<std::uint64_t>(c - '0');
-        if (value > (std::numeric_limits<std::uint64_t>::max() - digit) / 10) {
-            return std::nullopt;
-        }
-        value = value * 10 + digit;
-    }
-    return value;
-}
-
-int exit_code(ErrorCode code) {
-    switch (code) {
-    case ErrorCode::malformed_archive:
-    case ErrorCode::integrity_error:
-    case ErrorCode::arithmetic_overflow:
-        return 1;
-    case ErrorCode::invalid_argument:
-        return 2;
-    case ErrorCode::not_implemented:
-        return 3;
-    case ErrorCode::cancelled:
-        return 4;
-    case ErrorCode::unsupported_feature:
-    case ErrorCode::resource_limit:
-    case ErrorCode::unsafe_path:
-    case ErrorCode::io_error:
-    case ErrorCode::output_conflict:
-        return 5;
-    }
-    return 5;
-}
-
-// The code point of the UTF-8 sequence starting at text[i] if it is one a terminal acts on or
-// that reorders or breaks the visible line: C0 and DEL, C1 (U+0080..U+009F, 8-bit CSI and OSC
-// among them), the bidirectional marks, embeddings, overrides and isolates (U+061C, U+200E,
-// U+200F, U+202A..U+202E, U+2066..U+2069) and the line and paragraph separators (U+2028,
-// U+2029); with its length in bytes. Archive paths may hold all but C0 and DEL (ADR-0005).
-std::optional<std::pair<char32_t, std::size_t>> control_at(std::string_view text, std::size_t i) {
-    const auto b = [&](std::size_t k) { return static_cast<unsigned char>(text[i + k]); };
-    const auto c = b(0);
-    if (c < 0x20 || c == 0x7f) {
-        return std::pair{static_cast<char32_t>(c), std::size_t{1}};
-    }
-    if (c == 0xc2 && i + 1 < text.size() && b(1) >= 0x80 && b(1) <= 0x9f) {
-        return std::pair{static_cast<char32_t>(b(1)), std::size_t{2}};
-    }
-    if (c == 0xd8 && i + 1 < text.size() && b(1) == 0x9c) {
-        return std::pair{char32_t{0x061c}, std::size_t{2}};
-    }
-    if ((c == 0xe2) && i + 2 < text.size() && (b(1) == 0x80 || b(1) == 0x81)) {
-        const auto cp = static_cast<char32_t>(0x2000 + ((b(1) & 0x3f) << 6) + (b(2) & 0x3f));
-        if (cp == 0x200e || cp == 0x200f || (cp >= 0x2028 && cp <= 0x202e) ||
-            (cp >= 0x2066 && cp <= 0x2069)) {
-            return std::pair{cp, std::size_t{3}};
-        }
-    }
-    return std::nullopt;
-}
-
-// Text for a person's terminal: every control_at code point shown as <U+XXXX> (review
-// 2026-12-14 R20: an archive path could move the cursor, set the window title or reorder what
-// is shown). Everything else is unchanged.
-std::string terminal_text(std::string_view text) {
-    std::string out;
-    out.reserve(text.size());
-    for (std::size_t i = 0; i < text.size();) {
-        if (const auto control = control_at(text, i)) {
-            constexpr char hex[] = "0123456789ABCDEF";
-            out += "<U+";
-            for (int shift = 12; shift >= 0; shift -= 4) {
-                out += hex[(control->first >> shift) & 15];
-            }
-            out += '>';
-            i += control->second;
-        } else {
-            out += text[i++];
-        }
-    }
-    return out;
-}
-
-bool stdout_is_terminal() {
-#ifdef _WIN32
-    return _isatty(_fileno(stdout)) != 0;
-#else
-    return ::isatty(STDOUT_FILENO) != 0;
-#endif
-}
-
-int report_error(const Error &error) {
-    std::cerr << "seedarc: " << terminal_text(error.message) << '\n';
-    return exit_code(error.code);
-}
-
-int usage_error(std::string message) {
-    return report_error({ErrorCode::invalid_argument, std::move(message)});
-}
-
-std::stop_source &cancellation() {
-    static std::stop_source source;
-    return source;
-}
-
-#ifdef _WIN32
-BOOL WINAPI on_console_event(DWORD) {
-    cancellation().request_stop(); // the running operation cleans up and exits with code 4
-    return TRUE;
-}
-
-// Ctrl+C / Ctrl+Break / closing the console request cancellation while a command runs. The
-// handler is removed when the command ends, before the static stop_source can be destroyed
-// (REV-002 3.2 item 6).
-class CancelOnConsoleEvent {
-  public:
-    CancelOnConsoleEvent() : installed_(SetConsoleCtrlHandler(on_console_event, TRUE) != FALSE) {}
-    CancelOnConsoleEvent(const CancelOnConsoleEvent &) = delete;
-    CancelOnConsoleEvent &operator=(const CancelOnConsoleEvent &) = delete;
-    ~CancelOnConsoleEvent() {
-        if (installed_) {
-            SetConsoleCtrlHandler(on_console_event, FALSE);
-        }
-    }
-
-  private:
-    bool installed_;
-};
-#else
-// SIGINT / SIGTERM / SIGHUP request cancellation (the operation cleans up and exits with code
-// 4), as Ctrl+C does on Windows. The signals are blocked and received by a dedicated thread with
-// sigtimedwait, so no work happens in a signal handler (request_stop is not async-signal-safe).
-// The signals are blocked before any worker thread starts, so the workers inherit the mask.
-// SIGUSR2 is blocked too and only wakes the waiter when the command ends: without it the waiter
-// noticed the end only after its sigtimedwait timed out, and every command waited up to that
-// timeout (100 ms) before exiting (perceived-speed-r1 smoke test, 2026-12-10).
-class CancelOnSignal {
-  public:
-    CancelOnSignal() {
-        sigemptyset(&signals_);
-        sigaddset(&signals_, SIGINT);
-        sigaddset(&signals_, SIGTERM);
-        sigaddset(&signals_, SIGHUP);
-        sigaddset(&signals_, wake_signal);
-        if (pthread_sigmask(SIG_BLOCK, &signals_, nullptr) != 0) {
-            return; // signals keep their default action
-        }
-        waiter_ = std::jthread{[this](std::stop_token done) {
-            const timespec interval{1, 0}; // a fallback only; the destructor wakes the waiter
-            while (!done.stop_requested()) {
-                const int got = sigtimedwait(&signals_, nullptr, &interval);
-                if (got > 0 && got != wake_signal) {
-                    cancellation().request_stop();
-                }
-            }
-        }};
-    }
-    CancelOnSignal(const CancelOnSignal &) = delete;
-    CancelOnSignal &operator=(const CancelOnSignal &) = delete;
-    ~CancelOnSignal() {
-        if (waiter_.joinable()) {
-            waiter_.request_stop();
-            // A blocked signal stays pending, so the wake-up is not lost even if the waiter is
-            // not inside sigtimedwait yet. The jthread joins after this body.
-            pthread_kill(waiter_.native_handle(), wake_signal);
-        }
-    }
-
-  private:
-    static constexpr int wake_signal = SIGUSR2;
-    sigset_t signals_{};
-    std::jthread waiter_;
-};
-#endif
-
-struct Operands {
-    std::vector<fs::path> positional;
-    std::optional<fs::path> output;
-    std::optional<Argument> tier;
-    std::optional<Argument> recipe;
-    bool jobs_given = false;
-    std::optional<unsigned> jobs; // given but unset: auto
-    std::optional<std::uint64_t> memory_budget;
-    std::optional<std::uint64_t> max_files;
-    bool exact_times = false;
-    bool no_recheck = false;                               // extract only
-    std::optional<std::uint64_t> max_output;               // extract only
-    std::optional<std::vector<std::uint32_t>> generations; // split only
-    bool check_only = false;                               // splice and split
-    bool json = false;                                     // splice and split
-    seedarc::experimental::Constraints constraints;
-};
-
-// "0,2,5": generation numbers, comma separated, each at most a u32.
-std::optional<std::vector<std::uint32_t>> parse_generations(const Argument &text) {
-    std::vector<std::uint32_t> out;
-    Argument piece;
-    for (std::size_t i = 0; i <= text.size(); ++i) {
-        if (i < text.size() && text[i] != ',') {
-            piece += text[i];
-            continue;
-        }
-        const auto n = parse_unsigned(piece);
-        if (!n || *n > std::numeric_limits<std::uint32_t>::max()) {
-            return std::nullopt;
-        }
-        out.push_back(static_cast<std::uint32_t>(*n));
-        piece.clear();
-    }
-    return out;
-}
-
-std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, std::string &error) {
-    Operands operands;
-    const auto value = [&](std::size_t &i, bool already,
-                           std::string_view what) -> const Argument * {
-        if (already || i + 1 >= arguments.size()) {
-            error = std::string{what} + " requires exactly one value";
-            return nullptr;
-        }
-        return &arguments[++i];
-    };
-    for (std::size_t i = 2; i < arguments.size(); ++i) {
-        const auto &a = arguments[i];
-        if (is(a, "-o") || is(a, "--output")) {
-            const auto *v = value(i, operands.output.has_value(), "-o");
-            if (v == nullptr) {
-                return std::nullopt;
-            }
-            operands.output = fs::path{*v};
-        } else if (is(a, "--tier")) {
-            const auto *v = value(i, operands.tier.has_value(), "--tier");
-            if (v == nullptr) {
-                return std::nullopt;
-            }
-            operands.tier = *v;
-        } else if (is(a, "--recipe")) {
-            const auto *v = value(i, operands.recipe.has_value(), "--recipe");
-            if (v == nullptr) {
-                return std::nullopt;
-            }
-            operands.recipe = *v;
-        } else if (is(a, "--jobs")) {
-            const auto *v = value(i, operands.jobs_given, "--jobs");
-            if (v == nullptr) {
-                return std::nullopt;
-            }
-            operands.jobs_given = true;
-            if (!is(*v, "auto")) {
-                const auto n = parse_unsigned(*v);
-                if (!n || *n > std::numeric_limits<unsigned>::max()) {
-                    error = "--jobs requires a number or auto";
-                    return std::nullopt;
-                }
-                operands.jobs = static_cast<unsigned>(*n);
-            }
-        } else if (is(a, "--memory-budget")) {
-            const auto *v = value(i, operands.memory_budget.has_value(), "--memory-budget");
-            if (v == nullptr) {
-                return std::nullopt;
-            }
-            operands.memory_budget = parse_unsigned(*v);
-            if (!operands.memory_budget) {
-                error = "--memory-budget requires a number of bytes";
-                return std::nullopt;
-            }
-        } else if (is(a, "--max-extract") || is(a, "--max-decode-memory") ||
-                   is(a, "--max-pack-memory")) {
-            auto &c = operands.constraints;
-            auto &slot = is(a, "--max-extract")         ? c.max_extract_bytes
-                         : is(a, "--max-decode-memory") ? c.max_decode_memory
-                                                        : c.max_pack_memory;
-            const auto name = printable(a);
-            const auto *v = value(i, slot.has_value(), name);
-            if (v == nullptr) {
-                return std::nullopt;
-            }
-            slot = parse_unsigned(*v);
-            if (!slot) {
-                error = name + " requires a number of bytes";
-                return std::nullopt;
-            }
-        } else if (is(a, "--fast-decode")) {
-            if (operands.constraints.fast_decode) {
-                error = "--fast-decode given twice";
-                return std::nullopt;
-            }
-            operands.constraints.fast_decode = true;
-        } else if (is(a, "--exact-times")) {
-            if (operands.exact_times) {
-                error = "--exact-times given twice";
-                return std::nullopt;
-            }
-            operands.exact_times = true;
-        } else if (is(a, "--no-recheck")) {
-            if (operands.no_recheck) {
-                error = "--no-recheck given twice";
-                return std::nullopt;
-            }
-            operands.no_recheck = true;
-        } else if (is(a, "--generations")) {
-            const auto *v = value(i, operands.generations.has_value(), "--generations");
-            if (v == nullptr) {
-                return std::nullopt;
-            }
-            operands.generations = parse_generations(*v);
-            if (!operands.generations) {
-                error = "--generations requires generation numbers separated by commas, e.g. 0,2";
-                return std::nullopt;
-            }
-        } else if (is(a, "--check") || is(a, "--json")) {
-            auto &flag = is(a, "--check") ? operands.check_only : operands.json;
-            if (flag) {
-                error = printable(a) + " given twice";
-                return std::nullopt;
-            }
-            flag = true;
-        } else if (is(a, "--max-files")) {
-            const auto *v = value(i, operands.max_files.has_value(), "--max-files");
-            if (v == nullptr) {
-                return std::nullopt;
-            }
-            operands.max_files = parse_unsigned(*v);
-            if (!operands.max_files || *operands.max_files == 0 ||
-                *operands.max_files > seedarc::experimental::max_archive_files) {
-                error = "--max-files requires a number from 1 to " +
-                        std::to_string(seedarc::experimental::max_archive_files);
-                return std::nullopt;
-            }
-        } else if (is(a, "--max-output")) {
-            const auto *v = value(i, operands.max_output.has_value(), "--max-output");
-            if (v == nullptr) {
-                return std::nullopt;
-            }
-            operands.max_output = parse_unsigned(*v);
-            if (!operands.max_output) {
-                error = "--max-output requires a number of bytes";
-                return std::nullopt;
-            }
-        } else if (is(a, "--")) {
-            // Everything after "--" is an operand, so a path may begin with '-' (review
-            // 2026-12-14 R21).
-            operands.positional.insert(operands.positional.end(),
-                                       arguments.begin() + static_cast<std::ptrdiff_t>(i) + 1,
-                                       arguments.end());
-            break;
-        } else if (!a.empty() && a.front() == '-') {
-            error = "unknown option: " + printable(a);
-            return std::nullopt;
-        } else {
-            operands.positional.emplace_back(a);
-        }
-    }
-    return operands;
-}
 
 // The pack options of compress, append and consolidate. Without --tier and --recipe: the default
 // tier for compress; empty (the last generation's recipe) for the others. Returns an exit code on
@@ -696,31 +298,6 @@ std::optional<std::vector<std::string>> archive_paths(std::span<const fs::path> 
     return out;
 }
 
-// JSON string; besides what JSON requires, DEL, C1, the bidirectional controls and U+2028 /
-// U+2029 are escaped too (review 2026-12-14 R20), so the text is safe to show and to embed.
-std::string json_string(std::string_view value) {
-    std::string out = "\"";
-    for (std::size_t i = 0; i < value.size();) {
-        const auto raw = value[i];
-        if (raw == '"' || raw == '\\') {
-            out += '\\';
-            out += raw;
-            ++i;
-        } else if (const auto control = control_at(value, i)) {
-            constexpr char hex[] = "0123456789abcdef";
-            out += "\\u";
-            for (int shift = 12; shift >= 0; shift -= 4) {
-                out += hex[(control->first >> shift) & 15];
-            }
-            i += control->second;
-        } else {
-            out += raw;
-            ++i;
-        }
-    }
-    return out + '"';
-}
-
 int describe(const fs::path &archive) {
     const auto d = seedarc::experimental::describe_archive(archive);
     if (!d) {
@@ -748,34 +325,6 @@ int describe(const fs::path &archive) {
               << ",\"trailer_stored_bytes\":" << d->trailer_stored_bytes
               << ",\"trailer_raw_bytes\":" << d->trailer_raw_bytes << "}\n";
     return std::cout ? 0 : 5;
-}
-
-std::string_view code_name(ErrorCode code) {
-    switch (code) {
-    case ErrorCode::invalid_argument:
-        return "invalid_argument";
-    case ErrorCode::arithmetic_overflow:
-        return "arithmetic_overflow";
-    case ErrorCode::not_implemented:
-        return "not_implemented";
-    case ErrorCode::malformed_archive:
-        return "malformed_archive";
-    case ErrorCode::unsupported_feature:
-        return "unsupported_feature";
-    case ErrorCode::resource_limit:
-        return "resource_limit";
-    case ErrorCode::unsafe_path:
-        return "unsafe_path";
-    case ErrorCode::io_error:
-        return "io_error";
-    case ErrorCode::output_conflict:
-        return "output_conflict";
-    case ErrorCode::integrity_error:
-        return "integrity_error";
-    case ErrorCode::cancelled:
-        return "cancelled";
-    }
-    return "unknown";
 }
 
 std::string sources_json(std::span<const seedarc::experimental::GenerationSource> sources) {
@@ -860,24 +409,6 @@ int splice_or_split(const Operands &o, bool splice, std::size_t threads, std::st
         return report_error(r.error());
     }
     return print_generations(splice ? "spliced" : "split", *r, o.json);
-}
-
-// Nanoseconds since 1970 as 2020-01-02T03:04:05.123456789Z (also before 1970).
-std::string utc_text(std::int64_t ns) {
-    using namespace std::chrono;
-    constexpr std::int64_t per_day = 86'400'000'000'000;
-    auto days_since = ns / per_day;
-    auto in_day = ns % per_day;
-    if (in_day < 0) {
-        --days_since;
-        in_day += per_day;
-    }
-    const year_month_day ymd{sys_days{days{days_since}}};
-    const auto seconds = in_day / 1'000'000'000;
-    // One formatting call (review 2026-12-14 R24: about 15 strings per line before).
-    return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:09}Z", static_cast<int>(ymd.year()),
-                       static_cast<unsigned>(ymd.month()), static_cast<unsigned>(ymd.day()),
-                       seconds / 3600, seconds / 60 % 60, seconds % 60, in_day % 1'000'000'000);
 }
 
 int list(const fs::path &archive) {
@@ -1073,25 +604,6 @@ int run(const std::vector<Argument> &arguments) {
     return std::cout ? 0 : 5;
 }
 
-#ifdef _WIN32
-// Output is UTF-8: a console shows it as such while the command runs, and gets its own code
-// page back afterwards (review 2026-12-14 R23). Nothing changes without a console.
-struct Utf8Console {
-    UINT previous = GetConsoleOutputCP(); // 0 without a console
-    Utf8Console() {
-        if (previous != 0 && previous != CP_UTF8) {
-            SetConsoleOutputCP(CP_UTF8);
-        }
-    }
-    ~Utf8Console() {
-        if (previous != 0 && previous != CP_UTF8) {
-            SetConsoleOutputCP(previous);
-        }
-    }
-    Utf8Console(const Utf8Console &) = delete;
-    Utf8Console &operator=(const Utf8Console &) = delete;
-};
-#endif
 } // namespace
 
 int main(int argc, char *argv[]) {

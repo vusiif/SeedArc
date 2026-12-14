@@ -38,7 +38,7 @@ R3–R9（文件系统）、R20–R25（CLI 与构建）、R26–R30（测试和
 
 ## 结论（每批完成后填写）
 
-### 第一批（2026-12-14，已实现，未提交）
+### 第一批（2026-12-14，提交 `eb9bf57`）
 
 - **C1**：`validate_manifest_paths` 先逐条做 `folded_key`，深度、长度、字符检查都在这里，再按归档顺序给折叠键排序、只比相邻两项。新增的检查：
   - 隐含父目录的写法：共有的父目录，原始字节必须相同。
@@ -69,7 +69,7 @@ R3–R9（文件系统）、R20–R25（CLI 与构建）、R26–R30（测试和
 没有做：真正几 GB 级的 C2 炸弹样本。帧至少 16 MiB，测试里构造 4096 帧的包要手工拼帧区，代价太大。规模上的改进靠代码结构保证（登记和填充都只做一次），测试证明的是新路由的正确性。
 
 
-### 第二批（2026-12-14，已实现，未提交）
+### 第二批（2026-12-14，提交 `4b67c1e`）
 
 逐条对源码核实后的结论：
 
@@ -95,7 +95,7 @@ R3–R9（文件系统）、R20–R25（CLI 与构建）、R26–R30（测试和
 - C5 让检查真正走到多线程，但还没跑 TSan。
 - R15 未在服务器上复测内存峰值。
 
-### 第三批（2026-12-14，已实现，未提交）
+### 第三批（2026-12-14，提交 `0c6b78c`；三批均已推送）
 
 文件系统：
 
@@ -143,3 +143,24 @@ CLI 与构建：
 - WSL GCC 15.2：0 警告，全量 36/36。R8、R22 两项在 Linux 上做了植入缺陷核对，旧代码下测试失败，恢复后通过。
 - WSL Clang ASan+UBSan：0 警告，全量 36/36，无 Sanitizer 报告（710 秒）。
 - TSan 和 libFuzzer 实跑都未进行，solid_fuzz 的差分检查只在已有语料的回放中跑过。
+
+### 第四批（2026-12-14，结构清理，无行为修改，分两个提交）
+
+提交一：统一 clang-format。
+- 对 `core/`、`cli/`、`tests/`、`fuzz/` 下全部受 Git 跟踪的 C++ 文件运行 `clang-format -i`（clang-format 22.1.8，仓库的 `.clang-format`）；生成文件 `core/filesystem/unicode_tables.inc` 除外。
+- 50 个文件有改动；其中 18 行 `#include` 只是在同一组内重排，没有顺序敏感的头文件。之后 0 个文件偏离格式。
+- 验证：MSVC Release 0 警告、35/35；WSL GCC 15.2 0 警告、36/36。
+
+提交二：拆分大文件，只搬代码，不改逻辑。
+
+| 原文件（行数） | 拆分后 |
+| --- | --- |
+| `core/solid/extract.cpp`（1069） | `extract.cpp`（331）：选择、规划、写出和清理；`solid/staging.hpp`（719）：`Staging`、`ParallelWrite` 及其辅助（命名空间 `extraction`）；`pick` 移到 `inspect.cpp` |
+| `core/solid/solid_archive.cpp`（1025） | `solid_archive.cpp`（581）：打包、追加、合并的流程；`solid/input_source.{hpp,cpp}`：`TreeFiles`、`Listing`、`list_input`；`solid/inspect.cpp`（210）：`pick`、`describe_archive`、`list_archive`、`listing_of`、`verify_archive`（与已有的 `inspect.hpp` 对应） |
+| `cli/main.cpp`（1136） | `main.cpp`（648）：命令与 `run` / `main`；`args.{hpp,cpp}`：参数类型、`Operands`、解析；`output.{hpp,cpp}`：退出码、错误报告、终端 / JSON 转义、UTC 时间；`console.hpp`：Ctrl+C / 信号取消与 UTF-8 控制台 |
+
+- `Staging` 和 `ParallelWrite` 原样放进内部头文件（类内定义），没有按审查建议拆成 `.cpp`。原因：约 670 行逐个改成类外定义，风险高于收益；只有 `extract.cpp` 一个使用者，放在头文件里不会让编译变慢。
+- 两份相同的 `utf8(path)` 合成一份，放在 `solid/pack.hpp`（`extract.cpp` 和 `solid_archive.cpp` 本来都包含它）。
+- 核对"只是搬移"：拿拆分后的代码与格式化后的快照做行集合比较。除被搬走的行外，新增的只有函数声明、`inline` 标记、`solid::` 限定、`using` 声明、新文件的头部注释和 include，以及 CMake 源文件列表。
+- 删去了各文件中只被搬走的代码使用的 `#include`。
+- 验证：MSVC Release 0 警告、35/35；WSL GCC 15.2 0 警告、36/36；WSL Clang ASan+UBSan 0 警告、36/36，无 Sanitizer 报告（703 秒）。TSan 与 libFuzzer 实跑仍未进行。

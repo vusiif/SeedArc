@@ -20,6 +20,12 @@
 #include <vector>
 
 namespace seedarc::experimental::solid {
+// A path's UTF-8 spelling (for output names).
+inline std::string utf8(const std::filesystem::path &p) {
+    const auto u = p.u8string();
+    return {reinterpret_cast<const char *>(u.data()), u.size()};
+}
+
 struct PackHooks {
     // After the input is listed (paths, sizes, times, groups set), before any file is read.
     std::function<std::expected<void, Error>(Index &)> adjust;

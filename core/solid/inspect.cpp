@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Reading an archive without writing anything (moved out of solid_archive.cpp and extract.cpp
+// unchanged, review 2026-12-14 batch 4): the selection extract uses (pick), describe_archive,
+// list_archive with listing_of, and verify_archive.
+#include "solid/inspect.hpp"
+#include "seedarc/solid_archive.hpp"
+#include "solid/container.hpp"
+#include "solid/decode.hpp"
+#include "solid/progress.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <map>
+#include <new>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace seedarc::experimental {
+namespace solid {
+std::expected<Pick, Error> pick(const Index &index, std::span<const std::string> paths) {
+    Pick p;
+    try {
+        const bool all = paths.empty();
+        p.files.assign(index.entries.size(), all ? 1 : 0);
+        p.directories.assign(index.directories.size(), all ? 1 : 0);
+        p.frames.assign(index.frames.size(), 0);
+        for (const auto &given : paths) {
+            std::string_view want = given;
+            while (want.ends_with('/')) {
+                want.remove_suffix(1);
+            }
+            if (want.empty()) {
+                return std::unexpected(Error{ErrorCode::invalid_argument,
+                                             "an empty path selects nothing: '" + given + "'"});
+            }
+            // `want` itself, or anything below it as a directory.
+            const auto covers = [want](std::string_view path) {
+                return path.starts_with(want) &&
+                       (path.size() == want.size() || path[want.size()] == '/');
+            };
+            bool found = false;
+            for (std::size_t i = 0; i < index.entries.size(); ++i) {
+                if (covers(index.entries[i].path)) {
+                    p.files[i] = 1;
+                    found = true;
+                }
+            }
+            for (std::size_t i = 0; i < index.directories.size(); ++i) {
+                if (covers(index.directories[i])) {
+                    p.directories[i] = 1;
+                    found = true;
+                }
+            }
+            if (!found) {
+                return std::unexpected(
+                    Error{ErrorCode::invalid_argument, "not in the archive: " + given});
+            }
+        }
+        for (std::size_t i = 0; i < index.entries.size(); ++i) {
+            if (p.files[i] != 0) {
+                const auto &e = index.entries[i];
+                std::fill_n(p.frames.begin() + e.frame, e.frames, char{1}); // ranges checked
+            }
+        }
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory selecting files"});
+    }
+    return p;
+}
+} // namespace solid
+
+std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem::path &archive) {
+    auto a = solid::open_archive(archive);
+    if (!a) {
+        return std::unexpected(a.error());
+    }
+    const auto &m = a->index;
+    ArchiveDescription d;
+    d.archive_bytes = a->size;
+    d.files = m.entries.size();
+    d.empty_directories = m.directories.size();
+    d.split_files = static_cast<std::uint64_t>(
+        std::ranges::count_if(m.entries, [](const solid::Entry &e) { return e.frames > 1; }));
+    d.format_version = solid::format_version;
+    d.experimental = false; // frozen version 1 (ADR-0017): the reader refuses the experimental flag
+    d.trailer_level = m.trailer_level;
+    d.recipe = solid::recipe_text(m.generations.back().recipe);
+    d.recipe_seed = solid::encode_seed(m.generations.back().recipe);
+    for (std::size_t g = 0; g < m.generations.size(); ++g) {
+        const auto &gen = m.generations[g];
+        GenerationDescription gd;
+        gd.index = static_cast<std::uint32_t>(g);
+        gd.files = gen.end_file - gen.first_file;
+        gd.frames = gen.end_frame - gen.first_frame;
+        for (auto f = gen.first_frame; f < gen.end_frame; ++f) {
+            gd.raw_bytes += m.frames[f].raw;
+        }
+        gd.recipe = solid::recipe_text(gen.recipe);
+        gd.recipe_seed = solid::encode_seed(gen.recipe);
+        d.generations.push_back(std::move(gd));
+    }
+    d.frames = m.frames.size();
+    for (const auto &f : m.frames) {
+        d.max_frame_raw_bytes = std::max(d.max_frame_raw_bytes, f.raw);
+        d.raw_bytes += f.raw;
+    }
+    // ADR-0008 aliases: entries that repeat an earlier entry's frame and offset (size > 0).
+    // Sums saturate: many aliases of a split file can declare more than 2^64 bytes.
+    const auto add = [](std::uint64_t &sum, std::uint64_t value) {
+        sum = value > std::numeric_limits<std::uint64_t>::max() - sum
+                  ? std::numeric_limits<std::uint64_t>::max()
+                  : sum + value;
+    };
+    std::set<std::pair<std::uint32_t, std::uint64_t>> seen;
+    for (const auto &e : m.entries) {
+        add(d.expanded_bytes, e.size);
+        if (e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second) {
+            ++d.alias_files;
+            add(d.alias_bytes, e.size);
+        }
+    }
+    d.trailer_stored_bytes = m.trailer_stored_bytes;
+    d.trailer_raw_bytes = m.trailer_raw_bytes;
+    return d;
+}
+
+std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive) {
+    auto a = solid::open_archive(archive);
+    if (!a) {
+        return std::unexpected(a.error());
+    }
+    return solid::listing_of(a->index);
+}
+
+std::expected<ArchiveListing, Error> solid::listing_of(const Index &m) {
+    ArchiveListing out;
+    try {
+        out.files.reserve(m.entries.size());
+        std::set<std::pair<std::uint32_t, std::uint64_t>>
+            seen; // as describe_archive counts aliases
+        std::uint32_t gen = 0;
+        for (std::size_t i = 0; i < m.entries.size(); ++i) {
+            const auto &e = m.entries[i];
+            while (gen + 1 < m.generations.size() && i >= m.generations[gen].end_file) {
+                ++gen;
+            }
+            ListedFile f;
+            f.path = e.path;
+            f.size = e.size;
+            f.modified = e.modified;
+            f.first_frame = e.frame;
+            f.frames = e.frames;
+            // A split file's frames hold exactly its bytes (check_recipe_frames), so its decode
+            // cost is its size: no walk over its frames per alias.
+            f.decode_bytes = e.frames > 1 ? e.size : m.frames[e.frame].raw;
+            f.generation = gen;
+            f.alias = e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second;
+            out.files.push_back(std::move(f));
+        }
+        out.empty_directories = m.directories;
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "out of memory listing the archive"});
+    }
+    return out;
+}
+
+std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &archive,
+                                                   std::stop_token stop) {
+    return verify_archive(archive, VerifyOptions{}, std::move(stop));
+}
+
+std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &archive,
+                                                   const VerifyOptions &options,
+                                                   std::stop_token stop) {
+    auto a = solid::open_archive(archive);
+    if (!a) {
+        return std::unexpected(a.error());
+    }
+    VerifySummary s;
+    s.frames = a->index.frames.size();
+    solid::ProgressReporter progress{options.on_progress};
+    std::uint64_t total = 0; // every file's size, aliases included (saturating, as describe)
+    for (const auto &e : a->index.entries) {
+        total = e.size > std::numeric_limits<std::uint64_t>::max() - total
+                    ? std::numeric_limits<std::uint64_t>::max()
+                    : total + e.size;
+    }
+    progress.begin(ProgressPhase::decoding, total);
+    auto r = solid::visit_files(
+        *a,
+        [&](const solid::Entry &, std::span<const std::byte> bytes,
+            const solid::Piece &piece) -> std::expected<void, Error> {
+            s.bytes += bytes.size();
+            s.files += piece.last ? 1 : 0;
+            progress.add(bytes.size());
+            return {};
+        },
+        stop, {}, {}, solid::decode_options(options.jobs, options.memory_budget));
+    if (!r) {
+        return std::unexpected(r.error());
+    }
+    progress.end();
+    return s;
+}
+} // namespace seedarc::experimental
