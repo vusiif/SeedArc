@@ -1,0 +1,54 @@
+Internal ctest changing into directory: <task-root>f7f15d/work/release
+Test project <task-root>f7f15d/work/release
+      Start  8: solid.archive
+ 1/24 Test  #8: solid.archive ....................   Passed   21.19 sec
+      Start 11: cli.help
+ 2/24 Test #11: cli.help .........................   Passed    0.02 sec
+      Start 12: cli.short_help
+ 3/24 Test #12: cli.short_help ...................   Passed    0.03 sec
+      Start 13: cli.help_command
+ 4/24 Test #13: cli.help_command .................   Passed    0.02 sec
+      Start 14: cli.version
+ 5/24 Test #14: cli.version ......................   Passed    0.02 sec
+      Start 15: cli.missing
+ 6/24 Test #15: cli.missing ......................   Passed    0.02 sec
+      Start 16: cli.unknown
+ 7/24 Test #16: cli.unknown ......................   Passed    0.02 sec
+      Start 17: cli.extra
+ 8/24 Test #17: cli.extra ........................   Passed    0.03 sec
+      Start 18: cli.search
+ 9/24 Test #18: cli.search .......................   Passed    0.02 sec
+      Start 19: cli.benchmark
+10/24 Test #19: cli.benchmark ....................   Passed    0.02 sec
+      Start 20: cli.usage
+11/24 Test #20: cli.usage ........................   Passed    0.19 sec
+      Start 21: cli.missing_archive
+12/24 Test #21: cli.missing_archive ..............   Passed    0.03 sec
+      Start 22: cli.round_trip
+13/24 Test #22: cli.round_trip ...................   Passed    0.39 sec
+      Start 23: cli.tiers
+14/24 Test #23: cli.tiers ........................   Passed    1.31 sec
+      Start 24: cli.old_tiers
+15/24 Test #24: cli.old_tiers ....................   Passed    0.03 sec
+      Start 25: cli.generations
+16/24 Test #25: cli.generations ..................   Passed    0.25 sec
+      Start 26: cli.splice
+17/24 Test #26: cli.splice .......................   Passed    0.19 sec
+      Start 27: cli.constraints
+18/24 Test #27: cli.constraints ..................   Passed    0.05 sec
+      Start 28: cli.times_frames
+19/24 Test #28: cli.times_frames .................   Passed    0.91 sec
+      Start 29: cli.posix_refusals
+20/24 Test #29: cli.posix_refusals ...............   Passed    0.03 sec
+      Start 30: golden.v1.decode
+21/24 Test #30: golden.v1.decode .................   Passed    1.37 sec
+      Start 31: golden.v1.reproduce
+22/24 Test #31: golden.v1.reproduce ..............   Passed    1.34 sec
+      Start 32: golden.v1.bad
+23/24 Test #32: golden.v1.bad ....................   Passed    0.14 sec
+      Start 33: golden.v1.bad_reproduce
+24/24 Test #33: golden.v1.bad_reproduce ..........   Passed    0.19 sec
+
+100% tests passed, 0 tests failed out of 24
+
+Total Test time (real) =  27.83 sec

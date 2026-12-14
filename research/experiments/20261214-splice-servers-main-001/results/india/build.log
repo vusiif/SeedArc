@@ -1,0 +1,132 @@
+[1/132] Scanning <task-root>f7f15d/work/source/core/crc32c.cpp for CXX dependencies
+[2/132] Scanning <task-root>f7f15d/work/source/core/version.cpp for CXX dependencies
+[3/132] Scanning <task-root>f7f15d/work/source/core/checked_arithmetic.cpp for CXX dependencies
+[4/132] Scanning <task-root>f7f15d/work/source/core/filesystem/unicode_profile.cpp for CXX dependencies
+[5/132] Scanning <task-root>f7f15d/work/source/core/filesystem/archive_path.cpp for CXX dependencies
+[6/132] Scanning <task-root>f7f15d/work/source/core/filesystem/safe_output.cpp for CXX dependencies
+[7/132] Scanning <task-root>f7f15d/work/source/core/filesystem/input_tree.cpp for CXX dependencies
+[8/132] Scanning <task-root>f7f15d/work/source/core/codec/codec.cpp for CXX dependencies
+[9/132] Scanning <task-root>f7f15d/work/source/core/codec/solid.cpp for CXX dependencies
+[10/132] Scanning <task-root>f7f15d/work/source/core/codec/x86_filter.cpp for CXX dependencies
+[11/132] Scanning <task-root>f7f15d/work/source/core/solid/recipe.cpp for CXX dependencies
+[12/132] Scanning <task-root>f7f15d/work/source/core/codec/lzma_sdk.cpp for CXX dependencies
+[13/132] Scanning <task-root>f7f15d/work/source/core/solid/tiers.cpp for CXX dependencies
+[14/132] Scanning <task-root>f7f15d/work/source/core/solid/constraints.cpp for CXX dependencies
+[15/132] Scanning <task-root>f7f15d/work/source/core/solid/layout.cpp for CXX dependencies
+[16/132] Scanning <task-root>f7f15d/work/source/core/solid/container.cpp for CXX dependencies
+[17/132] Scanning <task-root>f7f15d/work/source/core/solid/encode.cpp for CXX dependencies
+[18/132] Scanning <task-root>f7f15d/work/source/core/solid/decode.cpp for CXX dependencies
+[19/132] Scanning <task-root>f7f15d/work/source/core/solid/extract.cpp for CXX dependencies
+[20/132] Scanning <task-root>f7f15d/work/source/core/solid/solid_archive.cpp for CXX dependencies
+[21/132] Scanning <task-root>f7f15d/work/source/core/solid/splice.cpp for CXX dependencies
+[22/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/Alloc.c.o
+[23/132] Scanning <task-root>f7f15d/work/source/core/filesystem/safe_output_posix.cpp for CXX dependencies
+[24/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/CpuArch.c.o
+[25/132] Scanning <task-root>f7f15d/work/source/core/filesystem/input_tree_posix.cpp for CXX dependencies
+[26/132] Generating CXX dyndep file core/CMakeFiles/libseedarc.dir/CXX.dd
+[27/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/LzFindOpt.c.o
+[28/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/LzFindMt.c.o
+[29/132] Building CXX object core/CMakeFiles/libseedarc.dir/version.cpp.o
+[30/132] Building CXX object core/CMakeFiles/libseedarc.dir/checked_arithmetic.cpp.o
+[31/132] Building CXX object core/CMakeFiles/libseedarc.dir/crc32c.cpp.o
+[32/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/LzFind.c.o
+[33/132] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/unicode_profile.cpp.o
+[34/132] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/archive_path.cpp.o
+[35/132] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/safe_output.cpp.o
+[36/132] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/input_tree.cpp.o
+[37/132] Building CXX object core/CMakeFiles/libseedarc.dir/codec/x86_filter.cpp.o
+[38/132] Building CXX object core/CMakeFiles/libseedarc.dir/codec/lzma_sdk.cpp.o
+[39/132] Building CXX object core/CMakeFiles/libseedarc.dir/codec/codec.cpp.o
+[40/132] Building CXX object core/CMakeFiles/libseedarc.dir/codec/solid.cpp.o
+[41/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/tiers.cpp.o
+[42/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/recipe.cpp.o
+[43/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/constraints.cpp.o
+[44/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/layout.cpp.o
+[45/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/encode.cpp.o
+[46/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/container.cpp.o
+[47/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/decode.cpp.o
+[48/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/extract.cpp.o
+[49/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/solid_archive.cpp.o
+[50/132] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/safe_output_posix.cpp.o
+[51/132] Building CXX object core/CMakeFiles/libseedarc.dir/solid/splice.cpp.o
+[52/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/MtCoder.c.o
+[53/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/Lzma2Enc.c.o
+[54/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/7zStream.c.o
+[55/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/Threads.c.o
+[56/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/MtDec.c.o
+[57/132] Scanning <task-root>f7f15d/work/source/core/codec/filter_probe.cpp for CXX dependencies
+[58/132] Scanning <task-root>f7f15d/work/source/core/codec/dictionary.cpp for CXX dependencies
+[59/132] Generating CXX dyndep file core/CMakeFiles/seedarc_codec_dictionary.dir/CXX.dd
+[60/132] Building C object core/CMakeFiles/seedarc_lzma_sdk_c.dir/__/third_party/lzma-sdk/C/LzmaEnc.c.o
+[61/132] Linking C static library core/libseedarc_lzma_sdk_c.a
+[62/132] Scanning <task-root>f7f15d/work/source/cli/main.cpp for CXX dependencies
+[63/132] Generating CXX dyndep file cli/CMakeFiles/seedarc_cli.dir/CXX.dd
+[64/132] Building CXX object core/CMakeFiles/seedarc_codec_dictionary.dir/codec/filter_probe.cpp.o
+[65/132] Scanning <task-root>f7f15d/work/source/tests/core_tests.cpp for CXX dependencies
+[66/132] Generating CXX dyndep file tests/CMakeFiles/seedarc_core_tests.dir/CXX.dd
+[67/132] Building CXX object tests/CMakeFiles/seedarc_core_tests.dir/core_tests.cpp.o
+[68/132] Scanning <task-root>f7f15d/work/source/tests/codec_dictionary_tests.cpp for CXX dependencies
+[69/132] Generating CXX dyndep file tests/CMakeFiles/seedarc_codec_dictionary_tests.dir/CXX.dd
+[70/132] Building CXX object core/CMakeFiles/seedarc_codec_dictionary.dir/codec/dictionary.cpp.o
+[71/132] Scanning <task-root>f7f15d/work/source/tests/unicode_tests.cpp for CXX dependencies
+[72/132] Generating CXX dyndep file tests/CMakeFiles/seedarc_unicode_tests.dir/CXX.dd
+[73/132] Building CXX object core/CMakeFiles/libseedarc.dir/filesystem/input_tree_posix.cpp.o
+[74/132] Linking CXX static library core/liblibseedarc.a
+[75/132] Linking CXX static library core/libseedarc_codec_dictionary.a
+[76/132] Linking CXX executable tests/seedarc_core_tests
+[77/132] Scanning <task-root>f7f15d/work/source/tests/crc32c_tests.cpp for CXX dependencies
+[78/132] Generating CXX dyndep file tests/CMakeFiles/seedarc_crc32c_tests.dir/CXX.dd
+[79/132] Building CXX object tests/CMakeFiles/seedarc_codec_dictionary_tests.dir/codec_dictionary_tests.cpp.o
+[80/132] Linking CXX executable tests/seedarc_codec_dictionary_tests
+[81/132] Building CXX object cli/CMakeFiles/seedarc_cli.dir/main.cpp.o
+[82/132] Building CXX object tests/CMakeFiles/seedarc_unicode_tests.dir/unicode_tests.cpp.o
+[83/132] Scanning <task-root>f7f15d/work/source/tests/path_tests.cpp for CXX dependencies
+[84/132] Generating CXX dyndep file tests/CMakeFiles/seedarc_path_tests.dir/CXX.dd
+[85/132] Building CXX object tests/CMakeFiles/seedarc_crc32c_tests.dir/crc32c_tests.cpp.o
+[86/132] Linking CXX executable tests/seedarc_unicode_tests
+[87/132] Linking CXX executable cli/seedarc
+[88/132] Linking CXX executable tests/seedarc_crc32c_tests
+[89/132] Scanning <task-root>f7f15d/work/source/tests/codec_tests.cpp for CXX dependencies
+[90/132] Generating CXX dyndep file tests/CMakeFiles/seedarc_codec_tests.dir/CXX.dd
+[91/132] Scanning <task-root>f7f15d/work/source/tests/solid_tests.cpp for CXX dependencies
+[92/132] Scanning <task-root>f7f15d/work/source/tests/solid_archive_tests.cpp for CXX dependencies
+[93/132] Scanning <task-root>f7f15d/work/source/tests/solid_format_tests.cpp for CXX dependencies
+[94/132] Scanning <task-root>f7f15d/work/source/tests/solid_filter_tests.cpp for CXX dependencies
+[95/132] Scanning <task-root>f7f15d/work/source/tests/solid_splice_tests.cpp for CXX dependencies
+[96/132] Generating CXX dyndep file tests/CMakeFiles/seedarc_solid_tests.dir/CXX.dd
+[97/132] Scanning <task-root>f7f15d/work/source/tests/safe_output_posix_tests.cpp for CXX dependencies
+[98/132] Building CXX object tests/CMakeFiles/seedarc_path_tests.dir/path_tests.cpp.o
+[99/132] Linking CXX executable tests/seedarc_path_tests
+[100/132] Building CXX object tests/CMakeFiles/seedarc_codec_tests.dir/codec_tests.cpp.o
+[101/132] Linking CXX executable tests/seedarc_codec_tests
+[102/132] Building CXX object tests/CMakeFiles/seedarc_solid_tests.dir/solid_tests.cpp.o
+[103/132] Building CXX object tests/CMakeFiles/seedarc_solid_tests.dir/solid_filter_tests.cpp.o
+[104/132] Generating CXX dyndep file tests/CMakeFiles/seedarc_safe_output_tests.dir/CXX.dd
+[105/132] Building CXX object tests/CMakeFiles/seedarc_solid_tests.dir/solid_archive_tests.cpp.o
+[106/132] Scanning <task-root>f7f15d/work/source/tests/golden/bad_samples.cpp for CXX dependencies
+[107/132] Generating CXX dyndep file tests/CMakeFiles/seedarc_bad_samples.dir/CXX.dd
+[108/132] Building CXX object tests/CMakeFiles/seedarc_solid_tests.dir/solid_splice_tests.cpp.o
+[109/132] Scanning <task-root>f7f15d/work/source/fuzz/path_fuzz.cpp for CXX dependencies
+[110/132] Scanning <task-root>f7f15d/work/source/fuzz/replay_main.cpp for CXX dependencies
+[111/132] Generating CXX dyndep file fuzz/CMakeFiles/seedarc_fuzz_replay_path.dir/CXX.dd
+[112/132] Building CXX object tests/CMakeFiles/seedarc_safe_output_tests.dir/safe_output_posix_tests.cpp.o
+[113/132] Linking CXX executable tests/seedarc_safe_output_tests
+[114/132] Building CXX object fuzz/CMakeFiles/seedarc_fuzz_replay_path.dir/path_fuzz.cpp.o
+[115/132] Scanning <task-root>f7f15d/work/source/fuzz/solid_fuzz.cpp for CXX dependencies
+[116/132] Scanning <task-root>f7f15d/work/source/fuzz/replay_main.cpp for CXX dependencies
+[117/132] Generating CXX dyndep file fuzz/CMakeFiles/seedarc_fuzz_replay_solid.dir/CXX.dd
+[118/132] Building CXX object tests/CMakeFiles/seedarc_solid_tests.dir/solid_format_tests.cpp.o
+[119/132] Linking CXX executable tests/seedarc_solid_tests
+[120/132] Building CXX object tests/CMakeFiles/seedarc_bad_samples.dir/golden/bad_samples.cpp.o
+[121/132] Linking CXX executable tests/seedarc_bad_samples
+[122/132] Scanning <task-root>f7f15d/work/source/fuzz/frame_fuzz.cpp for CXX dependencies
+[123/132] Scanning <task-root>f7f15d/work/source/fuzz/replay_main.cpp for CXX dependencies
+[124/132] Generating CXX dyndep file fuzz/CMakeFiles/seedarc_fuzz_replay_frame.dir/CXX.dd
+[125/132] Building CXX object fuzz/CMakeFiles/seedarc_fuzz_replay_path.dir/replay_main.cpp.o
+[126/132] Linking CXX executable fuzz/seedarc_fuzz_replay_path
+[127/132] Building CXX object fuzz/CMakeFiles/seedarc_fuzz_replay_frame.dir/frame_fuzz.cpp.o
+[128/132] Building CXX object fuzz/CMakeFiles/seedarc_fuzz_replay_solid.dir/replay_main.cpp.o
+[129/132] Building CXX object fuzz/CMakeFiles/seedarc_fuzz_replay_solid.dir/solid_fuzz.cpp.o
+[130/132] Linking CXX executable fuzz/seedarc_fuzz_replay_solid
+[131/132] Building CXX object fuzz/CMakeFiles/seedarc_fuzz_replay_frame.dir/replay_main.cpp.o
+[132/132] Linking CXX executable fuzz/seedarc_fuzz_replay_frame

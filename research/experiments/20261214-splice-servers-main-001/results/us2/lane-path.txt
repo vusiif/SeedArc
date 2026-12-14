@@ -1,0 +1,5 @@
+seeds path: 786
+fuzz path exit 0
+stat::number_of_executed_units: 70646280
+stat::peak_rss_mb:              218
+corpus path 8543, minimized 891

@@ -1,0 +1,5 @@
+seeds solid: 168
+fuzz solid exit 0
+stat::number_of_executed_units: 4223817
+stat::peak_rss_mb:              640
+corpus solid 233, minimized 137

@@ -1,0 +1,81 @@
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 3662668796
+INFO: Loaded 1 modules   (2021 inline 8-bit counters): 2021 [0x5a959dd54060, 0x5a959dd54845), 
+INFO: Loaded 1 PC tables (2021 PCs): 2021 [0x5a959dd54848,0x5a959dd5c698), 
+MERGE-OUTER: 8543 files, 0 in the initial corpus, 0 processed earlier
+MERGE-OUTER: attempt 1
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 3824365403
+INFO: Loaded 1 modules   (2021 inline 8-bit counters): 2021 [0x5e6093f50060, 0x5e6093f50845), 
+INFO: Loaded 1 PC tables (2021 PCs): 2021 [0x5e6093f50848,0x5e6093f58698), 
+MERGE-INNER: using the control file '<task-root>fe9788/tmp/libFuzzerTemp.Merge1422612.txt'
+MERGE-INNER: 8543 total files; 0 processed earlier; will process 8543 files now
+#1	pulse  cov: 118 ft: 119 exec/s: 0 rss: 34Mb
+#2	pulse  cov: 131 ft: 137 exec/s: 0 rss: 34Mb
+#4	pulse  cov: 160 ft: 247 exec/s: 0 rss: 34Mb
+#8	pulse  cov: 290 ft: 416 exec/s: 0 rss: 34Mb
+#16	pulse  cov: 395 ft: 619 exec/s: 0 rss: 35Mb
+#32	pulse  cov: 420 ft: 827 exec/s: 0 rss: 35Mb
+#64	pulse  cov: 503 ft: 1242 exec/s: 0 rss: 37Mb
+#128	pulse  cov: 626 ft: 1773 exec/s: 0 rss: 38Mb
+#256	pulse  cov: 679 ft: 2313 exec/s: 0 rss: 40Mb
+#512	pulse  cov: 697 ft: 3004 exec/s: 0 rss: 46Mb
+#1024	pulse  cov: 720 ft: 3614 exec/s: 0 rss: 54Mb
+#2048	pulse  cov: 738 ft: 4172 exec/s: 0 rss: 72Mb
+#4096	pulse  cov: 763 ft: 4727 exec/s: 2048 rss: 123Mb
+#8192	pulse  cov: 767 ft: 5205 exec/s: 630 rss: 378Mb
+==1422622== ERROR: libFuzzer: out-of-memory (used: 403Mb; limit: 400Mb)
+   To change the out-of-memory limit use -rss_limit_mb=<N>
+
+Live Heap Allocations: 25957594 bytes in 15436 chunks; quarantined: 247993624 bytes in 2092292 chunks; 24838 other chunks; total chunks: 2132566; showing top 95% (at most 8 unique contexts)
+21233984 byte(s) (81%) in 1 allocation(s)
+    #0 0x5e6093ec92a1 in operator new(unsigned long) (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x1632a1) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #1 0x5e6093db3f90 in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x4df90) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #2 0x5e6093de0e76 in main (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x7ae76) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #3 0x75e51b02a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #4 0x75e51b02a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #5 0x5e6093da8ea4 in _start (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x42ea4) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+
+3148000 byte(s) (12%) in 1 allocation(s)
+    #0 0x5e6093ec92a1 in operator new(unsigned long) (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x1632a1) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #1 0x5e6093db3f6d in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x4df6d) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #2 0x5e6093de0e76 in main (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x7ae76) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #3 0x75e51b02a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #4 0x75e51b02a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #5 0x5e6093da8ea4 in _start (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x42ea4) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+
+751784 byte(s) (2%) in 1 allocation(s)
+    #0 0x5e6093ec92a1 in operator new(unsigned long) (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x1632a1) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #1 0x5e6093dd4407 in std::vector<fuzzer::MergeFileInfo, std::allocator<fuzzer::MergeFileInfo>>::_M_default_append(unsigned long) (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x6e407) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #2 0x5e6093dceb69 in fuzzer::Merger::Parse(std::istream&, bool) (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x68b69) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #3 0x5e6093dd0693 in fuzzer::Fuzzer::CrashResistantMergeInternalStep(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char>> const&, bool) (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x6a693) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #4 0x5e6093db49f1 in fuzzer::FuzzerDriver(int*, char***, int (*)(unsigned char const*, unsigned long)) (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x4e9f1) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #5 0x5e6093de0e76 in main (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x7ae76) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+    #6 0x75e51b02a1c9  (/lib/x86_64-linux-gnu/libc.so.6+0x2a1c9) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #7 0x75e51b02a28a in __libc_start_main (/lib/x86_64-linux-gnu/libc.so.6+0x2a28a) (BuildId: 36332baa6d9a6dea0fc8a69c4fabb902da2741ed)
+    #8 0x5e6093da8ea4 in _start (<task-root>fe9788/work/fz/fuzz/seedarc_fuzz_path+0x42ea4) (BuildId: a605af97d228efb41175d0620a6055bad7109c00)
+
+MS: 0 ; base unit: 0000000000000000000000000000000000000000
+artifact_prefix='./'; Test unit written to ./oom-2f3523341f2a600b200db73955732686e2e9eae6
+SUMMARY: libFuzzer: out-of-memory
+MERGE-OUTER: attempt 2
+INFO: Running with entropic power schedule (0xFF, 100).
+INFO: Seed: 1987516213
+INFO: Loaded 1 modules   (2021 inline 8-bit counters): 2021 [0x5bf8d5376060, 0x5bf8d5376845), 
+INFO: Loaded 1 PC tables (2021 PCs): 2021 [0x5bf8d5376848,0x5bf8d537e698), 
+MERGE-INNER: using the control file '<task-root>fe9788/tmp/libFuzzerTemp.Merge1422612.txt'
+MERGE-INNER: 'corpus-path/2f3523341f2a600b200db73955732686e2e9eae6' caused a failure at the previous merge step
+MERGE-INNER: 8543 total files; 8406 processed earlier; will process 137 files now
+#1	pulse  cov: 264 ft: 265 exec/s: 0 rss: 37Mb
+#2	pulse  cov: 397 ft: 566 exec/s: 0 rss: 37Mb
+#4	pulse  cov: 398 ft: 583 exec/s: 0 rss: 38Mb
+#8	pulse  cov: 616 ft: 1588 exec/s: 0 rss: 40Mb
+#16	pulse  cov: 617 ft: 1686 exec/s: 0 rss: 42Mb
+#32	pulse  cov: 618 ft: 1923 exec/s: 0 rss: 45Mb
+#64	pulse  cov: 620 ft: 2247 exec/s: 0 rss: 50Mb
+#128	pulse  cov: 634 ft: 2806 exec/s: 0 rss: 59Mb
+#137	DONE   cov: 634 ft: 2894 exec/s: 0 rss: 61Mb
+MERGE-OUTER: successful in 2 attempt(s)
+MERGE-OUTER: the control file has 786504 bytes
+MERGE-OUTER: consumed 0Mb (44Mb rss) to parse the control file
+MERGE-OUTER: 891 new files with 5250 new features added; 767 new coverage edges

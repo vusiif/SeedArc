@@ -1,0 +1,29 @@
+== clang release build 17:00:03
+release warnings: 0
+100% tests passed, 0 tests failed out of 49
+
+Total Test time (real) = 1871.46 sec
+release full ctest exit 0, 1872 s
+      Start 43: golden.v1.decode
+43/49 Test #43: golden.v1.decode .................   Passed    2.46 sec
+      Start 44: golden.v1.reproduce
+44/49 Test #44: golden.v1.reproduce ..............   Passed    1.68 sec
+      Start 45: golden.v1.bad
+45/49 Test #45: golden.v1.bad ....................   Passed    0.17 sec
+      Start 46: golden.v1.bad_reproduce
+46/49 Test #46: golden.v1.bad_reproduce ..........   Passed    0.22 sec
+== fuzz build 17:33:43
+fuzz warnings: 0
+== fuzz lanes 28800 s from 17:34:53
+seeds solid: 168
+fuzz solid exit 0
+stat::number_of_executed_units: 4223817
+stat::peak_rss_mb:              640
+corpus solid 233, minimized 137
+seeds path: 786
+fuzz path exit 0
+stat::number_of_executed_units: 70646280
+stat::peak_rss_mb:              218
+corpus path 8543, minimized 891
+fuzz artifacts: 0
+== done 01:35:12 final=0
