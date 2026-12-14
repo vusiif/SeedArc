@@ -47,8 +47,10 @@ void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &a
                "missing archive");
     fs::create_directories(work / "file-parent");
     write_all(work / "file-parent" / "plain", text("x", 1));
-    check(!extract_archive(archive, work / "file-parent" / "plain" / "out").has_value(),
-          "a file as the parent is refused");
+    // The parent is opened as a directory: a file there is not followed (Windows: the opened
+    // object is not a directory; Linux: O_DIRECTORY gives ENOTDIR), so unsafe_path.
+    check_code(extract_archive(archive, work / "file-parent" / "plain" / "out"),
+               ErrorCode::unsafe_path, "a file as the parent is refused");
 #ifdef __linux__
     {
         // The one flush of the staged tree before publication (DES-002) fails: nothing appears.

@@ -3,6 +3,7 @@
 // symbolic links, hard links, existing names, renamed and replaced directories, and injected
 // failures, plus the Linux-specific rules (protected parent, file system whitelist, private
 // staging tree, procfs publication fallback). Usage: <sandbox directory>.
+#include "expect_error.hpp"
 #include "safe_output_internal.hpp"
 #include "seedarc/crc32c.hpp"
 #include "seedarc/safe_output.hpp"
@@ -25,6 +26,7 @@
 
 namespace fs = std::filesystem;
 using seedarc::ErrorCode;
+using test_error::failed_with;
 using namespace seedarc::experimental;
 using seedarc::experimental::internal::ScopedWriteFaults;
 using seedarc::experimental::internal::WriteFaults;
@@ -94,12 +96,17 @@ void budget_unit_tests() {
           "file allowed in deepest directory");
     check(admit_output_component(0, max_output_path_units - 256, 255, false).has_value(),
           "path units exactly at budget");
-    check(!admit_output_component(0, max_output_path_units - 256, 256, false),
+    check(failed_with(admit_output_component(0, max_output_path_units - 256, 256, false),
+                      ErrorCode::resource_limit),
           "path units one over budget");
-    check(!admit_output_component(0, max_output_path_units, 0, false), "path already at budget");
-    check(!admit_output_component(0, static_cast<std::size_t>(-1), 1, false),
+    check(failed_with(admit_output_component(0, max_output_path_units, 0, false),
+                      ErrorCode::resource_limit),
+          "path already at budget");
+    check(failed_with(admit_output_component(0, static_cast<std::size_t>(-1), 1, false),
+                      ErrorCode::resource_limit),
           "path units overflow guarded");
-    check(!admit_output_component(0, 2, static_cast<std::size_t>(-1), false),
+    check(failed_with(admit_output_component(0, 2, static_cast<std::size_t>(-1), false),
+                      ErrorCode::resource_limit),
           "component units overflow guarded");
 }
 
@@ -301,7 +308,8 @@ void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) 
         if (file) {
             auto moved = std::move(*file);
             check(file->bytes_written() == 0 && file->checksum() == 0 &&
-                      file->identity() == ObjectId{} && !file->append(abc),
+                      file->identity() == ObjectId{} &&
+                      failed_with(file->append(abc), ErrorCode::io_error),
                   "a moved-from session is empty and refuses writes");
             check(moved.bytes_written() == abc.size(), "the moved-to session keeps the state");
         }
@@ -533,7 +541,8 @@ void protected_parent_tests(const fs::path &root) {
         for (const auto *candidate : {"/mnt/c", "/sys"}) {
             std::error_code ec;
             if (fs::is_directory(candidate, ec)) {
-                check(!SafeOutputDirectory::open_existing(candidate),
+                check(failed_with(SafeOutputDirectory::open_existing(candidate),
+                                  ErrorCode::unsupported_feature),
                       std::string{"unsupported or foreign file system rejected: "} + candidate);
             }
         }
@@ -606,8 +615,10 @@ int main(int argc, char *argv[]) {
         check_code(directory->write_new_file("dangling", abc, crc), ErrorCode::output_conflict,
                    "dangling symbolic link target rejected (not followed)");
         check(!fs::exists(outside / "missing"), "dangling link target was not created");
-        check(!directory->write_new_file("../escaped", abc, crc), "traversal rejected");
-        check(!directory->write_new_file("nested/file", abc, crc), "multiple components rejected");
+        check_code(directory->write_new_file("../escaped", abc, crc), ErrorCode::unsafe_path,
+                   "traversal rejected");
+        check_code(directory->write_new_file("nested/file", abc, crc), ErrorCode::unsafe_path,
+                   "multiple components rejected");
         check_code(directory->write_new_file("bad-crc", abc, crc ^ 1), ErrorCode::integrity_error,
                    "checksum failure cleans temporary");
         {
@@ -616,7 +627,8 @@ int main(int argc, char *argv[]) {
             check_code(directory->write_new_file("cancelled", abc, crc, stop.get_token()),
                        ErrorCode::cancelled, "cancel before write reports cancelled");
         }
-        check(!directory->discard_empty(), "existing directory cannot be deleted by primitive");
+        check_code(directory->discard_empty(), ErrorCode::unsafe_path,
+                   "existing directory cannot be deleted by primitive");
         check_code(directory->create_child("existing"), ErrorCode::output_conflict,
                    "directory create cannot replace file");
         check_code(directory->create_child("symlink"), ErrorCode::output_conflict,
@@ -625,9 +637,11 @@ int main(int argc, char *argv[]) {
             auto child = directory->create_child("child");
             check(child.has_value(), "atomic new directory creation");
             if (child) {
-                check(!child->write_new_file("bad", abc, crc ^ 1), "child checksum cleanup");
+                check_code(child->write_new_file("bad", abc, crc ^ 1), ErrorCode::integrity_error,
+                           "child checksum cleanup");
                 check(child->discard_empty().has_value(), "owned empty directory cleanup");
-                check(!child->write_new_file("after-discard", abc, crc), "reject discarded handle");
+                check_code(child->write_new_file("after-discard", abc, crc), ErrorCode::io_error,
+                           "reject discarded handle");
             }
         }
         {
@@ -656,14 +670,15 @@ int main(int argc, char *argv[]) {
                    "reject symbolic link as output root");
         check_code(SafeOutputDirectory::open_existing(output / "symlink" / "x"),
                    ErrorCode::unsafe_path, "reject symbolic link inside output root path");
-        check(!SafeOutputDirectory::open_existing(output / ".." / "outside"),
-              "reject dot components in root");
-        check(!SafeOutputDirectory::open_existing(root.string() + "//output"),
-              "reject empty components in root");
+        check_code(SafeOutputDirectory::open_existing(output / ".." / "outside"),
+                   ErrorCode::unsafe_path, "reject dot components in root");
+        check_code(SafeOutputDirectory::open_existing(root.string() + "//output"),
+                   ErrorCode::unsafe_path, "reject empty components in root");
         check_code(SafeOutputDirectory::open_existing(output / "existing"), ErrorCode::unsafe_path,
                    "reject a file as output root");
         for (const auto *name : {"relative", "", "./x"}) {
-            check(!SafeOutputDirectory::open_existing(name), "reject relative root");
+            check_code(SafeOutputDirectory::open_existing(name), ErrorCode::unsafe_path,
+                       "reject relative root");
         }
         {
             // The directory is replaced by a symbolic link after it was created: the held

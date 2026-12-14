@@ -302,7 +302,8 @@ void constraint_tests() {
           "max-extract at the frame limit keeps it");
     extract.max_extract_bytes = mib(16) - 1;
     const auto tiny = run("fastest", extract);
-    check(!tiny && tiny.error().message.starts_with("max-extract:"),
+    check(!tiny && tiny.error().code == ErrorCode::invalid_argument &&
+              tiny.error().message.starts_with("max-extract:"),
           "max-extract below 16 MiB fails");
 
     Constraints both = fast;
@@ -334,7 +335,8 @@ void constraint_tests() {
     Constraints decode_tiny;
     decode_tiny.max_decode_memory = mib(1);
     const auto dt = run("fastest", decode_tiny);
-    check(!dt && dt.error().message.starts_with("max-decode-memory:"),
+    check(!dt && dt.error().code == ErrorCode::invalid_argument &&
+              dt.error().message.starts_with("max-decode-memory:"),
           "max-decode-memory too small fails");
 
     // Pack memory: the dictionary first, then the frame.
@@ -363,7 +365,8 @@ void constraint_tests() {
     Constraints pack_tiny;
     pack_tiny.max_pack_memory = mib(1);
     const auto pt = run("fastest", pack_tiny);
-    check(!pt && pt.error().message.starts_with("max-pack-memory:"),
+    check(!pt && pt.error().code == ErrorCode::invalid_argument &&
+              pt.error().message.starts_with("max-pack-memory:"),
           "max-pack-memory too small fails");
 
     for (const auto *bad : {"0x", "solid/none"}) {

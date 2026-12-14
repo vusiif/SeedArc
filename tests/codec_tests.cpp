@@ -220,16 +220,20 @@ void solid_frame_tests() {
         check(codec::decompress_solid(*solid, back).has_value() && back == twice,
               "solid frame round trips");
         std::vector<std::byte> wrong(twice.size() - 1);
-        check(!codec::decompress_solid(*solid, wrong), "solid content size mismatch rejected");
-        check(!codec::decompress_solid(std::span{*solid}.first(solid->size() - 1), back),
-              "truncated solid frame rejected");
+        check_code(codec::decompress_solid(*solid, wrong), ErrorCode::integrity_error,
+                   "solid content size mismatch rejected");
+        check_code(codec::decompress_solid(std::span{*solid}.first(solid->size() - 1), back),
+                   ErrorCode::integrity_error, "truncated solid frame rejected");
         auto damaged = *solid;
         damaged[damaged.size() / 2] ^= std::byte{0x40};
-        check(!codec::decompress_solid(damaged, back) || back != twice,
+        const auto damaged_result = codec::decompress_solid(damaged, back);
+        check(damaged_result ? back != twice
+                             : damaged_result.error().code == ErrorCode::integrity_error,
               "damaged solid frame does not restore silently");
         auto extra = *solid;
         extra.push_back(std::byte{0});
-        check(!codec::decompress_solid(extra, back), "trailing bytes after the frame rejected");
+        check_code(codec::decompress_solid(extra, back), ErrorCode::integrity_error,
+                   "trailing bytes after the frame rejected");
         // Review 2026-12-14 R1: the same blocks under a rewritten header that declares a window of
         // 2^(10 + e) and a 4-byte content size. Single-shot zstd decodes it whatever the window;
         // the reader refuses windows above 2^27, as the format says.
@@ -261,9 +265,12 @@ void solid_frame_tests() {
         skippable[1] = std::byte{0x2A};
         skippable[2] = std::byte{0x4D};
         skippable[3] = std::byte{0x18};
-        check(!codec::decompress_solid(skippable, back), "a skippable frame is refused");
-        check(!codec::compress_solid({}, 9) && !codec::compress_solid(twice, 0),
-              "empty input and bad level rejected");
+        check_code(codec::decompress_solid(skippable, back), ErrorCode::integrity_error,
+                   "a skippable frame is refused");
+        check_code(codec::compress_solid({}, 9), ErrorCode::invalid_argument,
+                   "empty input rejected");
+        check_code(codec::compress_solid(twice, 0), ErrorCode::invalid_argument,
+                   "bad level rejected");
         // Truncated frames (partial recovery): every produced byte is a correct prefix.
         std::vector<std::byte> part(twice.size());
         const auto all = codec::decompress_solid_prefix(*solid, part);
@@ -279,7 +286,8 @@ void solid_frame_tests() {
         check(capped && *capped == small.size() &&
                   std::equal(small.begin(), small.end(), twice.begin()),
               "prefix decoding stops at the output size");
-        check(!codec::decompress_solid_prefix({}, part), "empty prefix rejected");
+        check_code(codec::decompress_solid_prefix({}, part), ErrorCode::integrity_error,
+                   "empty prefix rejected");
     }
 
     // Every recipe codec through the dispatching interface: round trip, determinism, and the
@@ -318,13 +326,15 @@ void solid_frame_tests() {
         check(codec::decompress_solid_codec(id, *frame, back).has_value() && back == text,
               label + ": round trips");
         std::vector<std::byte> shorter(text.size() - 1);
-        check(!codec::decompress_solid_codec(id, *frame, shorter),
-              label + ": size mismatch rejected");
-        check(!codec::decompress_solid_codec(id, std::span{*frame}.first(frame->size() - 1), back),
-              label + ": truncated frame rejected");
+        check_code(codec::decompress_solid_codec(id, *frame, shorter), ErrorCode::integrity_error,
+                   label + ": size mismatch rejected");
+        check_code(
+            codec::decompress_solid_codec(id, std::span{*frame}.first(frame->size() - 1), back),
+            ErrorCode::integrity_error, label + ": truncated frame rejected");
         auto extra = *frame;
         extra.push_back(std::byte{0});
-        check(!codec::decompress_solid_codec(id, extra, back), label + ": trailing bytes rejected");
+        check_code(codec::decompress_solid_codec(id, extra, back), ErrorCode::integrity_error,
+                   label + ": trailing bytes rejected");
         std::vector<std::byte> part(text.size());
         const auto half = codec::decompress_solid_prefix_codec(
             id, std::span{*frame}.first(frame->size() / 2), part);
@@ -344,8 +354,8 @@ void solid_frame_tests() {
         check_code(codec::decompress_solid_prefix_codec(2, *zstd_frame, out),
                    ErrorCode::integrity_error,
                    "unknown solid codec rejected by the prefix decoder");
-        check(!codec::decompress_solid_codec(codec::solid_lzma2, *zstd_frame, out),
-              "a zstd frame is not accepted as LZMA2");
+        check_code(codec::decompress_solid_codec(codec::solid_lzma2, *zstd_frame, out),
+                   ErrorCode::integrity_error, "a zstd frame is not accepted as LZMA2");
     }
     check_code(codec::compress_solid_codec(codec::solid_zstd, 3, text, true),
                ErrorCode::invalid_argument, "extreme is LZMA2 only");
