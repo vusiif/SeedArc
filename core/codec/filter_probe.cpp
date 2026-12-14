@@ -40,19 +40,17 @@ std::expected<std::vector<std::byte>, Error> round(std::span<const std::byte> in
     const Chain enc{x86_on_encode}, dec{!x86_on_encode};
     std::vector<std::byte> packed(lzma_block_buffer_bound(input.size()));
     std::size_t packed_size = 0;
-    auto r = lzma_raw_buffer_encode(enc.filters.data(), nullptr,
-                                    reinterpret_cast<const std::uint8_t *>(input.data()), input.size(),
-                                    reinterpret_cast<std::uint8_t *>(packed.data()), &packed_size,
-                                    packed.size());
+    auto r = lzma_raw_buffer_encode(
+        enc.filters.data(), nullptr, reinterpret_cast<const std::uint8_t *>(input.data()),
+        input.size(), reinterpret_cast<std::uint8_t *>(packed.data()), &packed_size, packed.size());
     if (r != LZMA_OK) {
         return std::unexpected(failed("BCJ probe encode", r));
     }
     std::vector<std::byte> out(input.size());
     std::size_t in_pos = 0, out_pos = 0;
-    r = lzma_raw_buffer_decode(dec.filters.data(), nullptr,
-                               reinterpret_cast<const std::uint8_t *>(packed.data()), &in_pos,
-                               packed_size, reinterpret_cast<std::uint8_t *>(out.data()), &out_pos,
-                               out.size());
+    r = lzma_raw_buffer_decode(
+        dec.filters.data(), nullptr, reinterpret_cast<const std::uint8_t *>(packed.data()), &in_pos,
+        packed_size, reinterpret_cast<std::uint8_t *>(out.data()), &out_pos, out.size());
     if (r != LZMA_OK || in_pos != packed_size || out_pos != out.size()) {
         return std::unexpected(failed("BCJ probe decode", r));
     }
@@ -69,10 +67,12 @@ std::expected<std::vector<std::byte>, Error> bcj_x86_inverse(std::span<const std
 }
 
 std::size_t bcj_x86_encode_in_place(std::uint32_t start_offset, std::span<std::byte> buf) noexcept {
-    return lzma_bcj_x86_encode(start_offset, reinterpret_cast<std::uint8_t *>(buf.data()), buf.size());
+    return lzma_bcj_x86_encode(start_offset, reinterpret_cast<std::uint8_t *>(buf.data()),
+                               buf.size());
 }
 
 std::size_t bcj_x86_decode_in_place(std::uint32_t start_offset, std::span<std::byte> buf) noexcept {
-    return lzma_bcj_x86_decode(start_offset, reinterpret_cast<std::uint8_t *>(buf.data()), buf.size());
+    return lzma_bcj_x86_decode(start_offset, reinterpret_cast<std::uint8_t *>(buf.data()),
+                               buf.size());
 }
 } // namespace seedarc::experimental::codec::research

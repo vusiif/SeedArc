@@ -83,7 +83,8 @@ std::expected<std::vector<std::byte>, Error> train_dictionary(std::span<const st
     std::size_t total = 0;
     for (const auto size : sizes) {
         if (size > samples.size() - total) {
-            return std::unexpected(Error{ErrorCode::invalid_argument, "sample sizes do not add up"});
+            return std::unexpected(
+                Error{ErrorCode::invalid_argument, "sample sizes do not add up"});
         }
         total += size;
     }
@@ -169,8 +170,10 @@ compress_solid_referenced(std::span<const std::byte> input, std::uint32_t level,
                           std::span<const std::byte> reference, bool raw_prefix,
                           bool long_distance) {
     if (input.empty() || input.size() > max_solid_bytes || reference.size() > max_solid_bytes ||
-        !valid_block_codec(zstd_id, level) || (!raw_prefix && reference.size() > max_dictionary_bytes)) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid referenced solid input"});
+        !valid_block_codec(zstd_id, level) ||
+        (!raw_prefix && reference.size() > max_dictionary_bytes)) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "invalid referenced solid input"});
     }
     const std::unique_ptr<ZSTD_CCtx, CCtxDeleter> context{ZSTD_createCCtx()};
     if (!context) {
@@ -189,9 +192,10 @@ compress_solid_referenced(std::span<const std::byte> input, std::uint32_t level,
         return std::unexpected(Error{ErrorCode::io_error, "cannot configure zstd encoder"});
     }
     if (!reference.empty()) {
-        const auto attached = raw_prefix
-                                  ? ZSTD_CCtx_refPrefix(context.get(), reference.data(), reference.size())
-                                  : ZSTD_CCtx_loadDictionary(context.get(), reference.data(), reference.size());
+        const auto attached =
+            raw_prefix
+                ? ZSTD_CCtx_refPrefix(context.get(), reference.data(), reference.size())
+                : ZSTD_CCtx_loadDictionary(context.get(), reference.data(), reference.size());
         if (!zstd_ok(attached)) {
             return std::unexpected(Error{ErrorCode::io_error, "cannot attach zstd reference"});
         }
@@ -225,17 +229,19 @@ std::expected<void, Error> decompress_solid_referenced(std::span<const std::byte
         return std::unexpected(Error{ErrorCode::resource_limit, "cannot create zstd decoder"});
     }
     if (!reference.empty()) {
-        const auto attached = raw_prefix
-                                  ? ZSTD_DCtx_refPrefix(context.get(), reference.data(), reference.size())
-                                  : ZSTD_DCtx_loadDictionary(context.get(), reference.data(), reference.size());
+        const auto attached =
+            raw_prefix
+                ? ZSTD_DCtx_refPrefix(context.get(), reference.data(), reference.size())
+                : ZSTD_DCtx_loadDictionary(context.get(), reference.data(), reference.size());
         if (!zstd_ok(attached)) {
             return std::unexpected(Error{ErrorCode::io_error, "cannot attach zstd reference"});
         }
     }
-    const auto result =
-        ZSTD_decompressDCtx(context.get(), output.data(), output.size(), frame.data(), frame.size());
+    const auto result = ZSTD_decompressDCtx(context.get(), output.data(), output.size(),
+                                            frame.data(), frame.size());
     if (!zstd_ok(result) || result != output.size()) {
-        return std::unexpected(corrupt(zstd_ok(result) ? "output size mismatch" : ZSTD_getErrorName(result)));
+        return std::unexpected(
+            corrupt(zstd_ok(result) ? "output size mismatch" : ZSTD_getErrorName(result)));
     }
     return {};
 }
@@ -341,7 +347,8 @@ struct Lzma2Chain {
 std::expected<std::vector<std::byte>, Error>
 compress_solid_variant(const SolidVariant &v, std::span<const std::byte> input) {
     if (!valid_solid_variant(v) || input.empty() || input.size() > max_solid_bytes) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid solid variant or input"});
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "invalid solid variant or input"});
     }
     if (v.codec == solid_zstd) {
         const std::unique_ptr<ZSTD_CCtx, CCtxDeleter> context{ZSTD_createCCtx()};
@@ -370,8 +377,9 @@ compress_solid_variant(const SolidVariant &v, std::span<const std::byte> input) 
         const auto result =
             ZSTD_compress2(context.get(), out.data(), out.size(), input.data(), input.size());
         if (!zstd_ok(result)) {
-            return std::unexpected(Error{ErrorCode::io_error, std::string{"zstd compression failed: "} +
-                                                                  ZSTD_getErrorName(result)});
+            return std::unexpected(
+                Error{ErrorCode::io_error,
+                      std::string{"zstd compression failed: "} + ZSTD_getErrorName(result)});
         }
         out.resize(result);
         return out;
@@ -380,7 +388,8 @@ compress_solid_variant(const SolidVariant &v, std::span<const std::byte> input) 
     if (lzma_lzma_preset(&chain.options, v.level | (v.extreme ? LZMA_PRESET_EXTREME : 0U)) != 0) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid LZMA2 preset"});
     }
-    chain.options.dict_size = (std::min)(chain.options.dict_size, solid_lzma2_dictionary(input.size()));
+    chain.options.dict_size =
+        (std::min)(chain.options.dict_size, solid_lzma2_dictionary(input.size()));
     chain.build(v.bcj_x86);
     std::vector<std::byte> out(lzma_block_buffer_bound(input.size()));
     std::size_t written = 0;
@@ -391,8 +400,9 @@ compress_solid_variant(const SolidVariant &v, std::span<const std::byte> input) 
         return std::unexpected(Error{ErrorCode::resource_limit, "LZMA2 encoder out of memory"});
     }
     if (result != LZMA_OK) {
-        return std::unexpected(Error{ErrorCode::io_error, "LZMA2 variant compression failed: code " +
-                                                              std::to_string(static_cast<int>(result))});
+        return std::unexpected(
+            Error{ErrorCode::io_error, "LZMA2 variant compression failed: code " +
+                                           std::to_string(static_cast<int>(result))});
     }
     out.resize(written);
     return out;
@@ -415,17 +425,21 @@ std::expected<void, Error> decompress_solid_variant(const SolidVariant &v,
     chain.build(true);
     const auto memory = lzma_raw_decoder_memusage(chain.filters.data());
     if (memory == UINT64_MAX || memory > std::uint64_t{chain.options.dict_size} + (2U << 20)) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
     }
     std::size_t consumed = 0, produced = 0;
     const auto result = lzma_raw_buffer_decode(
-        chain.filters.data(), nullptr, reinterpret_cast<const std::uint8_t *>(frame.data()), &consumed,
-        frame.size(), reinterpret_cast<std::uint8_t *>(output.data()), &produced, output.size());
+        chain.filters.data(), nullptr, reinterpret_cast<const std::uint8_t *>(frame.data()),
+        &consumed, frame.size(), reinterpret_cast<std::uint8_t *>(output.data()), &produced,
+        output.size());
     if (result == LZMA_MEM_ERROR || result == LZMA_MEMLIMIT_ERROR) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
     }
     if (result != LZMA_OK || consumed != frame.size() || produced != output.size()) {
-        return std::unexpected(corrupt("LZMA2+BCJ frame is invalid, truncated or has trailing bytes"));
+        return std::unexpected(
+            corrupt("LZMA2+BCJ frame is invalid, truncated or has trailing bytes"));
     }
     return {};
 }

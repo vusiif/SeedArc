@@ -71,21 +71,53 @@ int main() {
             deep += (i == 0 ? "" : "/") + std::string{"d"};
         }
         const std::string too_deep = deep + "/d", too_long(4097, 'a');
-        const std::array<std::string, 40> cases{
-            "a", "A/B/c.txt", "dir/file", ".config", "x.y.z", "a b", " lead", "",
-            "/abs", "trail/", "a//b", ".", "..", "a/./b", "a/../b", "end.", "end ",
-            "a\\b", "c:x", "a<b", "a>b", "a\"b", "a|b", "a?b", "a*b", "a~b",
-            std::string{"ctl\x01"}, std::string{"del\x7f"}, "CON", "con.txt", "Com1.tar.gz",
-            "lpt9", "COM0", "nul  .x", "CLOCK$", "conout$/x", long_part, too_long_part,
-            too_deep, too_long};
+        const std::array<std::string, 40> cases{"a",
+                                                "A/B/c.txt",
+                                                "dir/file",
+                                                ".config",
+                                                "x.y.z",
+                                                "a b",
+                                                " lead",
+                                                "",
+                                                "/abs",
+                                                "trail/",
+                                                "a//b",
+                                                ".",
+                                                "..",
+                                                "a/./b",
+                                                "a/../b",
+                                                "end.",
+                                                "end ",
+                                                "a\\b",
+                                                "c:x",
+                                                "a<b",
+                                                "a>b",
+                                                "a\"b",
+                                                "a|b",
+                                                "a?b",
+                                                "a*b",
+                                                "a~b",
+                                                std::string{"ctl\x01"},
+                                                std::string{"del\x7f"},
+                                                "CON",
+                                                "con.txt",
+                                                "Com1.tar.gz",
+                                                "lpt9",
+                                                "COM0",
+                                                "nul  .x",
+                                                "CLOCK$",
+                                                "conout$/x",
+                                                long_part,
+                                                too_long_part,
+                                                too_deep,
+                                                too_long};
         for (const auto &name : cases) {
             const auto single = validate_archive_path(name);
             const std::array<PathEntry, 1> one{{{name, false}}};
             const auto manifest = validate_manifest_paths(one);
-            const bool same =
-                single.has_value() == manifest.has_value() &&
-                (single || (single.error().code == manifest.error().code &&
-                            single.error().message == manifest.error().message));
+            const bool same = single.has_value() == manifest.has_value() &&
+                              (single || (single.error().code == manifest.error().code &&
+                                          single.error().message == manifest.error().message));
             check(same, ("ASCII fast path agrees with components_of: " + name).c_str());
         }
         check(validate_manifest_paths(std::array<PathEntry, 1>{{{deep, false}}}).has_value(),

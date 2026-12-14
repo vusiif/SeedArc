@@ -2,15 +2,15 @@
 #include "seedarc/safe_output.hpp"
 
 #include "safe_output_internal.hpp"
-#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
+#include "seedarc/crc32c.hpp"
 #include "win_common.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef> // offsetof
 #include <cstring>
-#include <new>     // placement new of FILE_RENAME_INFO
+#include <new> // placement new of FILE_RENAME_INFO
 #include <optional>
 #include <utility>
 #include <vector>
@@ -192,9 +192,9 @@ struct SafeOutputFile::Impl {
     ObjectId id;
     Crc32c crc;
     std::uint64_t written = 0;
-    bool finished = false;         // committed or failed; no further writes
-    std::vector<std::byte> prefix; // reserved leading bytes, excluded from crc
-    bool prefix_written = true;    // false between reserve_prefix() and write_prefix()
+    bool finished = false;                // committed or failed; no further writes
+    std::vector<std::byte> prefix;        // reserved leading bytes, excluded from crc
+    bool prefix_written = true;           // false between reserve_prefix() and write_prefix()
     std::optional<std::int64_t> modified; // FILETIME ticks to set at commit
 
     Impl(std::shared_ptr<SafeOutputDirectory::Impl> parent, Handle handle, std::wstring temporary,

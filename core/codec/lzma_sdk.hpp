@@ -4,8 +4,9 @@
 // LZMA2 encoder from the LZMA SDK 26.06 (7-Zip, public domain; third_party/lzma-sdk with the two
 // SeedArc patches), ADR-0012. Part of the codec boundary in libseedarc since the port plan's P1
 // (before that, research targets only). It writes a raw LZMA2 stream, the same frame form as
-// compress_solid_codec (solid.hpp), so decompress_solid_codec (liblzma) reads it unchanged. The bytes differ from liblzma's: the recipe's encoder field says
-// which encoder wrote a frame, and the strict Seed locks it (ADR-0012).
+// compress_solid_codec (solid.hpp), so decompress_solid_codec (liblzma) reads it unchanged. The
+// bytes differ from liblzma's: the recipe's encoder field says which encoder wrote a frame, and the
+// strict Seed locks it (ADR-0012).
 //
 // The configuration is fixed by the encoder value "SDK 26.06 mf2": the match finder in its own
 // thread (DEV-054: different bytes from the single-threaded match finder, each deterministic,

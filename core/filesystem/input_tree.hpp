@@ -4,8 +4,8 @@
 // Internal to libseedarc: enumeration and bounded reading of compression input.
 // Not installed and not part of the public API.
 
-#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/safe_output.hpp"
 
@@ -23,11 +23,11 @@
 
 namespace seedarc::experimental::internal {
 // Limits of one input enumeration (REV-002 3.4 item 10: formerly the M3 container's
-// ArchiveLimits in the public header). The writer sets all three from its own bounds (solid_archive.cpp); the
-// defaults bound nothing beyond what an enumeration can hold.
+// ArchiveLimits in the public header). The writer sets all three from its own bounds
+// (solid_archive.cpp); the defaults bound nothing beyond what an enumeration can hold.
 struct InputLimits {
-    std::uint64_t max_index_bytes = std::numeric_limits<std::uint64_t>::max(); // path metadata
-    std::uint64_t max_entries = std::numeric_limits<std::uint64_t>::max() - 1; // files and dirs
+    std::uint64_t max_index_bytes = std::numeric_limits<std::uint64_t>::max();  // path metadata
+    std::uint64_t max_entries = std::numeric_limits<std::uint64_t>::max() - 1;  // files and dirs
     std::uint64_t max_total_output = std::numeric_limits<std::uint64_t>::max(); // file bytes
 };
 

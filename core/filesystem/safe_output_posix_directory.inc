@@ -363,11 +363,10 @@ SafeOutputDirectory::require_exact_children(std::span<const std::string> basenam
     return {};
 }
 
-std::expected<void, Error> SafeOutputDirectory::verify_owned_file(std::string_view basename,
-                                                                  const ObjectId &expected,
-                                                                  std::uint64_t size,
-                                                                  std::optional<std::uint32_t> crc32c,
-                                                                  std::stop_token stop) const {
+std::expected<void, Error>
+SafeOutputDirectory::verify_owned_file(std::string_view basename, const ObjectId &expected,
+                                       std::uint64_t size, std::optional<std::uint32_t> crc32c,
+                                       std::stop_token stop) const {
     if (!impl_ || impl_->discarded) {
         return std::unexpected(closed_directory());
     }

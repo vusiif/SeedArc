@@ -76,7 +76,8 @@ inline constexpr std::uint32_t max_generations = 1024;
     return raw + raw / 16 + (std::uint64_t{1} << 20);
 }
 // The largest stored trailer the reader reads (the compressed form of max_trailer_raw bytes).
-inline constexpr std::uint64_t max_trailer_stored = max_trailer_raw + max_trailer_raw / 128 + (1U << 20);
+inline constexpr std::uint64_t max_trailer_stored =
+    max_trailer_raw + max_trailer_raw / 128 + (1U << 20);
 
 // ---- little-endian fields ------------------------------------------------------------------
 inline void put(std::vector<std::byte> &out, std::uint64_t value, int bytes) {
@@ -105,7 +106,7 @@ struct Reader {
 struct Entry {
     std::string path; // canonical archive path
     std::uint64_t size = 0;
-    std::uint32_t frame = 0;  // the first frame holding it
+    std::uint32_t frame = 0; // the first frame holding it
     std::uint64_t frame_offset = 0;
     std::uint32_t frames = 1; // above 1: a large file over frames of its own, from offset 0
     std::uint32_t crc = 0;
@@ -117,18 +118,18 @@ struct Frame {
     std::uint64_t offset = 0;
     std::uint64_t stored = 0;
     std::uint64_t raw = 0;
-    std::uint8_t group = 0;          // in its generation's grouping
+    std::uint8_t group = 0; // in its generation's grouping
     std::uint32_t generation = 0;
     bool operator==(const Frame &) const = default;
 };
 struct Generation {
     Recipe recipe;
     Grouping grouping;
-    std::vector<std::byte> body;     // the GEN record body, as in the file and in the trailer
+    std::vector<std::byte> body; // the GEN record body, as in the file and in the trailer
     std::uint64_t record_offset = header_bytes;
-    std::uint32_t first_file = 0;    // its entries: [first_file, end_file)
+    std::uint32_t first_file = 0; // its entries: [first_file, end_file)
     std::uint32_t end_file = 0;
-    std::uint32_t first_frame = 0;   // its frames: [first_frame, end_frame)
+    std::uint32_t first_frame = 0; // its frames: [first_frame, end_frame)
     std::uint32_t end_frame = 0;
     [[nodiscard]] std::uint64_t data_start() const noexcept {
         return record_offset + record_overhead + body.size();
@@ -136,15 +137,17 @@ struct Generation {
     bool operator==(const Generation &) const = default;
 };
 struct Index {
-    std::vector<Generation> generations;   // at least one
-    std::vector<Entry> entries;            // archive order, generation by generation
-    std::vector<Frame> frames;             // by offset, generation by generation
-    std::vector<std::string> directories;  // empty directories, byte order
+    std::vector<Generation> generations;  // at least one
+    std::vector<Entry> entries;           // archive order, generation by generation
+    std::vector<Frame> frames;            // by offset, generation by generation
+    std::vector<std::string> directories; // empty directories, byte order
     std::uint32_t trailer_level = trailer_zstd_level;
     std::uint64_t trailer_offset = 0;
     std::uint64_t trailer_stored_bytes = 0;
     std::uint64_t trailer_raw_bytes = 0;
-    [[nodiscard]] const Generation &generation_of(const Frame &f) const { return generations[f.generation]; }
+    [[nodiscard]] const Generation &generation_of(const Frame &f) const {
+        return generations[f.generation];
+    }
     bool operator==(const Index &) const = default;
 };
 
@@ -196,10 +199,10 @@ struct RecordAt {
 gen_records(std::span<const std::byte> raw, std::uint64_t trailer_offset);
 // `records`: the bytes read at each place gen_records gave, in order. Checks everything the
 // index says against itself, the GEN records and each generation's frame rule.
-[[nodiscard]] std::expected<Index, Error> parse_index(std::span<const std::byte> header_bytes_read,
-                                                      std::span<const std::vector<std::byte>> records,
-                                                      std::span<const std::byte> raw_trailer,
-                                                      const Footer &footer);
+[[nodiscard]] std::expected<Index, Error>
+parse_index(std::span<const std::byte> header_bytes_read,
+            std::span<const std::vector<std::byte>> records, std::span<const std::byte> raw_trailer,
+            const Footer &footer);
 
 // The path checks parse_index makes over the whole archive (ADR-0005 manifest rules over files,
 // implied and empty directories; listed directories really empty), for a writer to run before it

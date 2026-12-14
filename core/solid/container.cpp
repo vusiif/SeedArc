@@ -2,8 +2,8 @@
 #include "solid/container.hpp"
 
 #include "codec/solid.hpp"
-#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/solid_archive.hpp"
 
 #include <algorithm>
@@ -79,8 +79,8 @@ std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body, std::u
     // Writers store only canonical Seeds (ADR-0015 decision 8), and a recipe's record carries the
     // one revision mapping_revision gives (ADR-0019), so one recipe has one archive.
     const auto value = r.get(4);
-    if (!value || !canonical_record(static_cast<std::uint16_t>(*rev),
-                                    static_cast<std::uint32_t>(*value))) {
+    if (!value ||
+        !canonical_record(static_cast<std::uint16_t>(*rev), static_cast<std::uint32_t>(*value))) {
         return std::unexpected(malformed("bad solid recipe record"));
     }
     Gen g{decode_seed(static_cast<std::uint32_t>(*value)), {}};
@@ -353,7 +353,8 @@ std::expected<std::vector<std::byte>, Error> tail(const Index &index) {
         return std::unexpected(Error{ErrorCode::resource_limit, "too many files for one archive"});
     }
     if (index.generations.empty() || index.generations.size() > max_generations) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "too many generations for one archive"});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "too many generations for one archive"});
     }
     std::vector<std::byte> t;
     put(t, crc32c(header(index.trailer_level)), 4); // the header has no CRC of its own
@@ -417,8 +418,8 @@ std::expected<std::vector<std::byte>, Error> tail(const Index &index) {
 std::expected<std::uint32_t, Error> check_header(std::span<const std::byte> bytes) {
     if (bytes.size() >= header_bytes &&
         std::memcmp(bytes.data(), research_magic.data(), research_magic.size()) == 0) {
-        return std::unexpected(unsupported(
-            "this is a research-tool archive (.sadx container v4); read it with the research tool"));
+        return std::unexpected(unsupported("this is a research-tool archive (.sadx container v4); "
+                                           "read it with the research tool"));
     }
     if (bytes.size() < header_bytes || std::memcmp(bytes.data(), magic.data(), magic.size()) != 0) {
         return std::unexpected(malformed("not a SeedArc solid archive (bad magic)"));
@@ -427,7 +428,8 @@ std::expected<std::uint32_t, Error> check_header(std::span<const std::byte> byte
     const auto version = r.get(4), flags = r.get(4), level = r.get(4), a = r.get(4), b = r.get(4),
                c = r.get(4);
     if (*version != format_version) {
-        return std::unexpected(unsupported("unsupported format version " + std::to_string(*version)));
+        return std::unexpected(
+            unsupported("unsupported format version " + std::to_string(*version)));
     }
     if (*flags == flag_experimental) {
         return std::unexpected(unsupported(
@@ -466,7 +468,8 @@ std::expected<std::vector<std::byte>, Error> decode_trailer(std::span<const std:
         return std::unexpected(malformed("bad compressed trailer"));
     }
     if (*raw > max_trailer_raw) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "solid archive: trailer too large"});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "solid archive: trailer too large"});
     }
     std::vector<std::byte> out(static_cast<std::size_t>(*raw));
     if (auto d = codec::decompress_solid(stored.subspan(8), out); !d) {
@@ -546,13 +549,15 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
                 std::memcmp(record.data(), gen_tag.data(), gen_tag.size()) != 0) {
                 return std::unexpected(malformed("bad generation record"));
             }
-            const auto body = std::span<const std::byte>{record}.subspan(12, static_cast<std::size_t>(*blen));
+            const auto body =
+                std::span<const std::byte>{record}.subspan(12, static_cast<std::size_t>(*blen));
             Reader c{record, 12 + static_cast<std::size_t>(*blen)};
             if (c.get(4) != crc32c(body)) {
                 return std::unexpected(corrupt("generation record checksum mismatch"));
             }
             if (!std::ranges::equal(body, copy)) {
-                return std::unexpected(malformed("generation record differs from its trailer copy"));
+                return std::unexpected(
+                    malformed("generation record differs from its trailer copy"));
             }
         }
         // Later generations add at least one file; the last one ends at the file count.
@@ -669,7 +674,8 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
     for (const auto &g : m.generations) {
         for (auto i = g.first_file; i < g.end_file; ++i) {
             auto &e = m.entries[i];
-            if (e.frame < g.first_frame || e.frame >= g.end_frame || g.end_frame - e.frame < e.frames ||
+            if (e.frame < g.first_frame || e.frame >= g.end_frame ||
+                g.end_frame - e.frame < e.frames ||
                 (e.frames == 1 && (e.frame_offset > m.frames[e.frame].raw ||
                                    m.frames[e.frame].raw - e.frame_offset < e.size))) {
                 return std::unexpected(malformed("solid entry outside its frame"));

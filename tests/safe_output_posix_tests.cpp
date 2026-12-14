@@ -276,7 +276,8 @@ void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) 
         if (file) {
             check_code(file->write_prefix(header), ErrorCode::invalid_argument,
                        "prefix written without a reservation refused");
-            check_code(file->reserve_prefix(0), ErrorCode::invalid_argument, "empty prefix refused");
+            check_code(file->reserve_prefix(0), ErrorCode::invalid_argument,
+                       "empty prefix refused");
             check_code(file->reserve_prefix(4097), ErrorCode::invalid_argument,
                        "prefix above 4096 bytes refused");
             check(file->reserve_prefix(header.size()).has_value(), "reserve prefix");
@@ -299,8 +300,8 @@ void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) 
         check(file && file->append(abc).has_value(), "begin a file to move");
         if (file) {
             auto moved = std::move(*file);
-            check(file->bytes_written() == 0 && file->checksum() == 0 && file->identity() == ObjectId{} &&
-                      !file->append(abc),
+            check(file->bytes_written() == 0 && file->checksum() == 0 &&
+                      file->identity() == ObjectId{} && !file->append(abc),
                   "a moved-from session is empty and refuses writes");
             check(moved.bytes_written() == abc.size(), "the moved-to session keeps the state");
         }

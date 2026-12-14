@@ -30,7 +30,8 @@ std::optional<std::uint64_t> decimal(std::string_view text) {
     return v;
 }
 
-// ---- seed mapping revision 4 (ADR-0015) ----------------------------------------------------------
+// ---- seed mapping revision 4 (ADR-0015)
+// ----------------------------------------------------------
 struct CodecSetting {
     std::uint8_t codec = 0;
     std::uint8_t level = 0;
@@ -43,7 +44,9 @@ struct CodecSetting {
 // HC4, so it takes every liblzma preset except 0 without extreme (HC3). Fixed here, not asked of
 // liblzma, so that the numbering never depends on a library; solid.archive checks that it equals
 // codec::lzma2_sdk_supports.
-constexpr bool sdk_preset(std::uint8_t level, bool extreme) noexcept { return extreme || level >= 1; }
+constexpr bool sdk_preset(std::uint8_t level, bool extreme) noexcept {
+    return extreme || level >= 1;
+}
 
 struct CodecTable {
     std::array<CodecSetting, codec_setting_count> items{};
@@ -68,7 +71,8 @@ constexpr CodecTable make_codec_table() {
                     continue;
                 }
                 for (std::uint8_t dict = 0; dict < dict_sizes.size(); ++dict) {
-                    add({static_cast<std::uint8_t>(codec::solid_lzma2), level, extreme, dict, encoder});
+                    add({static_cast<std::uint8_t>(codec::solid_lzma2), level, extreme, dict,
+                         encoder});
                 }
             }
         }
@@ -129,9 +133,16 @@ Recipe decode_seed(std::uint32_t value) noexcept {
     const auto &s = codec_table.items[n / static_cast<std::uint32_t>(frame_limits.size())];
     Recipe r;
     r.plan = p == 0 ? Plan{0, 1}
-                    : Plan{static_cast<std::uint8_t>((p - 1) % 4), static_cast<std::uint8_t>((p - 1) / 4 + 2)};
-    r.fields = {static_cast<std::uint8_t>(frame), s.codec, s.level, s.extreme, dedup, s.dict_code,
-                s.encoder, filter};
+                    : Plan{static_cast<std::uint8_t>((p - 1) % 4),
+                           static_cast<std::uint8_t>((p - 1) / 4 + 2)};
+    r.fields = {static_cast<std::uint8_t>(frame),
+                s.codec,
+                s.level,
+                s.extreme,
+                dedup,
+                s.dict_code,
+                s.encoder,
+                filter};
     return r;
 }
 
@@ -187,8 +198,7 @@ std::optional<Recipe> parse_recipe(std::string_view text) {
         text.remove_prefix(stop == '\0' ? end : end + 1);
         return field;
     };
-    const auto field_number =
-        [](std::optional<std::string_view> s) -> std::optional<std::uint8_t> {
+    const auto field_number = [](std::optional<std::string_view> s) -> std::optional<std::uint8_t> {
         if (!s || s->size() > 3) {
             return std::nullopt;
         }
@@ -205,8 +215,7 @@ std::optional<Recipe> parse_recipe(std::string_view text) {
         text.remove_suffix(6);
     }
     const auto codec_name = take("solid/", '-');
-    const auto codec =
-        codec_name ? std::ranges::find(codec_names, *codec_name) : codec_names.end();
+    const auto codec = codec_name ? std::ranges::find(codec_names, *codec_name) : codec_names.end();
     if (codec == codec_names.end()) {
         return std::nullopt;
     }

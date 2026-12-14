@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <map>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -163,7 +163,8 @@ int main(int argc, char *argv[]) {
             const auto first = row.find(';'), second = row.find(';', first + 1);
             const auto status = row.substr(first + 2, 1);
             if (status == "C" || status == "S") {
-                const auto from = static_cast<char32_t>(std::stoul(row.substr(0, first), nullptr, 16));
+                const auto from =
+                    static_cast<char32_t>(std::stoul(row.substr(0, first), nullptr, 16));
                 const auto to =
                     static_cast<char32_t>(std::stoul(row.substr(second + 2), nullptr, 16));
                 folds[from] = to;

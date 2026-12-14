@@ -31,7 +31,8 @@ struct ArchiveFile {
     Index index;
 };
 [[nodiscard]] std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path);
-[[nodiscard]] std::expected<ArchiveFile, Error> open_archive_bytes(std::span<const std::byte> bytes);
+[[nodiscard]] std::expected<ArchiveFile, Error>
+open_archive_bytes(std::span<const std::byte> bytes);
 
 // Where a call's bytes lie in the file: most files come whole in one call; a split file comes in
 // one call per frame, in order. `last` marks the final call of a file, made only after the file's

@@ -16,8 +16,18 @@ void put_le(std::vector<char> &b, std::size_t at, std::uint32_t v, std::size_t n
     }
 }
 
-enum class Head { pe_x64, pe_i386, pe_arm64, elf_exec_x64, elf_dyn_i386, elf_rel_x64, elf_aarch64,
-                  macho_x64, macho_arm64, none };
+enum class Head {
+    pe_x64,
+    pe_i386,
+    pe_arm64,
+    elf_exec_x64,
+    elf_dyn_i386,
+    elf_rel_x64,
+    elf_aarch64,
+    macho_x64,
+    macho_arm64,
+    none
+};
 
 // `size` bytes: noise with many E8 (call rel32) instructions to a few fixed targets, so the x86
 // filter turns them into repeated absolute values; then the head of the given kind.
@@ -36,7 +46,10 @@ std::vector<char> image(Head head, std::size_t size, std::uint64_t seed) {
         put_le(out, 0x84, machine, 2);
     };
     const auto elf = [&](std::uint32_t type, std::uint32_t machine) {
-        std::memcpy(out.data(), "\x7f" "ELF", 4);
+        std::memcpy(out.data(),
+                    "\x7f"
+                    "ELF",
+                    4);
         put_le(out, 16, type, 2);
         put_le(out, 18, machine, 2);
     };
@@ -45,31 +58,53 @@ std::vector<char> image(Head head, std::size_t size, std::uint64_t seed) {
         put_le(out, 4, cpu, 4);
     };
     switch (head) {
-    case Head::pe_x64: pe(0x8664); break;
-    case Head::pe_i386: pe(0x014c); break;
-    case Head::pe_arm64: pe(0xaa64); break;
-    case Head::elf_exec_x64: elf(2, 62); break;
-    case Head::elf_dyn_i386: elf(3, 3); break;
-    case Head::elf_rel_x64: elf(1, 62); break;
-    case Head::elf_aarch64: elf(3, 183); break;
-    case Head::macho_x64: macho(0x01000007); break;
-    case Head::macho_arm64: macho(0x0100000c); break;
-    case Head::none: out[0] = 'X'; break;
+    case Head::pe_x64:
+        pe(0x8664);
+        break;
+    case Head::pe_i386:
+        pe(0x014c);
+        break;
+    case Head::pe_arm64:
+        pe(0xaa64);
+        break;
+    case Head::elf_exec_x64:
+        elf(2, 62);
+        break;
+    case Head::elf_dyn_i386:
+        elf(3, 3);
+        break;
+    case Head::elf_rel_x64:
+        elf(1, 62);
+        break;
+    case Head::elf_aarch64:
+        elf(3, 183);
+        break;
+    case Head::macho_x64:
+        macho(0x01000007);
+        break;
+    case Head::macho_arm64:
+        macho(0x0100000c);
+        break;
+    case Head::none:
+        out[0] = 'X';
+        break;
     }
     return out;
 }
 
-std::span<const std::byte> bytes_of(const std::vector<char> &v) { return std::as_bytes(std::span{v}); }
+std::span<const std::byte> bytes_of(const std::vector<char> &v) {
+    return std::as_bytes(std::span{v});
+}
 std::span<std::byte> bytes_of(std::vector<char> &v) { return std::as_writable_bytes(std::span{v}); }
 
 void rule_tests() {
-    for (const auto head : {Head::pe_x64, Head::pe_i386, Head::elf_exec_x64, Head::elf_dyn_i386,
-                            Head::macho_x64}) {
+    for (const auto head :
+         {Head::pe_x64, Head::pe_i386, Head::elf_exec_x64, Head::elf_dyn_i386, Head::macho_x64}) {
         check(xc::x86_filter_applies(bytes_of(image(head, 8192, 1))),
               "x86 rule accepts head kind " + std::to_string(static_cast<int>(head)));
     }
-    for (const auto head : {Head::pe_arm64, Head::elf_rel_x64, Head::elf_aarch64, Head::macho_arm64,
-                            Head::none}) {
+    for (const auto head :
+         {Head::pe_arm64, Head::elf_rel_x64, Head::elf_aarch64, Head::macho_arm64, Head::none}) {
         check(!xc::x86_filter_applies(bytes_of(image(head, 8192, 1))),
               "x86 rule refuses head kind " + std::to_string(static_cast<int>(head)));
     }
@@ -100,7 +135,8 @@ void rule_tests() {
         xc::x86_filter_encode(bytes_of(work));
         const bool head_same = std::equal(work.begin(), work.begin() + 4096, original.begin());
         xc::x86_filter_decode(bytes_of(work));
-        check(head_same && work == original, "x86 filter round trip at size " + std::to_string(size));
+        check(head_same && work == original,
+              "x86 filter round trip at size " + std::to_string(size));
         if (size == 70'000) {
             auto filtered = original;
             xc::x86_filter_encode(bytes_of(filtered));
@@ -133,7 +169,8 @@ std::vector<std::vector<char>> frames_of(const fs::path &archive) {
 
 std::uint8_t revision_byte(const fs::path &archive) {
     const auto opened = solid::open_archive(archive);
-    return opened && !opened->index.generations.empty() && opened->index.generations[0].body.size() > 16
+    return opened && !opened->index.generations.empty() &&
+                   opened->index.generations[0].body.size() > 16
                ? std::to_integer<std::uint8_t>(opened->index.generations[0].body[16])
                : 0;
 }
@@ -160,14 +197,16 @@ void archive_filter_tests(const fs::path &work) {
     const auto a_x86 = work / "x86-on.sarc";
     const auto p_plain = pack_tree(tree, a_plain, pack_options(plain, 1u));
     const auto p_x86 = pack_tree(tree, a_x86, pack_options(x86, 1u));
-    check(p_plain && p_x86, "x86: both packs" + (p_x86 ? std::string{} : ": " + p_x86.error().message));
+    check(p_plain && p_x86,
+          "x86: both packs" + (p_x86 ? std::string{} : ": " + p_x86.error().message));
     check(revision_byte(a_plain) == 4 && revision_byte(a_x86) == 5,
           "x86: the GEN record is revision 4 without the filter, 5 with it");
     const auto opened = solid::open_archive(a_x86);
     check(opened && !opened->index.generations.empty() &&
               solid::recipe_text(opened->index.generations[0].recipe) == x86,
           "x86: the archive reads back the filtered recipe");
-    check(fs::file_size(a_x86) < fs::file_size(a_plain), "x86: the filter makes call-heavy images smaller");
+    check(fs::file_size(a_x86) < fs::file_size(a_plain),
+          "x86: the filter makes call-heavy images smaller");
     check(verify_archive(a_x86).has_value(), "x86: verify");
     const auto out = work / "x86-out";
     const auto got = extract_archive(a_x86, out);

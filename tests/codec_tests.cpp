@@ -268,8 +268,8 @@ void solid_frame_tests() {
         std::vector<std::byte> part(twice.size());
         const auto all = codec::decompress_solid_prefix(*solid, part);
         check(all && *all == twice.size() && part == twice, "whole frame decodes as a prefix");
-        const auto half = codec::decompress_solid_prefix(
-            std::span{*solid}.first(solid->size() / 2), part);
+        const auto half =
+            codec::decompress_solid_prefix(std::span{*solid}.first(solid->size() / 2), part);
         check(half && *half > 0 && *half < twice.size() &&
                   std::equal(part.begin(), part.begin() + static_cast<std::ptrdiff_t>(*half),
                              twice.begin()),
@@ -288,7 +288,8 @@ void solid_frame_tests() {
     // frame still decodes to a strict leading part.
     std::vector<std::byte> text;
     for (std::uint64_t i = 0; text.size() < 300'000; ++i) {
-        const auto line = "solid frame line " + std::to_string(i * 7919 % 100'003) + " of SeedArc\n";
+        const auto line =
+            "solid frame line " + std::to_string(i * 7919 % 100'003) + " of SeedArc\n";
         for (const char ch : line) {
             text.push_back(static_cast<std::byte>(ch));
         }
@@ -312,21 +313,21 @@ void solid_frame_tests() {
             continue;
         }
         const auto again = codec::compress_solid_codec(id, level, text, extreme, dict_size);
-        check(again && *again == *frame,
-              label + ": encoding is deterministic");
+        check(again && *again == *frame, label + ": encoding is deterministic");
         std::vector<std::byte> back(text.size());
         check(codec::decompress_solid_codec(id, *frame, back).has_value() && back == text,
               label + ": round trips");
         std::vector<std::byte> shorter(text.size() - 1);
-        check(!codec::decompress_solid_codec(id, *frame, shorter), label + ": size mismatch rejected");
+        check(!codec::decompress_solid_codec(id, *frame, shorter),
+              label + ": size mismatch rejected");
         check(!codec::decompress_solid_codec(id, std::span{*frame}.first(frame->size() - 1), back),
               label + ": truncated frame rejected");
         auto extra = *frame;
         extra.push_back(std::byte{0});
         check(!codec::decompress_solid_codec(id, extra, back), label + ": trailing bytes rejected");
         std::vector<std::byte> part(text.size());
-        const auto half =
-            codec::decompress_solid_prefix_codec(id, std::span{*frame}.first(frame->size() / 2), part);
+        const auto half = codec::decompress_solid_prefix_codec(
+            id, std::span{*frame}.first(frame->size() / 2), part);
         check(half && *half > 0 && *half < text.size() &&
                   std::equal(part.begin(), part.begin() + static_cast<std::ptrdiff_t>(*half),
                              text.begin()),
@@ -341,7 +342,8 @@ void solid_frame_tests() {
         check_code(codec::decompress_solid_codec(2, *zstd_frame, out), ErrorCode::integrity_error,
                    "unknown solid codec rejected by the decoder");
         check_code(codec::decompress_solid_prefix_codec(2, *zstd_frame, out),
-                   ErrorCode::integrity_error, "unknown solid codec rejected by the prefix decoder");
+                   ErrorCode::integrity_error,
+                   "unknown solid codec rejected by the prefix decoder");
         check(!codec::decompress_solid_codec(codec::solid_lzma2, *zstd_frame, out),
               "a zstd frame is not accepted as LZMA2");
     }
@@ -349,14 +351,14 @@ void solid_frame_tests() {
                ErrorCode::invalid_argument, "extreme is LZMA2 only");
     check_code(codec::compress_solid_codec(codec::solid_zstd, 3, text, false, 1U << 20),
                ErrorCode::invalid_argument, "a dictionary size is LZMA2 only");
-    check_code(codec::compress_solid_codec(codec::solid_lzma2, 10, text), ErrorCode::invalid_argument,
-               "LZMA2 preset 10 rejected");
+    check_code(codec::compress_solid_codec(codec::solid_lzma2, 10, text),
+               ErrorCode::invalid_argument, "LZMA2 preset 10 rejected");
     check_code(codec::compress_solid_codec(2, 3, text), ErrorCode::invalid_argument,
                "unknown solid codec rejected by the encoder");
     check(codec::valid_solid_dictionary(codec::solid_lzma2, 0) &&
               !codec::valid_solid_dictionary(codec::solid_lzma2, 1) &&
-              !codec::valid_solid_dictionary(codec::solid_lzma2,
-                                             static_cast<std::uint32_t>(codec::max_solid_bytes) + 1),
+              !codec::valid_solid_dictionary(
+                  codec::solid_lzma2, static_cast<std::uint32_t>(codec::max_solid_bytes) + 1),
           "LZMA2 dictionary sizes are range checked");
     check(codec::solid_lzma2_dictionary(1) == codec::solid_lzma2_dictionary(4096) &&
               codec::solid_lzma2_dictionary(1U << 20) == (1U << 20) &&
@@ -370,7 +372,8 @@ void solid_frame_tests() {
     if (sdk) {
         const auto again = codec::compress_lzma2_sdk(6, false, 0, text);
         check(again && *again == *sdk, "SDK encoding is deterministic");
-        check(codec::decompress_solid_codec(codec::solid_lzma2, *sdk, out).has_value() && out == text,
+        check(codec::decompress_solid_codec(codec::solid_lzma2, *sdk, out).has_value() &&
+                  out == text,
               "SDK frame decodes with liblzma");
         const auto liblzma = codec::compress_solid_codec(codec::solid_lzma2, 6, text);
         check(liblzma && *sdk != *liblzma, "SDK and liblzma write different bytes");
@@ -425,7 +428,8 @@ int main() {
         std::cerr << "FAIL: " << error.what() << '\n';
         ++failures;
     }
-    std::cout << (failures == 0 ? "all codec boundary checks passed" : "codec boundary checks failed")
+    std::cout << (failures == 0 ? "all codec boundary checks passed"
+                                : "codec boundary checks failed")
               << '\n';
     return failures == 0 ? 0 : 1;
 }

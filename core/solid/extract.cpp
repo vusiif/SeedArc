@@ -154,7 +154,8 @@ class Staging {
                 for (;;) {
                     const auto slash = path.find('/', start);
                     const auto last = slash == std::string::npos;
-                    const auto prefix = std::string_view{path}.substr(0, last ? path.size() : slash);
+                    const auto prefix =
+                        std::string_view{path}.substr(0, last ? path.size() : slash);
                     const auto it = seen.find(prefix);
                     if (it != seen.end()) {
                         // parse_index's manifest check already refuses these; never rely on it.
@@ -208,7 +209,8 @@ class Staging {
                 }
             }
         } catch (const std::bad_alloc &) {
-            return std::unexpected(Error{ErrorCode::resource_limit, "out of memory planning the tree"});
+            return std::unexpected(
+                Error{ErrorCode::resource_limit, "out of memory planning the tree"});
         }
         return {};
     }
@@ -290,7 +292,8 @@ class Staging {
                 return std::unexpected(file.error());
             }
             open_file = writing.emplace(entry, std::move(*file)).first;
-        } else if (open_file == writing.end() || open_file->second.bytes_written() != piece.offset) {
+        } else if (open_file == writing.end() ||
+                   open_file->second.bytes_written() != piece.offset) {
             return std::unexpected(Error{ErrorCode::integrity_error, "file pieces out of order"});
         }
         auto &file = open_file->second;
@@ -320,14 +323,14 @@ class Staging {
     // on this thread in pre-order, then the files on `jobs` threads; the error reported is that of
     // the earliest directory in pre-order, else of the earliest file.
     // `contents` false: everything but the re-read of the files' bytes (ExtractOptions).
-    std::expected<void, Error> check(std::size_t jobs = 1, solid::ProgressReporter *progress = nullptr,
-                                     bool contents = true) {
+    std::expected<void, Error>
+    check(std::size_t jobs = 1, solid::ProgressReporter *progress = nullptr, bool contents = true) {
         progress_ = progress;
         contents_ = contents;
         main_.chain.clear();
         if (!main_.writing.empty()) {
-            return std::unexpected(Error{ErrorCode::integrity_error,
-                                         "solid archive: a split file ended early"});
+            return std::unexpected(
+                Error{ErrorCode::integrity_error, "solid archive: a split file ended early"});
         }
         const auto names = [this](const std::vector<std::size_t> &kids) {
             std::vector<std::string> out;
@@ -351,7 +354,8 @@ class Staging {
                 try {
                     files.push_back(k);
                 } catch (const std::bad_alloc &) {
-                    return std::unexpected(Error{ErrorCode::resource_limit, "out of memory checking files"});
+                    return std::unexpected(
+                        Error{ErrorCode::resource_limit, "out of memory checking files"});
                 }
                 continue;
             }
@@ -387,7 +391,8 @@ class Staging {
     }
 
     // check(), then the rename to the final name.
-    std::expected<void, Error> publish(std::size_t jobs = 1, solid::ProgressReporter *progress = nullptr,
+    std::expected<void, Error> publish(std::size_t jobs = 1,
+                                       solid::ProgressReporter *progress = nullptr,
                                        bool contents = true) {
         if (auto r = check(jobs, progress, contents); !r) {
             return r;
@@ -464,7 +469,8 @@ class Staging {
     // with its own lane, taking runs of consecutive files: the files of one directory mostly sit
     // together, so a lane keeps reusing its chain. A failure at position i stops the runs after
     // it, while everything before i is still checked: the error kept is the earliest one.
-    std::expected<void, Error> check_files(const std::vector<std::size_t> &files, std::size_t jobs) {
+    std::expected<void, Error> check_files(const std::vector<std::size_t> &files,
+                                           std::size_t jobs) {
         // Files are taken in runs: up to 64 at a time, fewer for a small tree so that every thread
         // gets some (review 2026-12-14 C5: with a fixed 64, trees of up to 64 files were checked
         // by one thread, and the tests never ran the others).
@@ -526,7 +532,7 @@ class Staging {
     // open handles from the top down to it, reusing the common part of its previous chain.
     // const: the checking and writing threads call it at once; only `lane` (theirs) changes.
     std::expected<std::reference_wrapper<const SafeOutputDirectory>, Error> open(std::size_t k,
-                                                                                Lane &lane) const {
+                                                                                 Lane &lane) const {
         auto &chain = lane.chain;
         if (k == root) {
             chain.clear();
@@ -562,7 +568,7 @@ class Staging {
     std::size_t picked_ = 0;
     bool nested_ = false;
     std::size_t base_ = root; // the node the archive's top level goes below
-    Lane main_; // the calling thread's: directories, sequential writing, the checks
+    Lane main_;               // the calling thread's: directories, sequential writing, the checks
     solid::ProgressReporter *progress_ = nullptr; // during check(): each file's bytes once checked
     bool contents_ = true;                        // during check(): re-read the files' bytes
 };
@@ -578,8 +584,8 @@ class Staging {
 class ParallelWrite {
   public:
     ParallelWrite(Staging &staging, std::size_t jobs, std::size_t max_frames, std::stop_token stop)
-        : staging_(staging), max_frames_(std::max<std::size_t>(max_frames, 1)), stop_(std::move(stop)),
-          faults_(internal::active_write_faults()) {
+        : staging_(staging), max_frames_(std::max<std::size_t>(max_frames, 1)),
+          stop_(std::move(stop)), faults_(internal::active_write_faults()) {
         jobs = std::clamp<std::size_t>(jobs, 1, max_write_jobs);
         try {
             lanes_.resize(jobs);
@@ -613,7 +619,8 @@ class ParallelWrite {
         if (piece.frame.get() != frame_) {
             ticket_.reset(); // the previous frame: freed once its last piece is written
             std::unique_lock lock(mutex_);
-            if (!changed_.wait(lock, stop_, [&] { return held_ < max_frames_ || failed_ != none; })) {
+            if (!changed_.wait(lock, stop_,
+                               [&] { return held_ < max_frames_ || failed_ != none; })) {
                 return std::unexpected(cancelled());
             }
             if (failed_ != none) {
@@ -796,7 +803,8 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
     if (options.write_jobs > 1) {
         writers.emplace(staging, options.write_jobs, 2, stop);
         if (!writers->started()) {
-            return std::unexpected(Error{ErrorCode::resource_limit, "cannot start writing threads"});
+            return std::unexpected(
+                Error{ErrorCode::resource_limit, "cannot start writing threads"});
         }
     }
     const auto decode = solid::decode_options(options.decode_jobs, options.memory_budget);
@@ -842,8 +850,8 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
         return visited;
     }
     if (s.files != staging.entries()) {
-        return std::unexpected(Error{ErrorCode::integrity_error,
-                                     "solid archive: not every file was in a frame"});
+        return std::unexpected(
+            Error{ErrorCode::integrity_error, "solid archive: not every file was in a frame"});
     }
     progress.end();
     return {};
@@ -905,10 +913,10 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     // The limit first, as the header promises: a plan that will be refused is not offered to the
     // front end for confirmation.
     if (options.max_output_bytes && output > *options.max_output_bytes) {
-        return std::unexpected(Error{ErrorCode::resource_limit,
-                                     "extraction would write " + std::to_string(output) +
-                                         " bytes, more than the limit of " +
-                                         std::to_string(*options.max_output_bytes)});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "extraction would write " + std::to_string(output) +
+                                                 " bytes, more than the limit of " +
+                                                 std::to_string(*options.max_output_bytes)});
     }
     if (stop.stop_requested()) {
         return std::unexpected(cancelled());
@@ -1025,8 +1033,9 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     const auto everything = solid::pick(before, {});
     // consolidate_archive reports only its packing (PackOptions::on_progress), below.
     solid::ProgressReporter silent{ProgressCallback{}};
-    auto r = everything ? stage(staging, *a, *everything, ExtractOptions{}, extracted, silent, 0, stop)
-                        : std::expected<void, Error>{std::unexpected(everything.error())};
+    auto r = everything
+                 ? stage(staging, *a, *everything, ExtractOptions{}, extracted, silent, 0, stop)
+                 : std::expected<void, Error>{std::unexpected(everything.error())};
     if (r) {
         r = staging.check(); // the tree is packed from where it stands, so checked first
     }

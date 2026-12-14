@@ -111,8 +111,7 @@ std::expected<std::vector<std::u32string>, Error> components_of(std::string_view
         for (const auto c : part) {
             utf8_bytes += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
         }
-        if (utf8_bytes > 255 || parts.size() >= limits.max_components ||
-            parts.size() >= 64) {
+        if (utf8_bytes > 255 || parts.size() >= limits.max_components || parts.size() >= 64) {
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "archive path component limit"});
         }

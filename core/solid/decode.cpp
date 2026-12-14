@@ -3,8 +3,8 @@
 
 #include "codec/solid.hpp"
 #include "codec/x86_filter.hpp"
-#include "solid/encode.hpp"
 #include "seedarc/crc32c.hpp"
+#include "solid/encode.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -44,7 +44,8 @@ std::expected<std::vector<std::byte>, Error> read_at(ArchiveFile &a, std::uint64
         }
         return bytes;
     } catch (const std::bad_alloc &) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory reading the archive"});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "out of memory reading the archive"});
     }
 }
 
@@ -95,7 +96,8 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
         return std::unexpected(footer.error());
     }
     if (footer->trailer_size > max_trailer_stored) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "solid archive: trailer too large"});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "solid archive: trailer too large"});
     }
     auto stored = read_at(a, footer->trailer_offset, footer->trailer_size);
     if (!stored) {
@@ -170,9 +172,9 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
     }
     const auto &fields = m.generation_of(frame).recipe.fields;
     if (auto d = codec::decompress_solid_codec(fields.codec, stored, *out.raw); !d) {
-        return std::unexpected(Error{ErrorCode::integrity_error,
-                                     "solid archive: frame " + std::to_string(f) +
-                                         " does not decode: " + d.error().message});
+        return std::unexpected(
+            Error{ErrorCode::integrity_error, "solid archive: frame " + std::to_string(f) +
+                                                  " does not decode: " + d.error().message});
     }
     if (keep_stored) {
         out.stored = std::move(stored);
@@ -182,7 +184,8 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
             const FileRange range{e->frame_offset, e->size};
             if (e->frames == 1 && !out.hashed.contains(range)) {
                 // parse_index checked that the range lies in the frame; each range is visited
-                // once, so a filtered file (ADR-0019) is inverted once however many aliases name it.
+                // once, so a filtered file (ADR-0019) is inverted once however many aliases name
+                // it.
                 const auto file = std::span<std::byte>{*out.raw}.subspan(
                     static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
                 if (fields.filter == filter_x86 && codec::x86_filter_applies(file)) {
@@ -283,7 +286,8 @@ class Delivery {
     std::map<SplitRange, Crc32c> running_; // CRC32C state per split range with pieces to come
 };
 
-std::expected<void, Error> visit_sequential(ArchiveFile &archive, const std::vector<std::size_t> &order,
+std::expected<void, Error> visit_sequential(ArchiveFile &archive,
+                                            const std::vector<std::size_t> &order,
                                             const std::vector<std::vector<const Entry *>> &members,
                                             bool keep_stored, Delivery &delivery,
                                             const std::stop_token &stop) {
@@ -311,11 +315,10 @@ std::expected<void, Error> visit_sequential(ArchiveFile &archive, const std::vec
 // lock (the archive stream is one reader), then decodes and hashes without it. The calling thread
 // takes the results strictly in order, so it reports the error of the earliest frame that has
 // one, as the sequential path does. At most `workers` frames are read but not yet handed over.
-std::expected<void, Error> visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order,
-                                          std::size_t workers,
-                                          const std::vector<std::vector<const Entry *>> &members,
-                                          bool keep_stored, Delivery &delivery,
-                                          const std::stop_token &stop) {
+std::expected<void, Error>
+visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std::size_t workers,
+               const std::vector<std::vector<const Entry *>> &members, bool keep_stored,
+               Delivery &delivery, const std::stop_token &stop) {
     struct Shared {
         std::mutex mutex;
         std::condition_variable_any changed;
@@ -450,7 +453,8 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
                                        std::span<const char> wanted, const DecodeOptions &options) {
     const auto &m = archive.index;
     if (!wanted.empty() && wanted.size() != m.frames.size()) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "frame selection of the wrong size"});
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "frame selection of the wrong size"});
     }
     // Each file at its first frame, and for every frame the first frame of the split range it
     // continues (itself otherwise): O(files + frames), however many aliases span however many
@@ -484,14 +488,15 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
     Delivery delivery{m, members, owner, each, on_stored};
     const bool keep_stored = static_cast<bool>(on_stored);
     const auto workers = decode_workers(m, order, options);
-    auto visited = workers > 1
-                       ? visit_parallel(archive, order, workers, members, keep_stored, delivery, stop)
-                       : visit_sequential(archive, order, members, keep_stored, delivery, stop);
+    auto visited =
+        workers > 1 ? visit_parallel(archive, order, workers, members, keep_stored, delivery, stop)
+                    : visit_sequential(archive, order, members, keep_stored, delivery, stop);
     if (!visited) {
         return visited;
     }
     if (delivery.unfinished()) {
-        return std::unexpected(Error{ErrorCode::integrity_error, "solid archive: a split file ended early"});
+        return std::unexpected(
+            Error{ErrorCode::integrity_error, "solid archive: a split file ended early"});
     }
     return {};
 }

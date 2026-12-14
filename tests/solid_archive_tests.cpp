@@ -33,15 +33,16 @@ void extract_tests(const fs::path &work, const fs::path &tree, const fs::path &a
     check(got->files == 5 && got->directories == 3 && described && got->frames == described->frames,
           "extract summary");
     check_same_tree(snapshot(out), snapshot(tree), "the extracted tree equals the input");
-    check_code(extract_archive(archive, out), ErrorCode::output_conflict, "existing target refused");
+    check_code(extract_archive(archive, out), ErrorCode::output_conflict,
+               "existing target refused");
 
     // Failures publish nothing and leave no staging directory.
     check_code(extract_archive(frame_hit, work / "damaged-out"), ErrorCode::integrity_error,
                "a damaged frame stops the extraction");
     std::stop_source stop;
     stop.request_stop();
-    check_code(extract_archive(archive, work / "stopped-out", stop.get_token()), ErrorCode::cancelled,
-               "cancelled extraction");
+    check_code(extract_archive(archive, work / "stopped-out", stop.get_token()),
+               ErrorCode::cancelled, "cancelled extraction");
     check_code(extract_archive(work / "missing.sarc", work / "missing-out"), ErrorCode::io_error,
                "missing archive");
     fs::create_directories(work / "file-parent");
@@ -72,7 +73,8 @@ void archive_tests(const fs::path &work) {
     PackOptions one = pack_options(recipe, 1u);
     const auto a1 = work / "j1.sarc";
     const auto packed = pack_tree(tree, a1, one);
-    check(packed.has_value(), "pack with one worker" + (packed ? "" : ": " + packed.error().message));
+    check(packed.has_value(),
+          "pack with one worker" + (packed ? "" : ": " + packed.error().message));
     if (!packed) {
         return;
     }
@@ -128,7 +130,8 @@ void archive_tests(const fs::path &work) {
     // summary keeps the value given.
     const auto canonical = solid::encode_seed(*seed);
     const auto given = canonical + 7 * solid::recipe_count;
-    const auto by_alias = pack_tree(tree, work / "seed-alias.sarc", pack_options(solid::seed_text(given), 1u));
+    const auto by_alias =
+        pack_tree(tree, work / "seed-alias.sarc", pack_options(solid::seed_text(given), 1u));
     check(by_alias && by_alias->recipe_seed == canonical && by_alias->given_seed == given &&
               read_all(a1) == read_all(work / "seed-alias.sarc"),
           "a non-canonical Seed writes the canonical archive");
@@ -137,7 +140,8 @@ void archive_tests(const fs::path &work) {
 
     const auto described = describe_archive(a1);
     check(described && described->files == 5 && described->recipe == recipe &&
-              described->alias_files == 1 && described->alias_bytes == fs::file_size(tree / "a" / "x.txt") &&
+              described->alias_files == 1 &&
+              described->alias_bytes == fs::file_size(tree / "a" / "x.txt") &&
               described->archive_bytes == fs::file_size(a1),
           "describe");
     const auto verified = verify_archive(a1);
@@ -153,14 +157,16 @@ void archive_tests(const fs::path &work) {
     check(read_all(a1) == before, "existing output untouched");
     PackOptions bad = one;
     bad.recipe = "solid/zstd-9/g1-r1/frame-whole";
-    check_code(pack_tree(tree, work / "bad.sarc", bad), ErrorCode::invalid_argument, "bad recipe refused");
+    check_code(pack_tree(tree, work / "bad.sarc", bad), ErrorCode::invalid_argument,
+               "bad recipe refused");
     check(!fs::exists(work / "bad.sarc"), "bad recipe leaves no output");
     PackOptions zero = one;
     zero.jobs = 0u;
-    check_code(pack_tree(tree, work / "zero.sarc", zero), ErrorCode::invalid_argument, "zero jobs refused");
+    check_code(pack_tree(tree, work / "zero.sarc", zero), ErrorCode::invalid_argument,
+               "zero jobs refused");
     fs::create_directories(work / "empty-tree");
-    check_code(pack_tree(work / "empty-tree", work / "empty.sarc", one), ErrorCode::invalid_argument,
-               "an empty input is refused");
+    check_code(pack_tree(work / "empty-tree", work / "empty.sarc", one),
+               ErrorCode::invalid_argument, "an empty input is refused");
     std::stop_source stop;
     stop.request_stop();
     check_code(pack_tree(tree, work / "stopped.sarc", one, stop.get_token()), ErrorCode::cancelled,
@@ -201,8 +207,10 @@ void archive_tests(const fs::path &work) {
         b[32 + 16 + body + 4] ^= 0x40;
     });
     check(describe_archive(frame_hit).has_value(), "frame damage leaves the index readable");
-    check_code(verify_archive(frame_hit), ErrorCode::integrity_error, "frame damage found by verify");
-    const auto trailer_hit = damaged("trailer.sarc", [](std::vector<char> &b) { b[b.size() - 30] ^= 1; });
+    check_code(verify_archive(frame_hit), ErrorCode::integrity_error,
+               "frame damage found by verify");
+    const auto trailer_hit =
+        damaged("trailer.sarc", [](std::vector<char> &b) { b[b.size() - 30] ^= 1; });
     check_code(describe_archive(trailer_hit), ErrorCode::integrity_error, "trailer damage refused");
     const auto cut = damaged("cut.sarc", [](std::vector<char> &b) { b.pop_back(); });
     check_code(describe_archive(cut), ErrorCode::malformed_archive, "truncation refused");
@@ -213,7 +221,8 @@ void archive_tests(const fs::path &work) {
     // A pre-freeze experimental archive (flag 1, ADR-0017) is refused by describe, verify and
     // extract alike, and extract leaves no output behind.
     const auto old = damaged("experimental.sarc", [](std::vector<char> &b) { b[12] = 1; });
-    check_code(describe_archive(old), ErrorCode::unsupported_feature, "experimental archive: describe");
+    check_code(describe_archive(old), ErrorCode::unsupported_feature,
+               "experimental archive: describe");
     check_code(verify_archive(old), ErrorCode::unsupported_feature, "experimental archive: verify");
     check_code(extract_archive(old, work / "experimental-out"), ErrorCode::unsupported_feature,
                "experimental archive: extract");
@@ -227,13 +236,15 @@ void archive_tests(const fs::path &work) {
 
     // The in-memory reader (fuzz target) sees what the file reader sees.
     const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(before.data()),
-                                       reinterpret_cast<const std::byte *>(before.data()) + before.size());
+                                       reinterpret_cast<const std::byte *>(before.data()) +
+                                           before.size());
     auto in_memory = solid::open_archive_bytes(image);
     check(in_memory && in_memory->index.entries.size() == 5 &&
-              solid::visit_files(*in_memory, [](const solid::Entry &, std::span<const std::byte>,
-                                                solid::Piece) {
-                  return std::expected<void, seedarc::Error>{};
-              }, {}).has_value(),
+              solid::visit_files(*in_memory,
+                                 [](const solid::Entry &, std::span<const std::byte>,
+                                    solid::Piece) { return std::expected<void, seedarc::Error>{}; },
+                                 {})
+                  .has_value(),
           "in-memory reader");
     check_code(solid::open_archive_bytes(std::span{image}.first(image.size() - 1)),
                ErrorCode::malformed_archive, "in-memory truncation refused");
@@ -316,10 +327,10 @@ void dedup_tests(const fs::path &work) {
     const std::string recipe = "solid/zstd-3/g1-r0/frame-16MiB/dedup";
     const auto a1 = work / "dedup-j1.sarc";
     check(pack_tree(tree, a1, pack_options(recipe, 1u)).has_value(), "dedup pack, one thread");
-    check(pack_tree(tree, work / "dedup-j4.sarc", pack_options(recipe, 4u)).has_value() &&
-              pack_tree(tree, work / "dedup-ja.sarc", pack_options(recipe, std::nullopt))
-                  .has_value(),
-          "dedup pack, four and automatic threads");
+    check(
+        pack_tree(tree, work / "dedup-j4.sarc", pack_options(recipe, 4u)).has_value() &&
+            pack_tree(tree, work / "dedup-ja.sarc", pack_options(recipe, std::nullopt)).has_value(),
+        "dedup pack, four and automatic threads");
     check(read_all(a1) == read_all(work / "dedup-j4.sarc") &&
               read_all(a1) == read_all(work / "dedup-ja.sarc"),
           "dedup bytes do not depend on the thread count");
@@ -377,14 +388,16 @@ void dedup_tests(const fs::path &work) {
     check(!fs::exists(work / "dedup-capped") && planned == 0,
           "refused before anything is created, and before on_plan");
     options.max_output_bytes = total;
-    check(extract_archive(a1, work / "dedup-exact", std::span<const std::string>{}, options).has_value() &&
+    check(extract_archive(a1, work / "dedup-exact", std::span<const std::string>{}, options)
+                  .has_value() &&
               snapshot(work / "dedup-exact") == snapshot(tree),
           "exactly --max-output is allowed");
     check(planned == total && planned_archive == fs::file_size(a1),
           "the plan names the total and the archive size");
     const std::array<std::string, 1> one_file{"a/one.txt"};
     options.max_output_bytes = std::nullopt;
-    check(extract_archive(a1, work / "dedup-one", one_file, options).has_value() && planned == x.size(),
+    check(extract_archive(a1, work / "dedup-one", one_file, options).has_value() &&
+              planned == x.size(),
           "a selection plans only its own bytes");
     // A front end refuses the plan by requesting a stop from on_plan (GUI-001): cancelled, and
     // neither the target nor a staging directory is created next to it.
@@ -406,13 +419,15 @@ void dedup_tests(const fs::path &work) {
     refusing.on_plan = [&](std::uint64_t, std::uint64_t) { refuse_again.request_stop(); };
     check_code(extract_archive(a1, work / "plan-no-parent" / "out", std::span<const std::string>{},
                                refusing, refuse_again.get_token()),
-               ErrorCode::cancelled, "a refused plan is reported before the target's parent is opened");
+               ErrorCode::cancelled,
+               "a refused plan is reported before the target's parent is opened");
 
     const auto plain = work / "dedup-off.sarc";
-    const bool off = pack_tree(tree, plain, pack_options("solid/zstd-3/g1-r0/frame-16MiB", 2u))
-                         .has_value();
+    const bool off =
+        pack_tree(tree, plain, pack_options("solid/zstd-3/g1-r0/frame-16MiB", 2u)).has_value();
     const auto off_described = describe_archive(plain);
-    check(off && off_described && off_described->alias_files == 0 && verify_archive(plain).has_value(),
+    check(off && off_described && off_described->alias_files == 0 &&
+              verify_archive(plain).has_value(),
           "without dedup every file is stored and verifies");
 }
 
@@ -522,7 +537,8 @@ void input_names_tests(const fs::path &work) {
           "a single file packs" + (lone ? "" : ": " + lone.error().message));
     const auto lone_out = extract_archive(base / "lone.sarc", base / "lone-out");
     check(lone_out && snapshot(base / "lone-out") ==
-                          std::map<std::string, std::vector<char>>{{"solo.txt", read_all(base / "solo.txt")}},
+                          std::map<std::string, std::vector<char>>{
+                              {"solo.txt", read_all(base / "solo.txt")}},
           "a single file extracts under its own name");
 
     const std::vector<fs::path> mixed{base / "solo.txt", base / "tree", base / "hollow"};
@@ -539,7 +555,8 @@ void input_names_tests(const fs::path &work) {
         check_same_tree(snapshot(base / "m-out" / "tree"), snapshot(base / "tree"),
                         "a named directory extracts below its name");
         check(read_all(base / "m-out" / "solo.txt") == read_all(base / "solo.txt") &&
-                  fs::is_directory(base / "m-out" / "hollow") && fs::is_empty(base / "m-out" / "hollow"),
+                  fs::is_directory(base / "m-out" / "hollow") &&
+                  fs::is_empty(base / "m-out" / "hollow"),
               "a named file and an empty directory extract as given");
     }
 
@@ -578,7 +595,8 @@ void input_file_tests(const fs::path &work) {
         return;
     }
     const auto entries = tree->enumerate(in::InputLimits{}, nullptr, {});
-    check(entries && entries->size() == 1 && !entries->front().directory, "single-file input lists one file");
+    check(entries && entries->size() == 1 && !entries->front().directory,
+          "single-file input lists one file");
     if (!entries || entries->size() != 1) {
         return;
     }
@@ -753,11 +771,12 @@ void progress_tests(const fs::path &work) {
     }
     check(read_all(work / "progress-quiet.sarc") == read_all(work / "progress.sarc"),
           "a progress callback does not change the archive");
-    check(well_formed(pack.calls, {ProgressPhase::preparing, ProgressPhase::encoding,
-                                   ProgressPhase::checking}),
+    check(well_formed(pack.calls,
+                      {ProgressPhase::preparing, ProgressPhase::encoding, ProgressPhase::checking}),
           "pack: phases in order, each from 0, done never falling");
     const auto encoded = last_of(pack.calls, ProgressPhase::encoding);
-    check(encoded.total == input && encoded.done == input, "pack: encoding ends at the input bytes");
+    check(encoded.total == input && encoded.done == input,
+          "pack: encoding ends at the input bytes");
     const auto written = last_of(pack.calls, ProgressPhase::checking);
     check(written.total == loud->archive_bytes && written.done == written.total,
           "pack: checking ends at the archive bytes");
@@ -798,7 +817,8 @@ void progress_tests(const fs::path &work) {
     ExtractOptions po;
     po.on_progress = part.callback();
     const std::vector<std::string> just_c{"sub/c.txt"};
-    const auto partial = extract_archive(work / "progress.sarc", work / "progress-part", just_c, po);
+    const auto partial =
+        extract_archive(work / "progress.sarc", work / "progress-part", just_c, po);
     const auto c_bytes = fs::file_size(tree / "sub" / "c.txt");
     check(partial && last_of(part.calls, ProgressPhase::checking).total == c_bytes &&
               last_of(part.calls, ProgressPhase::decoding).done == c_bytes,
@@ -829,7 +849,8 @@ void progress_tests(const fs::path &work) {
             source.request_stop();
         }
     };
-    const auto cancelled = pack_tree(tree, work / "progress-cancel.sarc", cancelling, source.get_token());
+    const auto cancelled =
+        pack_tree(tree, work / "progress-cancel.sarc", cancelling, source.get_token());
     check_code(cancelled, ErrorCode::cancelled, "cancel from a progress callback");
     check(!fs::exists(work / "progress-cancel.sarc") && !leftovers(work),
           "a cancel from the callback leaves nothing");

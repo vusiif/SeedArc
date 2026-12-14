@@ -155,7 +155,8 @@ int main() {
     check(!research::train_dictionary(samples, bad_sizes, 4096),
           "inconsistent sample sizes rejected");
     // Sizes whose sum wraps around to samples.size() (REV-002): refused before the trainer reads.
-    const std::array<std::size_t, 2> wrapping{std::numeric_limits<std::size_t>::max(), samples.size() + 1};
+    const std::array<std::size_t, 2> wrapping{std::numeric_limits<std::size_t>::max(),
+                                              samples.size() + 1};
     const auto wrapped = research::train_dictionary(samples, wrapping, 4096);
     check(!wrapped && wrapped.error().code == ErrorCode::invalid_argument,
           "sample sizes that wrap around rejected");

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // ADR-0013 amendment 2: constraint rules on a preference tier (preference-search r1 §3,
-// constraint rules revision 2, see solid_archive.hpp). Pure functions of the tier and the constraints: no probe of the
-// machine or of the files, so one tier and one set of constraints give one recipe everywhere.
+// constraint rules revision 2, see solid_archive.hpp). Pure functions of the tier and the
+// constraints: no probe of the machine or of the files, so one tier and one set of constraints give
+// one recipe everywhere.
 #include "seedarc/solid_archive.hpp"
 
 #include "codec/solid.hpp"
@@ -47,7 +48,8 @@ std::string frame_name(const RecipeFields &f) {
 }
 
 std::string dict_name(const RecipeFields &f) {
-    return f.dict_code == 0 ? std::string{"preset"} : std::to_string(solid::dict_size(f) >> 20) + "MiB";
+    return f.dict_code == 0 ? std::string{"preset"}
+                            : std::to_string(solid::dict_size(f) >> 20) + "MiB";
 }
 
 Error refused(std::string_view constraint, std::string_view why) {
@@ -73,15 +75,17 @@ std::expected<std::uint64_t, Error> pack_memory(const RecipeFields &f) {
 }
 
 class Rules {
-public:
+  public:
     explicit Rules(solid::Recipe recipe) : recipe_(std::move(recipe)) {}
 
     [[nodiscard]] RecipeFields &fields() noexcept { return recipe_.fields; }
     [[nodiscard]] const solid::Recipe &recipe() const noexcept { return recipe_; }
     [[nodiscard]] std::vector<ConstraintChange> &changes() noexcept { return changes_; }
 
-    void note(std::string_view constraint, std::string_view field, std::string from, std::string to) {
-        changes_.push_back({std::string{constraint}, std::string{field}, std::move(from), std::move(to)});
+    void note(std::string_view constraint, std::string_view field, std::string from,
+              std::string to) {
+        changes_.push_back(
+            {std::string{constraint}, std::string{field}, std::move(from), std::move(to)});
     }
 
     void set_frame(std::string_view constraint, std::uint8_t code) {
@@ -100,7 +104,7 @@ public:
         }
     }
 
-private:
+  private:
     solid::Recipe recipe_;
     std::vector<ConstraintChange> changes_;
 };
@@ -128,7 +132,8 @@ std::expected<ConstrainedTier, Error> constrain_tier(const Tier &tier, const Con
         }
         auto swapped = solid::parse_recipe(to);
         if (!swapped) {
-            return std::unexpected(Error{ErrorCode::invalid_argument, "fast-decode recipe does not parse"});
+            return std::unexpected(
+                Error{ErrorCode::invalid_argument, "fast-decode recipe does not parse"});
         }
         rules = Rules{*swapped};
         rules.note("fast-decode", "codec", std::string{tier.recipe}, std::string{to});
@@ -160,9 +165,9 @@ std::expected<ConstrainedTier, Error> constrain_tier(const Tier &tier, const Con
             }
             const auto lower = lower_frame(rules.fields().frame_code);
             if (!lower) {
-                return std::unexpected(refused(
-                    "max-decode-memory", "even a 16 MiB frame needs " + std::to_string(*need) +
-                                             " bytes to decode"));
+                return std::unexpected(refused("max-decode-memory", "even a 16 MiB frame needs " +
+                                                                        std::to_string(*need) +
+                                                                        " bytes to decode"));
             }
             rules.set_frame("max-decode-memory", *lower);
         }
@@ -186,16 +191,17 @@ std::expected<ConstrainedTier, Error> constrain_tier(const Tier &tier, const Con
             }
             const auto lower = lower_frame(f.frame_code);
             if (!lower) {
-                return std::unexpected(refused(
-                    "max-pack-memory", "even a 16 MiB frame needs " + std::to_string(*need) +
-                                           " bytes per worker"));
+                return std::unexpected(refused("max-pack-memory", "even a 16 MiB frame needs " +
+                                                                      std::to_string(*need) +
+                                                                      " bytes per worker"));
             }
             rules.set_frame("max-pack-memory", *lower);
         }
     }
 
     if (!solid::valid_recipe(rules.recipe())) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "constrained recipe is not valid"});
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "constrained recipe is not valid"});
     }
     return ConstrainedTier{solid::recipe_text(rules.recipe()), std::move(rules.changes())};
 }
@@ -222,6 +228,7 @@ std::expected<ResolvedRecipe, Error> resolve_recipe(std::string_view recipe) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "not a solid recipe (canonical text or 0x Seed value)"});
     }
-    return ResolvedRecipe{solid::recipe_text(*r), solid::encode_seed(*r), solid::parse_seed_text(recipe)};
+    return ResolvedRecipe{solid::recipe_text(*r), solid::encode_seed(*r),
+                          solid::parse_seed_text(recipe)};
 }
 } // namespace seedarc::experimental

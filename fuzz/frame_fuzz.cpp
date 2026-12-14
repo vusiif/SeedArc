@@ -45,7 +45,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     // A cut frame never decodes past the cut into different bytes.
     if (full && frame.size() > 1) {
         std::vector<std::byte> cut(output_size);
-        const auto got = codec::decompress_solid_prefix_codec(codec, frame.first(frame.size() / 2), cut);
+        const auto got =
+            codec::decompress_solid_prefix_codec(codec, frame.first(frame.size() / 2), cut);
         require(!got || (*got <= cut.size() &&
                          std::equal(cut.begin(), cut.begin() + static_cast<std::ptrdiff_t>(*got),
                                     whole.begin())));

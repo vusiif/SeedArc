@@ -51,13 +51,11 @@ std::expected<Tier, Error> find_tier(std::string_view name) {
     for (const auto &r : renamed) {
         if (r.old_name == name) {
             return std::unexpected(Error{ErrorCode::invalid_argument,
-                                         "tier `" + std::string{r.old_name} +
-                                             "` was renamed to `" + std::string{r.new_name} +
-                                             "`"});
+                                         "tier `" + std::string{r.old_name} + "` was renamed to `" +
+                                             std::string{r.new_name} + "`"});
         }
     }
-    return std::unexpected(
-        Error{ErrorCode::invalid_argument,
-              "unknown tier (smallest, smaller, medium, faster or fastest)"});
+    return std::unexpected(Error{ErrorCode::invalid_argument,
+                                 "unknown tier (smallest, smaller, medium, faster or fastest)"});
 }
 } // namespace seedarc::experimental

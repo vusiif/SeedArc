@@ -31,7 +31,8 @@ bool x86_image(std::span<const std::byte> head) noexcept {
         return off <= head.size() - 6 && std::memcmp(head.data() + off, "PE\0\0", 4) == 0 &&
                x86_machine_pe(le(head, off + 4, 2));
     }
-    if (starts(head, "\x7f" "ELF")) {
+    if (starts(head, "\x7f"
+                     "ELF")) {
         if (head.size() < 20) {
             return false;
         }

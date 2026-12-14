@@ -76,8 +76,9 @@ void test_crc_matches_bitwise() {
     }
     // Three pieces folded left to right, as the large-file segments are; together they are the
     // whole buffer (4 103 bytes).
-    const auto three = crc32c_combine(crc32c_combine(crc32c(all.first(300)), crc32c(all.subspan(300, 3000)), 3000),
-                                      crc32c(all.subspan(3300, 803)), 803);
+    const auto three =
+        crc32c_combine(crc32c_combine(crc32c(all.first(300)), crc32c(all.subspan(300, 3000)), 3000),
+                       crc32c(all.subspan(3300, 803)), 803);
     check(combined && three == crc32c(all), "CRC32C combine matches one shot");
     // Long pieces without the data: concatenation is associative, so (A B) C and A (B C) must
     // agree for lengths past 2^32 and up to the top bit of the length (all of the x^(2^k) table).

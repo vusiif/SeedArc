@@ -292,15 +292,17 @@ DaclSummary dacl_of(const fs::path &path) {
     out.aces = dacl != nullptr ? dacl->AceCount : 0;
     void *ace = nullptr;
     HANDLE token = nullptr;
-    if (out.aces != 0 && GetAce(dacl, 0, &ace) && OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+    if (out.aces != 0 && GetAce(dacl, 0, &ace) &&
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
         std::vector<std::max_align_t> user(256);
         DWORD needed = 0;
         if (GetTokenInformation(token, TokenUser, user.data(),
-                                static_cast<DWORD>(user.size() * sizeof(std::max_align_t)), &needed)) {
+                                static_cast<DWORD>(user.size() * sizeof(std::max_align_t)),
+                                &needed)) {
             auto *allowed = static_cast<ACCESS_ALLOWED_ACE *>(ace);
-            out.first_is_user = allowed->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
-                                EqualSid(&allowed->SidStart,
-                                         reinterpret_cast<TOKEN_USER *>(user.data())->User.Sid);
+            out.first_is_user =
+                allowed->Header.AceType == ACCESS_ALLOWED_ACE_TYPE &&
+                EqualSid(&allowed->SidStart, reinterpret_cast<TOKEN_USER *>(user.data())->User.Sid);
         }
         CloseHandle(token);
     }
@@ -480,14 +482,16 @@ void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) 
         if (file) {
             check_code(file->write_prefix(header), ErrorCode::invalid_argument,
                        "prefix written without a reservation refused");
-            check_code(file->reserve_prefix(0), ErrorCode::invalid_argument, "empty prefix refused");
+            check_code(file->reserve_prefix(0), ErrorCode::invalid_argument,
+                       "empty prefix refused");
             check_code(file->reserve_prefix(4097), ErrorCode::invalid_argument,
                        "prefix above 4096 bytes refused");
             check(file->reserve_prefix(header.size()).has_value(), "reserve prefix");
             check_code(file->reserve_prefix(header.size()), ErrorCode::invalid_argument,
                        "second reservation refused");
             check(file->append(abc).has_value(), "append after the prefix");
-            check(file->checksum() == crc32c(abc) && file->bytes_written() == header.size() + abc.size(),
+            check(file->checksum() == crc32c(abc) &&
+                      file->bytes_written() == header.size() + abc.size(),
                   "prefix counted in bytes, not in the checksum");
             check_code(file->write_prefix(std::span{header}.first(7)), ErrorCode::invalid_argument,
                        "prefix of the wrong size refused");
@@ -502,8 +506,8 @@ void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) 
         check(file && file->append(abc).has_value(), "begin a file to move");
         if (file) {
             auto moved = std::move(*file);
-            check(file->bytes_written() == 0 && file->checksum() == 0 && file->identity() == ObjectId{} &&
-                      !file->append(abc),
+            check(file->bytes_written() == 0 && file->checksum() == 0 &&
+                      file->identity() == ObjectId{} && !file->append(abc),
                   "a moved-from session is empty and refuses writes");
             check(moved.bytes_written() == abc.size(), "the moved-to session keeps the state");
         }

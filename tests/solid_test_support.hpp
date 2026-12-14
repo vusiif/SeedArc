@@ -66,7 +66,9 @@ void check_code(const std::expected<T, seedarc::Error> &result, ErrorCode code,
     }
 }
 
-inline fs::path u8path(std::string_view utf8) { return fs::path{std::u8string{utf8.begin(), utf8.end()}}; }
+inline fs::path u8path(std::string_view utf8) {
+    return fs::path{std::u8string{utf8.begin(), utf8.end()}};
+}
 
 // A file that cannot be opened reads as empty, so the comparison that uses it fails; the line
 // below says which file and why, instead of leaving a bare content mismatch.
@@ -158,7 +160,8 @@ inline std::map<std::string, std::vector<char>> snapshot(const fs::path &root) {
 
 // Like check(got == want), but a mismatch names each differing entry with both sizes.
 inline void check_same_tree(const std::map<std::string, std::vector<char>> &got,
-                     const std::map<std::string, std::vector<char>> &want, const std::string &description) {
+                            const std::map<std::string, std::vector<char>> &want,
+                            const std::string &description) {
     if (got == want) {
         return;
     }
@@ -174,9 +177,11 @@ inline void check_same_tree(const std::map<std::string, std::vector<char>> &got,
         const auto w = want.find(name);
         if (g == got.end() || w == want.end() || g->second != w->second) {
             std::cerr << "  differs: " << name << " got "
-                      << (g == got.end() ? std::string{"absent"} : std::to_string(g->second.size()) + " B")
+                      << (g == got.end() ? std::string{"absent"}
+                                         : std::to_string(g->second.size()) + " B")
                       << ", want "
-                      << (w == want.end() ? std::string{"absent"} : std::to_string(w->second.size()) + " B")
+                      << (w == want.end() ? std::string{"absent"}
+                                          : std::to_string(w->second.size()) + " B")
                       << '\n';
         }
     }

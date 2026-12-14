@@ -46,7 +46,8 @@ void set_time(const fs::path &path, std::int64_t ns) {
     const fs::file_time_type t{fs::file_time_type::duration{ns / 100 + ticks_1601_to_1970}};
 #else
     const std::chrono::sys_time<std::chrono::nanoseconds> sys{std::chrono::nanoseconds{ns}};
-    const auto t = std::chrono::time_point_cast<fs::file_time_type::duration>(std::chrono::file_clock::from_sys(sys));
+    const auto t = std::chrono::time_point_cast<fs::file_time_type::duration>(
+        std::chrono::file_clock::from_sys(sys));
 #endif
     fs::last_write_time(path, t);
 }
@@ -87,7 +88,8 @@ std::vector<char> as_chars(const std::vector<std::byte> &v) {
 }
 
 // The archive with its index changed by `change` and the trailer written again (frames kept).
-std::vector<char> rewritten(const std::vector<char> &archive, const std::function<void(solid::Index &)> &change) {
+std::vector<char> rewritten(const std::vector<char> &archive,
+                            const std::function<void(solid::Index &)> &change) {
     const auto image = as_bytes(archive);
     auto opened = solid::open_archive_bytes(image);
     if (!opened) {
@@ -99,7 +101,8 @@ std::vector<char> rewritten(const std::vector<char> &archive, const std::functio
     if (!tail) {
         return {};
     }
-    std::vector<std::byte> out(image.begin(), image.begin() + static_cast<std::ptrdiff_t>(index.trailer_offset));
+    std::vector<std::byte> out(image.begin(),
+                               image.begin() + static_cast<std::ptrdiff_t>(index.trailer_offset));
     out.insert(out.end(), tail->begin(), tail->end());
     return as_chars(out);
 }
@@ -123,7 +126,8 @@ std::vector<char> gen_changed(const std::vector<char> &archive,
     if (!tail) {
         return {};
     }
-    std::vector<std::byte> out(image.begin(), image.begin() + static_cast<std::ptrdiff_t>(index.trailer_offset));
+    std::vector<std::byte> out(image.begin(),
+                               image.begin() + static_cast<std::ptrdiff_t>(index.trailer_offset));
     std::ranges::copy(record, out.begin() + static_cast<std::ptrdiff_t>(solid::header_bytes));
     out.insert(out.end(), tail->begin(), tail->end());
     return as_chars(out);
@@ -161,11 +165,13 @@ std::vector<Case> make_cases(const std::vector<char> &base) {
     const auto entry = [](solid::Index &m, std::string_view path) -> solid::Entry & {
         return *std::ranges::find(m.entries, path, &solid::Entry::path);
     };
-    const auto index_case = [&](std::string name, std::string what, const std::function<void(solid::Index &)> &change,
+    const auto index_case = [&](std::string name, std::string what,
+                                const std::function<void(solid::Index &)> &change,
                                 ErrorCode code = ErrorCode::malformed_archive) {
         cases.push_back({std::move(name), "open", code, std::move(what), rewritten(base, change)});
     };
-    const auto byte_case = [&](std::string name, std::string stage, ErrorCode code, std::string what,
+    const auto byte_case = [&](std::string name, std::string stage, ErrorCode code,
+                               std::string what,
                                const std::function<void(std::vector<char> &)> &change) {
         auto b = base;
         change(b);
@@ -186,7 +192,8 @@ std::vector<Case> make_cases(const std::vector<char> &base) {
               [](auto &b) { b[16] = 3; });
     byte_case("frame-byte", "data", ErrorCode::integrity_error,
               "a byte inside the first frame flipped; the index is still fine", [](auto &b) {
-                  // The first frame starts right after the GEN record: header 32 | tag 8 | length 4.
+                  // The first frame starts right after the GEN record: header 32 | tag 8 |
+                  // length 4.
                   std::uint32_t body = 0;
                   for (int i = 0; i < 4; ++i) {
                       body |= std::uint32_t{static_cast<unsigned char>(b[40 + i])} << (8 * i);
@@ -211,20 +218,26 @@ std::vector<Case> make_cases(const std::vector<char> &base) {
                [&](auto &m) { ++entry(m, "big").frame; });
     index_case("small-two-frames", "a small file claims two frames",
                [&](auto &m) { entry(m, "z.txt").frames = 2; });
-    index_case("frame-count-zero", "a file of zero frames", [&](auto &m) { entry(m, "a.txt").frames = 0; });
-    index_case("split-piece-size", "a piece of a split file one byte short", [](auto &m) { m.frames[1].raw -= 1; });
+    index_case("frame-count-zero", "a file of zero frames",
+               [&](auto &m) { entry(m, "a.txt").frames = 0; });
+    index_case("split-piece-size", "a piece of a split file one byte short",
+               [](auto &m) { m.frames[1].raw -= 1; });
     index_case("split-piece-group", "a piece of a split file in a group the recipe does not have",
                [](auto &m) { m.frames[2].group = 1; });
     index_case("dir-above-file", "a listed empty directory with a file below it",
                [&](auto &m) { entry(m, "z.txt").path = "e1/z.txt"; });
     index_case("dir-above-dir", "a listed empty directory with a directory below it",
                [](auto &m) { m.directories = {"e1", "e2", "e2/sub"}; });
-    index_case("dirs-out-of-order", "directories out of order", [](auto &m) { m.directories = {"e2/sub", "e1"}; });
-    index_case("dir-repeated", "a directory listed twice", [](auto &m) { m.directories = {"e1", "e1"}; });
-    index_case("dir-named-like-file", "a directory with the name of a file",
-               [](auto &m) { m.directories = {"a.txt", "e1"}; }, ErrorCode::unsafe_path);
-    index_case("dir-bad-path", "a directory path that leaves the output", [](auto &m) { m.directories = {"../e1"}; },
-               ErrorCode::unsafe_path);
+    index_case("dirs-out-of-order", "directories out of order",
+               [](auto &m) { m.directories = {"e2/sub", "e1"}; });
+    index_case("dir-repeated", "a directory listed twice",
+               [](auto &m) { m.directories = {"e1", "e1"}; });
+    index_case(
+        "dir-named-like-file", "a directory with the name of a file",
+        [](auto &m) { m.directories = {"a.txt", "e1"}; }, ErrorCode::unsafe_path);
+    index_case(
+        "dir-bad-path", "a directory path that leaves the output",
+        [](auto &m) { m.directories = {"../e1"}; }, ErrorCode::unsafe_path);
     const auto seed_of = [](const std::vector<std::byte> &b) {
         std::uint32_t v = 0;
         for (std::size_t i = 0; i < 4; ++i) {
@@ -266,7 +279,8 @@ std::vector<Case> make_cases(const std::vector<char> &base) {
                          return true;
                      })});
     cases.push_back({"revision-3", "open", ErrorCode::unsupported_feature,
-                     "seed mapping revision 3 (dropped with ADR-0015)", gen_changed(base, [](auto &b) {
+                     "seed mapping revision 3 (dropped with ADR-0015)",
+                     gen_changed(base, [](auto &b) {
                          b[16] = std::byte{3};
                          return true;
                      })});
@@ -330,7 +344,8 @@ std::optional<ErrorCode> code_named(std::string_view name) {
 }
 
 void check_mode(const fs::path &dir, const fs::path &work) {
-    check(describe_archive(dir / "base.sarc").has_value() && verify_archive(dir / "base.sarc").has_value(),
+    check(describe_archive(dir / "base.sarc").has_value() &&
+              verify_archive(dir / "base.sarc").has_value(),
           "base.sarc is accepted");
     const auto listing = read_all(dir / "cases.tsv");
     std::istringstream lines{std::string{listing.data(), listing.size()}};

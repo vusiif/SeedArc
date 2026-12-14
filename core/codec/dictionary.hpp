@@ -89,9 +89,9 @@ struct SolidVariant {
 [[nodiscard]] bool valid_solid_variant(const SolidVariant &variant) noexcept;
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
 compress_solid_variant(const SolidVariant &variant, std::span<const std::byte> input);
-[[nodiscard]] std::expected<void, Error>
-decompress_solid_variant(const SolidVariant &variant, std::span<const std::byte> frame,
-                         std::span<std::byte> output);
+[[nodiscard]] std::expected<void, Error> decompress_solid_variant(const SolidVariant &variant,
+                                                                  std::span<const std::byte> frame,
+                                                                  std::span<std::byte> output);
 
 // Decodes exactly one frame made with the same dictionary into exactly output.size() bytes.
 // Rejects a missing / different dictionary ID, trailing input, a wrong content size and a

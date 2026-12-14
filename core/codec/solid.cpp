@@ -40,7 +40,6 @@ struct DCtxDeleter {
 };
 } // namespace
 
-
 std::expected<std::vector<std::byte>, Error> compress_solid(std::span<const std::byte> input,
                                                             std::uint32_t level) {
     if (input.empty() || input.size() > max_solid_bytes || !valid_block_codec(zstd_id, level)) {
@@ -160,7 +159,8 @@ std::expected<std::size_t, Error> decompress_solid_prefix(std::span<const std::b
 }
 
 std::uint32_t solid_lzma2_dictionary(std::size_t size) noexcept {
-    return static_cast<std::uint32_t>(std::clamp<std::size_t>(size, LZMA_DICT_SIZE_MIN, max_solid_bytes));
+    return static_cast<std::uint32_t>(
+        std::clamp<std::size_t>(size, LZMA_DICT_SIZE_MIN, max_solid_bytes));
 }
 
 namespace {
@@ -172,7 +172,8 @@ std::expected<void, Error> lzma2_solid_filters(std::size_t size, lzma_options_lz
     filters = {{{LZMA_FILTER_LZMA2, &options}, {LZMA_VLI_UNKNOWN, nullptr}}};
     const auto memory = lzma_raw_decoder_memusage(filters.data());
     if (memory == UINT64_MAX || memory > std::uint64_t{options.dict_size} + (1U << 20)) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
     }
     return {};
 }
@@ -195,7 +196,8 @@ bool valid_solid_dictionary(std::uint32_t codec, std::uint32_t dict_size) noexce
 namespace {
 // The LZMA2 encoder options compress_solid_codec uses for `size` input bytes.
 std::expected<lzma_options_lzma, Error> lzma2_encoder_options(std::uint32_t level, bool extreme,
-                                                              std::uint32_t dict_size, std::size_t size) {
+                                                              std::uint32_t dict_size,
+                                                              std::size_t size) {
     lzma_options_lzma options{};
     if (lzma_lzma_preset(&options, level | (extreme ? LZMA_PRESET_EXTREME : 0U)) != 0) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid LZMA2 preset"});
@@ -212,7 +214,8 @@ std::expected<std::vector<std::byte>, Error>
 compress_solid_codec(std::uint32_t codec, std::uint32_t level, std::span<const std::byte> input,
                      bool extreme, std::uint32_t dict_size) {
     if (!valid_solid_codec(codec, level) || (extreme && codec != solid_lzma2) ||
-        !valid_solid_dictionary(codec, dict_size) || input.empty() || input.size() > max_solid_bytes) {
+        !valid_solid_dictionary(codec, dict_size) || input.empty() ||
+        input.size() > max_solid_bytes) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid solid codec or input"});
     }
     if (codec == solid_zstd) {
@@ -233,8 +236,9 @@ compress_solid_codec(std::uint32_t codec, std::uint32_t level, std::span<const s
         return std::unexpected(Error{ErrorCode::resource_limit, "LZMA2 encoder out of memory"});
     }
     if (result != LZMA_OK) {
-        return std::unexpected(Error{ErrorCode::io_error, "LZMA2 solid compression failed: code " +
-                                                              std::to_string(static_cast<int>(result))});
+        return std::unexpected(
+            Error{ErrorCode::io_error, "LZMA2 solid compression failed: code " +
+                                           std::to_string(static_cast<int>(result))});
     }
     out.resize(written);
     // The buffer was the bound, zero-filled and so resident; a frame waiting in the delivery
@@ -247,7 +251,8 @@ std::expected<std::uint64_t, Error> solid_encoder_memory(std::uint32_t codec, st
                                                          std::uint64_t input_size, bool extreme,
                                                          std::uint32_t dict_size) {
     if (!valid_solid_codec(codec, level) || (extreme && codec != solid_lzma2) ||
-        !valid_solid_dictionary(codec, dict_size) || input_size == 0 || input_size > max_solid_bytes) {
+        !valid_solid_dictionary(codec, dict_size) || input_size == 0 ||
+        input_size > max_solid_bytes) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid solid codec or input"});
     }
     const auto size = static_cast<std::size_t>(input_size);
@@ -261,14 +266,16 @@ std::expected<std::uint64_t, Error> solid_encoder_memory(std::uint32_t codec, st
         if (!context) {
             return std::unexpected(Error{ErrorCode::resource_limit, "cannot create zstd context"});
         }
-        const auto window = std::min<int>(static_cast<int>(max_solid_window_log), window_log_for(input_size));
+        const auto window =
+            std::min<int>(static_cast<int>(max_solid_window_log), window_log_for(input_size));
         // Measured (REV-002 4.1 item 5, WSL, zstd 1.5.7): at most about 80 ms and 150 MB resident
         // for level 19 and a 1 GiB frame, once per pack; kept rather than an estimate that
         // trips the divide by zero above.
         std::array<std::byte, 64> sink{};
         ZSTD_outBuffer out{sink.data(), sink.size(), 0};
         ZSTD_inBuffer in{sink.data(), 0, 0};
-        if (!zstd_ok(ZSTD_CCtx_setParameter(context.get(), ZSTD_c_compressionLevel, static_cast<int>(level))) ||
+        if (!zstd_ok(ZSTD_CCtx_setParameter(context.get(), ZSTD_c_compressionLevel,
+                                            static_cast<int>(level))) ||
             !zstd_ok(ZSTD_CCtx_setParameter(context.get(), ZSTD_c_windowLog, window)) ||
             !zstd_ok(ZSTD_CCtx_setParameter(context.get(), ZSTD_c_checksumFlag, 0)) ||
             !zstd_ok(ZSTD_CCtx_setParameter(context.get(), ZSTD_c_contentSizeFlag, 1)) ||
@@ -291,7 +298,8 @@ std::expected<std::uint64_t, Error> solid_encoder_memory(std::uint32_t codec, st
     if (!options) {
         return std::unexpected(options.error());
     }
-    const std::array<lzma_filter, 2> filters{{{LZMA_FILTER_LZMA2, &*options}, {LZMA_VLI_UNKNOWN, nullptr}}};
+    const std::array<lzma_filter, 2> filters{
+        {{LZMA_FILTER_LZMA2, &*options}, {LZMA_VLI_UNKNOWN, nullptr}}};
     const auto state = lzma_raw_encoder_memusage(filters.data());
     if (state == UINT64_MAX) {
         return std::unexpected(Error{ErrorCode::io_error, "LZMA2 memory estimate failed"});
@@ -341,12 +349,14 @@ std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
         filters.data(), nullptr, reinterpret_cast<const std::uint8_t *>(frame.data()), &consumed,
         frame.size(), reinterpret_cast<std::uint8_t *>(output.data()), &produced, output.size());
     if (result == LZMA_MEM_ERROR || result == LZMA_MEMLIMIT_ERROR) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
     }
     // LZMA_OK: the end marker was reached; the whole frame must be used and fill the output.
     if (result != LZMA_OK || consumed != frame.size() || produced != output.size()) {
         return std::unexpected(corrupt("LZMA2 solid frame is invalid, truncated or has trailing "
-                                       "bytes (code " + std::to_string(static_cast<int>(result)) + ")"));
+                                       "bytes (code " +
+                                       std::to_string(static_cast<int>(result)) + ")"));
     }
     return {};
 }
@@ -384,7 +394,8 @@ std::expected<std::size_t, Error> decompress_solid_prefix_codec(std::uint32_t co
             break;
         }
         if (result == LZMA_MEM_ERROR || result == LZMA_MEMLIMIT_ERROR) {
-            return std::unexpected(Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
+            return std::unexpected(
+                Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
         }
         if (result != LZMA_OK) {
             return std::unexpected(corrupt("LZMA2 solid frame is invalid (code " +

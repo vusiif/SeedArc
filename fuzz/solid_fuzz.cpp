@@ -58,9 +58,9 @@ void split_property(std::span<const std::byte> bytes, const solid::Index &m) {
         require(out.size() == moved->generations[n].record_offset);
         out.insert(out.end(), record.begin(), record.end());
         // The old generation's frames, back to back from its data start to the next record.
-        const auto end = old.end_frame > old.first_frame
-                             ? m.frames[old.end_frame - 1].offset + m.frames[old.end_frame - 1].stored
-                             : old.data_start();
+        const auto end = old.end_frame > old.first_frame ? m.frames[old.end_frame - 1].offset +
+                                                               m.frames[old.end_frame - 1].stored
+                                                         : old.data_start();
         const auto frames = bytes.subspan(static_cast<std::size_t>(old.data_start()),
                                           static_cast<std::size_t>(end - old.data_start()));
         out.insert(out.end(), frames.begin(), frames.end());
@@ -100,7 +100,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
         raw_total += f.raw;
     }
     for (const auto &e : m.entries) {
-        require(e.frames >= 1 && e.frame < m.frames.size() && e.frames <= m.frames.size() - e.frame);
+        require(e.frames >= 1 && e.frame < m.frames.size() &&
+                e.frames <= m.frames.size() - e.frame);
         if (e.frames == 1) {
             const auto raw = m.frames[e.frame].raw;
             require(e.frame_offset <= raw && e.size <= raw - e.frame_offset);
@@ -149,11 +150,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     // The stored bytes handed to on_stored are the frame's bytes in the archive, frame by frame
     // in order: what append copies into a new archive (P7).
     std::size_t next_stored = 0;
-    const solid::VisitStored stored = [&](std::size_t f, std::span<const std::byte> frame)
-        -> std::expected<void, seedarc::Error> {
-        require(f == next_stored++ && frame.size() == m.frames[f].stored &&
-                std::ranges::equal(frame, bytes.subspan(static_cast<std::size_t>(m.frames[f].offset),
-                                                        frame.size())));
+    const solid::VisitStored stored =
+        [&](std::size_t f,
+            std::span<const std::byte> frame) -> std::expected<void, seedarc::Error> {
+        require(
+            f == next_stored++ && frame.size() == m.frames[f].stored &&
+            std::ranges::equal(
+                frame, bytes.subspan(static_cast<std::size_t>(m.frames[f].offset), frame.size())));
         return {};
     };
     const auto visited = solid::visit_files(

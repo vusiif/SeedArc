@@ -9,16 +9,15 @@
 #if defined(_WIN32) || defined(__linux__)
 namespace solid_test {
 namespace {
-std::expected<SpliceSummary, seedarc::Error> splice(std::vector<fs::path> inputs, const fs::path &out,
-                                                    std::size_t jobs = 1) {
+std::expected<SpliceSummary, seedarc::Error> splice(std::vector<fs::path> inputs,
+                                                    const fs::path &out, std::size_t jobs = 1) {
     SpliceOptions options;
     options.jobs = jobs;
     return splice_archives(inputs, out, options);
 }
 
-std::expected<SplitSummary, seedarc::Error> split(const fs::path &archive,
-                                                  std::vector<std::uint32_t> generations,
-                                                  const fs::path &out) {
+std::expected<SplitSummary, seedarc::Error>
+split(const fs::path &archive, std::vector<std::uint32_t> generations, const fs::path &out) {
     return split_archive(archive, generations, out, SplitOptions{});
 }
 
@@ -152,7 +151,8 @@ void splice_tests(const fs::path &work) {
               "split of generations 0 and 3 (not adjacent)");
         auto want = merged(snapshot(tree_a), snapshot(tree_d));
         want.erase("lonely/"); // top level: dropped when only some generations are chosen
-        check_same_tree(snapshot(out), want, "split 0 and 3: their files, no top-level empty directory");
+        check_same_tree(snapshot(out), want,
+                        "split 0 and 3: their files, no top-level empty directory");
     }
     check(split(d, {0}, work / "sp-d-all.sarc").has_value() &&
               read_all(work / "sp-d-all.sarc") == read_all(d),
@@ -188,38 +188,48 @@ void splice_tests(const fs::path &work) {
     {
         const auto c = check_splice(std::vector{a, a}, work / "sp-aa.sarc");
         check(!c.ok() && c.path_conflicts == 5 && c.issues.size() == 5 &&
-                  c.issues.front().code == ErrorCode::output_conflict && c.issues.front().input == 1u,
+                  c.issues.front().code == ErrorCode::output_conflict &&
+                  c.issues.front().input == 1u,
               "check_splice lists every path held twice");
         check_code(splice({a, a}, work / "sp-aa.sarc"), ErrorCode::output_conflict,
                    "an archive spliced with itself is refused");
         write_all(work / "sp-case" / "A" / "x.txt", text("case ", 3));
         write_all(work / "sp-file-dir" / "a", text("file where a directory is ", 3));
         check(pack_tree(work / "sp-case", work / "sp-case.sarc", pack_options(recipe, 1u)) &&
-                  pack_tree(work / "sp-file-dir", work / "sp-file-dir.sarc", pack_options(recipe, 1u)),
+                  pack_tree(work / "sp-file-dir", work / "sp-file-dir.sarc",
+                            pack_options(recipe, 1u)),
               "splice: clash inputs packed");
-        const auto case_check = check_splice(std::vector{a, work / "sp-case.sarc"}, work / "sp-x.sarc");
+        const auto case_check =
+            check_splice(std::vector{a, work / "sp-case.sarc"}, work / "sp-x.sarc");
         check(!case_check.ok() && case_check.path_conflicts == 0 &&
                   has_issue(case_check, ErrorCode::output_conflict),
               "check_splice reports a clash of case");
-        check_code(splice({a, work / "sp-case.sarc"}, work / "sp-x.sarc"), ErrorCode::output_conflict,
-                   "paths differing only in case are refused");
-        check_code(splice({a, work / "sp-file-dir.sarc"}, work / "sp-x.sarc"), ErrorCode::output_conflict,
+        check_code(splice({a, work / "sp-case.sarc"}, work / "sp-x.sarc"),
+                   ErrorCode::output_conflict, "paths differing only in case are refused");
+        check_code(splice({a, work / "sp-file-dir.sarc"}, work / "sp-x.sarc"),
+                   ErrorCode::output_conflict,
                    "a file where another archive has a directory is refused");
         check_code(splice({a}, work / "sp-x.sarc"), ErrorCode::invalid_argument,
                    "splice of one archive is refused");
         const std::vector<fs::path> too_many(solid::max_generations + 1, a);
         check_code(splice(too_many, work / "sp-x.sarc"), ErrorCode::resource_limit,
                    "more generations than an archive may hold are refused");
-        check_code(split(ab, {}, work / "sp-x.sarc"), ErrorCode::invalid_argument, "no generation chosen");
-        check_code(split(ab, {2}, work / "sp-x.sarc"), ErrorCode::invalid_argument, "a generation out of range");
-        check_code(split(ab, {1, 1}, work / "sp-x.sarc"), ErrorCode::invalid_argument, "a generation given twice");
+        check_code(split(ab, {}, work / "sp-x.sarc"), ErrorCode::invalid_argument,
+                   "no generation chosen");
+        check_code(split(ab, {2}, work / "sp-x.sarc"), ErrorCode::invalid_argument,
+                   "a generation out of range");
+        check_code(split(ab, {1, 1}, work / "sp-x.sarc"), ErrorCode::invalid_argument,
+                   "a generation given twice");
         const std::vector<std::uint32_t> none;
         const auto sc = check_split(ab, none, ab);
-        check(has_issue(sc, ErrorCode::invalid_argument) && has_issue(sc, ErrorCode::output_conflict),
+        check(has_issue(sc, ErrorCode::invalid_argument) &&
+                  has_issue(sc, ErrorCode::output_conflict),
               "check_split lists an empty choice and an existing output together");
-        check_code(splice({a, b}, ab), ErrorCode::output_conflict, "splice never replaces its output");
+        check_code(splice({a, b}, ab), ErrorCode::output_conflict,
+                   "splice never replaces its output");
         check_code(splice({a, b}, a), ErrorCode::output_conflict, "the output may not be an input");
-        check_code(split(ab, {0}, ab), ErrorCode::output_conflict, "split may not write over its input");
+        check_code(split(ab, {0}, ab), ErrorCode::output_conflict,
+                   "split may not write over its input");
 #ifdef _WIN32
         auto upper = ab.filename().string();
         std::ranges::transform(upper, upper.begin(), [](char ch) {
@@ -257,10 +267,10 @@ void splice_tests(const fs::path &work) {
         check(!c.ok() && c.issues.front().input == 1u &&
                   c.issues.front().code == ErrorCode::malformed_archive,
               "check_splice names the truncated input");
-        check_code(splice({b, work / "sp-cut.sarc"}, work / "sp-y.sarc"), ErrorCode::malformed_archive,
-                   "a truncated input is refused");
-        check_code(split(work / "sp-cut.sarc", {0}, work / "sp-y.sarc"), ErrorCode::malformed_archive,
-                   "split of a truncated archive is refused");
+        check_code(splice({b, work / "sp-cut.sarc"}, work / "sp-y.sarc"),
+                   ErrorCode::malformed_archive, "a truncated input is refused");
+        check_code(split(work / "sp-cut.sarc", {0}, work / "sp-y.sarc"),
+                   ErrorCode::malformed_archive, "split of a truncated archive is refused");
         check(!fs::exists(work / "sp-y.sarc"), "damaged inputs leave no output");
     }
 
@@ -268,7 +278,8 @@ void splice_tests(const fs::path &work) {
     {
         std::stop_source stopped;
         stopped.request_stop();
-        check_code(splice_archives(std::vector{a, b}, work / "sp-z.sarc", SpliceOptions{}, stopped.get_token()),
+        check_code(splice_archives(std::vector{a, b}, work / "sp-z.sarc", SpliceOptions{},
+                                   stopped.get_token()),
                    ErrorCode::cancelled, "splice cancelled before it starts");
         std::stop_source midway;
         SplitOptions options;
@@ -299,10 +310,10 @@ void splice_tests(const fs::path &work) {
         };
         const auto dec = last_of(ProgressPhase::decoding);
         const auto chk = last_of(ProgressPhase::checking);
-        check(!seen.empty() && seen.front().phase == ProgressPhase::decoding && seen.front().done == 0 &&
-                  dec && dab && dec->total == dab->expanded_bytes && dec->done == dec->total && chk &&
-                  chk->total == fs::file_size(ab) && chk->done == chk->total &&
-                  seen.back().phase == ProgressPhase::checking,
+        check(!seen.empty() && seen.front().phase == ProgressPhase::decoding &&
+                  seen.front().done == 0 && dec && dab && dec->total == dab->expanded_bytes &&
+                  dec->done == dec->total && chk && chk->total == fs::file_size(ab) &&
+                  chk->done == chk->total && seen.back().phase == ProgressPhase::checking,
               "splice reports decoding, then checking, each to its total");
     }
 
@@ -318,8 +329,8 @@ void splice_tests(const fs::path &work) {
                 fs::copy_file(a2, dc, fs::copy_options::overwrite_existing);
             }
         };
-        check_code(splice_archives(std::vector{b, a, dc}, work / "sp-r.sarc", options), ErrorCode::io_error,
-                   "an input replaced after the check is refused");
+        check_code(splice_archives(std::vector{b, a, dc}, work / "sp-r.sarc", options),
+                   ErrorCode::io_error, "an input replaced after the check is refused");
         check(replaced && !fs::exists(work / "sp-r.sarc"), "the replaced input leaves no output");
     }
 
@@ -331,14 +342,16 @@ void splice_tests(const fs::path &work) {
         bool packed = true;
         for (std::uint32_t i = 0; i < solid::max_generations && packed; ++i) {
             const auto tree = work / "sp-many" / ("t" + std::to_string(i));
-            write_all(tree / ("f" + std::to_string(i) + ".txt"), text("generation " + std::to_string(i), 1));
+            write_all(tree / ("f" + std::to_string(i) + ".txt"),
+                      text("generation " + std::to_string(i), 1));
             many.push_back(work / "sp-many" / ("p" + std::to_string(i) + ".sarc"));
             packed = pack_tree(tree, many.back(), pack_options(recipe, 1u)).has_value();
         }
         check(packed, "splice: many inputs packed");
         const auto all = work / "sp-many.sarc";
         const auto r = splice(many, all);
-        check(r && r->generations.size() == solid::max_generations, "splice takes max_generations inputs");
+        check(r && r->generations.size() == solid::max_generations,
+              "splice takes max_generations inputs");
         const auto last = work / "sp-many-last.sarc";
         check(r && split(all, {solid::max_generations - 1}, last).has_value() &&
                   read_all(last) == read_all(many.back()),

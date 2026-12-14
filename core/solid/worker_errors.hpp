@@ -19,7 +19,8 @@ std::invoke_result_t<Step &> catching(const char *what, Step &&step) noexcept {
     try {
         return step();
     } catch (const std::bad_alloc &) {
-        return std::unexpected(Error{ErrorCode::resource_limit, std::string{"out of memory "} + what});
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, std::string{"out of memory "} + what});
     } catch (const std::exception &e) {
         return std::unexpected(Error{ErrorCode::io_error, std::string{what} + ": " + e.what()});
     }

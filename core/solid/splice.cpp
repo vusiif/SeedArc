@@ -48,8 +48,9 @@ struct Plan {
 };
 
 std::uint64_t saturating_add(std::uint64_t a, std::uint64_t b) {
-    return b > std::numeric_limits<std::uint64_t>::max() - a ? std::numeric_limits<std::uint64_t>::max()
-                                                              : a + b;
+    return b > std::numeric_limits<std::uint64_t>::max() - a
+               ? std::numeric_limits<std::uint64_t>::max()
+               : a + b;
 }
 
 void issue(Plan &p, ErrorCode code, std::string message,
@@ -156,7 +157,8 @@ bool open_inputs(Plan &p, std::span<const std::filesystem::path> archives, std::
         }
         auto a = solid::open_archive(archives[i]);
         if (!a) {
-            issue(p, a.error().code, "archive " + std::to_string(i + 1) + ": " + a.error().message, i);
+            issue(p, a.error().code, "archive " + std::to_string(i + 1) + ": " + a.error().message,
+                  i);
             all = false;
             p.archives.emplace_back(); // keeps the inputs' numbering
             continue;
@@ -202,8 +204,8 @@ void plan_splice(Plan &p, std::span<const std::filesystem::path> archives,
     }
     if (generations > solid::max_generations) {
         issue(p, ErrorCode::resource_limit,
-              "the new archive would have " + std::to_string(generations) + " generations, more than " +
-                  std::to_string(solid::max_generations));
+              "the new archive would have " + std::to_string(generations) +
+                  " generations, more than " + std::to_string(solid::max_generations));
     }
     if (!p.check.issues.empty()) {
         return;
@@ -237,12 +239,14 @@ void plan_splice(Plan &p, std::span<const std::filesystem::path> archives,
     p.check.path_conflicts = exact_conflicts(p);
     if (p.check.path_conflicts > max_listed_conflicts) {
         issue(p, ErrorCode::output_conflict,
-              std::to_string(p.check.path_conflicts - max_listed_conflicts) + " more paths held by two archives");
+              std::to_string(p.check.path_conflicts - max_listed_conflicts) +
+                  " more paths held by two archives");
     }
     if (p.check.path_conflicts == 0) {
         // Clashes an equal-path test cannot see: case, a file where another has a directory.
         if (auto ok = solid::check_paths(p.index); !ok) {
-            issue(p, ErrorCode::output_conflict, "the archives' paths clash: " + ok.error().message);
+            issue(p, ErrorCode::output_conflict,
+                  "the archives' paths clash: " + ok.error().message);
         }
     }
 }
@@ -266,7 +270,8 @@ void plan_split(Plan &p, const std::filesystem::path &archive,
                   "generation " + std::to_string(g) + " does not exist (the archive has " +
                       std::to_string(count) + ")");
         } else if (chosen[g] != 0) {
-            issue(p, ErrorCode::invalid_argument, "generation " + std::to_string(g) + " given twice");
+            issue(p, ErrorCode::invalid_argument,
+                  "generation " + std::to_string(g) + " given twice");
         } else {
             chosen[g] = 1;
         }
@@ -289,8 +294,9 @@ void plan_split(Plan &p, const std::filesystem::path &archive,
         issue(p, r.error().code, r.error().message);
         return;
     }
-    p.index.directories =
-        p.parts.size() == count ? src.directories : solid::split_directories(p.index, src.directories);
+    p.index.directories = p.parts.size() == count
+                              ? src.directories
+                              : solid::split_directories(p.index, src.directories);
     if (p.index.entries.empty() && p.index.directories.empty()) {
         issue(p, ErrorCode::invalid_argument,
               "the generations chosen hold no files and no empty directory would be kept");
@@ -309,7 +315,8 @@ GenerationsCheck checked(Plan &p) {
 }
 
 std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::path &output,
-                                               const GenerationsOptions &options, std::stop_token stop) {
+                                               const GenerationsOptions &options,
+                                               std::stop_token stop) {
     if (!p.check.issues.empty()) {
         const auto &first = p.check.issues.front();
         return std::unexpected(Error{first.code, first.message});
@@ -352,10 +359,13 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
         auto reopened = solid::open_archive(p.paths[input]);
         const auto name = "archive " + std::to_string(input + 1);
         if (!reopened) {
-            return std::unexpected(Error{reopened.error().code, name + ": " + reopened.error().message});
+            return std::unexpected(
+                Error{reopened.error().code, name + ": " + reopened.error().message});
         }
-        if (reopened->size != p.archives[input].size || reopened->index != p.archives[input].index) {
-            return std::unexpected(Error{ErrorCode::io_error, name + " changed after it was checked"});
+        if (reopened->size != p.archives[input].size ||
+            reopened->index != p.archives[input].index) {
+            return std::unexpected(
+                Error{ErrorCode::io_error, name + " changed after it was checked"});
         }
         auto &a = *reopened;
         // new_gen[g]: the new generation of this input's generation g (only chosen ones are read).
@@ -363,8 +373,8 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
         for (; part < p.parts.size() && p.parts[part].input == input; ++part) {
             new_gen[p.parts[part].generation] = static_cast<std::uint32_t>(part);
         }
-        const solid::VisitStored copy = [&](std::size_t f, std::span<const std::byte> stored)
-            -> std::expected<void, Error> {
+        const solid::VisitStored copy =
+            [&](std::size_t f, std::span<const std::byte> stored) -> std::expected<void, Error> {
             const auto &old = a.index.frames[f];
             const auto n = new_gen[old.generation];
             if (auto r = records_up_to(n); !r) {
@@ -404,7 +414,9 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
     return s;
 }
 
-Error out_of_memory() { return {ErrorCode::resource_limit, "out of memory planning the new archive"}; }
+Error out_of_memory() {
+    return {ErrorCode::resource_limit, "out of memory planning the new archive"};
+}
 
 Error limit(std::string what) { return {ErrorCode::resource_limit, std::move(what)}; }
 
@@ -423,8 +435,8 @@ void patch_body(std::vector<std::byte> &body, std::uint64_t offset, std::uint32_
 // inputs are checked here.
 std::expected<solid::Index, Error> solid::moved_index(std::span<const GenerationRef> parts) {
     if (parts.empty() || parts.size() > max_generations) {
-        return std::unexpected(limit("an archive holds 1 to " + std::to_string(max_generations) +
-                                     " generations"));
+        return std::unexpected(
+            limit("an archive holds 1 to " + std::to_string(max_generations) + " generations"));
     }
     std::uint64_t entries = 0, frames = 0;
     for (const auto &part : parts) {
@@ -533,7 +545,8 @@ GenerationsCheck check_split(const std::filesystem::path &archive,
 
 std::expected<SpliceSummary, Error> splice_archives(std::span<const std::filesystem::path> archives,
                                                     const std::filesystem::path &output,
-                                                    const SpliceOptions &options, std::stop_token stop) {
+                                                    const SpliceOptions &options,
+                                                    std::stop_token stop) {
     try {
         Plan p;
         plan_splice(p, archives, output, stop);
@@ -546,7 +559,8 @@ std::expected<SpliceSummary, Error> splice_archives(std::span<const std::filesys
 std::expected<SplitSummary, Error> split_archive(const std::filesystem::path &archive,
                                                  std::span<const std::uint32_t> generations,
                                                  const std::filesystem::path &output,
-                                                 const SplitOptions &options, std::stop_token stop) {
+                                                 const SplitOptions &options,
+                                                 std::stop_token stop) {
     try {
         Plan p;
         plan_split(p, archive, generations, output, stop);

@@ -10,12 +10,13 @@ namespace solid_test {
 namespace {
 void recipe_tests() {
     using namespace seedarc::experimental::solid;
-    for (const auto *t : {"solid/zstd-9/g1-r0/frame-whole", "solid/zstd-19/g8-r3/frame-256MiB/dedup",
-                          "solid/lzma2-0/g2-r2/frame-16MiB", "solid/lzma2-0e-sdk/g1-r0/frame-whole",
-                          "solid/lzma2-9e-dict1024MiB-sdk/g4-r1/frame-64MiB/dedup",
-                          "solid/lzma2-6-dict128MiB/g1-r0/frame-32MiB", "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
-                          "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
-                          "solid/zstd-9/g1-r0/frame-whole/x86"}) {
+    for (const auto *t :
+         {"solid/zstd-9/g1-r0/frame-whole", "solid/zstd-19/g8-r3/frame-256MiB/dedup",
+          "solid/lzma2-0/g2-r2/frame-16MiB", "solid/lzma2-0e-sdk/g1-r0/frame-whole",
+          "solid/lzma2-9e-dict1024MiB-sdk/g4-r1/frame-64MiB/dedup",
+          "solid/lzma2-6-dict128MiB/g1-r0/frame-32MiB", "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+          "solid/zstd-9/g1-r0/frame-whole/x86"}) {
         const auto r = parse_recipe(t);
         check(r && recipe_text(*r) == t, std::string{"recipe round trip: "} + t);
         check(r && decode_seed(encode_seed(*r)) == r, std::string{"Seed round trip: "} + t);
@@ -27,28 +28,32 @@ void recipe_tests() {
     check(zstd9 && encode_seed(*zstd9) == 2784, "Seed of zstd-9 whole");
     // lzma2-9e-sdk: codec setting 19 + 100 + 90 = 209; frame 32 MiB is code 2; dedup.
     const auto medium = parse_recipe("solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup");
-    check(medium && encode_seed(*medium) == ((209 * 6 + 2) * 2 + 1) * 29, "Seed of the medium tier");
+    check(medium && encode_seed(*medium) == ((209 * 6 + 2) * 2 + 1) * 29,
+          "Seed of the medium tier");
     // The last plan: k = 8, rule 3 is 1 + 6 x 4 + 3 = 28.
     const auto g8 = parse_recipe("solid/zstd-1/g8-r3/frame-whole");
     check(g8 && encode_seed(*g8) == 28, "Seed of zstd-1 g8-r3 whole");
     check(seed_text(0) == "0x0" && seed_text(0xae0) == "0xae0", "Seed text");
     // Seed mapping revision 5 (ADR-0019): the same recipe with the x86 filter is its revision 4
     // number + 74 472; the record of a recipe carries revision 4 without the filter, 5 with it.
-    static_assert(recipe_count_r4 == 74'472 && recipe_count == 2 * recipe_count_r4, "revision 5 count");
+    static_assert(recipe_count_r4 == 74'472 && recipe_count == 2 * recipe_count_r4,
+                  "revision 5 count");
     const auto medium_x86 = parse_recipe("solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86");
     check(medium && medium_x86 && medium_x86->fields.filter == filter_x86 &&
               encode_seed(*medium_x86) == encode_seed(*medium) + recipe_count_r4 &&
               mapping_revision(*medium) == 4 && mapping_revision(*medium_x86) == 5,
           "Seed of the medium tier with the x86 filter");
     const auto zstd9_x86 = parse_recipe("solid/zstd-9/g1-r0/frame-whole/x86");
-    check(zstd9_x86 && encode_seed(*zstd9_x86) == 2784 + 74'472 && decode_seed(2784 + 74'472) == zstd9_x86,
+    check(zstd9_x86 && encode_seed(*zstd9_x86) == 2784 + 74'472 &&
+              decode_seed(2784 + 74'472) == zstd9_x86,
           "Seed of zstd-9 whole with the x86 filter");
-    static_assert(canonical_record(4, 0) && canonical_record(4, recipe_count_r4 - 1) &&
-                      !canonical_record(4, recipe_count_r4) && canonical_record(5, recipe_count_r4) &&
-                      canonical_record(5, recipe_count - 1) && !canonical_record(5, recipe_count_r4 - 1) &&
-                      !canonical_record(5, recipe_count) && !canonical_record(3, 0) &&
-                      !canonical_record(6, recipe_count_r4),
-                  "a record holds its revision's canonical numbers only");
+    static_assert(
+        canonical_record(4, 0) && canonical_record(4, recipe_count_r4 - 1) &&
+            !canonical_record(4, recipe_count_r4) && canonical_record(5, recipe_count_r4) &&
+            canonical_record(5, recipe_count - 1) && !canonical_record(5, recipe_count_r4 - 1) &&
+            !canonical_record(5, recipe_count) && !canonical_record(3, 0) &&
+            !canonical_record(6, recipe_count_r4),
+        "a record holds its revision's canonical numbers only");
     // Every number below recipe_count is a valid recipe and its own canonical Seed.
     bool dense = true;
     std::set<std::string> texts;
@@ -78,31 +83,53 @@ void recipe_tests() {
     }
     check(valid == codec_setting_count, "the codec settings are exactly the valid ones");
     // Any 32-bit value names the recipe of its value mod recipe_count.
-    for (const std::uint32_t v : {recipe_count, recipe_count + 2784, 0xffffffffU, 0x80000000U, 0x400000U}) {
+    for (const std::uint32_t v :
+         {recipe_count, recipe_count + 2784, 0xffffffffU, 0x80000000U, 0x400000U}) {
         check(valid_recipe(decode_seed(v)) && decode_seed(v) == decode_seed(v % recipe_count) &&
                   !canonical_seed(v) && encode_seed(decode_seed(v)) == v % recipe_count,
               "Seed " + seed_text(v) + " means its value mod recipe_count");
     }
-    static_assert(canonical_seed(recipe_count - 1) && !canonical_seed(recipe_count), "canonical bound");
+    static_assert(canonical_seed(recipe_count - 1) && !canonical_seed(recipe_count),
+                  "canonical bound");
     check(parse_recipe("0xffffffff") == decode_seed(0xffffffffU) &&
               parse_recipe("0x0000ae0") == zstd9 && parse_seed_text("0x400000") == 0x400000U,
           "every 0x value parses");
-    for (const auto *bad :
-         {"solid/lzma2-9-SDK/g1-r0/frame-whole", "solid/lzma2-9-sdk-sdk/g1-r0/frame-whole",
-          "solid/lzma2-9sdk/g1-r0/frame-whole", "solid/lzma2-9-sdk-dict128MiB/g1-r0/frame-whole",
-          "solid/lzma2-9-sdke/g1-r0/frame-whole", "solid/lzma2-9/g1-r0/frame-whole-sdk",
-          "solid/lzma2-9/g1-r0/frame-whole/sdk", "solid/zstd-9-sdk/g1-r0/frame-whole",
-          "solid/lzma2-0-sdk/g1-r0/frame-whole", "solid/lzma2-sdk/g1-r0/frame-whole",
-          "solid/zstd-09/g1-r0/frame-whole", "solid/zstd-9/g1-r1/frame-whole",
-          "solid/zstd-9/g9-r0/frame-whole", "solid/zstd-20/g1-r0/frame-whole",
-          "solid/zstd-9e/g1-r0/frame-whole", "solid/zstd-9-dict128MiB/g1-r0/frame-whole",
-          "solid/zstd-9/g1-r0/frame-1GiB", "solid/zstd-9/g1-r0/frame-1024MiB",
-          "solid/zstd-9/g1-r0/frame-32MiB/dedup/dedup", "solid/zstd-9/g2-r4/frame-whole",
-          " solid/zstd-9/g1-r0/frame-whole", "", "0x", "0X2400", "0xA400", "0x123456789",
-          "0x-1", "0x 1", "x2400", "2400", "solid/zstd-9/g1-r0/frame-whole/X86",
-          "solid/zstd-9/g1-r0/frame-whole/x86/dedup", "solid/zstd-9/g1-r0/frame-whole/x86/x86",
-          "solid/zstd-9/g1-r0/frame-whole/x64", "solid/zstd-9/g1-r0/frame-whole/dedupx86",
-          "solid/zstd-9/g1-r0/frame-whole//x86"}) {
+    for (const auto *bad : {"solid/lzma2-9-SDK/g1-r0/frame-whole",
+                            "solid/lzma2-9-sdk-sdk/g1-r0/frame-whole",
+                            "solid/lzma2-9sdk/g1-r0/frame-whole",
+                            "solid/lzma2-9-sdk-dict128MiB/g1-r0/frame-whole",
+                            "solid/lzma2-9-sdke/g1-r0/frame-whole",
+                            "solid/lzma2-9/g1-r0/frame-whole-sdk",
+                            "solid/lzma2-9/g1-r0/frame-whole/sdk",
+                            "solid/zstd-9-sdk/g1-r0/frame-whole",
+                            "solid/lzma2-0-sdk/g1-r0/frame-whole",
+                            "solid/lzma2-sdk/g1-r0/frame-whole",
+                            "solid/zstd-09/g1-r0/frame-whole",
+                            "solid/zstd-9/g1-r1/frame-whole",
+                            "solid/zstd-9/g9-r0/frame-whole",
+                            "solid/zstd-20/g1-r0/frame-whole",
+                            "solid/zstd-9e/g1-r0/frame-whole",
+                            "solid/zstd-9-dict128MiB/g1-r0/frame-whole",
+                            "solid/zstd-9/g1-r0/frame-1GiB",
+                            "solid/zstd-9/g1-r0/frame-1024MiB",
+                            "solid/zstd-9/g1-r0/frame-32MiB/dedup/dedup",
+                            "solid/zstd-9/g2-r4/frame-whole",
+                            " solid/zstd-9/g1-r0/frame-whole",
+                            "",
+                            "0x",
+                            "0X2400",
+                            "0xA400",
+                            "0x123456789",
+                            "0x-1",
+                            "0x 1",
+                            "x2400",
+                            "2400",
+                            "solid/zstd-9/g1-r0/frame-whole/X86",
+                            "solid/zstd-9/g1-r0/frame-whole/x86/dedup",
+                            "solid/zstd-9/g1-r0/frame-whole/x86/x86",
+                            "solid/zstd-9/g1-r0/frame-whole/x64",
+                            "solid/zstd-9/g1-r0/frame-whole/dedupx86",
+                            "solid/zstd-9/g1-r0/frame-whole//x86"}) {
         check(!parse_recipe(bad), std::string{"recipe refused: "} + bad);
     }
 }
@@ -121,7 +148,8 @@ void tier_tests() {
               "tier " + std::string{want[i].first} + " recipe");
         check(solid::parse_recipe(table[i].recipe).has_value(), "tier recipe parses");
         const auto found = find_tier(want[i].first);
-        check(found && found->recipe == want[i].second, "find_tier finds " + std::string{want[i].first});
+        check(found && found->recipe == want[i].second,
+              "find_tier finds " + std::string{want[i].first});
     }
     check(find_tier("smaller") && find_tier("smaller")->memory_budget_percent == 75,
           "smaller uses a 75% budget");
@@ -132,7 +160,8 @@ void tier_tests() {
     constexpr std::array<std::uint32_t, 5> levels{19, 19, 9, solid::default_trailer_level, 3};
     for (std::size_t i = 0; i < std::min(table.size(), levels.size()); ++i) {
         const auto r = solid::parse_recipe(table[i].recipe);
-        const auto by_seed = r ? solid::parse_recipe(solid::seed_text(solid::encode_seed(*r))) : std::nullopt;
+        const auto by_seed =
+            r ? solid::parse_recipe(solid::seed_text(solid::encode_seed(*r))) : std::nullopt;
         check(r && by_seed && solid::trailer_level(*r) == levels[i] &&
                   solid::trailer_level(*by_seed) == levels[i],
               "tier " + std::string{table[i].name} + " trailer level");
@@ -141,15 +170,16 @@ void tier_tests() {
     check(other && solid::trailer_level(*other) == solid::default_trailer_level,
           "other recipes get the default trailer level");
     check(find_tier(default_tier).has_value(), "the default tier exists");
-    for (const auto &[old_name, new_name] :
-         std::vector<std::pair<std::string, std::string>>{{"small", "smallest"}, {"middle", "smaller"}, {"fast", "medium"}}) {
+    for (const auto &[old_name, new_name] : std::vector<std::pair<std::string, std::string>>{
+             {"small", "smallest"}, {"middle", "smaller"}, {"fast", "medium"}}) {
         const auto r = find_tier(old_name);
         check(!r && r.error().code == ErrorCode::invalid_argument &&
                   r.error().message.find("`" + new_name + "`") != std::string::npos,
               "old tier name " + old_name + " points to " + new_name);
     }
     for (const auto *bad : {"Medium", "", "medium ", "faste"}) {
-        check_code(find_tier(bad), ErrorCode::invalid_argument, std::string{"unknown tier: "} + bad);
+        check_code(find_tier(bad), ErrorCode::invalid_argument,
+                   std::string{"unknown tier: "} + bad);
     }
 }
 
@@ -174,8 +204,9 @@ void resolve_tests() {
               other->given_seed == medium_seed + solid::recipe_count,
           "a non-canonical Seed resolves to the canonical one");
     const auto top = resolve_recipe("0xffffffff");
-    check(top && top->recipe_seed == 0xffffffffU % solid::recipe_count && top->given_seed == 0xffffffffU &&
-              resolve_recipe(top->recipe) && resolve_recipe(top->recipe)->recipe_seed == top->recipe_seed,
+    check(top && top->recipe_seed == 0xffffffffU % solid::recipe_count &&
+              top->given_seed == 0xffffffffU && resolve_recipe(top->recipe) &&
+              resolve_recipe(top->recipe)->recipe_seed == top->recipe_seed,
           "every Seed value names a recipe");
     for (const auto &t : tiers()) {
         const auto r = resolve_recipe(t.recipe);
@@ -187,11 +218,13 @@ void resolve_tests() {
     fast.fast_decode = true;
     const auto constrained = constrain_tier(*medium, fast);
     const auto fast_r = resolve_recipe(constrained ? std::string_view{constrained->recipe} : "");
-    check(constrained && fast_r && fast_r->recipe == constrained->recipe && fast_r->recipe_seed != medium_seed,
+    check(constrained && fast_r && fast_r->recipe == constrained->recipe &&
+              fast_r->recipe_seed != medium_seed,
           "resolve a constrained tier's recipe");
-    for (const auto *bad : {"", "0x", "0X1", "0xAB", "0x123456789", " 0x1", "medium", "solid/zstd-9",
-                            "solid/zstd-9/g1-r0/frame-32MiB/x86/dedup"}) {
-        check_code(resolve_recipe(bad), ErrorCode::invalid_argument, std::string{"resolve refuses: "} + bad);
+    for (const auto *bad : {"", "0x", "0X1", "0xAB", "0x123456789", " 0x1", "medium",
+                            "solid/zstd-9", "solid/zstd-9/g1-r0/frame-32MiB/x86/dedup"}) {
+        check_code(resolve_recipe(bad), ErrorCode::invalid_argument,
+                   std::string{"resolve refuses: "} + bad);
     }
 }
 
@@ -201,7 +234,8 @@ void constraint_tests() {
     // Revision 2's pack estimate covers the peak measured on India for a 1 GiB SDK frame
     // (holdout-r1: 4 305 158 144 bytes, revision 1 said 3 928 117 867), and one worker's
     // estimate covers the decoder of the check phase as well as the encoder.
-    if (const auto whole = recipe_pack_memory("solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup"); whole) {
+    if (const auto whole = recipe_pack_memory("solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup");
+        whole) {
         check(*whole >= 4'305'158'144ULL, "pack memory covers the measured 1 GiB frame");
     } else {
         check(false, "pack memory of a whole frame");
@@ -215,12 +249,15 @@ void constraint_tests() {
     const auto limit = solid::memory_limit_bytes();
     check(limit && *limit > 0, "the memory limit is readable");
     const auto tier = [](std::string_view name) { return *find_tier(name); };
-    const auto run = [&](std::string_view name, const Constraints &c) { return constrain_tier(tier(name), c); };
+    const auto run = [&](std::string_view name, const Constraints &c) {
+        return constrain_tier(tier(name), c);
+    };
     const auto mib = [](std::uint64_t n) { return n << 20; };
     Constraints none;
     for (const auto &t : tiers()) {
         const auto r = constrain_tier(t, none);
-        check(r && r->recipe == t.recipe && r->changes.empty(), "no constraint keeps " + std::string{t.name});
+        check(r && r->recipe == t.recipe && r->changes.empty(),
+              "no constraint keeps " + std::string{t.name});
     }
 
     Constraints fast;
@@ -253,7 +290,8 @@ void constraint_tests() {
           "max-extract 64 MiB: smallest gets 64 MiB frames and its dictionary within them");
     extract.max_extract_bytes = mib(200);
     const auto smaller200 = run("smaller", extract);
-    check(smaller200 && smaller200->recipe == "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup/x86" &&
+    check(smaller200 &&
+              smaller200->recipe == "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup/x86" &&
               smaller200->changes.size() == 1,
           "max-extract 200 MiB: smaller gets 128 MiB frames, the 128 MiB dictionary fits");
     extract.max_extract_bytes = mib(1024);
@@ -264,7 +302,8 @@ void constraint_tests() {
           "max-extract at the frame limit keeps it");
     extract.max_extract_bytes = mib(16) - 1;
     const auto tiny = run("fastest", extract);
-    check(!tiny && tiny.error().message.starts_with("max-extract:"), "max-extract below 16 MiB fails");
+    check(!tiny && tiny.error().message.starts_with("max-extract:"),
+          "max-extract below 16 MiB fails");
 
     Constraints both = fast;
     both.max_extract_bytes = mib(64);
@@ -274,7 +313,8 @@ void constraint_tests() {
           "fast-decode then max-extract");
 
     // Decode memory: the frame comes down until the estimate fits; one frame larger would not.
-    const auto at256 = recipe_decode_memory("solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup");
+    const auto at256 =
+        recipe_decode_memory("solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-256MiB/dedup");
     const auto whole = recipe_decode_memory(tier("smallest").recipe);
     check(at256 && whole && *at256 < *whole, "decode memory grows with the frame");
     if (at256) {
@@ -287,17 +327,19 @@ void constraint_tests() {
         decode.max_decode_memory = *at256 - 1;
         const auto r2 = run("smallest", decode);
         const auto m = r2 ? recipe_decode_memory(r2->recipe) : std::unexpected(r2.error());
-        check(r2 && r2->recipe == "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup/x86" && m &&
-                  *m <= *at256 - 1,
+        check(r2 && r2->recipe == "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup/x86" &&
+                  m && *m <= *at256 - 1,
               "one byte less: 128 MiB frames and the dictionary within them");
     }
     Constraints decode_tiny;
     decode_tiny.max_decode_memory = mib(1);
     const auto dt = run("fastest", decode_tiny);
-    check(!dt && dt.error().message.starts_with("max-decode-memory:"), "max-decode-memory too small fails");
+    check(!dt && dt.error().message.starts_with("max-decode-memory:"),
+          "max-decode-memory too small fails");
 
     // Pack memory: the dictionary first, then the frame.
-    const auto dict128 = recipe_pack_memory("solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-whole/dedup");
+    const auto dict128 =
+        recipe_pack_memory("solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-whole/dedup");
     const auto dict256 = recipe_pack_memory(tier("smallest").recipe);
     check(dict128 && dict256 && *dict128 < *dict256, "pack memory grows with the dictionary");
     if (dict128) {
@@ -321,11 +363,14 @@ void constraint_tests() {
     Constraints pack_tiny;
     pack_tiny.max_pack_memory = mib(1);
     const auto pt = run("fastest", pack_tiny);
-    check(!pt && pt.error().message.starts_with("max-pack-memory:"), "max-pack-memory too small fails");
+    check(!pt && pt.error().message.starts_with("max-pack-memory:"),
+          "max-pack-memory too small fails");
 
     for (const auto *bad : {"0x", "solid/none"}) {
-        check_code(recipe_decode_memory(bad), ErrorCode::invalid_argument, std::string{"decode memory of "} + bad);
-        check_code(recipe_pack_memory(bad), ErrorCode::invalid_argument, std::string{"pack memory of "} + bad);
+        check_code(recipe_decode_memory(bad), ErrorCode::invalid_argument,
+                   std::string{"decode memory of "} + bad);
+        check_code(recipe_pack_memory(bad), ErrorCode::invalid_argument,
+                   std::string{"pack memory of "} + bad);
     }
 }
 
@@ -351,15 +396,19 @@ void grouping_tests() {
 
 void job_tests() {
     using solid::choose_jobs;
-    check(choose_jobs(0, 10, 4, 8).jobs == 1 && choose_jobs(0, 10, 4, 8).limited_by == "memory_over_budget",
+    check(choose_jobs(0, 10, 4, 8).jobs == 1 &&
+              choose_jobs(0, 10, 4, 8).limited_by == "memory_over_budget",
           "no budget: one worker");
     check(choose_jobs(25, 10, 4, 8).jobs == 2 && choose_jobs(25, 10, 4, 8).limited_by == "memory",
           "memory bound");
-    check(choose_jobs(1000, 10, 4, 3).jobs == 3 && choose_jobs(1000, 10, 4, 3).limited_by == "frames",
+    check(choose_jobs(1000, 10, 4, 3).jobs == 3 &&
+              choose_jobs(1000, 10, 4, 3).limited_by == "frames",
           "frame bound");
-    check(choose_jobs(1000, 10, 4, 8).jobs == 4 && choose_jobs(1000, 10, 4, 8).limited_by == "cores",
+    check(choose_jobs(1000, 10, 4, 8).jobs == 4 &&
+              choose_jobs(1000, 10, 4, 8).limited_by == "cores",
           "core bound");
-    check(choose_jobs(1000, 10, 64, 64).jobs == 16 && choose_jobs(1000, 10, 64, 64).limited_by == "cap",
+    check(choose_jobs(1000, 10, 64, 64).jobs == 16 &&
+              choose_jobs(1000, 10, 64, 64).limited_by == "cap",
           "cap of 16");
 }
 
@@ -379,16 +428,20 @@ void expansion_tests() {
 void header_tests() {
     // Frozen format version 1 (ADR-0014, ADR-0017): magic, version 1, flags 0, trailer level 19.
     const auto h = solid::header(19);
-    const std::vector<unsigned char> want{'S', 'E', 'E', 'D', 'A', 'R', 'C', '1', 1, 0, 0, 0, 0, 0, 0, 0,
-                                          19,  0,   0,   0,   0,   0,   0,   0,   0, 0, 0, 0, 0, 0, 0, 0};
-    check(std::ranges::equal(h, want, [](std::byte a, unsigned char b) { return std::to_integer<unsigned char>(a) == b; }),
+    const std::vector<unsigned char> want{'S', 'E', 'E', 'D', 'A', 'R', 'C', '1', 1, 0, 0,
+                                          0,   0,   0,   0,   0,   19,  0,   0,   0, 0, 0,
+                                          0,   0,   0,   0,   0,   0,   0,   0,   0, 0};
+    check(std::ranges::equal(
+              h, want,
+              [](std::byte a, unsigned char b) { return std::to_integer<unsigned char>(a) == b; }),
           "header bytes");
     check(solid::check_header(h) == 19U, "the header gives its trailer level");
     auto bad = h;
     bad[12] = std::byte{1}; // the pre-freeze experimental flag
     const auto experimental = solid::check_header(bad);
     check_code(experimental, ErrorCode::unsupported_feature, "a pre-freeze experimental header");
-    check(!experimental && experimental.error().message.find("experimental archive") != std::string::npos,
+    check(!experimental &&
+              experimental.error().message.find("experimental archive") != std::string::npos,
           "the pre-freeze archive is named, not called corrupt");
     bad = h;
     bad[12] = std::byte{2}; // a flag no version defines
@@ -431,7 +484,8 @@ int main(int argc, char **argv) {
             std::cerr << "usage: seedarc_solid_tests WORK_DIR [many]\n";
             return 2;
         }
-        const auto work = fs::absolute(fs::path{argv[1]}) / ("solid-" + test_fixture::unique_suffix());
+        const auto work =
+            fs::absolute(fs::path{argv[1]}) / ("solid-" + test_fixture::unique_suffix());
         fs::create_directories(work);
         // An exception in one group is a failure, but the work tree is still removed (REV-002 3.3).
         try {

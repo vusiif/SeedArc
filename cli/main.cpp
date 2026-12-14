@@ -364,11 +364,11 @@ struct Operands {
     std::optional<std::uint64_t> memory_budget;
     std::optional<std::uint64_t> max_files;
     bool exact_times = false;
-    bool no_recheck = false;                 // extract only
-    std::optional<std::uint64_t> max_output; // extract only
+    bool no_recheck = false;                               // extract only
+    std::optional<std::uint64_t> max_output;               // extract only
     std::optional<std::vector<std::uint32_t>> generations; // split only
-    bool check_only = false;                 // splice and split
-    bool json = false;                       // splice and split
+    bool check_only = false;                               // splice and split
+    bool json = false;                                     // splice and split
     seedarc::experimental::Constraints constraints;
 };
 
@@ -393,7 +393,8 @@ std::optional<std::vector<std::uint32_t>> parse_generations(const Argument &text
 
 std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, std::string &error) {
     Operands operands;
-    const auto value = [&](std::size_t &i, bool already, std::string_view what) -> const Argument * {
+    const auto value = [&](std::size_t &i, bool already,
+                           std::string_view what) -> const Argument * {
         if (already || i + 1 >= arguments.size()) {
             error = std::string{what} + " requires exactly one value";
             return nullptr;
@@ -626,8 +627,9 @@ int compress(const Operands &o, std::stop_token stop) {
     if (!packed) {
         return report_error(packed.error());
     }
-    std::cout << "compressed: " << packed->files << " files, " << packed->input_bytes << " bytes -> "
-              << packed->archive_bytes << " bytes, " << packed->frames << " frames\n"
+    std::cout << "compressed: " << packed->files << " files, " << packed->input_bytes
+              << " bytes -> " << packed->archive_bytes << " bytes, " << packed->frames
+              << " frames\n"
               << "also: " << packed->empty_directories << " empty directories, "
               << packed->split_files << " files split over frames\n";
     print_recipe(*packed, choice, false);
@@ -670,8 +672,7 @@ int consolidate(const Operands &o, std::stop_token stop) {
     std::cout << "consolidated: " << r->generations_before << " generations, "
               << r->archive_bytes_before << " -> " << packed.archive_bytes << " bytes\n"
               << "files: " << packed.files << ", " << packed.input_bytes << " bytes, "
-              << packed.frames << " frames, " << packed.empty_directories
-              << " empty directories\n";
+              << packed.frames << " frames, " << packed.empty_directories << " empty directories\n";
     print_recipe(packed, choice, r->recipe_from_last);
     if (!r->leftover.empty()) {
         std::cerr << "seedarc: warning: the archive is complete, but " << r->leftover << '\n';
@@ -730,8 +731,8 @@ int describe(const fs::path &archive) {
               << ",\"archive_bytes\":" << d->archive_bytes << ",\"files\":" << d->files
               << ",\"empty_directories\":" << d->empty_directories
               << ",\"split_files\":" << d->split_files << ",\"trailer_level\":" << d->trailer_level
-              << ",\"recipe\":" << json_string(d->recipe)
-              << ",\"recipe_seed\":" << d->recipe_seed << ",\"generations\":[";
+              << ",\"recipe\":" << json_string(d->recipe) << ",\"recipe_seed\":" << d->recipe_seed
+              << ",\"generations\":[";
     for (std::size_t i = 0; i < d->generations.size(); ++i) {
         const auto &g = d->generations[i];
         std::cout << (i == 0 ? "" : ",") << "{\"index\":" << g.index << ",\"files\":" << g.files
@@ -742,7 +743,8 @@ int describe(const fs::path &archive) {
     std::cout << "],\"frames\":" << d->frames
               << ",\"max_frame_raw_bytes\":" << d->max_frame_raw_bytes
               << ",\"raw_bytes\":" << d->raw_bytes << ",\"alias_files\":" << d->alias_files
-              << ",\"alias_bytes\":" << d->alias_bytes << ",\"expanded_bytes\":" << d->expanded_bytes
+              << ",\"alias_bytes\":" << d->alias_bytes
+              << ",\"expanded_bytes\":" << d->expanded_bytes
               << ",\"trailer_stored_bytes\":" << d->trailer_stored_bytes
               << ",\"trailer_raw_bytes\":" << d->trailer_raw_bytes << "}\n";
     return std::cout ? 0 : 5;
@@ -750,17 +752,28 @@ int describe(const fs::path &archive) {
 
 std::string_view code_name(ErrorCode code) {
     switch (code) {
-    case ErrorCode::invalid_argument: return "invalid_argument";
-    case ErrorCode::arithmetic_overflow: return "arithmetic_overflow";
-    case ErrorCode::not_implemented: return "not_implemented";
-    case ErrorCode::malformed_archive: return "malformed_archive";
-    case ErrorCode::unsupported_feature: return "unsupported_feature";
-    case ErrorCode::resource_limit: return "resource_limit";
-    case ErrorCode::unsafe_path: return "unsafe_path";
-    case ErrorCode::io_error: return "io_error";
-    case ErrorCode::output_conflict: return "output_conflict";
-    case ErrorCode::integrity_error: return "integrity_error";
-    case ErrorCode::cancelled: return "cancelled";
+    case ErrorCode::invalid_argument:
+        return "invalid_argument";
+    case ErrorCode::arithmetic_overflow:
+        return "arithmetic_overflow";
+    case ErrorCode::not_implemented:
+        return "not_implemented";
+    case ErrorCode::malformed_archive:
+        return "malformed_archive";
+    case ErrorCode::unsupported_feature:
+        return "unsupported_feature";
+    case ErrorCode::resource_limit:
+        return "resource_limit";
+    case ErrorCode::unsafe_path:
+        return "unsafe_path";
+    case ErrorCode::io_error:
+        return "io_error";
+    case ErrorCode::output_conflict:
+        return "output_conflict";
+    case ErrorCode::integrity_error:
+        return "integrity_error";
+    case ErrorCode::cancelled:
+        return "cancelled";
     }
     return "unknown";
 }
@@ -815,8 +828,9 @@ int print_generations(std::string_view verb, const seedarc::experimental::Genera
                   << ",\"archive_bytes\":" << s.archive_bytes
                   << ",\"input_archive_bytes\":" << s.input_archive_bytes << "}\n";
     } else {
-        std::cout << verb << ": " << s.generations.size() << " generations, " << s.files << " files, "
-                  << s.empty_directories << " empty directories, " << s.frames << " frames\n"
+        std::cout << verb << ": " << s.generations.size() << " generations, " << s.files
+                  << " files, " << s.empty_directories << " empty directories, " << s.frames
+                  << " frames\n"
                   << "archive: " << s.input_archive_bytes << " bytes read -> " << s.archive_bytes
                   << " bytes\n";
         for (std::size_t i = 0; i < s.generations.size(); ++i) {
@@ -830,7 +844,8 @@ int print_generations(std::string_view verb, const seedarc::experimental::Genera
 int splice_or_split(const Operands &o, bool splice, std::size_t threads, std::stop_token stop) {
     using namespace seedarc::experimental;
     const std::span<const std::uint32_t> chosen =
-        o.generations ? std::span<const std::uint32_t>{*o.generations} : std::span<const std::uint32_t>{};
+        o.generations ? std::span<const std::uint32_t>{*o.generations}
+                      : std::span<const std::uint32_t>{};
     if (o.check_only) {
         return print_check(splice ? check_splice(o.positional, *o.output, stop)
                                   : check_split(o.positional.front(), chosen, *o.output, stop),
@@ -978,8 +993,9 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error("--jobs must be 1 to 16, or auto");
     }
     const std::size_t threads =
-        operands->jobs ? *operands->jobs
-                       : std::min<std::size_t>(std::max(1U, std::thread::hardware_concurrency()), 8);
+        operands->jobs
+            ? *operands->jobs
+            : std::min<std::size_t>(std::max(1U, std::thread::hardware_concurrency()), 8);
     if (!is_extract && operands->max_output) {
         return usage_error("--max-output applies only to extract");
     }

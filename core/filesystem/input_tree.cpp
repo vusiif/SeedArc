@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "input_tree.hpp"
 
-#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
+#include "seedarc/crc32c.hpp"
 #include "win_common.hpp"
 
 #include <algorithm>
@@ -351,8 +351,8 @@ bool InputTree::is_directory() const noexcept { return impl_->directory; }
 
 std::expected<std::string, Error> InputTree::root_name() const {
     if (impl_->name.empty()) {
-        return std::unexpected(
-            Error{ErrorCode::invalid_argument, "an input without a name (a drive root) cannot be stored"});
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "an input without a name (a drive root) cannot be stored"});
     }
     auto name = to_utf8(impl_->name);
     if (!name) {
@@ -469,8 +469,8 @@ std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry,
         if (!directory) {
             return std::unexpected(directory.error());
         }
-        auto &into = cache != nullptr && i < max_cached_directories ? cache->impl_->handles
-                                                                     : transient;
+        auto &into =
+            cache != nullptr && i < max_cached_directories ? cache->impl_->handles : transient;
         into.push_back(std::move(*directory));
         parent = into.back().get();
         // The name after the handle (review 2026-12-14 R7): if copying it throws, the cache

@@ -40,7 +40,8 @@ file_times(const fs::path &root) {
 std::vector<std::byte> rewritten(const std::vector<char> &archive,
                                  const std::function<void(solid::Index &)> &change) {
     const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(archive.data()),
-                                       reinterpret_cast<const std::byte *>(archive.data()) + archive.size());
+                                       reinterpret_cast<const std::byte *>(archive.data()) +
+                                           archive.size());
     auto opened = solid::open_archive_bytes(image);
     if (!opened) {
         return {};
@@ -78,10 +79,14 @@ void parallel_decode_tests(const fs::path &work) {
     write_all(tree / "exact2", blocks(2 * limit, 32));
     for (int i = 0; i < 24; ++i) {
         // Nested directories: several lanes open the same directories (Windows sharing rules).
-        write_all(tree / ("d" + std::to_string(i % 3)) / ("s" + std::to_string(i % 4)) / ("n" + std::to_string(i)), noise(900'000 + static_cast<std::size_t>(i), 40u + static_cast<std::uint64_t>(i)));
+        write_all(
+            tree / ("d" + std::to_string(i % 3)) / ("s" + std::to_string(i % 4)) /
+                ("n" + std::to_string(i)),
+            noise(900'000 + static_cast<std::size_t>(i), 40u + static_cast<std::uint64_t>(i)));
     }
     const auto archive = work / "pdecode.sarc";
-    const auto packed = pack_tree(tree, archive, pack_options("solid/zstd-1/g1-r0/frame-16MiB/dedup", 2u));
+    const auto packed =
+        pack_tree(tree, archive, pack_options("solid/zstd-1/g1-r0/frame-16MiB/dedup", 2u));
     check(packed && packed->frames >= 6, "parallel decode: archive with several frames" +
                                              (packed ? "" : ": " + packed.error().message));
     if (!packed) {
@@ -110,7 +115,8 @@ void parallel_decode_tests(const fs::path &work) {
             [&](const solid::Entry &e, std::span<const std::byte> bytes,
                 const solid::Piece &piece) -> std::expected<void, seedarc::Error> {
                 if (out.calls.size() == fail_at) {
-                    return std::unexpected(seedarc::Error{ErrorCode::io_error, "caller stops here"});
+                    return std::unexpected(
+                        seedarc::Error{ErrorCode::io_error, "caller stops here"});
                 }
                 out.calls.emplace_back(e.path, piece.offset, piece.last, crc32c(bytes));
                 return {};
@@ -128,8 +134,10 @@ void parallel_decode_tests(const fs::path &work) {
                a.result.error().message == b.result.error().message;
     };
     const auto base = run(archive, 1, std::nullopt);
-    check(base.result.has_value() && base.stored.size() == packed->frames && base.calls.size() == 33,
-          "parallel decode: sequential reference (28 files; big, its alias and exact2 come in pieces)");
+    check(base.result.has_value() && base.stored.size() == packed->frames &&
+              base.calls.size() == 33,
+          "parallel decode: sequential reference (28 files; big, its alias and exact2 come in "
+          "pieces)");
     for (const std::size_t jobs : {2u, 4u, 16u, 64u}) {
         const auto got = run(archive, jobs, std::nullopt);
         check(got.result.has_value() && got.calls == base.calls && got.stored == base.stored,
@@ -155,8 +163,9 @@ void parallel_decode_tests(const fs::path &work) {
     {
         std::stop_source stop;
         stop.request_stop();
-        check_code(run(archive, 4, std::nullopt, static_cast<std::size_t>(-1), stop.get_token()).result,
-                   ErrorCode::cancelled, "parallel decode: cancelled");
+        check_code(
+            run(archive, 4, std::nullopt, static_cast<std::size_t>(-1), stop.get_token()).result,
+            ErrorCode::cancelled, "parallel decode: cancelled");
     }
     {
         // Two damaged frames: every thread count reports the earlier one, after the same calls.
@@ -174,15 +183,17 @@ void parallel_decode_tests(const fs::path &work) {
             for (const std::size_t jobs : {2u, 8u}) {
                 const auto got = run(damaged, jobs, std::nullopt);
                 check(same_error(one, got) && got.calls == one.calls,
-                      "parallel decode: damage reported as with one thread (" + std::to_string(jobs) +
-                          " threads)");
+                      "parallel decode: damage reported as with one thread (" +
+                          std::to_string(jobs) + " threads)");
             }
             check(!one.result && one.result.error().code == ErrorCode::integrity_error,
                   "parallel decode: damage detected");
 
             // P2: extraction with writing threads reports the same error for the same damage.
-            const auto bad1 = extract_archive(damaged, work / "pdecode-bad1", {}, extract_jobs(1, 1));
-            const auto bad8 = extract_archive(damaged, work / "pdecode-bad8", {}, extract_jobs(4, 8));
+            const auto bad1 =
+                extract_archive(damaged, work / "pdecode-bad1", {}, extract_jobs(1, 1));
+            const auto bad8 =
+                extract_archive(damaged, work / "pdecode-bad8", {}, extract_jobs(4, 8));
             check(!bad1 && !bad8 && bad1.error().code == bad8.error().code &&
                       bad1.error().message == bad8.error().message,
                   "parallel extract: damage reported as with one thread");
@@ -194,11 +205,13 @@ void parallel_decode_tests(const fs::path &work) {
     const auto times = file_times(tree);
     for (const auto &[decode, write] : std::vector<std::pair<std::size_t, std::size_t>>{
              {1, 1}, {4, 1}, {1, 4}, {4, 8}, {16, 16}, {2, 64}}) {
-        const auto out = work / ("pextract-" + std::to_string(decode) + "-" + std::to_string(write));
+        const auto out =
+            work / ("pextract-" + std::to_string(decode) + "-" + std::to_string(write));
         const auto got = extract_archive(archive, out, {}, extract_jobs(decode, write));
         check(got && got->files == 28 && snapshot(out) == reference && file_times(out) == times,
-              "parallel extract: " + std::to_string(decode) + " decoding, " + std::to_string(write) +
-                  " writing threads give the same tree" + (got ? "" : ": " + got.error().message));
+              "parallel extract: " + std::to_string(decode) + " decoding, " +
+                  std::to_string(write) + " writing threads give the same tree" +
+                  (got ? "" : ": " + got.error().message));
     }
     {
         // A memory budget too small for two frames still extracts (one decoding thread).
@@ -210,15 +223,19 @@ void parallel_decode_tests(const fs::path &work) {
     }
     // Write faults reach the writing threads; the error is the one a single thread meets first,
     // nothing is published and no staging directory remains.
-    const auto faulty = [&](const char *name, const seedarc::experimental::internal::WriteFaults &faults) {
+    const auto faulty = [&](const char *name,
+                            const seedarc::experimental::internal::WriteFaults &faults) {
         const seedarc::experimental::internal::ScopedWriteFaults scope{faults};
-        const auto one = extract_archive(archive, work / (std::string{name} + "-1"), {}, extract_jobs(1, 1));
-        const auto many = extract_archive(archive, work / (std::string{name} + "-8"), {}, extract_jobs(4, 8));
+        const auto one =
+            extract_archive(archive, work / (std::string{name} + "-1"), {}, extract_jobs(1, 1));
+        const auto many =
+            extract_archive(archive, work / (std::string{name} + "-8"), {}, extract_jobs(4, 8));
         check(!one && !many && one.error().code == many.error().code &&
                   one.error().message == many.error().message,
               std::string{"parallel extract: "} + name + " fails as with one thread" +
                   (many ? "" : " (" + many.error().message + ")"));
-        check(!fs::exists(work / (std::string{name} + "-1")) && !fs::exists(work / (std::string{name} + "-8")),
+        check(!fs::exists(work / (std::string{name} + "-1")) &&
+                  !fs::exists(work / (std::string{name} + "-8")),
               std::string{"parallel extract: "} + name + " publishes nothing");
     };
     {
@@ -260,7 +277,8 @@ void parallel_decode_tests(const fs::path &work) {
         seedarc::experimental::internal::WriteFaults faults;
         faults.corrupt_verify = true;
         const seedarc::experimental::internal::ScopedWriteFaults scope{faults};
-        for (const auto &[decode, write] : std::vector<std::pair<std::size_t, std::size_t>>{{1, 1}, {4, 8}}) {
+        for (const auto &[decode, write] :
+             std::vector<std::pair<std::size_t, std::size_t>>{{1, 1}, {4, 8}}) {
             auto options = extract_jobs(decode, write);
             options.recheck_contents = false;
             const auto out = work / ("pnorecheck-" + std::to_string(write));
@@ -295,7 +313,8 @@ void parallel_decode_tests(const fs::path &work) {
     {
         std::stop_source stop;
         stop.request_stop();
-        check_code(extract_archive(archive, work / "pextract-stopped", {}, extract_jobs(4, 8), stop.get_token()),
+        check_code(extract_archive(archive, work / "pextract-stopped", {}, extract_jobs(4, 8),
+                                   stop.get_token()),
                    ErrorCode::cancelled, "parallel extract: cancelled");
     }
     check(!leftovers(work), "parallel extract: no staging directory left behind");
@@ -317,7 +336,8 @@ void split_tests(const fs::path &work) {
     // Times: one before 1970, one with a sub-second part, the rest as written.
     const auto now = fs::last_write_time(tree / "a.txt");
     fs::last_write_time(tree / "a.txt", now - std::chrono::hours(24 * 365 * 60));
-    fs::last_write_time(tree / "big", now - std::chrono::hours(1000) + std::chrono::microseconds(1234567));
+    fs::last_write_time(tree / "big",
+                        now - std::chrono::hours(1000) + std::chrono::microseconds(1234567));
 
     const std::string recipe = "solid/zstd-1/g1-r0/frame-16MiB/dedup";
     const auto a1 = work / "split-j1.sarc";
@@ -375,7 +395,8 @@ void split_tests(const fs::path &work) {
             }
             check(same, "list: paths, sizes and times as the index records them, in archive order");
         }
-        check_code(list_archive(work / "no-such.sarc"), ErrorCode::io_error, "list: a missing archive");
+        check_code(list_archive(work / "no-such.sarc"), ErrorCode::io_error,
+                   "list: a missing archive");
     }
     const auto verified = verify_archive(a1);
     check(verified && verified->files == 5 && verified->frames == 7 &&
@@ -543,7 +564,8 @@ void split_tests(const fs::path &work) {
           "split round trip with empty directories");
     check(got && file_times(out) == file_times(tree), "modification times survive the round trip");
 
-    const auto off = pack_tree(tree, work / "split-off.sarc", pack_options("solid/zstd-1/g1-r0/frame-16MiB", 2u));
+    const auto off = pack_tree(tree, work / "split-off.sarc",
+                               pack_options("solid/zstd-1/g1-r0/frame-16MiB", 2u));
     check(off && off->frames == 10 && verify_archive(work / "split-off.sarc").has_value(),
           "without dedup the copy takes 3 frames of its own");
 
@@ -567,24 +589,28 @@ void split_tests(const fs::path &work) {
     write_all(counted / "x" / "b.txt", text("b ", 5));
     PackOptions few = pack_options(recipe, 1u);
     few.max_files = 3;
-    check_code(pack_tree(counted, work / "few.sarc", few), ErrorCode::resource_limit, "max_files refused");
+    check_code(pack_tree(counted, work / "few.sarc", few), ErrorCode::resource_limit,
+               "max_files refused");
     few.max_files = 0;
     check_code(pack_tree(counted, work / "zero-files.sarc", few), ErrorCode::invalid_argument,
                "max_files 0 refused");
     few.max_files = 4;
     const auto four = pack_tree(counted, work / "four.sarc", few);
     check(four && four->files == 2 && four->empty_directories == 2, "max_files at the count");
-    check(!fs::exists(work / "few.sarc") && !fs::exists(work / "zero-files.sarc"), "refusals write nothing");
+    check(!fs::exists(work / "few.sarc") && !fs::exists(work / "zero-files.sarc"),
+          "refusals write nothing");
 
     // Modification times (user decision 2026-12-10): rounded down to 100 ns by default, so times
     // that differ only below 100 ns pack to the same bytes; time_resolution_ns 1 keeps them.
     {
         const auto timed = work / "timed";
         write_all(timed / "f", text("t ", 5));
-        const auto base = std::chrono::floor<ticks>(fs::last_write_time(timed / "f")) - std::chrono::hours(1);
+        const auto base =
+            std::chrono::floor<ticks>(fs::last_write_time(timed / "f")) - std::chrono::hours(1);
         const auto set = [&](std::chrono::nanoseconds below) {
             // Not base + below in nanoseconds: counted from 1601 (MSVC's file clock) they overflow.
-            const fs::file_time_type t = base + std::chrono::floor<fs::file_time_type::duration>(below);
+            const fs::file_time_type t =
+                base + std::chrono::floor<fs::file_time_type::duration>(below);
             fs::last_write_time(timed / "f", t);
         };
         const auto stored = [](const fs::path &archive) -> std::optional<std::int64_t> {
@@ -599,7 +625,8 @@ void split_tests(const fs::path &work) {
         exact.time_resolution_ns = exact_time_resolution_ns;
         const auto e10 = pack_tree(timed, work / "e10.sarc", exact);
         // What this file system keeps of the 10 ns: Linux file systems keep it, NTFS does not.
-        const auto kept = fs::last_write_time(timed / "f") - std::chrono::floor<fs::file_time_type::duration>(base);
+        const auto kept = fs::last_write_time(timed / "f") -
+                          std::chrono::floor<fs::file_time_type::duration>(base);
         set(std::chrono::nanoseconds{70});
         const auto t70 = pack_tree(timed, work / "t70.sarc", pack_options(recipe, 1u));
         const auto e70 = pack_tree(timed, work / "e70.sarc", exact);
@@ -609,10 +636,12 @@ void split_tests(const fs::path &work) {
         check(s10 && *s10 % 100 == 0, "the default records a multiple of 100 ns");
         check(read_all(work / "t10.sarc") == read_all(work / "t70.sarc"),
               "times within one 100 ns step pack to the same bytes");
-        check(x10 && s10 && *x10 - *s10 == std::chrono::duration_cast<std::chrono::nanoseconds>(kept).count(),
+        check(x10 && s10 &&
+                  *x10 - *s10 == std::chrono::duration_cast<std::chrono::nanoseconds>(kept).count(),
               "exact times keep what the file system gives");
         if (kept != kept.zero()) {
-            check(read_all(work / "e10.sarc") != read_all(work / "e70.sarc"), "exact times differ below 100 ns");
+            check(read_all(work / "e10.sarc") != read_all(work / "e70.sarc"),
+                  "exact times differ below 100 ns");
         }
 #ifdef __linux__
         // Review 2026-12-14 R8: a time past 2262 saturates as on Windows; Linux used to refuse
@@ -633,7 +662,8 @@ void split_tests(const fs::path &work) {
         }
 #endif
         // Before 1970 (a negative count): rounded towards the past, still a multiple of 100.
-        fs::last_write_time(timed / "f", fs::last_write_time(timed / "f") - std::chrono::hours(24 * 365 * 60));
+        fs::last_write_time(timed / "f",
+                            fs::last_write_time(timed / "f") - std::chrono::hours(24 * 365 * 60));
         const auto old_default = pack_tree(timed, work / "t-old.sarc", pack_options(recipe, 1u));
         const auto old_exact = pack_tree(timed, work / "e-old.sarc", exact);
         const auto so = stored(work / "t-old.sarc");
@@ -649,7 +679,8 @@ void split_tests(const fs::path &work) {
 
     // Index damage past the trailer checksum: the reader's own checks.
     const auto bytes = read_all(a1);
-    const auto refused = [&](const std::string &what, const std::function<void(solid::Index &)> &change,
+    const auto refused = [&](const std::string &what,
+                             const std::function<void(solid::Index &)> &change,
                              std::optional<ErrorCode> code = ErrorCode::malformed_archive) {
         const auto image = rewritten(bytes, change);
         check(!image.empty(), "rewrite for: " + what);
@@ -667,19 +698,23 @@ void split_tests(const fs::path &work) {
           "an unchanged rewrite is accepted");
     refused("split file with one frame too many", [&](auto &m) { ++entry(m, "big").frames; });
     refused("split file with one frame too few", [&](auto &m) { --entry(m, "big").frames; });
-    refused("split alias with another frame count", [&](auto &m) { entry(m, "big-copy").frames = 2; });
+    refused("split alias with another frame count",
+            [&](auto &m) { entry(m, "big-copy").frames = 2; });
     refused("split alias with an offset", [&](auto &m) { entry(m, "big-copy").frame_offset = 1; });
     refused("split file at the wrong first frame", [&](auto &m) { ++entry(m, "big").frame; });
     refused("small file claiming two frames", [&](auto &m) { entry(m, "z.txt").frames = 2; });
     refused("frame count zero", [&](auto &m) { entry(m, "a.txt").frames = 0; });
     refused("a split piece of the wrong size", [&](auto &m) { m.frames[1].raw -= 1; });
     refused("a split piece in another group", [&](auto &m) { m.frames[2].group = 1; });
-    refused("a listed directory with a file below it", [&](auto &m) { entry(m, "z.txt").path = "e1/z.txt"; });
+    refused("a listed directory with a file below it",
+            [&](auto &m) { entry(m, "z.txt").path = "e1/z.txt"; });
     refused("a listed directory with a directory below it",
             [&](auto &m) { m.directories = {"e1", "e2", "e2/sub"}; });
     refused("directories out of order", [&](auto &m) { m.directories = {"e2/sub", "e1"}; });
     refused("a repeated directory", [&](auto &m) { m.directories = {"e1", "e1"}; });
-    refused("a directory named like a file", [&](auto &m) { m.directories = {"a.txt", "e1"}; }, std::nullopt);
+    refused(
+        "a directory named like a file", [&](auto &m) { m.directories = {"a.txt", "e1"}; },
+        std::nullopt);
     refused("a bad directory path", [&](auto &m) { m.directories = {"../e1"}; }, std::nullopt);
     // Review 2026-12-14 R28: file paths that would leave the output or name something other than
     // a file there, every checksum right. Opening refuses them, and so does a whole extraction,
@@ -731,7 +766,8 @@ void split_tests(const fs::path &work) {
     // body, every checksum right: refused, so one recipe has one archive (ADR-0015 decision 8).
     {
         const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(bytes.data()),
-                                           reinterpret_cast<const std::byte *>(bytes.data()) + bytes.size());
+                                           reinterpret_cast<const std::byte *>(bytes.data()) +
+                                               bytes.size());
         const auto opened = solid::open_archive_bytes(image);
         auto index = opened ? opened->index : solid::Index{};
         if (index.generations.empty()) {
@@ -745,7 +781,8 @@ void split_tests(const fs::path &work) {
             for (std::size_t i = 0; i < 4; ++i) {
                 v |= std::to_integer<std::uint32_t>(body[seed_at + i]) << (8 * i);
             }
-            check(v == solid::encode_seed(index.generations[0].recipe), "the GEN body holds the canonical Seed");
+            check(v == solid::encode_seed(index.generations[0].recipe),
+                  "the GEN body holds the canonical Seed");
             v += solid::recipe_count;
             for (std::size_t i = 0; i < 4; ++i) {
                 body[seed_at + i] = static_cast<std::byte>((v >> (8 * i)) & 0xff);
@@ -756,18 +793,22 @@ void split_tests(const fs::path &work) {
         const auto tail = shaped ? std::optional{solid::tail(index)} : std::nullopt;
         check(tail && tail->has_value(), "non-canonical rewrite: tail");
         if (tail && *tail) {
-            std::vector<std::byte> forged(image.begin(),
-                                          image.begin() + static_cast<std::ptrdiff_t>(opened->index.trailer_offset));
-            std::ranges::copy(record, forged.begin() + static_cast<std::ptrdiff_t>(solid::header_bytes));
+            std::vector<std::byte> forged(
+                image.begin(),
+                image.begin() + static_cast<std::ptrdiff_t>(opened->index.trailer_offset));
+            std::ranges::copy(record,
+                              forged.begin() + static_cast<std::ptrdiff_t>(solid::header_bytes));
             forged.insert(forged.end(), (*tail)->begin(), (*tail)->end());
-            check_code(solid::open_archive_bytes(forged), ErrorCode::malformed_archive, "a non-canonical Seed");
+            check_code(solid::open_archive_bytes(forged), ErrorCode::malformed_archive,
+                       "a non-canonical Seed");
         }
     }
     // REV-002 3.3 item 9: the rest of the GEN body checks. Same body length (the frames stay where
     // they are), both copies changed, every checksum right.
     {
         const std::vector<std::byte> image(reinterpret_cast<const std::byte *>(bytes.data()),
-                                           reinterpret_cast<const std::byte *>(bytes.data()) + bytes.size());
+                                           reinterpret_cast<const std::byte *>(bytes.data()) +
+                                               bytes.size());
         const auto opened = solid::open_archive_bytes(image);
         const auto forged_body = [&](const std::function<void(std::vector<std::byte> &)> &change)
             -> std::vector<std::byte> {
@@ -782,9 +823,10 @@ void split_tests(const fs::path &work) {
             if (!tail) {
                 return {};
             }
-            std::vector<std::byte> out(image.begin(),
-                                       image.begin() + static_cast<std::ptrdiff_t>(index.trailer_offset));
-            std::ranges::copy(record, out.begin() + static_cast<std::ptrdiff_t>(solid::header_bytes));
+            std::vector<std::byte> out(
+                image.begin(), image.begin() + static_cast<std::ptrdiff_t>(index.trailer_offset));
+            std::ranges::copy(record,
+                              out.begin() + static_cast<std::ptrdiff_t>(solid::header_bytes));
             out.insert(out.end(), tail->begin(), tail->end());
             return out;
         };
@@ -799,39 +841,53 @@ void split_tests(const fs::path &work) {
               "an unchanged GEN rewrite is accepted");
         // Layout: offset 8, index 4, first file 4, revision 2, length 2, Seed 4, keys 4, groups 4,
         // then 16 bytes per group (offset 8, size 4, CRC32C 4), all zero in format 1.
-        gen_refused("GEN record at another offset", [](auto &b) { b[0] ^= std::byte{1}; },
-                    ErrorCode::malformed_archive);
-        gen_refused("GEN record with another generation index", [](auto &b) { b[8] = std::byte{1}; },
-                    ErrorCode::malformed_archive);
-        gen_refused("GEN record with another first file", [](auto &b) { b[12] = std::byte{1}; },
-                    ErrorCode::malformed_archive);
-        gen_refused("an unknown mapping revision", [](auto &b) { b[16] = std::byte{6}; },
-                    ErrorCode::unsupported_feature);
-        gen_refused("mapping revision 3", [](auto &b) { b[16] = std::byte{3}; },
-                    ErrorCode::unsupported_feature);
+        gen_refused(
+            "GEN record at another offset", [](auto &b) { b[0] ^= std::byte{1}; },
+            ErrorCode::malformed_archive);
+        gen_refused(
+            "GEN record with another generation index", [](auto &b) { b[8] = std::byte{1}; },
+            ErrorCode::malformed_archive);
+        gen_refused(
+            "GEN record with another first file", [](auto &b) { b[12] = std::byte{1}; },
+            ErrorCode::malformed_archive);
+        gen_refused(
+            "an unknown mapping revision", [](auto &b) { b[16] = std::byte{6}; },
+            ErrorCode::unsupported_feature);
+        gen_refused(
+            "mapping revision 3", [](auto &b) { b[16] = std::byte{3}; },
+            ErrorCode::unsupported_feature);
         // ADR-0019: a recipe's record carries exactly one revision (4 without the x86 filter, 5
         // with it), so the same number under the other revision, or the other half's number
         // under the same revision, is not a canonical record.
-        gen_refused("the other of revisions 4 and 5", [](auto &b) { b[16] ^= std::byte{1}; },
-                    ErrorCode::malformed_archive);
-        gen_refused("the number of the recipe with the other filter", [](auto &b) {
-            std::uint32_t v = 0;
-            for (std::size_t i = 0; i < 4; ++i) {
-                v |= std::to_integer<std::uint32_t>(b[20 + i]) << (8 * i);
-            }
-            v = v < solid::recipe_count_r4 ? v + solid::recipe_count_r4 : v - solid::recipe_count_r4;
-            for (std::size_t i = 0; i < 4; ++i) {
-                b[20 + i] = static_cast<std::byte>((v >> (8 * i)) & 0xff);
-            }
-        }, ErrorCode::malformed_archive);
-        gen_refused("a Seed field of another length", [](auto &b) { b[18] = std::byte{5}; },
-                    ErrorCode::unsupported_feature);
-        gen_refused("a key table larger than the groups", [](auto &b) { b[24] = std::byte{1}; },
-                    ErrorCode::malformed_archive);
-        gen_refused("a reserved group offset set", [](auto &b) { b[b.size() - 16] = std::byte{1}; },
-                    ErrorCode::malformed_archive);
-        gen_refused("a reserved group CRC32C set", [](auto &b) { b.back() = std::byte{1}; },
-                    ErrorCode::malformed_archive);
+        gen_refused(
+            "the other of revisions 4 and 5", [](auto &b) { b[16] ^= std::byte{1}; },
+            ErrorCode::malformed_archive);
+        gen_refused(
+            "the number of the recipe with the other filter",
+            [](auto &b) {
+                std::uint32_t v = 0;
+                for (std::size_t i = 0; i < 4; ++i) {
+                    v |= std::to_integer<std::uint32_t>(b[20 + i]) << (8 * i);
+                }
+                v = v < solid::recipe_count_r4 ? v + solid::recipe_count_r4
+                                               : v - solid::recipe_count_r4;
+                for (std::size_t i = 0; i < 4; ++i) {
+                    b[20 + i] = static_cast<std::byte>((v >> (8 * i)) & 0xff);
+                }
+            },
+            ErrorCode::malformed_archive);
+        gen_refused(
+            "a Seed field of another length", [](auto &b) { b[18] = std::byte{5}; },
+            ErrorCode::unsupported_feature);
+        gen_refused(
+            "a key table larger than the groups", [](auto &b) { b[24] = std::byte{1}; },
+            ErrorCode::malformed_archive);
+        gen_refused(
+            "a reserved group offset set", [](auto &b) { b[b.size() - 16] = std::byte{1}; },
+            ErrorCode::malformed_archive);
+        gen_refused(
+            "a reserved group CRC32C set", [](auto &b) { b.back() = std::byte{1}; },
+            ErrorCode::malformed_archive);
     }
     // REV-002 3.3 item 9: the footer on its own, from this archive's last 24 bytes.
     {
@@ -843,9 +899,10 @@ void split_tests(const fs::path &work) {
               "the footer parses and names the trailer before it");
         auto bad_magic = foot;
         bad_magic.back() ^= std::byte{1};
-        check_code(solid::parse_footer(bad_magic, size), ErrorCode::malformed_archive, "a footer magic off by a bit");
-        check_code(solid::parse_footer(std::span{foot}.first(foot.size() - 1), size), ErrorCode::malformed_archive,
-                   "a short footer");
+        check_code(solid::parse_footer(bad_magic, size), ErrorCode::malformed_archive,
+                   "a footer magic off by a bit");
+        check_code(solid::parse_footer(std::span{foot}.first(foot.size() - 1), size),
+                   ErrorCode::malformed_archive, "a short footer");
         check_code(solid::parse_footer(foot, solid::header_bytes + solid::footer_bytes - 1),
                    ErrorCode::malformed_archive, "an archive smaller than header and footer");
         check_code(solid::parse_footer(foot, size + 1), ErrorCode::malformed_archive,
@@ -861,24 +918,29 @@ void split_tests(const fs::path &work) {
             return f;
         };
         const auto footer_at = size - solid::footer_bytes;
-        check(solid::parse_footer(with_offset(solid::header_bytes,
-                                              static_cast<std::uint32_t>(footer_at - solid::header_bytes)),
-                                  size)
+        check(solid::parse_footer(
+                  with_offset(solid::header_bytes,
+                              static_cast<std::uint32_t>(footer_at - solid::header_bytes)),
+                  size)
                   .has_value(),
               "a trailer right after the header is in range");
-        check_code(solid::parse_footer(with_offset(solid::header_bytes - 1,
-                                                   static_cast<std::uint32_t>(footer_at - solid::header_bytes + 1)),
-                                       size),
+        check_code(solid::parse_footer(
+                       with_offset(solid::header_bytes - 1,
+                                   static_cast<std::uint32_t>(footer_at - solid::header_bytes + 1)),
+                       size),
                    ErrorCode::malformed_archive, "a trailer inside the header");
-        check_code(solid::parse_footer(with_offset(footer_at + 1, 0), size), ErrorCode::malformed_archive,
-                   "a trailer past the footer");
+        check_code(solid::parse_footer(with_offset(footer_at + 1, 0), size),
+                   ErrorCode::malformed_archive, "a trailer past the footer");
     }
     for (const auto &[what, path] : {std::pair{"a second file with the same path", "big"},
                                      std::pair{"a file path differing only in case", "BIG"}}) {
-        const auto image = rewritten(bytes, [&](solid::Index &m) { entry(m, "z.txt").path = path; });
+        const auto image =
+            rewritten(bytes, [&](solid::Index &m) { entry(m, "z.txt").path = path; });
         const auto opened = solid::open_archive_bytes(image);
-        check(!image.empty() && !opened && opened.error().message.find("colliding") != std::string::npos,
-              std::string{what} + (opened ? std::string{" (got success)"} : " (" + opened.error().message + ")"));
+        check(!image.empty() && !opened &&
+                  opened.error().message.find("colliding") != std::string::npos,
+              std::string{what} +
+                  (opened ? std::string{" (got success)"} : " (" + opened.error().message + ")"));
     }
     // Review 2026-12-14 C1: the directories the paths imply are checked without being built, and
     // each path's depth comes first. "E2/other" implies "E2", which collides with the "e2" of
@@ -1012,17 +1074,20 @@ void split_tests(const fs::path &work) {
         write_all(plain_tree / "y.txt", text("same ", 20));
         write_all(plain_tree / "zz-empty", {});
         const auto plain = work / "plain.sarc";
-        check(pack_tree(plain_tree, plain, pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u)).has_value(),
+        check(pack_tree(plain_tree, plain, pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u))
+                  .has_value(),
               "pack without dedup");
         const auto plain_bytes = read_all(plain);
-        const auto plain_refused = [&](const std::string &what, const std::function<void(solid::Index &)> &change) {
+        const auto plain_refused = [&](const std::string &what,
+                                       const std::function<void(solid::Index &)> &change) {
             const auto image = rewritten(plain_bytes, change);
             check(!image.empty(), "rewrite for: " + what);
             // The recipe check itself, not an earlier one (offsets, sizes) that the change trips.
             const auto opened = solid::open_archive_bytes(image);
             check(!opened && opened.error().code == ErrorCode::malformed_archive &&
                       opened.error().message.find("do not follow the recipe") != std::string::npos,
-                  what + (opened ? std::string{" (got success)"} : " (" + opened.error().message + ")"));
+                  what + (opened ? std::string{" (got success)"}
+                                 : " (" + opened.error().message + ")"));
         };
         check(solid::open_archive_bytes(rewritten(plain_bytes, [](solid::Index &) {})).has_value(),
               "an unchanged rewrite without dedup is accepted");
@@ -1038,18 +1103,25 @@ void split_tests(const fs::path &work) {
         write_all(empty_tree / "e1", {});
         write_all(empty_tree / "e2", {});
         const auto empty_archive = work / "only-empty.sarc";
-        check(pack_tree(empty_tree, empty_archive, pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u)).has_value(),
-              "pack only empty files");
+        check(
+            pack_tree(empty_tree, empty_archive, pack_options("solid/zstd-1/g1-r0/frame-16MiB", 1u))
+                .has_value(),
+            "pack only empty files");
         const auto empty_bytes = read_all(empty_archive);
-        const auto empty_opened = solid::open_archive_bytes(rewritten(empty_bytes, [](solid::Index &) {}));
-        check(empty_opened && empty_opened->index.frames.size() == 1 && empty_opened->index.frames[0].raw == 1,
+        const auto empty_opened =
+            solid::open_archive_bytes(rewritten(empty_bytes, [](solid::Index &) {}));
+        check(empty_opened && empty_opened->index.frames.size() == 1 &&
+                  empty_opened->index.frames[0].raw == 1,
               "an all-empty frame holds one byte");
-        const auto empty_image = rewritten(empty_bytes, [](solid::Index &m) { m.frames[0].raw = 2; });
+        const auto empty_image =
+            rewritten(empty_bytes, [](solid::Index &m) { m.frames[0].raw = 2; });
         const auto empty_refused = solid::open_archive_bytes(empty_image);
         check(!empty_image.empty() && !empty_refused &&
-                  empty_refused.error().message.find("do not follow the recipe") != std::string::npos,
+                  empty_refused.error().message.find("do not follow the recipe") !=
+                      std::string::npos,
               "an all-empty frame claiming two bytes" +
-                  (empty_refused ? std::string{" (got success)"} : " (" + empty_refused.error().message + ")"));
+                  (empty_refused ? std::string{" (got success)"}
+                                 : " (" + empty_refused.error().message + ")"));
     }
     // A wrong CRC32C of a split file (and of its alias, which must match it): the index is fine,
     // the last piece is not.
@@ -1059,21 +1131,23 @@ void split_tests(const fs::path &work) {
     });
     auto crc_archive = solid::open_archive_bytes(crc_bad);
     std::uint64_t pieces = 0;
-    check(crc_archive &&
-              !solid::visit_files(*crc_archive,
-                                  [&](const solid::Entry &e, std::span<const std::byte>, const solid::Piece &p)
-                                      -> std::expected<void, seedarc::Error> {
-                                      pieces += e.path == "big" && !p.last ? 1 : 0;
-                                      return {};
-                                  },
-                                  {})
-                   .has_value() &&
-              pieces == 2,
-          "a split file's checksum is checked at its last piece");
-    write_all(work / "crc-bad.sarc", {reinterpret_cast<const char *>(crc_bad.data()),
-                                      reinterpret_cast<const char *>(crc_bad.data()) + crc_bad.size()});
-    check_code(extract_archive(work / "crc-bad.sarc", work / "crc-bad-out"), ErrorCode::integrity_error,
-               "extracting a split file with a bad checksum fails");
+    check(
+        crc_archive &&
+            !solid::visit_files(*crc_archive,
+                                [&](const solid::Entry &e, std::span<const std::byte>,
+                                    const solid::Piece &p) -> std::expected<void, seedarc::Error> {
+                                    pieces += e.path == "big" && !p.last ? 1 : 0;
+                                    return {};
+                                },
+                                {})
+                 .has_value() &&
+            pieces == 2,
+        "a split file's checksum is checked at its last piece");
+    write_all(work / "crc-bad.sarc",
+              {reinterpret_cast<const char *>(crc_bad.data()),
+               reinterpret_cast<const char *>(crc_bad.data()) + crc_bad.size()});
+    check_code(extract_archive(work / "crc-bad.sarc", work / "crc-bad-out"),
+               ErrorCode::integrity_error, "extracting a split file with a bad checksum fails");
     check(!fs::exists(work / "crc-bad-out") && !leftovers(work), "and publishes nothing");
 }
 
@@ -1126,7 +1200,8 @@ void generation_tests(const fs::path &work) {
         const auto a = read_all(g1);
         const auto b = read_all(g2);
         check(old && b.size() > old->index.trailer_offset &&
-                  std::equal(a.begin(), a.begin() + static_cast<std::ptrdiff_t>(old->index.trailer_offset),
+                  std::equal(a.begin(),
+                             a.begin() + static_cast<std::ptrdiff_t>(old->index.trailer_offset),
                              b.begin()),
               "append copies the old generations unchanged");
     }
@@ -1163,8 +1238,8 @@ void generation_tests(const fs::path &work) {
                 }
             }
         }
-        check(l3 && l3->files.size() == 11 && per == std::vector<std::uint32_t>{5, 5, 1} && !x_copy_alias &&
-                  std::ranges::count_if(l3->files, &ListedFile::alias) == 2,
+        check(l3 && l3->files.size() == 11 && per == std::vector<std::uint32_t>{5, 5, 1} &&
+                  !x_copy_alias && std::ranges::count_if(l3->files, &ListedFile::alias) == 2,
               "list: files by generation, aliases only within one");
     }
     const auto out3 = work / "gen-3-out";
@@ -1179,8 +1254,9 @@ void generation_tests(const fs::path &work) {
     check_code(append_tree(g1, work / "gen-case", work / "gen-case.sarc", pack_options("", 1u)),
                ErrorCode::output_conflict, "append of a path differing only in case");
     write_all(work / "gen-file-dir" / "a", text("file where a directory is ", 3));
-    check_code(append_tree(g1, work / "gen-file-dir", work / "gen-file-dir.sarc", pack_options("", 1u)),
-               ErrorCode::output_conflict, "append of a file where the archive has a directory");
+    check_code(
+        append_tree(g1, work / "gen-file-dir", work / "gen-file-dir.sarc", pack_options("", 1u)),
+        ErrorCode::output_conflict, "append of a file where the archive has a directory");
     fs::create_directories(work / "gen-empty" / "only-a-directory");
     check_code(append_tree(g1, work / "gen-empty", work / "gen-empty.sarc", pack_options("", 1u)),
                ErrorCode::invalid_argument, "append of no files");
@@ -1188,8 +1264,8 @@ void generation_tests(const fs::path &work) {
                ErrorCode::invalid_argument, "append with a bad recipe");
     check_code(append_tree(g1, more, g2, pack_options("", 1u)), ErrorCode::output_conflict,
                "append never replaces its output");
-    for (const auto *name : {"gen-same.sarc", "gen-case.sarc", "gen-file-dir.sarc", "gen-empty.sarc",
-                             "gen-bad.sarc"}) {
+    for (const auto *name : {"gen-same.sarc", "gen-case.sarc", "gen-file-dir.sarc",
+                             "gen-empty.sarc", "gen-bad.sarc"}) {
         check(!fs::exists(work / name), std::string{"refused append wrote "} + name);
     }
     check(!leftovers(work), "refused appends leave no temporaries");
@@ -1214,7 +1290,8 @@ void generation_tests(const fs::path &work) {
         const std::vector<std::string> empty_path{"/"};
         check_code(extract_archive(g2, work / "gen-none", empty_path), ErrorCode::invalid_argument,
                    "an empty path is refused");
-        check(!fs::exists(work / "gen-none") && !leftovers(work), "refused selections write nothing");
+        check(!fs::exists(work / "gen-none") && !leftovers(work),
+              "refused selections write nothing");
     }
 
     // Consolidation: the bytes of packing the same tree; one generation stays as it is.
@@ -1230,18 +1307,20 @@ void generation_tests(const fs::path &work) {
           "consolidating one generation with its recipe gives the same bytes");
     const auto c3 = consolidate_archive(g3, work / "gen-3-one.sarc", pack_options(recipe, 1u));
     const auto dc3 = describe_archive(work / "gen-3-one.sarc");
-    check(c3 && !c3->recipe_from_last && dc3 && dc3->generations.size() == 1 && dc3->recipe == recipe &&
-              verify_archive(work / "gen-3-one.sarc").has_value(),
+    check(c3 && !c3->recipe_from_last && dc3 && dc3->generations.size() == 1 &&
+              dc3->recipe == recipe && verify_archive(work / "gen-3-one.sarc").has_value(),
           "consolidate with a chosen recipe");
     check_code(consolidate_archive(g2, work / "gen-2-one.sarc", pack_options("", 1u)),
                ErrorCode::output_conflict, "consolidate never replaces its output");
     check_code(consolidate_archive(g2, work / "gen-bad-c.sarc", pack_options("solid/zip", 1u)),
                ErrorCode::invalid_argument, "consolidate with a bad recipe");
-    check(!fs::exists(work / "gen-bad-c.sarc") && !leftovers(work), "consolidate leaves no temporaries");
+    check(!fs::exists(work / "gen-bad-c.sarc") && !leftovers(work),
+          "consolidate leaves no temporaries");
 
     // Index damage across generations, past the trailer checksum.
     const auto bytes = read_all(g2);
-    const auto refused = [&](const std::string &what, const std::function<void(solid::Index &)> &change) {
+    const auto refused = [&](const std::string &what,
+                             const std::function<void(solid::Index &)> &change) {
         const auto image = rewritten(bytes, change);
         check(!image.empty(), "rewrite for: " + what);
         check(!solid::open_archive_bytes(image).has_value(), what);
@@ -1249,16 +1328,20 @@ void generation_tests(const fs::path &work) {
     check(solid::open_archive_bytes(rewritten(bytes, [](solid::Index &) {})).has_value(),
           "an unchanged two-generation rewrite is accepted");
     refused("a GEN record at another offset", [](auto &m) { m.generations[1].record_offset += 1; });
-    refused("a generation adding no files", [](auto &m) { m.generations[0].end_file = m.generations[1].end_file; });
-    refused("generations out of order", [](auto &m) { std::swap(m.generations[0], m.generations[1]); });
+    refused("a generation adding no files",
+            [](auto &m) { m.generations[0].end_file = m.generations[1].end_file; });
+    refused("generations out of order",
+            [](auto &m) { std::swap(m.generations[0], m.generations[1]); });
     refused("a frame of the wrong generation", [](auto &m) { m.frames.back().generation = 0; });
-    refused("a frame of a generation that does not exist", [](auto &m) { m.frames.back().generation = 2; });
+    refused("a frame of a generation that does not exist",
+            [](auto &m) { m.frames.back().generation = 2; });
     refused("an entry in another generation's frame", [](auto &m) {
         auto &e = m.entries.back();
         e.frame = m.entries.front().frame;
         e.frame_offset = m.entries.front().frame_offset;
     });
-    refused("a path in two generations", [](auto &m) { m.entries.back().path = m.entries.front().path; });
+    refused("a path in two generations",
+            [](auto &m) { m.entries.back().path = m.entries.front().path; });
     refused("a generation dropped", [](auto &m) {
         m.generations.pop_back();
         m.generations[0].end_file = static_cast<std::uint32_t>(m.entries.size());
@@ -1280,14 +1363,17 @@ void many_files_tests(const fs::path &work) {
         }
     }
     const auto archive = work / "many.sarc";
-    const auto packed = pack_tree(tree, archive, pack_options("solid/zstd-3/g1-r0/frame-16MiB", 4u));
+    const auto packed =
+        pack_tree(tree, archive, pack_options("solid/zstd-3/g1-r0/frame-16MiB", 4u));
     check(packed.has_value(),
           "101 000 files packed" + (packed ? std::string{} : " (" + packed.error().message + ")"));
     const auto described = describe_archive(archive);
-    check(described && described->files == std::uint64_t{dirs} * per_dir, "101 000 files described");
+    check(described && described->files == std::uint64_t{dirs} * per_dir,
+          "101 000 files described");
     const auto verified = verify_archive(archive);
     check(verified.has_value(),
-          "101 000 files verified" + (verified ? std::string{} : " (" + verified.error().message + ")"));
+          "101 000 files verified" +
+              (verified ? std::string{} : " (" + verified.error().message + ")"));
 }
 } // namespace solid_test
 #endif

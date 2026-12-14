@@ -76,12 +76,9 @@ std::expected<void, Error> for_each_task(std::size_t count, std::size_t threads,
 }
 } // namespace
 
-std::expected<std::vector<FramePlan>, Error> plan_frames(std::span<Entry> entries,
-                                                         const FileSource &files,
-                                                         std::size_t groups,
-                                                         const RecipeFields &recipe,
-                                                         std::size_t threads,
-                                                         std::stop_token stop) {
+std::expected<std::vector<FramePlan>, Error>
+plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t groups,
+            const RecipeFields &recipe, std::size_t threads, std::stop_token stop) {
     const auto limit = frame_limit(recipe);
     std::uint64_t frame_count = 0; // an upper bound, before dedup
     for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -138,35 +135,36 @@ std::expected<std::vector<FramePlan>, Error> plan_frames(std::span<Entry> entrie
             }
         }
         std::ranges::sort(classes, {}, [](const auto *c) { return c->front(); });
-        auto compared = for_each_task(
-            classes.size(), threads, stop, [&](std::size_t k) -> std::expected<void, Error> {
-                const auto &members = *classes[k];
-                std::vector<std::size_t> firsts{members.front()};
-                for (std::size_t m = 1; m < members.size(); ++m) {
-                    const auto i = members[m];
-                    bool matched = false;
-                    for (const auto j : firsts) {
-                        // A class can hold many files of one size and CRC32C, each compared in
-                        // full: a stop is seen between comparisons (review 2026-12-14 R19).
-                        if (stop.stop_requested()) {
-                            return std::unexpected(cancelled());
-                        }
-                        const auto equal = files.same(j, i);
-                        if (!equal) {
-                            return std::unexpected(equal.error());
-                        }
-                        if (*equal) {
-                            alias_of[i] = j;
-                            matched = true;
-                            break;
-                        }
-                    }
-                    if (!matched) {
-                        firsts.push_back(i);
-                    }
-                }
-                return {};
-            });
+        auto compared = for_each_task(classes.size(), threads, stop,
+                                      [&](std::size_t k) -> std::expected<void, Error> {
+                                          const auto &members = *classes[k];
+                                          std::vector<std::size_t> firsts{members.front()};
+                                          for (std::size_t m = 1; m < members.size(); ++m) {
+                                              const auto i = members[m];
+                                              bool matched = false;
+                                              for (const auto j : firsts) {
+                                                  // A class can hold many files of one size and
+                                                  // CRC32C, each compared in full: a stop is seen
+                                                  // between comparisons (review 2026-12-14 R19).
+                                                  if (stop.stop_requested()) {
+                                                      return std::unexpected(cancelled());
+                                                  }
+                                                  const auto equal = files.same(j, i);
+                                                  if (!equal) {
+                                                      return std::unexpected(equal.error());
+                                                  }
+                                                  if (*equal) {
+                                                      alias_of[i] = j;
+                                                      matched = true;
+                                                      break;
+                                                  }
+                                              }
+                                              if (!matched) {
+                                                  firsts.push_back(i);
+                                              }
+                                          }
+                                          return {};
+                                      });
         if (!compared) {
             return std::unexpected(compared.error());
         }

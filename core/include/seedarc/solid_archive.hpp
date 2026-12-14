@@ -36,8 +36,8 @@ inline constexpr std::uint64_t max_archive_files = 4'000'000;
 
 // ADR-0013 amendment 1: a preference tier names a recipe (recorded in the archive) and a run
 // default (never recorded, never changes the bytes). The archive records only the recipe; the
-// recipe also fixes the trailer's Zstandard level (part of the seed mapping, ADR-0006 §7 / ADR-0015),
-// so one Seed gives one archive and nothing outside it changes the bytes.
+// recipe also fixes the trailer's Zstandard level (part of the seed mapping, ADR-0006 §7 /
+// ADR-0015), so one Seed gives one archive and nothing outside it changes the bytes.
 struct Tier {
     std::string_view name;
     std::string_view recipe;
@@ -83,7 +83,7 @@ struct ConstraintChange {
     std::string to;
 };
 struct ConstrainedTier {
-    std::string recipe;                   // canonical text
+    std::string recipe;                    // canonical text
     std::vector<ConstraintChange> changes; // in the order the rules made them
 };
 // The tier's recipe changed by the rules, in order: fast-decode (codec), max-extract (frame),
@@ -121,7 +121,8 @@ enum class ProgressPhase : std::uint8_t {
     preparing, // pack: listing the input and laying out the frames (reads files to find
                // duplicates); total 0, not known in advance
     encoding,  // pack: raw bytes of the frames encoded, checked and written; total = all frames
-    decoding,  // extract / verify: bytes of the files decoded and checked; total = those files' sizes
+    decoding,  // extract / verify: bytes of the files decoded and checked; total = those files'
+               // sizes
     checking,  // pack: the written archive re-read before publication (archive bytes; only its
                // start and end are reported); extract: the staged files re-read (their bytes)
 };
@@ -164,18 +165,18 @@ struct PackOptions {
 
 struct JobsReport {
     bool automatic = false;
-    std::size_t workers = 1;      // workers that encoded frames
-    std::string limited_by;       // automatic: memory, memory_over_budget, frames, cores or cap
+    std::size_t workers = 1; // workers that encoded frames
+    std::string limited_by;  // automatic: memory, memory_over_budget, frames, cores or cap
     std::uint64_t budget_bytes = 0;
     std::uint64_t resident_bytes = 0;
     std::uint64_t per_worker_bytes = 0;
     std::uint64_t hardware_cores = 0;
-    std::uint64_t cores = 0;      // cores counted for the recipe's encoder
-    std::size_t window = 0;       // frames in flight past the first one not yet written
+    std::uint64_t cores = 0; // cores counted for the recipe's encoder
+    std::size_t window = 0;  // frames in flight past the first one not yet written
 };
 
 struct PackSummary {
-    std::string recipe;           // canonical text
+    std::string recipe;            // canonical text
     std::uint32_t recipe_seed = 0; // canonical, as recorded
     // The Seed value PackOptions::recipe gave, when it gave one ("0x..."); recipe_seed is the
     // canonical Seed of the same recipe, equal to it only if the given value was canonical.
@@ -205,16 +206,17 @@ struct PackSummary {
 pack_tree(std::span<const std::filesystem::path> inputs, const std::filesystem::path &output,
           const PackOptions &options, std::stop_token stop = {});
 // One input: a directory (stored as its contents) or a file (stored as its name).
-[[nodiscard]] std::expected<PackSummary, Error>
-pack_tree(const std::filesystem::path &input, const std::filesystem::path &output,
-          const PackOptions &options, std::stop_token stop = {});
+[[nodiscard]] std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
+                                                          const std::filesystem::path &output,
+                                                          const PackOptions &options,
+                                                          std::stop_token stop = {});
 
 struct GenerationDescription {
     std::uint32_t index = 0;
     std::uint64_t files = 0;
     std::uint64_t frames = 0;
-    std::uint64_t raw_bytes = 0;  // sum of its frames' raw sizes
-    std::string recipe;           // canonical text
+    std::uint64_t raw_bytes = 0; // sum of its frames' raw sizes
+    std::string recipe;          // canonical text
     std::uint32_t recipe_seed = 0;
 };
 
@@ -224,14 +226,16 @@ struct ArchiveDescription {
     std::uint64_t empty_directories = 0;
     std::uint64_t split_files = 0;
     std::uint32_t format_version = 0;
-    bool experimental = false;    // the header's pre-freeze flag; false for every archive read (ADR-0017)
+    bool experimental =
+        false; // the header's pre-freeze flag; false for every archive read (ADR-0017)
     std::uint32_t trailer_level = 0;
-    std::string recipe;           // canonical text, of the last generation (the one append continues)
+    std::string recipe; // canonical text, of the last generation (the one append continues)
     std::uint32_t recipe_seed = 0;
-    std::vector<GenerationDescription> generations; // in order; one for an archive never appended to
+    std::vector<GenerationDescription>
+        generations; // in order; one for an archive never appended to
     std::uint64_t frames = 0;
     std::uint64_t max_frame_raw_bytes = 0;
-    std::uint64_t raw_bytes = 0;  // sum of the frames' raw sizes
+    std::uint64_t raw_bytes = 0;   // sum of the frames' raw sizes
     std::uint64_t alias_files = 0; // ADR-0008 duplicates stored once
     std::uint64_t alias_bytes = 0;
     // Sum of every file's size, aliases included: what extracting everything writes (saturating).
@@ -245,23 +249,24 @@ struct ArchiveDescription {
 describe_archive(const std::filesystem::path &archive);
 
 struct ListedFile {
-    std::string path;             // archive path, '/' separated, as extract takes it
+    std::string path; // archive path, '/' separated, as extract takes it
     std::uint64_t size = 0;
-    std::int64_t modified = 0;    // nanoseconds since 1970-01-01 UTC, as recorded
+    std::int64_t modified = 0; // nanoseconds since 1970-01-01 UTC, as recorded
     std::uint32_t generation = 0;
     std::uint32_t first_frame = 0;
-    std::uint32_t frames = 0;     // above 1: a split file
+    std::uint32_t frames = 0; // above 1: a split file
     // Raw bytes decoded to extract this file alone: the whole of every frame holding it.
     std::uint64_t decode_bytes = 0;
-    bool alias = false;           // ADR-0008: stored once, under an earlier file of the same bytes
+    bool alias = false; // ADR-0008: stored once, under an earlier file of the same bytes
 };
 struct ArchiveListing {
-    std::vector<ListedFile> files;               // archive order
-    std::vector<std::string> empty_directories;  // byte order
+    std::vector<ListedFile> files;              // archive order
+    std::vector<std::string> empty_directories; // byte order
 };
 // The archive's files and recorded empty directories. Like describe_archive it reads only the
 // header, the generation records and the index (every index check applies); no frame is decoded.
-[[nodiscard]] std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive);
+[[nodiscard]] std::expected<ArchiveListing, Error>
+list_archive(const std::filesystem::path &archive);
 
 struct VerifySummary {
     std::uint64_t files = 0;
@@ -357,8 +362,8 @@ extract_archive(const std::filesystem::path &archive, const std::filesystem::pat
 
 // ---- appended generations (P7, ADR-0016) ------------------------------------------------------
 struct AppendSummary {
-    std::uint32_t generation = 0;      // index of the generation added
-    bool recipe_from_last = false;     // PackOptions::recipe was empty
+    std::uint32_t generation = 0;  // index of the generation added
+    bool recipe_from_last = false; // PackOptions::recipe was empty
     // Of the new generation: recipe, seeds, files, split_files, input_bytes, frames,
     // max_frame_raw_bytes, jobs. Of the whole new archive: archive_bytes, empty_directories.
     PackSummary added;
@@ -366,29 +371,31 @@ struct AppendSummary {
 };
 // Writes a new archive `output` (never replaced; `archive` is never changed): the archive's
 // generations as they are, then one more holding the regular files of `inputs` (stored under
-// the paths pack_tree gives them), with their modification times. Without a recipe the new generation takes the last generation's recipe
-// and grouping; with one, its own grouping from the new files. Every old frame is decoded and its
-// files checked before its bytes are copied; the new frames are checked as pack_tree checks
-// them. A path the archive already holds is refused (output_conflict), and so is a path that
-// clashes with one (case, or a file where the archive has a directory), and so are inputs that
-// clash with each other; the inputs need at least one file. Their empty directories are
-// recorded, and recorded ones that now hold a file are dropped from the list. PackOptions::max_files bounds the whole new archive. The bytes
-// depend only on the archive, the files and the recipe; they are not those of packing
-// everything at once (consolidate_archive does that).
+// the paths pack_tree gives them), with their modification times. Without a recipe the new
+// generation takes the last generation's recipe and grouping; with one, its own grouping from the
+// new files. Every old frame is decoded and its files checked before its bytes are copied; the new
+// frames are checked as pack_tree checks them. A path the archive already holds is refused
+// (output_conflict), and so is a path that clashes with one (case, or a file where the archive has
+// a directory), and so are inputs that clash with each other; the inputs need at least one file.
+// Their empty directories are recorded, and recorded ones that now hold a file are dropped from the
+// list. PackOptions::max_files bounds the whole new archive. The bytes depend only on the archive,
+// the files and the recipe; they are not those of packing everything at once (consolidate_archive
+// does that).
 [[nodiscard]] std::expected<AppendSummary, Error>
 append_tree(const std::filesystem::path &archive, std::span<const std::filesystem::path> inputs,
             const std::filesystem::path &output, const PackOptions &options,
             std::stop_token stop = {});
-[[nodiscard]] std::expected<AppendSummary, Error>
-append_tree(const std::filesystem::path &archive, const std::filesystem::path &input,
-            const std::filesystem::path &output, const PackOptions &options,
-            std::stop_token stop = {});
+[[nodiscard]] std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &archive,
+                                                              const std::filesystem::path &input,
+                                                              const std::filesystem::path &output,
+                                                              const PackOptions &options,
+                                                              std::stop_token stop = {});
 
 struct ConsolidateSummary {
     std::uint32_t generations_before = 0;
     std::uint64_t archive_bytes_before = 0;
-    bool recipe_from_last = false;     // PackOptions::recipe was empty
-    PackSummary packed;                // the new archive, as pack_tree reports it
+    bool recipe_from_last = false; // PackOptions::recipe was empty
+    PackSummary packed;            // the new archive, as pack_tree reports it
     // Empty when the staging directory was removed; else what was left behind (the new archive
     // is published and complete either way).
     std::string leftover;
@@ -447,9 +454,9 @@ struct PlanIssue {
 // What check_splice / check_split found. With no issues, the numbers describe the new archive.
 inline constexpr std::size_t max_listed_conflicts = 100;
 struct GenerationsCheck {
-    std::vector<PlanIssue> issues;             // empty: the operation can go ahead
-    std::uint64_t path_conflicts = 0;          // paths held by two inputs (at most
-                                               // max_listed_conflicts of them are issues)
+    std::vector<PlanIssue> issues;    // empty: the operation can go ahead
+    std::uint64_t path_conflicts = 0; // paths held by two inputs (at most
+                                      // max_listed_conflicts of them are issues)
     std::vector<GenerationSource> generations;
     std::uint64_t files = 0;
     std::uint64_t empty_directories = 0;
@@ -484,8 +491,9 @@ struct GenerationsCheck {
 // (empty directories only) may only come first. The empty directory lists are merged, less those
 // that now hold a file. At most max_generations generations in all.
 [[nodiscard]] std::expected<SpliceSummary, Error>
-splice_archives(std::span<const std::filesystem::path> archives, const std::filesystem::path &output,
-                const SpliceOptions &options, std::stop_token stop = {});
+splice_archives(std::span<const std::filesystem::path> archives,
+                const std::filesystem::path &output, const SpliceOptions &options,
+                std::stop_token stop = {});
 // Writes a new archive `output` (never replaced) holding the chosen generations of `archive`, in
 // their original order (the order of `generations` does not matter), renumbered from 0. Only
 // their frames are read. Every generation chosen: the empty directory list stays as it is, so the

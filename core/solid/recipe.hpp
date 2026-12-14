@@ -43,10 +43,10 @@ struct RecipeFields {
     std::uint8_t frame_code = 0; // index into frame_limits
     std::uint8_t codec = 0;      // codec::solid_zstd / codec::solid_lzma2
     std::uint8_t level = 9;
-    bool extreme = false;       // LZMA2 only (ADR-0007)
-    bool dedup = false;         // whole-file duplicates are aliases (ADR-0008)
-    std::uint8_t dict_code = 0; // LZMA2 only, index into dict_sizes (ADR-0011)
-    std::uint8_t encoder = 0;   // LZMA2 only, encoder_* (ADR-0012)
+    bool extreme = false;              // LZMA2 only (ADR-0007)
+    bool dedup = false;                // whole-file duplicates are aliases (ADR-0008)
+    std::uint8_t dict_code = 0;        // LZMA2 only, index into dict_sizes (ADR-0011)
+    std::uint8_t encoder = 0;          // LZMA2 only, encoder_* (ADR-0012)
     std::uint8_t filter = filter_none; // filter_* (ADR-0019, revision 5; any codec)
     bool operator==(const RecipeFields &) const = default;
 };
@@ -93,7 +93,8 @@ inline constexpr std::uint32_t recipe_count = 2 * recipe_count_r4;
 }
 // Whether a GEN record may hold `value` under `revision`: the canonical Seed of a recipe whose
 // record carries exactly that revision.
-[[nodiscard]] constexpr bool canonical_record(std::uint16_t revision, std::uint32_t value) noexcept {
+[[nodiscard]] constexpr bool canonical_record(std::uint16_t revision,
+                                              std::uint32_t value) noexcept {
     return revision == mapping_revision_4   ? value < recipe_count_r4
            : revision == mapping_revision_5 ? value >= recipe_count_r4 && value < recipe_count
                                             : false;

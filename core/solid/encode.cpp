@@ -51,8 +51,9 @@ std::optional<std::uint64_t> physical_memory_bytes() {
 
 #ifdef __linux__
 // The smallest cgroup v2 `memory.max` on the way from this process's cgroup up to the root; none
-// when there is no limit or no cgroup v2 (a limit that cannot be read is no limit). hk1 (2026-12-08):
-// a task capped at 600 MiB on a 961 MB machine sized its workers by the machine and was OOM-killed.
+// when there is no limit or no cgroup v2 (a limit that cannot be read is no limit). hk1
+// (2026-12-08): a task capped at 600 MiB on a 961 MB machine sized its workers by the machine and
+// was OOM-killed.
 std::optional<std::uint64_t> cgroup_memory_limit() {
     std::ifstream self("/proc/self/cgroup");
     std::string line, path;
@@ -101,16 +102,15 @@ std::optional<std::uint64_t> resident_bytes() {
     return std::nullopt;
 }
 
-std::expected<std::vector<std::byte>, Error> compress(const RecipeFields &f,
-                                                      std::span<const std::byte> joined,
-                                                      const EncodeOptions &options) {
+std::expected<std::vector<std::byte>, Error>
+compress(const RecipeFields &f, std::span<const std::byte> joined, const EncodeOptions &options) {
     if (f.encoder == encoder_sdk) {
         return codec::compress_lzma2_sdk(f.level, f.extreme, dict_size(f), joined,
                                          options.lzma2_block_bytes, options.lzma2_block_threads);
     }
     if (options.lzma2_block_bytes != 0) {
-        return std::unexpected(Error{ErrorCode::invalid_argument,
-                                     "LZMA2 blocks need the LZMA SDK encoder"});
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "LZMA2 blocks need the LZMA SDK encoder"});
     }
     return codec::compress_solid_codec(f.codec, f.level, joined, f.extreme, dict_size(f));
 }
@@ -124,11 +124,11 @@ std::expected<std::uint64_t, Error> worker_pack_memory(const RecipeFields &recip
     // 0.75 / 1.15 / 4.30 GB for 64 MiB / 256 MiB / 1 GiB frames, 1.75 GB with a 128 MiB and 4.57 GB
     // with a 256 MiB dictionary; this sum is 1.00-1.12x those, the 1 GiB frame 9 MB under (the
     // process's own memory, which the callers add).
-    const auto encoder =
-        recipe.encoder == encoder_sdk
-            ? codec::lzma2_sdk_encoder_memory(recipe.level, recipe.extreme, dict_size(recipe), frame)
-            : codec::solid_encoder_memory(recipe.codec, recipe.level, frame, recipe.extreme,
-                                          dict_size(recipe));
+    const auto encoder = recipe.encoder == encoder_sdk
+                             ? codec::lzma2_sdk_encoder_memory(recipe.level, recipe.extreme,
+                                                               dict_size(recipe), frame)
+                             : codec::solid_encoder_memory(recipe.codec, recipe.level, frame,
+                                                           recipe.extreme, dict_size(recipe));
     if (!encoder) {
         return std::unexpected(encoder.error());
     }
@@ -168,8 +168,7 @@ JobChoice choose_jobs(std::uint64_t available, std::uint64_t per_worker, std::ui
 
 std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                                                const std::vector<FramePlan> &plan,
-                                               std::span<Entry> entries,
-                                               const FileSource &files,
+                                               std::span<Entry> entries, const FileSource &files,
                                                const EncodeOptions &options,
                                                const DeliverFrame &deliver, std::stop_token stop) {
     const auto count = plan.size();
@@ -197,15 +196,16 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                 const auto i = members[m];
                 const bool known = plan[f].crc_known[m] != 0;
                 const auto at = joined.size();
-                auto added = files.append(i, 0, files.size(i),
-                                          known ? std::optional{entries[i].crc} : std::nullopt,
-                                          joined);
+                auto added =
+                    files.append(i, 0, files.size(i),
+                                 known ? std::optional{entries[i].crc} : std::nullopt, joined);
                 if (!added) {
                     encoded[f] = std::unexpected(added.error());
                     return;
                 }
                 entries[i].crc = *added; // each member belongs to one frame only; original bytes
-                // ADR-0019: whole files only (split pieces never), after the CRC32C of the original.
+                // ADR-0019: whole files only (split pieces never), after the CRC32C of the
+                // original.
                 if (recipe.filter == filter_x86) {
                     const auto file = std::span{joined}.subspan(at);
                     if (codec::x86_filter_applies(file)) {
@@ -223,9 +223,9 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
             }
             std::vector<std::byte> check(joined.size());
             if (auto d = codec::decompress_solid_codec(recipe.codec, *out, check); !d) {
-                encoded[f] = std::unexpected(Error{
-                    ErrorCode::integrity_error,
-                    "written frame does not decode: " + d.error().message});
+                encoded[f] =
+                    std::unexpected(Error{ErrorCode::integrity_error,
+                                          "written frame does not decode: " + d.error().message});
                 return;
             }
             if (check != joined) {
@@ -235,8 +235,8 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
             }
             encoded[f] = std::move(*out);
         } catch (const std::bad_alloc &) {
-            encoded[f] = std::unexpected(
-                Error{ErrorCode::resource_limit, "out of memory encoding a frame"});
+            encoded[f] =
+                std::unexpected(Error{ErrorCode::resource_limit, "out of memory encoding a frame"});
         }
     };
 
@@ -270,17 +270,16 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
         // One worker that cannot fit in the memory there is at all would be killed part way
         // (hk1, 2026-12-08): refuse before the first frame. --jobs N skips this check.
         if (physical && per_worker > (*physical > *resident ? *physical - *resident : 0)) {
-            return std::unexpected(Error{
-                ErrorCode::resource_limit,
-                "one packing worker needs about " + std::to_string(per_worker >> 20) +
-                    " MiB for this recipe's largest frame, more than the " +
-                    std::to_string(*physical >> 20) +
-                    " MiB of memory here; choose a faster tier or --max-pack-memory, or give "
-                    "--jobs 1 to try anyway"});
+            return std::unexpected(
+                Error{ErrorCode::resource_limit,
+                      "one packing worker needs about " + std::to_string(per_worker >> 20) +
+                          " MiB for this recipe's largest frame, more than the " +
+                          std::to_string(*physical >> 20) +
+                          " MiB of memory here; choose a faster tier or --max-pack-memory, or give "
+                          "--jobs 1 to try anyway"});
         }
-        const auto budget = options.memory_budget
-                                ? *options.memory_budget
-                                : *physical / 100 * options.memory_budget_percent;
+        const auto budget = options.memory_budget ? *options.memory_budget
+                                                  : *physical / 100 * options.memory_budget_percent;
         const auto available = budget > *resident ? budget - *resident : 0;
         const std::uint64_t hardware = std::max(1U, std::thread::hardware_concurrency());
         // An SDK worker runs its match finder in a second thread and keeps about 1.5 CPUs busy
@@ -316,7 +315,8 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
             }
             const auto i = plan[f].members.front();
             auto crc = piece_crc[f];
-            for (auto k = f + 1; k < count && plan[k].segment && plan[k].members.front() == i; ++k) {
+            for (auto k = f + 1; k < count && plan[k].segment && plan[k].members.front() == i;
+                 ++k) {
                 crc = crc32c_combine(crc, piece_crc[k], plan[k].raw);
             }
             if (plan[f].crc_known.front() != 0 && crc != entries[i].crc) {
@@ -345,8 +345,8 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
         }
         return finish_split_files();
     }
-    const auto window = budget_window ? std::clamp(*budget_window, workers, count)
-                                      : std::min(count, 2 * workers);
+    const auto window =
+        budget_window ? std::clamp(*budget_window, workers, count) : std::min(count, 2 * workers);
     report.window = window;
     std::mutex mutex;
     std::condition_variable progress;

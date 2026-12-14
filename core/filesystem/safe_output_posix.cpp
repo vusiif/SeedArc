@@ -4,8 +4,8 @@
 #ifdef __linux__
 #include "posix_common.hpp"
 #include "safe_output_internal.hpp"
-#include "seedarc/crc32c.hpp"
 #include "seedarc/archive_path.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/safe_output.hpp"
 
 #include <algorithm>
