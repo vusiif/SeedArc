@@ -935,10 +935,9 @@ std::expected<ArchiveListing, Error> solid::listing_of(const Index &m) {
             f.modified = e.modified;
             f.first_frame = e.frame;
             f.frames = e.frames;
-            // parse_index checked every frame range, so the sums below stay within the frames.
-            for (std::uint32_t k = 0; k < e.frames; ++k) {
-                f.decode_bytes += m.frames[e.frame + k].raw;
-            }
+            // A split file's frames hold exactly its bytes (check_recipe_frames), so its decode
+            // cost is its size: no walk over its frames per alias.
+            f.decode_bytes = e.frames > 1 ? e.size : m.frames[e.frame].raw;
             f.generation = gen;
             f.alias = e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second;
             out.files.push_back(std::move(f));

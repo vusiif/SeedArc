@@ -184,11 +184,15 @@ void plan_splice(Plan &p, std::span<const std::filesystem::path> archives,
     std::uint64_t generations = 0;
     for (std::uint32_t i = 0; i < p.archives.size(); ++i) {
         const auto &m = p.archives[i].index;
-        // Generations after the first add at least one file; only generation 0 may have none.
-        if (i > 0 && m.entries.empty()) {
+        // Generations after the first add at least one file; only generation 0 may have none. An
+        // input's later generations already add some (parse_index), so its generation 0 decides.
+        if (i > 0 && m.generations[0].end_file == m.generations[0].first_file) {
             issue(p, ErrorCode::invalid_argument,
                   "archive " + std::to_string(i + 1) +
-                      " holds no files (only empty directories); it can only come first",
+                      (m.entries.empty()
+                           ? " holds no files (only empty directories)"
+                           : "'s first generation holds no files (only empty directories)") +
+                      "; it can only come first",
                   i);
         }
         generations += m.generations.size();

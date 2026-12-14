@@ -3,6 +3,7 @@
 
 #include <array>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -150,6 +151,47 @@ int main() {
     check(!validate_manifest_paths(duplicate), "duplicate type conflict");
     const std::array<PathEntry, 2> prefix{{{"a/b/c", false}, {"A", false}}};
     check(!validate_manifest_paths(prefix), "file used as ancestor, independent of order");
+    // The directories the paths imply take part too (the reader used to materialise them; now
+    // validate_manifest_paths compares neighbours in archive order instead).
+    {
+        const std::array<PathEntry, 2> implied{{{"Dir/a", false}, {"dir/b", false}}};
+        check(!validate_manifest_paths(implied), "implied ancestors spelled two ways collide");
+        const std::array<PathEntry, 2> listed{{{"Dir", true}, {"dir/x", false}}};
+        check(!validate_manifest_paths(listed), "a listed directory and an implied one collide");
+        const std::array<PathEntry, 3> between{
+            {{"top/Mid/a", false}, {"top/mid-z", false}, {"top/mid/b", false}}};
+        check(!validate_manifest_paths(between), "implied ancestor collision across a neighbour");
+        const std::array<PathEntry, 2> deep_case{{{"a/b/c/D/e", false}, {"a/b/c/d/f", false}}};
+        check(!validate_manifest_paths(deep_case), "deep implied ancestors collide");
+        const std::array<PathEntry, 2> umlaut_dir{{{"\xc3\x84/x", false}, {"\xc3\xa4/y", false}}};
+        check(!validate_manifest_paths(umlaut_dir), "non-ASCII implied ancestors collide");
+        const std::array<PathEntry, 5> same{{{"a/b/c", false},
+                                             {"a/b/d", false},
+                                             {"a/b-x", false},
+                                             {"a/b", true},
+                                             {"a/bz/q", false}}};
+        check(validate_manifest_paths(same).has_value(), "one spelling of each ancestor accepted");
+        const std::array<PathEntry, 3> file_dir{
+            {{"x/f", false}, {"x/f-1", false}, {"X/F/g", false}}};
+        check(!validate_manifest_paths(file_dir),
+              "file used as an implied ancestor in another case");
+        // Depth and length come first: 2 000 paths of 2 048 components each are refused at the
+        // first one (the old reader built every ancestor of every path before that check).
+        std::vector<PathEntry> deep_paths;
+        for (int i = 0; i < 2000; ++i) {
+            std::string p = "d" + std::to_string(10000 + i);
+            while (p.size() + 2 <= 4095) {
+                p += "/a";
+            }
+            deep_paths.push_back({p, true});
+        }
+        PathLimits wide;
+        wide.max_entries = deep_paths.size();
+        wide.max_metadata_bytes = std::numeric_limits<std::size_t>::max();
+        const auto r = validate_manifest_paths(deep_paths, wide);
+        check(!r && r.error().code == seedarc::ErrorCode::resource_limit,
+              "over-deep paths refused first");
+    }
     auto limits = PathLimits{};
     limits.max_entries = 1;
     check(!validate_manifest_paths(valid, limits), "manifest count limit");

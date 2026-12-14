@@ -588,7 +588,7 @@ class ParallelWrite {
     }
     ParallelWrite(const ParallelWrite &) = delete;
     ParallelWrite &operator=(const ParallelWrite &) = delete;
-    ~ParallelWrite() { (void)finish(); }
+    ~ParallelWrite() { (void)finish(false); }
 
     [[nodiscard]] bool started() const noexcept { return started_; }
 
@@ -625,9 +625,11 @@ class ParallelWrite {
         return {};
     }
 
-    // Joins the threads; then the error of the earliest piece that failed, or a split file left
-    // without its last piece.
-    std::expected<void, Error> finish() {
+    // Joins the threads; then the error of the earliest piece that failed. A split file left
+    // without its last piece is an error of its own only when `visited` (visit_files handed
+    // everything over): otherwise the caller reports why the visit stopped (cancelled, a frame
+    // that does not decode), as the single-threaded path does (ADR-0018).
+    std::expected<void, Error> finish(bool visited) {
         ticket_.reset();
         frame_ = nullptr;
         {
@@ -636,15 +638,17 @@ class ParallelWrite {
         }
         changed_.notify_all();
         threads_.clear(); // joins
+        bool open = false;
+        for (auto &lane : lanes_) {
+            open = open || !lane.writing.empty();
+            lane.writing.clear(); // the sessions remove their temporaries
+        }
         if (failed_ != none) {
             return std::unexpected(error_);
         }
-        for (auto &lane : lanes_) {
-            if (!lane.writing.empty()) {
-                lane.writing.clear(); // the sessions remove their temporaries
-                return std::unexpected(Error{ErrorCode::integrity_error,
-                                             "solid archive: a split file ended early"});
-            }
+        if (open && visited) {
+            return std::unexpected(
+                Error{ErrorCode::integrity_error, "solid archive: a split file ended early"});
         }
         return {};
     }
@@ -811,7 +815,7 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
         stop, {}, p.frames, decode);
     // A write failure comes before any later decoding error: its piece was handed over first.
     if (writers) {
-        auto written = writers->finish();
+        auto written = writers->finish(visited.has_value());
         writers.reset();
         if (!written) {
             return written;
@@ -881,14 +885,19 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
                          : output + size;
         }
     }
-    if (options.on_plan) {
-        options.on_plan(output, a->size);
-    }
+    // The limit first, as the header promises: a plan that will be refused is not offered to the
+    // front end for confirmation.
     if (options.max_output_bytes && output > *options.max_output_bytes) {
         return std::unexpected(Error{ErrorCode::resource_limit,
                                      "extraction would write " + std::to_string(output) +
                                          " bytes, more than the limit of " +
                                          std::to_string(*options.max_output_bytes)});
+    }
+    if (stop.stop_requested()) {
+        return std::unexpected(cancelled());
+    }
+    if (options.on_plan) {
+        options.on_plan(output, a->size);
     }
     // A front end refuses the plan by requesting a stop from on_plan (GUI-001), or the user
     // cancelled meanwhile: return before the staging directory exists, so nothing is created.

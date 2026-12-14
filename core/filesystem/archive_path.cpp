@@ -218,9 +218,16 @@ std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> en
         return std::unexpected(Error{ErrorCode::resource_limit, "manifest entry limit"});
     }
     // Keyed by the simple case folding of every code point (ADR-0005), so that names differing
-    // only in case collide on every platform; '/' folds to itself. Transparent comparison:
-    // ancestor lookups by view, without substring copies.
-    std::map<std::string, bool, std::less<>> names;
+    // only in case collide on every platform; '/' folds to itself. Each path is checked on its
+    // own first (profile, length, at most 64 components), so nothing below grows faster than the
+    // paths' own bytes: the directories the paths imply are never materialised.
+    struct Item {
+        std::string key;
+        std::string_view path;
+        bool directory = false;
+    };
+    std::vector<Item> items;
+    items.reserve(entries.size());
     std::size_t used = 0;
     const auto budget = limits.max_metadata_bytes;
     for (const auto &entry : entries) {
@@ -232,23 +239,51 @@ std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> en
         if (!key) {
             return std::unexpected(key.error());
         }
-        if (!names.emplace(std::move(*key), entry.directory).second) {
+        items.push_back({std::move(*key), entry.path, entry.directory});
+    }
+    // In archive order ('/' below every other byte), a name is followed directly by everything
+    // below it, and the names sharing an ancestor are contiguous. So comparing neighbours finds
+    // every duplicate, every file used as a directory and every ancestor spelled two ways.
+    std::ranges::sort(items,
+                      [](const Item &a, const Item &b) { return archive_path_less(a.key, b.key); });
+    for (std::size_t i = 1; i < items.size(); ++i) {
+        const auto &a = items[i - 1];
+        const auto &b = items[i];
+        if (a.key == b.key) {
             return std::unexpected(unsafe("duplicate or case-colliding archive path"));
         }
-    }
-    // A file F is used as a directory exactly when some key starts with F + '/'. Keys with that
-    // prefix are contiguous in the sorted map and start at lower_bound(F + '/'): one lookup per
-    // file instead of one per ancestor of every name.
-    std::string probe;
-    for (const auto &[name, directory] : names) {
-        if (directory) {
+        // The leading components the two share: whole components equal under folding, a's last
+        // one included when a is an ancestor of b.
+        const auto n = std::min(a.key.size(), b.key.size());
+        std::size_t same = 0, shared = 0;
+        while (same < n && a.key[same] == b.key[same]) {
+            if (a.key[same] == '/') {
+                ++shared;
+            }
+            ++same;
+        }
+        if (same == a.key.size() && same < b.key.size() && b.key[same] == '/') {
+            if (!a.directory) {
+                return std::unexpected(unsafe("file is also used as an archive directory"));
+            }
+            ++shared;
+        }
+        if (shared == 0) {
             continue;
         }
-        probe.assign(name);
-        probe += '/';
-        const auto it = names.lower_bound(probe);
-        if (it != names.end() && it->first.starts_with(probe)) {
-            return std::unexpected(unsafe("file is also used as an archive directory"));
+        // The same components in the original spelling: the folded key keeps every '/' where the
+        // path has it, component for component, so the prefix ends at the same slash count.
+        const auto prefix = [shared](std::string_view path) {
+            std::size_t slashes = 0;
+            for (std::size_t j = 0; j < path.size(); ++j) {
+                if (path[j] == '/' && ++slashes == shared) {
+                    return path.substr(0, j);
+                }
+            }
+            return path;
+        };
+        if (prefix(a.path) != prefix(b.path)) {
+            return std::unexpected(unsafe("duplicate or case-colliding archive path"));
         }
     }
     return {};

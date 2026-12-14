@@ -203,14 +203,21 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
 class Delivery {
   public:
     Delivery(const Index &m, const std::vector<std::vector<const Entry *>> &members,
-             const VisitFile &each, const VisitStored &on_stored)
-        : m_(m), members_(members), each_(each), on_stored_(on_stored) {}
+             const std::vector<std::uint32_t> &owner, const VisitFile &each,
+             const VisitStored &on_stored)
+        : m_(m), members_(members), owner_(owner), each_(each), on_stored_(on_stored) {}
 
     std::expected<void, Error> frame(std::size_t f, const DecodedFrame &d) {
         const auto &fields = m_.generation_of(m_.frames[f]).recipe.fields;
         // The split ranges fed this frame, with their final value when this frame is their last.
         std::map<SplitRange, std::optional<std::uint32_t>> fed;
-        for (const auto *e : members_[f]) {
+        // Files are listed at their first frame only; a later frame of a split range takes the
+        // list of the range's first frame, which holds just the split file and its aliases
+        // (check_recipe_frames: a split file owns its frames).
+        for (const auto *e : members_[owner_[f]]) {
+            if (f != e->frame && (e->frames == 1 || f - e->frame >= e->frames)) {
+                continue;
+            }
             const auto mismatch = [&] {
                 return std::unexpected(Error{ErrorCode::integrity_error,
                                              "solid archive: file checksum mismatch: " + e->path});
@@ -270,6 +277,7 @@ class Delivery {
   private:
     const Index &m_;
     const std::vector<std::vector<const Entry *>> &members_;
+    const std::vector<std::uint32_t> &owner_;
     const VisitFile &each_;
     const VisitStored &on_stored_;
     std::map<SplitRange, Crc32c> running_; // CRC32C state per split range with pieces to come
@@ -440,13 +448,25 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
     if (!wanted.empty() && wanted.size() != m.frames.size()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "frame selection of the wrong size"});
     }
+    // Each file at its first frame, and for every frame the first frame of the split range it
+    // continues (itself otherwise): O(files + frames), however many aliases span however many
+    // frames. parse_index checked every frame range.
     std::vector<std::vector<const Entry *>> members;
+    std::vector<std::uint32_t> owner;
     std::vector<std::size_t> order;
     try {
         members.resize(m.frames.size());
+        owner.resize(m.frames.size());
+        for (std::size_t f = 0; f < owner.size(); ++f) {
+            owner[f] = static_cast<std::uint32_t>(f);
+        }
         for (const auto &e : m.entries) {
-            for (std::uint32_t k = 0; k < e.frames; ++k) {
-                members[e.frame + k].push_back(&e); // parse_index checked every frame range
+            members[e.frame].push_back(&e);
+            // Aliases share their range: fill it once.
+            if (e.frames > 1 && owner[e.frame + 1] == e.frame + 1) {
+                for (std::uint32_t k = 1; k < e.frames; ++k) {
+                    owner[e.frame + k] = e.frame;
+                }
             }
         }
         for (std::size_t f = 0; f < m.frames.size(); ++f) {
@@ -457,7 +477,7 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
     } catch (const std::bad_alloc &) {
         return std::unexpected(Error{ErrorCode::resource_limit, "out of memory planning frames"});
     }
-    Delivery delivery{m, members, each, on_stored};
+    Delivery delivery{m, members, owner, each, on_stored};
     const bool keep_stored = static_cast<bool>(on_stored);
     const auto workers = decode_workers(m, order, options);
     auto visited = workers > 1

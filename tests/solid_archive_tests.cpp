@@ -367,13 +367,15 @@ void dedup_tests(const fs::path &work) {
     options.max_output_bytes = total - 1;
     check_code(extract_archive(a1, work / "dedup-capped", std::span<const std::string>{}, options),
                ErrorCode::resource_limit, "more than --max-output refused");
-    check(!fs::exists(work / "dedup-capped") && planned == total &&
-              planned_archive == fs::file_size(a1),
-          "refused before anything is created; the plan names the total and the archive size");
+    // The limit is checked before on_plan (review 2026-12-14 R14): a refused plan is not offered.
+    check(!fs::exists(work / "dedup-capped") && planned == 0,
+          "refused before anything is created, and before on_plan");
     options.max_output_bytes = total;
     check(extract_archive(a1, work / "dedup-exact", std::span<const std::string>{}, options).has_value() &&
               snapshot(work / "dedup-exact") == snapshot(tree),
           "exactly --max-output is allowed");
+    check(planned == total && planned_archive == fs::file_size(a1),
+          "the plan names the total and the archive size");
     const std::array<std::string, 1> one_file{"a/one.txt"};
     options.max_output_bytes = std::nullopt;
     check(extract_archive(a1, work / "dedup-one", one_file, options).has_value() && planned == x.size(),

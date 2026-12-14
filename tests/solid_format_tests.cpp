@@ -5,6 +5,7 @@
 #include "solid_test_support.hpp"
 
 #include "filesystem/safe_output_internal.hpp"
+#include "solid/inspect.hpp"
 
 #include <cstring>
 
@@ -343,6 +344,112 @@ void split_tests(const fs::path &work) {
               verified->bytes == 2 * big.size() + 2 * limit + text("before ", 50).size() +
                                      text("after ", 50).size(),
           "split verify");
+    // Review 2026-12-14 C2 / R13: 3 000 more aliases of the 3-frame "big". Files are listed at
+    // their first frame only; each later frame finds the split file and its aliases through the
+    // range's first frame. Every alias gets its 3 pieces in order, with any thread count and when
+    // only the split file's frames are wanted; list gives each its size as decode cost.
+    {
+        constexpr std::size_t added = 3000;
+        const auto image = rewritten(read_all(a1), [&](solid::Index &m) {
+            const auto at = std::ranges::find(m.entries, std::string{"big"}, &solid::Entry::path);
+            auto copy = *at;
+            std::vector<solid::Entry> more;
+            for (std::size_t i = 0; i < added; ++i) {
+                copy.path = "big-c" + std::to_string(100000 + i); // between "big" and "big-copy"
+                more.push_back(copy);
+            }
+            m.entries.insert(at + 1, more.begin(), more.end());
+            m.generations[0].end_file += static_cast<std::uint32_t>(added);
+        });
+        auto opened = solid::open_archive_bytes(image);
+        check(opened.has_value(),
+              "3 000 aliases of a split file" +
+                  (opened ? std::string{} : " (" + opened.error().message + ")"));
+        if (opened) {
+            const auto big_entry =
+                *std::ranges::find(opened->index.entries, std::string{"big"}, &solid::Entry::path);
+            std::vector<char> only_big(opened->index.frames.size(), 0);
+            for (std::uint32_t k = 0; k < big_entry.frames; ++k) {
+                only_big[big_entry.frame + k] = 1;
+            }
+            for (const auto &[jobs, wanted] :
+                 {std::pair{std::size_t{1}, false}, std::pair{std::size_t{4}, false},
+                  std::pair{std::size_t{4}, true}}) {
+                std::map<std::string, std::vector<std::uint64_t>> offsets; // per file, its pieces
+                std::size_t finished = 0;
+                const auto r = solid::visit_files(
+                    *opened,
+                    [&](const solid::Entry &e, std::span<const std::byte>,
+                        const solid::Piece &p) -> std::expected<void, seedarc::Error> {
+                        offsets[e.path].push_back(p.offset);
+                        finished += p.last ? 1 : 0;
+                        return {};
+                    },
+                    {}, {}, wanted ? std::span<const char>{only_big} : std::span<const char>{},
+                    solid::decode_options(jobs, std::nullopt));
+                const std::vector<std::uint64_t> three{0, limit, 2 * limit};
+                const bool all = std::ranges::all_of(offsets, [&](const auto &kv) {
+                    if (kv.first.starts_with("big")) {
+                        return kv.second == three; // big, big-c..., big-copy
+                    }
+                    return kv.first == "exact2" ? kv.second == std::vector<std::uint64_t>{0, limit}
+                                                : kv.second == std::vector<std::uint64_t>{0};
+                });
+                const auto split_count = static_cast<std::size_t>(std::ranges::count_if(
+                    offsets, [&](const auto &kv) { return kv.second == three; }));
+                check(r.has_value() && all && split_count == added + 2 &&
+                          finished == (wanted ? added + 2 : 5 + added),
+                      "aliases of a split file, jobs " + std::to_string(jobs) +
+                          (wanted ? ", its frames only" : "") +
+                          (r ? std::string{} : " (" + r.error().message + ")"));
+            }
+            const auto listing = solid::listing_of(opened->index);
+            check(listing && std::ranges::all_of(listing->files,
+                                                 [&](const ListedFile &x) {
+                                                     return !x.path.starts_with("big-c") ||
+                                                            (x.alias && x.frames == 3 &&
+                                                             x.decode_bytes == big.size());
+                                                 }),
+                  "list: each alias of a split file decodes its size");
+        }
+    }
+    // Review 2026-12-14 C3: a parallel extract stopped while a split file is half written reports
+    // why it stopped, as one thread does, not "a split file ended early".
+    {
+        std::stop_source stop;
+        auto options = extract_jobs(1, 4);
+        options.on_progress = [&](const Progress &p) {
+            if (p.phase == ProgressPhase::decoding && p.done >= limit && p.done < p.total) {
+                stop.request_stop(); // inside "big", after its first piece
+            }
+        };
+        const auto r = extract_archive(a1, work / "split-stopped", {}, options, stop.get_token());
+        check_code(r, ErrorCode::cancelled, "parallel extract stopped inside a split file");
+        check(!fs::exists(work / "split-stopped") && !leftovers(work), "and leaves nothing");
+        // The second frame of "big" damaged: every thread count reports the same error.
+        auto damaged = read_all(a1);
+        const auto opened = solid::open_archive(a1);
+        if (opened) {
+            const auto big_entry =
+                *std::ranges::find(opened->index.entries, std::string{"big"}, &solid::Entry::path);
+            const auto &frame = opened->index.frames[big_entry.frame + 1];
+            damaged[static_cast<std::size_t>(frame.offset + frame.stored / 2)] ^= 0x5a;
+        }
+        write_all(work / "split-damaged.sarc", damaged);
+        const auto one = extract_archive(work / "split-damaged.sarc", work / "split-damaged-1", {},
+                                         extract_jobs(1, 1));
+        bool same = opened.has_value() && !one;
+        for (const auto &[decode, write] : {std::pair{1, 4}, std::pair{4, 4}, std::pair{4, 1}}) {
+            const auto many = extract_archive(work / "split-damaged.sarc", work / "split-damaged-n",
+                                              {}, extract_jobs(decode, write));
+            same = same && !many && many.error().code == one.error().code &&
+                   many.error().message == one.error().message;
+        }
+        check(same, "a damaged split file: the same error for every thread count" +
+                        (one ? std::string{} : " (" + one.error().message + ")"));
+        check(!leftovers(work), "and leaves nothing");
+        fs::remove(work / "split-damaged.sarc");
+    }
     const auto out = work / "split-out";
     const auto got = extract_archive(a1, out);
     check(got && got->files == 5 && got->directories == 3 && snapshot(out) == snapshot(tree),
@@ -635,6 +742,30 @@ void split_tests(const fs::path &work) {
         const auto opened = solid::open_archive_bytes(image);
         check(!image.empty() && !opened && opened.error().message.find("colliding") != std::string::npos,
               std::string{what} + (opened ? std::string{" (got success)"} : " (" + opened.error().message + ")"));
+    }
+    // Review 2026-12-14 C1: the directories the paths imply are checked without being built, and
+    // each path's depth comes first. "E2/other" implies "E2", which collides with the "e2" of
+    // "e2/sub"; 65 components are one too many.
+    {
+        const auto image =
+            rewritten(bytes, [](solid::Index &m) { m.directories = {"E2/other", "e1", "e2/sub"}; });
+        const auto opened = solid::open_archive_bytes(image);
+        check(!image.empty() && !opened &&
+                  opened.error().message.find("colliding") != std::string::npos,
+              "an implied directory spelled two ways" +
+                  (opened ? std::string{" (got success)"} : " (" + opened.error().message + ")"));
+        std::string deep = "d";
+        for (int i = 0; i < 64; ++i) {
+            deep += "/d";
+        }
+        const auto deep_image =
+            rewritten(bytes, [&](solid::Index &m) { m.directories = {deep, "e1", "e2/sub"}; });
+        const auto deep_opened = solid::open_archive_bytes(deep_image);
+        check(!deep_image.empty() && !deep_opened &&
+                  deep_opened.error().code == ErrorCode::resource_limit,
+              "a directory of 65 components" + (deep_opened
+                                                    ? std::string{" (got success)"}
+                                                    : " (" + deep_opened.error().message + ")"));
     }
     // REV-002 3.3 item 9: recipe frames without dedup, and an all-empty frame.
     {

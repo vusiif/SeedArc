@@ -232,29 +232,18 @@ std::expected<void, Error> check_empty_directories(const Index &m) {
     return {};
 }
 
-// The production manifest checks (ADR-0005) over the file paths, the empty directories and the
-// directories the file paths imply: per-path profile, duplicates, case collisions, a file used as
-// a directory.
+// The production manifest checks (ADR-0005) over the file paths and the empty directories:
+// per-path profile, duplicates, case collisions (the directories the paths imply included), a
+// file used as a directory. validate_manifest_paths checks each path's depth and length before
+// anything else, and never materialises the implied directories.
 std::expected<void, Error> check_manifest(const Index &m) {
     std::vector<PathEntry> manifest;
     manifest.reserve(m.entries.size() + m.directories.size());
-    std::set<std::string_view> directories; // views into `m`
-    const auto parents = [&](const std::string &path) {
-        for (auto slash = path.find('/'); slash != std::string::npos;
-             slash = path.find('/', slash + 1)) {
-            directories.insert(std::string_view{path}.substr(0, slash));
-        }
-    };
     for (const auto &e : m.entries) {
         manifest.push_back({e.path, false});
-        parents(e.path);
     }
     for (const auto &d : m.directories) {
-        directories.insert(d);
-        parents(d);
-    }
-    for (const auto d : directories) {
-        manifest.push_back({std::string{d}, true});
+        manifest.push_back({d, true});
     }
     PathLimits limits;
     limits.max_entries = manifest.size();

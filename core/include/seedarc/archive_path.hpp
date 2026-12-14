@@ -28,6 +28,10 @@ struct PathEntry {
 [[nodiscard]] std::expected<std::vector<std::wstring>, Error>
 validate_archive_path(std::string_view path, const PathLimits &limits = {});
 
+// Every path checked as above, then the manifest as a whole: no duplicate or case collision, no
+// file used as a directory, and every directory the paths imply (their ancestors) spelled the same
+// way wherever it appears. Time and memory grow with the paths' total bytes, not with the
+// ancestors they imply.
 [[nodiscard]] std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> entries,
                                                                  const PathLimits &limits = {});
 

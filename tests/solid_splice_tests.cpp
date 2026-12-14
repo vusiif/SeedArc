@@ -167,6 +167,15 @@ void splice_tests(const fs::path &work) {
         check(split(ea, {1}, work / "sp-ea-1.sarc").has_value() &&
                   read_all(work / "sp-ea-1.sarc") == read_all(a),
               "split after a leading empty-directory generation gives A");
+        // Review 2026-12-14 R11: E+A has files, but its generation 0 has none; after the first
+        // input it would be a later generation without files. The check says so, nothing is
+        // written.
+        const auto late = check_splice(std::vector{b, ea}, work / "sp-b-ea.sarc");
+        check(has_issue(late, ErrorCode::invalid_argument),
+              "check_splice: an input whose first generation has no files, after the first");
+        check_code(splice({b, ea}, work / "sp-b-ea.sarc"), ErrorCode::invalid_argument,
+                   "splice refuses it before writing");
+        check(!fs::exists(work / "sp-b-ea.sarc") && !leftovers(work), "and writes nothing");
         check_code(split(ea, {0}, work / "sp-ea-0.sarc"), ErrorCode::invalid_argument,
                    "a split with neither files nor kept directories is refused");
     }
