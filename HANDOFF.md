@@ -44,8 +44,9 @@
    - 想法稿 §7 的待定项（每类树数和大小、搜索预算、lc / lp / pb 是否先小试）在第二轮开测前定；
    - 规则采纳要过新留出集复验，改映射属 C 级。
 5. 杂项：
-   - WSL 可删：`~/SeedArc-r30`、`~/seedarc-338cb97`、`~/hk1-smoke`、`~/ops-smoke`；
-   - R29、R30 的本地 worktree 和分支可清理；远端分支 `gui-ui1`、`gui-ui1b` 是否删除先问用户；
+   - **已清理（2026-12-15，用户"只清第一类"）**：R29、R30 的 worktree 和本地分支，以及两条失效的 worktree 记录；本机 `.sandbox-test/`、11 月以后没用过的 `build/` 子目录、`__pycache__`；WSL 上的 `SeedArc-r30`、`seedarc-338cb97`、`hk1-smoke`、`ops-smoke`、各类一次性冒烟 / 探测 / 打包目录、源码快照，以及 worktree `SeedArc-merge`、`SeedArc-unicode`、`SeedArc-g5`。
+   - 第二类没有删，等用户另行决定：`research/local/` 里的留出集 r1、r2、r2-build1、r3（约 56 GB），旧实验中间产物（约 4.2 GB），WSL 上的 `bench`、`corpora`。WSL `SeedArc-append` 有 9 个未提交的修改，保留。
+   - 远端分支 `gui-ui1`、`gui-ui1b` 是否删除先问用户；
    - WSL fuzz 最小化语料 `~/fuzz-review-followup/min-*` 是否并入 `fuzz/corpus/` 待用户定；
    - `in-long-task`、`remote-servers` 两个 skill 仍写"香港只作备用"，用户已说"hk也可以用"（记忆已记，skill 未改）。
 

@@ -32,7 +32,7 @@
   - `status`：查状态。没有挂后台等待进程，直接查就行；不要轮询。
   - `fetch --output <目录>`：取回结果。
   - `clean --receipt <fetch 目录>/<id>.receipt.json`：清理服务器上的任务。注意要用 **fetch 写出的回执**，不是 prepare 回执。
-- 本机文件（都被 git 忽略）：prepare 回执在 `research/local/ops-headroom/receipts/`，输入包在 `research/local/ops-headroom/input/`（`source.zip`、`ops_task.py`）。
+- 本机文件（都被 git 忽略）：`research/local/` 不进 git，**新开的 worktree 里没有它**。这些文件只在主检出目录的 `research/local/` 下，用它们时要去主检出目录取，可以读或引用，但不要移动或删除。dev040 的数据也在那里（`dev040-data/`），研究用的 `dup-local-dev-r1/`、`bin-local-dev-r1/` 同样在那里。prepare 回执在 `research/local/ops-headroom/receipts/`，输入包在 `research/local/ops-headroom/input/`（`source.zip`、`ops_task.py`）。
 - 结果是 `raw.jsonl`。每行的 `kind` 是 inputs / start / tree / mix / eval / end 之一。eval 行带这些字段：part、tree、role、recipe、bytes、compress{wall_s,user_s,sys_s,maxrss_bytes,exit}、verify_exit。
 
 ### 结束后的步骤
