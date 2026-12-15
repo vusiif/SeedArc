@@ -1,12 +1,32 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 configure_file(version_config.hpp.in generated/seedarc/version_config.hpp @ONLY)
+
+# KindProbe seedarc-r2 ruleset (third_party/kindprobe/UPSTREAM.md), built into libseedarc as
+# bytes. The SHA256 pins the exact file: a changed rules.json stops the configure step instead of
+# silently changing what the matcher decides.
+set(seedarc_kind_rules "${PROJECT_SOURCE_DIR}/third_party/kindprobe/seedarc/rules.json")
+set(seedarc_kind_rules_sha256 "87415d101a6e8b9bc6c906a37bbee57327d7d11143b6cd80ad3542ad52c304ab")
+file(SHA256 "${seedarc_kind_rules}" seedarc_kind_rules_actual)
+if(NOT seedarc_kind_rules_actual STREQUAL seedarc_kind_rules_sha256)
+    message(FATAL_ERROR "third_party/kindprobe/seedarc/rules.json has SHA256 "
+        "${seedarc_kind_rules_actual}, expected ${seedarc_kind_rules_sha256} (see its UPSTREAM.md)")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${seedarc_kind_rules}")
+file(READ "${seedarc_kind_rules}" seedarc_kind_hex HEX)
+string(REPEAT "." 64 seedarc_kind_line)
+string(REGEX REPLACE "(${seedarc_kind_line})" "\\1\n" seedarc_kind_hex "${seedarc_kind_hex}")
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," seedarc_kind_hex "${seedarc_kind_hex}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/seedarc/kind_rules_json.inc"
+    CONTENT "${seedarc_kind_hex}\n" @ONLY)
 add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp crc32c.cpp
     filesystem/archive_path.cpp filesystem/unicode_profile.cpp
     filesystem/safe_output.cpp filesystem/input_tree.cpp codec/codec.cpp codec/solid.cpp
     codec/lzma_sdk.cpp codec/x86_filter.cpp
     # Solid recipe archives (docs/core-port-plan.md P2).
     solid/recipe.cpp solid/tiers.cpp solid/constraints.cpp solid/container.cpp solid/layout.cpp solid/encode.cpp
-    solid/decode.cpp solid/solid_archive.cpp solid/extract.cpp solid/input_source.cpp solid/inspect.cpp solid/splice.cpp)
+    solid/decode.cpp solid/solid_archive.cpp solid/extract.cpp solid/input_source.cpp solid/inspect.cpp solid/splice.cpp
+    # File facts from the pinned KindProbe ruleset (third_party/kindprobe): read-only matcher.
+    kind/json_reader.cpp kind/kind_probe.cpp kind/builtin_rules.cpp)
 # Linux safe output / input enumeration (ADR-0004); the files are empty on other platforms.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(libseedarc PRIVATE filesystem/safe_output_posix.cpp

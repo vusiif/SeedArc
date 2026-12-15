@@ -21,6 +21,15 @@ seedarc_target_defaults(seedarc_unicode_tests)
 add_test(NAME unicode.conformance COMMAND seedarc_unicode_tests
     "${SEEDARC_UCD_DIR}/NormalizationTest.txt")
 set_tests_properties(unicode.conformance PROPERTIES TIMEOUT 120)
+# The KindProbe matcher against every vector of the pinned seedarc-r2 bundle (third_party/kindprobe).
+set(SEEDARC_KINDPROBE_DIR "${PROJECT_SOURCE_DIR}/third_party/kindprobe/seedarc")
+add_executable(seedarc_kind_probe_tests kind_probe_tests.cpp)
+target_link_libraries(seedarc_kind_probe_tests PRIVATE SeedArc::core)
+target_include_directories(seedarc_kind_probe_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_kind_probe_tests)
+add_test(NAME kind.vectors COMMAND seedarc_kind_probe_tests
+    "${SEEDARC_KINDPROBE_DIR}/rules.json" "${SEEDARC_KINDPROBE_DIR}/vectors.jsonl")
+set_tests_properties(kind.vectors PROPERTIES TIMEOUT 120)
 # The committed tables must be what the generator makes from the pinned data (needs Python 3).
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
