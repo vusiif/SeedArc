@@ -36,6 +36,15 @@ namespace {
 constexpr std::uint64_t kMaxPreviewScanEntries = 20'000;
 constexpr int kMaxPreviewScanDepth = 64;
 
+[[nodiscard]] QString escapePlainToolTip(const QString &plainText) {
+    if (plainText.isEmpty()) {
+        return {};
+    }
+    QString escaped = plainText.toHtmlEscaped();
+    escaped.replace(QLatin1Char('\n'), QStringLiteral("<br/>"));
+    return QStringLiteral("<qt>%1</qt>").arg(escaped);
+}
+
 [[nodiscard]] std::uint64_t saturatingAdd(std::uint64_t a, std::uint64_t b) noexcept {
     if (a > std::numeric_limits<std::uint64_t>::max() - b) {
         return std::numeric_limits<std::uint64_t>::max();
@@ -61,9 +70,23 @@ constexpr int kMaxPreviewScanDepth = 64;
     return out;
 }
 
+#ifdef _WIN32
+[[nodiscard]] QString stripWinExtendedPrefix(QString path) {
+    path.replace(QLatin1Char('/'), QLatin1Char('\\'));
+    if (path.startsWith(QStringLiteral("\\\\?\\UNC\\"), Qt::CaseInsensitive)) {
+        return QStringLiteral("\\\\") + path.mid(8);
+    }
+    if (path.startsWith(QStringLiteral("\\\\?\\")) && path.size() >= 7 &&
+        path[5] == QLatin1Char(':') && path[6] == QLatin1Char('\\')) {
+        return path.mid(4);
+    }
+    return path;
+}
+#endif
+
 [[nodiscard]] QString dedupSourceKey(const QString &normalizedPath) {
 #ifdef _WIN32
-    return simpleCaseFold(normalizedPath);
+    return simpleCaseFold(stripWinExtendedPrefix(normalizedPath));
 #else
     return normalizedPath;
 #endif
@@ -117,7 +140,7 @@ struct PathProbe {
     if (wide.starts_with(L"\\\\")) {
         return L"\\\\?\\UNC\\" + wide.substr(2);
     }
-    if (wide.size() >= 2 && wide[1] == L':') {
+    if (wide.size() >= 3 && wide[1] == L':' && wide[2] == L'\\') {
         return L"\\\\?\\" + wide;
     }
     return wide;
@@ -168,6 +191,13 @@ void scanDirectoryPreviewImpl(const std::filesystem::path &dirPath,
     std::wstring root = toExtendedWinPath(dirPath);
     while (root.size() > 1 && root.back() == L'\\' && root[root.size() - 2] != L':') {
         root.pop_back();
+    }
+
+    WIN32_FILE_ATTRIBUTE_DATA rootData{};
+    if (!GetFileAttributesExW(root.c_str(), GetFileExInfoStandard, &rootData) ||
+        (rootData.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+        (rootData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+        return;
     }
 
     std::vector<DirFrame> stack;
@@ -269,6 +299,13 @@ void scanDirectoryPreviewImpl(const std::filesystem::path &dirPath,
                               const std::atomic_bool &cancelled, const std::atomic_bool &stopWorker,
                               std::uint64_t &outSizeBytes, std::uint64_t &outFileCount,
                               bool &outTruncated) {
+    std::error_code rootEc;
+    const auto rootStatus = std::filesystem::symlink_status(dirPath, rootEc);
+    if (rootEc || std::filesystem::is_symlink(rootStatus) ||
+        !std::filesystem::is_directory(rootStatus)) {
+        return;
+    }
+
     std::error_code ec;
     std::filesystem::recursive_directory_iterator it(
         dirPath, std::filesystem::directory_options::skip_permission_denied, ec);
@@ -394,27 +431,8 @@ QVariant PackQueueModel::data(const QModelIndex &index, int role) const {
         }
     }
 
-    if (role == RoleSortValue) {
-        switch (index.column()) {
-        case ColumnKind:
-            return static_cast<int>(item.kind);
-        case ColumnArchivePath:
-            return item.archivePathPreview;
-        case ColumnSourcePath:
-            return item.sourcePath;
-        case ColumnSize:
-            return QVariant::fromValue(static_cast<quint64>(item.sizeBytes));
-        default:
-            return {};
-        }
-    }
-
     if (role == RoleHasCollision) {
         return item.hasNameCollision;
-    }
-
-    if (role == RoleIsScanning) {
-        return item.scanning;
     }
 
     if (role == Qt::TextAlignmentRole) {
@@ -433,13 +451,14 @@ QVariant PackQueueModel::data(const QModelIndex &index, int role) const {
                                                         : QStringLiteral("文件");
         case ColumnArchivePath:
             if (item.hasNameCollision) {
-                return QStringLiteral(
-                           "%1\n归档内路径冲突：存在同名条目（不区分大小写）或多项输入中包含根目录")
-                    .arg(item.archivePathPreview);
+                return escapePlainToolTip(
+                    QStringLiteral("%1\n归档内路径冲突：存在同名条目（不区分大小写）或多项输入中包"
+                                   "含根目录")
+                        .arg(item.archivePathPreview));
             }
-            return item.archivePathPreview;
+            return escapePlainToolTip(item.archivePathPreview);
         case ColumnSourcePath:
-            return item.sourcePath;
+            return escapePlainToolTip(item.sourcePath);
         case ColumnSize:
             if (item.kind == PackItemKind::Directory) {
                 if (item.scanning) {
@@ -572,20 +591,53 @@ AddPathsResult PackQueueModel::addPathsDetailed(const QStringList &paths) {
     result.added = static_cast<int>(pending.size());
     const bool wasScanning = isScanning();
 
+    std::vector<ScanTask> tasksToEnqueue;
+    tasksToEnqueue.reserve(dirsToScan.size());
+    for (const auto &[entryId, dirPath] : dirsToScan) {
+        tasksToEnqueue.push_back(
+            ScanTask{entryId, dirPath, std::make_shared<std::atomic_bool>(false)});
+    }
+
     beginResetModel();
     items_.reserve(items_.size() + pending.size());
     for (auto &item : pending) {
         items_.push_back(std::move(item));
     }
+    for (const auto &task : tasksToEnqueue) {
+        activeScans_.insert(task.entryId, task.cancelled);
+    }
     recomputePreviewsAndCollisions();
     endResetModel();
 
-    for (const auto &[entryId, dirPath] : dirsToScan) {
-        enqueueDirectoryScan(entryId, dirPath);
+    if (!tasksToEnqueue.empty()) {
+        if (!ensureScanWorkerStarted()) {
+            for (const auto &task : tasksToEnqueue) {
+                activeScans_.remove(task.entryId);
+                for (std::size_t i = 0; i < items_.size(); ++i) {
+                    if (items_[i].entryId == task.entryId) {
+                        items_[i].scanning = false;
+                        const QModelIndex sizeIdx = index(static_cast<int>(i), ColumnSize);
+                        emit dataChanged(sizeIdx, sizeIdx, {Qt::DisplayRole, Qt::ToolTipRole});
+                        break;
+                    }
+                }
+            }
+        } else {
+            {
+                std::lock_guard<std::mutex> lock(scanMutex_);
+                for (auto &task : tasksToEnqueue) {
+                    scanQueue_.push_back(std::move(task));
+                }
+            }
+            scanCv_.notify_one();
+        }
     }
 
-    if (!wasScanning && isScanning()) {
+    const bool nowScanning = isScanning();
+    if (!wasScanning && nowScanning) {
         emit scanningChanged(true);
+    } else if (wasScanning && !nowScanning) {
+        emit scanningChanged(false);
     }
     emit queueChanged();
     return result;
@@ -702,23 +754,17 @@ QString PackQueueModel::suggestedArchiveName() const {
     return only.displayName + QStringLiteral(".sarc");
 }
 
-void PackQueueModel::ensureScanWorkerStarted() {
-    if (!scanThread_.joinable()) {
-        stopWorker_.store(false, std::memory_order_release);
+bool PackQueueModel::ensureScanWorkerStarted() {
+    if (scanThread_.joinable()) {
+        return true;
+    }
+    stopWorker_.store(false, std::memory_order_release);
+    try {
         scanThread_ = std::thread([this]() { scanWorkerLoop(); });
+        return true;
+    } catch (...) {
+        return false;
     }
-}
-
-void PackQueueModel::enqueueDirectoryScan(std::uint64_t entryId,
-                                          const std::filesystem::path &dirPath) {
-    auto cancelFlag = std::make_shared<std::atomic_bool>(false);
-    activeScans_.insert(entryId, cancelFlag);
-    ensureScanWorkerStarted();
-    {
-        std::lock_guard<std::mutex> lock(scanMutex_);
-        scanQueue_.push_back(ScanTask{entryId, dirPath, std::move(cancelFlag)});
-    }
-    scanCv_.notify_one();
 }
 
 void PackQueueModel::scanWorkerLoop() {
@@ -741,8 +787,12 @@ void PackQueueModel::scanWorkerLoop() {
         }
 
         ScanOutcome outcome;
-        scanDirectoryPreviewImpl(task.dirPath, *task.cancelled, stopWorker_, outcome.sizeBytes,
-                                 outcome.fileCount, outcome.truncated);
+        try {
+            scanDirectoryPreviewImpl(task.dirPath, *task.cancelled, stopWorker_, outcome.sizeBytes,
+                                     outcome.fileCount, outcome.truncated);
+        } catch (...) {
+            outcome.truncated = true;
+        }
 
         if (task.cancelled->load(std::memory_order_acquire) ||
             stopWorker_.load(std::memory_order_acquire)) {
@@ -770,8 +820,7 @@ void PackQueueModel::applyScanResult(std::uint64_t entryId, const ScanOutcome &o
             items_[i].scanTruncated = outcome.truncated;
             items_[i].scanning = false;
             const QModelIndex sizeIdx = index(static_cast<int>(i), ColumnSize);
-            emit dataChanged(sizeIdx, sizeIdx,
-                             {Qt::DisplayRole, Qt::ToolTipRole, RoleSortValue, RoleIsScanning});
+            emit dataChanged(sizeIdx, sizeIdx, {Qt::DisplayRole, Qt::ToolTipRole});
             break;
         }
     }

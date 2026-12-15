@@ -20,7 +20,9 @@ namespace seedarc::gui {
 
 // Settings that affect the Seed and exact archive bytes.
 struct CompressionConfig {
-    QString tierName = QStringLiteral("medium");
+    QString tierName =
+        QString::fromUtf8(seedarc::experimental::default_tier.data(),
+                          static_cast<qsizetype>(seedarc::experimental::default_tier.size()));
     QString customRecipeOrSeed;
     bool exactTimes = false;
     bool fastDecode = false;

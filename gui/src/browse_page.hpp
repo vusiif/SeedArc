@@ -6,11 +6,16 @@
 #include "settings_store.hpp"
 #include "theme.hpp"
 
+#include <QColor>
+#include <QIdentityProxyModel>
+#include <QList>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
 
 #include <cstdint>
+#include <optional>
 
 class QDragEnterEvent;
 class QDragLeaveEvent;
@@ -18,9 +23,11 @@ class QDropEvent;
 class QEvent;
 class QFrame;
 class QHBoxLayout;
+class QKeyEvent;
 class QLabel;
 class QLineEdit;
 class QModelIndex;
+class QPoint;
 class QProgressBar;
 class QPushButton;
 class QStackedWidget;
@@ -30,7 +37,54 @@ class QVBoxLayout;
 
 namespace seedarc::gui {
 
+class CollapsibleSection;
 class ExplorerSortProxyModel;
+
+class GenerationDisplayProxyModel final : public QIdentityProxyModel {
+    Q_OBJECT
+
+  public:
+    explicit GenerationDisplayProxyModel(QObject *parent = nullptr);
+
+    void setThemeVisuals(const QColor &accentFg);
+    void setActiveGeneration(std::optional<std::uint32_t> generation);
+
+    void checkAllGenerations();
+    void clearCheckedGenerations();
+    void toggleRowChecked(int row);
+
+    [[nodiscard]] int checkedCount() const noexcept {
+        return static_cast<int>(checkedGenerations_.size());
+    }
+    [[nodiscard]] QList<std::uint32_t> checkedGenerationsSorted() const;
+
+    void clearCheckboxToggledFlag() noexcept { checkboxToggledFlag_ = false; }
+    [[nodiscard]] bool takeCheckboxToggledFlag() noexcept {
+        const bool toggled = checkboxToggledFlag_;
+        checkboxToggledFlag_ = false;
+        return toggled;
+    }
+
+    [[nodiscard]] Qt::ItemFlags flags(const QModelIndex &proxyIndex) const override;
+    [[nodiscard]] QVariant data(const QModelIndex &proxyIndex,
+                                int role = Qt::DisplayRole) const override;
+    [[nodiscard]] QVariant headerData(int section, Qt::Orientation orientation,
+                                      int role = Qt::DisplayRole) const override;
+    bool setData(const QModelIndex &proxyIndex, const QVariant &value,
+                 int role = Qt::EditRole) override;
+
+  signals:
+    void checkedGenerationsChanged();
+
+  private:
+    void emitVisualsChanged();
+    void emitCheckStatesChanged();
+
+    QColor accentFg_;
+    std::optional<std::uint32_t> activeGeneration_;
+    QSet<std::uint32_t> checkedGenerations_;
+    bool checkboxToggledFlag_ = false;
+};
 
 class BrowsePage : public QWidget {
     Q_OBJECT
@@ -58,6 +112,11 @@ class BrowsePage : public QWidget {
     void inspectRequested(const QString &archivePath);
     void verifyRequested(const QString &archivePath);
     void extractRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
+    void appendToArchiveRequested(const QString &archivePath);
+    void consolidateArchiveRequested(const QString &archivePath);
+    void splitGenerationsRequested(const QString &archivePath,
+                                   const QList<std::uint32_t> &generations,
+                                   std::uint32_t totalGenerations);
     void archiveStateChanged();
     void clearRecentArchivesRequested();
     void openSettingsRequested();
@@ -66,6 +125,7 @@ class BrowsePage : public QWidget {
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dragLeaveEvent(QDragLeaveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
 
   private:
@@ -79,18 +139,33 @@ class BrowsePage : public QWidget {
     void onVerifyClicked();
     void onExtractAllClicked();
     void onExtractSelectedClicked();
+    void onAppendJumpClicked();
+    void onConsolidateJumpClicked();
     void onCopySeedClicked();
     void onFilterTextChanged(const QString &text);
     void onTableSelectionChanged();
     void onRowActivated(const QModelIndex &proxyIndex);
     void onUpClicked();
     void onNavigationChanged();
+    void onToggleGenHistoryClicked(bool checked);
+    void onGenerationRowClicked(const QModelIndex &proxyIndex);
+    void onShowAllGenerationsClicked();
+    void onSelectAllGenerationsClicked();
+    void onClearCheckedGenerationsClicked();
+    void onSplitGenerationsClicked();
+    void onCheckedGenerationsChanged();
 
+    [[nodiscard]] bool isPointOnGenCheckbox(const QModelIndex &proxyIndex,
+                                            const QPoint &viewportPos) const;
+    void cancelPendingSearchAndClearEdit();
     void rebuildBreadcrumbs();
     void rebuildRecentList();
     void resetCopySeedFeedback();
     void setDragActive(bool active);
     void syncArchiveChromeVisibility();
+    void syncGenerationFilterUi();
+    void syncGenerationSplitUi();
+    void updateGenerationTableHeight();
     void updateUpButtonVisual();
     void updateEmptyDirVisuals();
     void updateLoadingVisuals(const QString &archivePath = {});
@@ -103,6 +178,8 @@ class BrowsePage : public QWidget {
 
     ArchiveBrowserModel *browserModel_ = nullptr;
     ExplorerSortProxyModel *proxyModel_ = nullptr;
+    ArchiveGenerationsModel *genModel_ = nullptr;
+    GenerationDisplayProxyModel *genProxyModel_ = nullptr;
     QTimer *filterDebounceTimer_ = nullptr;
     QTimer *copyFeedbackTimer_ = nullptr;
     ThemeTokens tokens_;
@@ -112,6 +189,7 @@ class BrowsePage : public QWidget {
     bool archiveLoaded_ = false;
     bool copyFeedbackActive_ = false;
     bool dragActive_ = false;
+    bool suppressNextGenRowClick_ = false;
     QString loadedArchivePath_;
     QString loadedSeedHex_;
     QStringList recentArchivePaths_;
@@ -126,6 +204,8 @@ class BrowsePage : public QWidget {
     QPushButton *extractAllButton_ = nullptr;
     QPushButton *extractSelectedButton_ = nullptr;
     QPushButton *verifyButton_ = nullptr;
+    QPushButton *appendJumpButton_ = nullptr;
+    QPushButton *consolidateJumpButton_ = nullptr;
 
     // Left scroll cards
     QFrame *ratioCard_ = nullptr;
@@ -157,7 +237,15 @@ class BrowsePage : public QWidget {
 
     // Right canvas
     QLineEdit *filterEdit_ = nullptr;
+    QPushButton *genHistoryToggleBtn_ = nullptr;
     QLabel *selectionCountLabel_ = nullptr;
+    CollapsibleSection *genHistorySection_ = nullptr;
+    QLabel *genCountBadge_ = nullptr;
+    QPushButton *allGenerationsBtn_ = nullptr;
+    QPushButton *selectAllGensBtn_ = nullptr;
+    QPushButton *clearCheckedGensBtn_ = nullptr;
+    QPushButton *splitCheckedGensBtn_ = nullptr;
+    QTableView *genTableView_ = nullptr;
     QWidget *navBar_ = nullptr;
     QPushButton *upButton_ = nullptr;
     QWidget *breadcrumbContainer_ = nullptr;

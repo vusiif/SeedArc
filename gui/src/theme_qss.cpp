@@ -26,7 +26,7 @@ QPalette buildApplicationPalette(const ThemeTokens &t) {
     pal.setColor(QPalette::Highlight, t.accent);
     pal.setColor(QPalette::HighlightedText, t.accentText);
     pal.setColor(QPalette::Link, t.accentFg);
-    pal.setColor(QPalette::LinkVisited, t.accentHover);
+    pal.setColor(QPalette::LinkVisited, t.accentFg);
 
     pal.setColor(QPalette::Disabled, QPalette::WindowText, t.textMuted);
     pal.setColor(QPalette::Disabled, QPalette::Text, t.textMuted);
@@ -91,7 +91,7 @@ QToolButton[railButton="true"] {
     border-radius: 6px;
     background-color: transparent;
     color: @TEXT_MUTED@;
-    font-size: 8.5pt;
+    font-size: 9pt;
     padding: 3px 2px;
 }
 
@@ -228,6 +228,13 @@ QFrame[dropWell="true"][dragActive="true"] {
     border: 2px dashed @ACCENT_FG@;
 }
 
+QFrame[noticeBanner="warn"] {
+    background-color: @WARN_SOFT@;
+    border: 1px solid @BORDER_SUBTLE@;
+    border-left: 3px solid @WARN@;
+    border-radius: 6px;
+}
+
 QFrame[segContainer="true"] {
     background-color: @BG_SUNKEN@;
     border: 1px solid @BORDER_SUBTLE@;
@@ -311,6 +318,12 @@ QPushButton[variant="destructive"]:pressed {
 QPushButton[variant="destructive"]:focus {
     border: 2px solid @ERR@;
     padding: 3px 11px;
+}
+
+QPushButton[variant="destructive"]:disabled {
+    background-color: @BG_SUNKEN@;
+    border-color: @BORDER_SUBTLE@;
+    color: @TEXT_MUTED@;
 }
 
 QPushButton[variant="ghost"] {
@@ -442,16 +455,21 @@ QPushButton[segButton="true"]:pressed {
     color: @TEXT@;
 }
 
-QPushButton[segButton="true"]:focus {
-    border: 1px solid @ACCENT_FG@;
-    padding: 4px 10px;
-}
-
 QPushButton[segButton="true"]:checked {
     background-color: @BG_RAISED@;
     border: 1px solid @BORDER_SUBTLE@;
     color: @TEXT@;
     font-weight: 600;
+}
+
+QPushButton[segButton="true"]:focus {
+    border: 1px solid @ACCENT_FG@;
+    padding: 4px 10px;
+}
+
+QPushButton[segButton="true"]:checked:focus {
+    border: 2px solid @ACCENT_FG@;
+    padding: 3px 9px;
 }
 
 QPushButton[segButton="true"]:disabled {
@@ -490,6 +508,27 @@ QPushButton[paletteCard="true"]:checked {
     border: 2px solid @ACCENT_FG@;
     padding: 7px 9px;
     font-weight: 600;
+}
+
+QPushButton[paletteCard="true"]:checked:focus {
+    background-color: @ACCENT_SOFT@;
+    border: 2px solid @TEXT@;
+    padding: 7px 9px;
+    font-weight: 600;
+}
+
+QPushButton[paletteCard="true"]:disabled {
+    background-color: @BG_SUNKEN@;
+    border: 1px solid @BORDER_SUBTLE@;
+    padding: 8px 10px;
+    color: @TEXT_MUTED@;
+}
+
+QPushButton[paletteCard="true"]:checked:disabled {
+    background-color: @BG_SUNKEN@;
+    border: 2px solid @BORDER@;
+    padding: 7px 9px;
+    color: @TEXT_MUTED@;
 }
 
 /* Inputs & Combos */
@@ -533,6 +572,11 @@ QLineEdit:read-only:focus {
 
 QLineEdit[invalid="true"], QComboBox[invalid="true"] {
     border: 2px solid @ERR@;
+    padding: 3px 7px;
+}
+
+QLineEdit[dragActive="true"] {
+    border: 2px dashed @ACCENT_FG@;
     padding: 3px 7px;
 }
 
@@ -636,6 +680,12 @@ QLabel[badge="warn"] {
     font-weight: 600;
 }
 
+QFrame[noticeBanner="warn"] QLabel[badge="warn"] {
+    background-color: @BG_RAISED@;
+    color: @WARN@;
+    border: 1px solid @WARN@;
+}
+
 QLabel[badge="err"] {
     background-color: @ERR_SOFT@;
     color: @ERR@;
@@ -727,6 +777,28 @@ QTableView::item:selected {
     color: @TEXT@;
 }
 
+QTableView::indicator {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1px solid @BORDER@;
+    background-color: @BG_INPUT@;
+}
+
+QTableView::indicator:hover {
+    border-color: @ACCENT_FG@;
+}
+
+QTableView::indicator:checked {
+    background-color: @ACCENT@;
+    border: 1px solid @ACCENT@;
+}
+
+QTableView::indicator:disabled {
+    background-color: @BG_SUNKEN@;
+    border-color: @BORDER_SUBTLE@;
+}
+
 QHeaderView::section {
     background-color: @BG_SURFACE@;
     color: @TEXT_SECONDARY@;
@@ -779,13 +851,17 @@ QCheckBox::indicator:hover {
     border-color: @ACCENT_FG@;
 }
 
-QCheckBox::indicator:focus {
-    border: 2px solid @ACCENT_FG@;
-}
-
 QCheckBox::indicator:checked {
     background-color: @ACCENT@;
     border: 1px solid @ACCENT@;
+}
+
+QCheckBox:focus::indicator {
+    border: 2px solid @ACCENT_FG@;
+}
+
+QCheckBox:focus::indicator:checked {
+    border: 2px solid @PRIMARY_FOCUS@;
 }
 
 QCheckBox::indicator:disabled {
@@ -847,6 +923,11 @@ QScrollBar::handle:horizontal:hover {
     background-color: @TEXT_MUTED@;
 }
 
+QScrollBar::handle:horizontal:disabled {
+    background-color: transparent;
+    min-width: 0px;
+}
+
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
 QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
     background: none;
@@ -870,6 +951,17 @@ QPlainTextEdit:focus {
     border: 2px solid @ACCENT_FG@;
     padding: 3px 7px;
 }
+
+QPlainTextEdit:read-only {
+    background-color: @BG_SUNKEN@;
+    color: @TEXT_SECONDARY@;
+    border: 1px solid @BORDER_SUBTLE@;
+}
+
+QPlainTextEdit:read-only:focus {
+    border: 1px solid @BORDER@;
+    padding: 4px 8px;
+}
 )QSS");
 
     const QColor progressFill = t.darkMode ? t.accentFg : t.accent;
@@ -877,10 +969,8 @@ QPlainTextEdit:focus {
     qss.replace(QStringLiteral("@BG_WINDOW@"), toCssRgba(t.bgWindow));
     qss.replace(QStringLiteral("@BG_RAIL@"), toCssRgba(t.bgRail));
     qss.replace(QStringLiteral("@BG_SUNKEN@"), toCssRgba(t.bgSunken));
-    qss.replace(QStringLiteral("@BG_SURFACE2@"), toCssRgba(t.bgSurface2));
     qss.replace(QStringLiteral("@BG_SURFACE@"), toCssRgba(t.bgSurface));
     qss.replace(QStringLiteral("@BG_RAISED@"), toCssRgba(t.bgRaised));
-    qss.replace(QStringLiteral("@BG_ELEVATED@"), toCssRgba(t.bgElevated));
     qss.replace(QStringLiteral("@BG_OVERLAY@"), toCssRgba(t.bgOverlay));
     qss.replace(QStringLiteral("@BG_INPUT@"), toCssRgba(t.bgInput));
     qss.replace(QStringLiteral("@BG_HOVER@"), toCssRgba(t.bgHover));

@@ -21,6 +21,13 @@ enum class OperationKind : std::uint8_t {
     Extract,
     Verify,
     Inspect,
+    Describe,
+    Append,
+    Consolidate,
+    CheckSplice,
+    Splice,
+    CheckSplit,
+    Split,
 };
 
 [[nodiscard]] std::filesystem::path toFsPath(const QString &path);

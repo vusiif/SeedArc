@@ -4,6 +4,7 @@
 #include <QMetaMethod>
 #include <QMetaObject>
 
+#include <algorithm>
 #include <exception>
 #include <filesystem>
 #include <new>
@@ -28,6 +29,36 @@ seedarc::Error errorFromException(const std::exception &ex) {
                               std::string{"out of memory: "} + ex.what()};
     }
     return seedarc::Error{seedarc::ErrorCode::io_error, ex.what()};
+}
+
+std::expected<seedarc::experimental::PackOptions, seedarc::Error>
+buildPackOptions(bool inheritLastRecipe, const CompressionConfig &compression,
+                 const RuntimeConfig &runtime, bool useExactTimes,
+                 seedarc::experimental::ProgressCallback onProgress) {
+    seedarc::experimental::PackOptions options;
+    options.jobs = runtime.packJobs;
+    options.memory_budget = runtime.memoryBudgetBytes;
+    options.max_files = runtime.maxFiles;
+    options.time_resolution_ns = (useExactTimes && compression.exactTimes)
+                                     ? seedarc::experimental::exact_time_resolution_ns
+                                     : seedarc::experimental::default_time_resolution_ns;
+    options.on_progress = std::move(onProgress);
+
+    if (!inheritLastRecipe) {
+        const CompressionResolution resolved = resolveCompressionConfig(compression);
+        if (!resolved.valid) {
+            return std::unexpected(seedarc::Error{seedarc::ErrorCode::invalid_argument,
+                                                  resolved.errorMessage.toUtf8().toStdString()});
+        }
+        options.recipe = resolved.effectiveRecipe.toUtf8().toStdString();
+        if (!options.memory_budget.has_value() && !resolved.isCustomRecipe &&
+            compression.maxPackMemory.has_value()) {
+            options.memory_budget = compression.maxPackMemory;
+        }
+        options.memory_budget_percent = resolved.memoryBudgetPercent;
+    }
+
+    return options;
 }
 
 } // namespace
@@ -57,6 +88,28 @@ void OperationRunner::registerMetaTypes() {
             "seedarc::experimental::ArchiveDescription");
         qRegisterMetaType<seedarc::experimental::ArchiveListing>(
             "seedarc::experimental::ArchiveListing");
+        qRegisterMetaType<seedarc::experimental::AppendSummary>(
+            "seedarc::experimental::AppendSummary");
+        qRegisterMetaType<seedarc::experimental::ConsolidateSummary>(
+            "seedarc::experimental::ConsolidateSummary");
+        qRegisterMetaType<seedarc::experimental::GenerationsCheck>(
+            "seedarc::experimental::GenerationsCheck");
+        qRegisterMetaType<seedarc::experimental::GenerationsSummary>(
+            "seedarc::experimental::GenerationsSummary");
+        qRegisterMetaType<seedarc::experimental::SpliceSummary>(
+            "seedarc::experimental::SpliceSummary");
+        qRegisterMetaType<seedarc::experimental::SplitSummary>(
+            "seedarc::experimental::SplitSummary");
+        qRegisterMetaType<QList<std::uint32_t>>("QList<std::uint32_t>");
+        qRegisterMetaType<seedarc::gui::PackRequest>("seedarc::gui::PackRequest");
+        qRegisterMetaType<seedarc::gui::ExtractRequest>("seedarc::gui::ExtractRequest");
+        qRegisterMetaType<seedarc::gui::VerifyRequest>("seedarc::gui::VerifyRequest");
+        qRegisterMetaType<seedarc::gui::AppendRequest>("seedarc::gui::AppendRequest");
+        qRegisterMetaType<seedarc::gui::ConsolidateRequest>("seedarc::gui::ConsolidateRequest");
+        qRegisterMetaType<seedarc::gui::SpliceCheckRequest>("seedarc::gui::SpliceCheckRequest");
+        qRegisterMetaType<seedarc::gui::SpliceRequest>("seedarc::gui::SpliceRequest");
+        qRegisterMetaType<seedarc::gui::SplitCheckRequest>("seedarc::gui::SplitCheckRequest");
+        qRegisterMetaType<seedarc::gui::SplitRequest>("seedarc::gui::SplitRequest");
         return true;
     }();
     (void)kRegistered;
@@ -135,18 +188,24 @@ seedarc::experimental::ProgressCallback OperationRunner::makeProgressCallback(st
 }
 
 template <typename EmitFn>
-void OperationRunner::finishOnUiThread(std::uint64_t opId, EmitFn &&emitOutcome) {
+void OperationRunner::finishOnUiThread(std::uint64_t opId, bool cancelWinsOnFinish,
+                                       EmitFn &&emitOutcome) {
     QMetaObject::invokeMethod(
         this,
-        [this, opId, emitFn = std::forward<EmitFn>(emitOutcome)]() mutable {
+        [this, opId, cancelWinsOnFinish, emitFn = std::forward<EmitFn>(emitOutcome)]() mutable {
             if (opId != opId_) {
                 return;
             }
+            const bool cancelledOnUi = cancelWinsOnFinish && stopSource_.stop_requested();
             joinWorker();
             const OperationKind finishedKind = currentOp_;
             running_ = false;
             currentOp_ = OperationKind::None;
             emit runningChanged(false);
+            if (cancelledOnUi) {
+                emit operationCancelled(finishedKind);
+                return;
+            }
             emitFn(finishedKind);
         },
         Qt::QueuedConnection);
@@ -190,30 +249,13 @@ bool OperationRunner::startPack(const PackRequest &request) {
                     result = std::unexpected(seedarc::Error{seedarc::ErrorCode::invalid_argument,
                                                             "未选择待压缩的文件或目录"});
                 } else {
-                    const CompressionResolution resolved = resolveCompressionConfig(compression);
-                    if (!resolved.valid) {
-                        result = std::unexpected(
-                            seedarc::Error{seedarc::ErrorCode::invalid_argument,
-                                           resolved.errorMessage.toUtf8().toStdString()});
+                    auto options = buildPackOptions(false, compression, runtime, true,
+                                                    makeProgressCallback(opId));
+                    if (!options) {
+                        result = std::unexpected(std::move(options.error()));
                     } else {
-                        seedarc::experimental::PackOptions options;
-                        options.recipe = resolved.effectiveRecipe.toUtf8().toStdString();
-                        options.jobs = runtime.packJobs;
-                        options.memory_budget = runtime.memoryBudgetBytes;
-                        if (!options.memory_budget.has_value() && !resolved.isCustomRecipe &&
-                            compression.maxPackMemory.has_value()) {
-                            options.memory_budget = compression.maxPackMemory;
-                        }
-                        options.memory_budget_percent = resolved.memoryBudgetPercent;
-                        options.max_files = runtime.maxFiles;
-                        options.time_resolution_ns =
-                            compression.exactTimes
-                                ? seedarc::experimental::exact_time_resolution_ns
-                                : seedarc::experimental::default_time_resolution_ns;
-                        options.on_progress = makeProgressCallback(opId);
-
                         result = seedarc::experimental::pack_tree(
-                            std::span<const std::filesystem::path>{fsInputs}, outputPath, options,
+                            std::span<const std::filesystem::path>{fsInputs}, outputPath, *options,
                             opStopSource.get_token());
                     }
                 }
@@ -224,7 +266,7 @@ bool OperationRunner::startPack(const PackRequest &request) {
                                                         "unexpected non-standard exception"});
             }
 
-            finishOnUiThread(opId, [this, result = std::move(result)](OperationKind kind) {
+            finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
                 if (result) {
                     emit packFinished(*result);
                 } else {
@@ -342,7 +384,7 @@ bool OperationRunner::startExtract(const ExtractRequest &request) {
                 seedarc::Error{seedarc::ErrorCode::io_error, "unexpected non-standard exception"});
         }
 
-        finishOnUiThread(opId, [this, result = std::move(result)](OperationKind kind) {
+        finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
             if (result) {
                 emit extractFinished(*result);
             } else {
@@ -380,7 +422,7 @@ bool OperationRunner::startVerify(const VerifyRequest &request) {
                                                         "unexpected non-standard exception"});
             }
 
-            finishOnUiThread(opId, [this, result = std::move(result)](OperationKind kind) {
+            finishOnUiThread(opId, true, [this, result = std::move(result)](OperationKind kind) {
                 if (result) {
                     emit verifyFinished(*result);
                 } else {
@@ -438,7 +480,7 @@ bool OperationRunner::startInspect(const QString &archivePath) {
                 seedarc::Error{seedarc::ErrorCode::io_error, "unexpected non-standard exception"});
         }
 
-        finishOnUiThread(opId, [this, result = std::move(result)](OperationKind kind) {
+        finishOnUiThread(opId, true, [this, result = std::move(result)](OperationKind kind) {
             if (result) {
                 emit inspectFinished(result->description, result->listing);
             } else {
@@ -446,6 +488,371 @@ bool OperationRunner::startInspect(const QString &archivePath) {
             }
         });
     });
+}
+
+bool OperationRunner::startDescribe(const QString &archivePath) {
+    if (running_) {
+        return false;
+    }
+
+    auto archiveFs = toFsPath(archivePath);
+
+    return launchOperation(
+        OperationKind::Describe, [this, archivePath, archiveFs = std::move(archiveFs)](
+                                     std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::ArchiveDescription, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                const std::stop_token token = opStopSource.get_token();
+                if (token.stop_requested()) {
+                    result =
+                        std::unexpected(seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"});
+                } else if (archiveFs.empty()) {
+                    result = std::unexpected(
+                        seedarc::Error{seedarc::ErrorCode::invalid_argument, "未选择源归档文件"});
+                } else {
+                    auto description = seedarc::experimental::describe_archive(archiveFs);
+                    if (!description) {
+                        result = std::unexpected(description.error());
+                    } else if (token.stop_requested()) {
+                        result = std::unexpected(
+                            seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"});
+                    } else {
+                        result = std::move(*description);
+                    }
+                }
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(opId, true,
+                             [this, archivePath = std::move(archivePath),
+                              result = std::move(result)](OperationKind kind) {
+                                 if (result) {
+                                     emit describeFinished(archivePath, *result);
+                                 } else {
+                                     emitErrorOrCancel(kind, result.error());
+                                 }
+                             });
+        });
+}
+
+bool OperationRunner::startAppend(const AppendRequest &request) {
+    if (running_) {
+        return false;
+    }
+
+    auto archiveFs = toFsPath(request.archivePath);
+    std::vector<std::filesystem::path> fsInputs;
+    fsInputs.reserve(static_cast<std::size_t>(request.inputPaths.size()));
+    for (const QString &input : request.inputPaths) {
+        if (!input.isEmpty()) {
+            fsInputs.push_back(toFsPath(input));
+        }
+    }
+    auto outputPath = toFsPath(request.outputArchive);
+    const bool inheritLastRecipe = request.inheritLastRecipe;
+    CompressionConfig compression = request.compression;
+    RuntimeConfig runtime = request.runtime;
+
+    return launchOperation(
+        OperationKind::Append,
+        [this, archiveFs = std::move(archiveFs), fsInputs = std::move(fsInputs),
+         outputPath = std::move(outputPath), inheritLastRecipe,
+         compression = std::move(compression),
+         runtime = std::move(runtime)](std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::AppendSummary, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                if (archiveFs.empty()) {
+                    result = std::unexpected(
+                        seedarc::Error{seedarc::ErrorCode::invalid_argument, "未选择源归档文件"});
+                } else if (fsInputs.empty()) {
+                    result = std::unexpected(seedarc::Error{seedarc::ErrorCode::invalid_argument,
+                                                            "未选择待追加的文件或目录"});
+                } else {
+                    auto options = buildPackOptions(inheritLastRecipe, compression, runtime, true,
+                                                    makeProgressCallback(opId));
+                    if (!options) {
+                        result = std::unexpected(std::move(options.error()));
+                    } else {
+                        result = seedarc::experimental::append_tree(
+                            archiveFs, std::span<const std::filesystem::path>{fsInputs}, outputPath,
+                            *options, opStopSource.get_token());
+                    }
+                }
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
+                if (result) {
+                    emit appendFinished(*result);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
+        });
+}
+
+bool OperationRunner::startConsolidate(const ConsolidateRequest &request) {
+    if (running_) {
+        return false;
+    }
+
+    auto archiveFs = toFsPath(request.archivePath);
+    auto outputPath = toFsPath(request.outputArchive);
+    const bool inheritLastRecipe = request.inheritLastRecipe;
+    CompressionConfig compression = request.compression;
+    RuntimeConfig runtime = request.runtime;
+
+    return launchOperation(
+        OperationKind::Consolidate,
+        [this, archiveFs = std::move(archiveFs), outputPath = std::move(outputPath),
+         inheritLastRecipe, compression = std::move(compression),
+         runtime = std::move(runtime)](std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::ConsolidateSummary, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                if (archiveFs.empty()) {
+                    result = std::unexpected(
+                        seedarc::Error{seedarc::ErrorCode::invalid_argument, "未选择源归档文件"});
+                } else {
+                    auto options = buildPackOptions(inheritLastRecipe, compression, runtime, false,
+                                                    makeProgressCallback(opId));
+                    if (!options) {
+                        result = std::unexpected(std::move(options.error()));
+                    } else {
+                        result = seedarc::experimental::consolidate_archive(
+                            archiveFs, outputPath, *options, opStopSource.get_token());
+                    }
+                }
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
+                if (result) {
+                    emit consolidateFinished(*result);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
+        });
+}
+
+bool OperationRunner::startCheckSplice(const SpliceCheckRequest &request) {
+    if (running_) {
+        return false;
+    }
+
+    QStringList archivePaths = request.archivePaths;
+    QString outputArchive = request.outputArchive;
+    std::vector<std::filesystem::path> fsArchives;
+    fsArchives.reserve(static_cast<std::size_t>(archivePaths.size()));
+    for (const QString &archive : archivePaths) {
+        fsArchives.push_back(toFsPath(archive));
+    }
+    auto outputPath = toFsPath(outputArchive);
+
+    return launchOperation(
+        OperationKind::CheckSplice,
+        [this, archivePaths = std::move(archivePaths), outputArchive = std::move(outputArchive),
+         fsArchives = std::move(fsArchives), outputPath = std::move(outputPath)](
+            std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::GenerationsCheck, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                const std::stop_token token = opStopSource.get_token();
+                if (token.stop_requested()) {
+                    result =
+                        std::unexpected(seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"});
+                } else {
+                    auto check = seedarc::experimental::check_splice(
+                        std::span<const std::filesystem::path>{fsArchives}, outputPath, token);
+                    const bool issueCancelled = std::ranges::any_of(
+                        check.issues, [](const seedarc::experimental::PlanIssue &issue) {
+                            return issue.code == seedarc::ErrorCode::cancelled;
+                        });
+                    if (token.stop_requested() || issueCancelled) {
+                        result = std::unexpected(
+                            seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"});
+                    } else {
+                        result = std::move(check);
+                    }
+                }
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(opId, true,
+                             [this, archivePaths = std::move(archivePaths),
+                              outputArchive = std::move(outputArchive),
+                              result = std::move(result)](OperationKind kind) {
+                                 if (result) {
+                                     emit spliceCheckFinished(archivePaths, outputArchive, *result);
+                                 } else {
+                                     emitErrorOrCancel(kind, result.error());
+                                 }
+                             });
+        });
+}
+
+bool OperationRunner::startSplice(const SpliceRequest &request) {
+    if (running_) {
+        return false;
+    }
+
+    std::vector<std::filesystem::path> fsArchives;
+    fsArchives.reserve(static_cast<std::size_t>(request.archivePaths.size()));
+    for (const QString &archive : request.archivePaths) {
+        fsArchives.push_back(toFsPath(archive));
+    }
+    auto outputPath = toFsPath(request.outputArchive);
+    RuntimeConfig runtime = request.runtime;
+
+    return launchOperation(
+        OperationKind::Splice,
+        [this, fsArchives = std::move(fsArchives), outputPath = std::move(outputPath),
+         runtime = std::move(runtime)](std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::SpliceSummary, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                seedarc::experimental::SpliceOptions options;
+                options.jobs = runtime.extractJobs.value_or(defaultParallelJobs());
+                options.memory_budget = runtime.memoryBudgetBytes;
+                options.on_progress = makeProgressCallback(opId);
+                result = seedarc::experimental::splice_archives(
+                    std::span<const std::filesystem::path>{fsArchives}, outputPath, options,
+                    opStopSource.get_token());
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
+                if (result) {
+                    emit spliceFinished(*result);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
+        });
+}
+
+bool OperationRunner::startCheckSplit(const SplitCheckRequest &request) {
+    if (running_) {
+        return false;
+    }
+
+    QString archivePath = request.archivePath;
+    QList<std::uint32_t> generations = request.generations;
+    QString outputArchive = request.outputArchive;
+    auto archiveFs = toFsPath(archivePath);
+    std::vector<std::uint32_t> gens(generations.cbegin(), generations.cend());
+    auto outputPath = toFsPath(outputArchive);
+
+    return launchOperation(
+        OperationKind::CheckSplit,
+        [this, archivePath = std::move(archivePath), generations = std::move(generations),
+         outputArchive = std::move(outputArchive), archiveFs = std::move(archiveFs),
+         gens = std::move(gens), outputPath = std::move(outputPath)](
+            std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::GenerationsCheck, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                const std::stop_token token = opStopSource.get_token();
+                if (token.stop_requested()) {
+                    result =
+                        std::unexpected(seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"});
+                } else {
+                    auto check = seedarc::experimental::check_split(
+                        archiveFs, std::span<const std::uint32_t>{gens}, outputPath, token);
+                    const bool issueCancelled = std::ranges::any_of(
+                        check.issues, [](const seedarc::experimental::PlanIssue &issue) {
+                            return issue.code == seedarc::ErrorCode::cancelled;
+                        });
+                    if (token.stop_requested() || issueCancelled) {
+                        result = std::unexpected(
+                            seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"});
+                    } else {
+                        result = std::move(check);
+                    }
+                }
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(
+                opId, true,
+                [this, archivePath = std::move(archivePath), generations = std::move(generations),
+                 outputArchive = std::move(outputArchive),
+                 result = std::move(result)](OperationKind kind) {
+                    if (result) {
+                        emit splitCheckFinished(archivePath, generations, outputArchive, *result);
+                    } else {
+                        emitErrorOrCancel(kind, result.error());
+                    }
+                });
+        });
+}
+
+bool OperationRunner::startSplit(const SplitRequest &request) {
+    if (running_) {
+        return false;
+    }
+
+    auto archiveFs = toFsPath(request.archivePath);
+    std::vector<std::uint32_t> gens(request.generations.cbegin(), request.generations.cend());
+    auto outputPath = toFsPath(request.outputArchive);
+    RuntimeConfig runtime = request.runtime;
+
+    return launchOperation(
+        OperationKind::Split, [this, archiveFs = std::move(archiveFs), gens = std::move(gens),
+                               outputPath = std::move(outputPath), runtime = std::move(runtime)](
+                                  std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::SplitSummary, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                seedarc::experimental::SplitOptions options;
+                options.jobs = runtime.extractJobs.value_or(defaultParallelJobs());
+                options.memory_budget = runtime.memoryBudgetBytes;
+                options.on_progress = makeProgressCallback(opId);
+                result = seedarc::experimental::split_archive(
+                    archiveFs, std::span<const std::uint32_t>{gens}, outputPath, options,
+                    opStopSource.get_token());
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
+                if (result) {
+                    emit splitFinished(*result);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
+        });
 }
 
 void OperationRunner::respondToExpansionPrompt(quint64 promptId, bool allow) {

@@ -7,6 +7,7 @@
 #include "settings_store.hpp"
 #include "test_support.hpp"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QObject>
 #include <QProcess>
@@ -19,9 +20,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -29,17 +33,24 @@ namespace fs = std::filesystem;
 namespace {
 
 using seedarc::ErrorCode;
+using seedarc::experimental::append_tree;
 using seedarc::experimental::ArchiveListing;
 using seedarc::experimental::constrain_tier;
 using seedarc::experimental::default_max_files;
+using seedarc::experimental::describe_archive;
 using seedarc::experimental::find_tier;
+using seedarc::experimental::list_archive;
 using seedarc::experimental::ListedFile;
 using seedarc::experimental::max_archive_files;
+using seedarc::experimental::pack_tree;
+using seedarc::experimental::PackOptions;
 using seedarc::experimental::ProgressPhase;
+using seedarc::experimental::resolve_recipe;
 using seedarc::experimental::tiers;
 using seedarc::gui::AddPathsResult;
 using seedarc::gui::AppSettings;
 using seedarc::gui::ArchiveBrowserModel;
+using seedarc::gui::ArchiveGenerationsModel;
 using seedarc::gui::ArchiveSortProxyModel;
 using seedarc::gui::CompressionConfig;
 using seedarc::gui::CompressionResolution;
@@ -77,6 +88,7 @@ class GuiModelsTests : public QObject {
     void packQueueModelCancelAndDestroyDuringScan();
     void settingsStorePersistenceAndBadIniSanitization();
     void archiveBrowserModelNavigationSortingAndBoundedSearch();
+    void generationHistoryMatchesDescribeAndList();
 };
 
 void GuiModelsTests::pathUtilsAndFormatters() {
@@ -180,8 +192,25 @@ void GuiModelsTests::packQueueModelAsyncScanAndCoreRules() {
     QCOMPARE(model.addPaths(QStringList{sharpS, doubleS}), 2);
     QVERIFY(!model.hasCollisions());
 
-    // 3. Adding standalone + case-colliding Report.txt / report.txt marks inline "[冲突]" badge.
-    QCOMPARE(model.addPaths(QStringList{standaloneFile, reportUpper, reportLower}), 3);
+    // 3. Adding standalone + Windows extended-length prefix deduplication (R11)
+    QCOMPARE(model.addPaths(QStringList{standaloneFile}), 1);
+    QVERIFY(!model.hasCollisions());
+#ifdef _WIN32
+    {
+        const QString nativeStandalone = QDir::toNativeSeparators(standaloneFile);
+        if (nativeStandalone.size() >= 3 && nativeStandalone[1] == QLatin1Char(':') &&
+            nativeStandalone[2] == QLatin1Char('\\')) {
+            const QString extendedStandalone = QStringLiteral("\\\\?\\") + nativeStandalone;
+            const AddPathsResult extDup = model.addPathsDetailed(QStringList{extendedStandalone});
+            QCOMPARE(extDup.added, 0);
+            QCOMPARE(extDup.skippedDuplicates, 1);
+            QVERIFY(!model.hasCollisions());
+        }
+    }
+#endif
+
+    // 4. Adding case-colliding Report.txt / report.txt marks inline "[冲突]" badge.
+    QCOMPARE(model.addPaths(QStringList{reportUpper, reportLower}), 2);
     QVERIFY(model.hasCollisions());
     const int reportRow = 4;
     QVERIFY(model.items()[static_cast<std::size_t>(reportRow)].hasNameCollision);
@@ -193,35 +222,45 @@ void GuiModelsTests::packQueueModelAsyncScanAndCoreRules() {
                       PackQueueModel::RoleHasCollision)
                 .toBool());
 
-    // 4. Duplicate & missing path reporting via addPathsDetailed
+    // 5. Duplicate & missing path reporting via addPathsDetailed
     const AddPathsResult dupRes = model.addPathsDetailed(
         QStringList{standaloneFile, temp.filePath(QStringLiteral("missing_file.txt"))});
     QCOMPARE(dupRes.added, 0);
     QCOMPARE(dupRes.skippedDuplicates, 1);
     QCOMPARE(dupRes.skippedMissingOrUnsupported, 1);
 
-#ifdef _WIN32
-    // 5. Windows NTFS junction (reparse point) must be rejected and reported as
-    // skippedReparseOrSymlink
-    const QString junctionPath = temp.filePath(QStringLiteral("junction_dir"));
-    const int rc = QProcess::execute(
-        QStringLiteral("cmd.exe"),
-        QStringList{QStringLiteral("/c"), QStringLiteral("mklink"), QStringLiteral("/J"),
-                    QDir::toNativeSeparators(junctionPath), QDir::toNativeSeparators(dirOne)});
-    if (rc == 0) {
-        const AddPathsResult jRes = model.addPathsDetailed(QStringList{junctionPath});
-        QCOMPARE(jRes.added, 0);
-        QCOMPARE(jRes.skippedReparseOrSymlink, 1);
-        // Clean up junction before temp teardown.
-        QProcess::execute(QStringLiteral("cmd.exe"),
-                          QStringList{QStringLiteral("/c"), QStringLiteral("rmdir"),
-                                      QDir::toNativeSeparators(junctionPath)});
-    }
-#endif
-
     // 6. Remove colliding row resolves collision cleanly
     model.removeRowsByIndices(QList<int>{5});
     QVERIFY(!model.hasCollisions());
+
+#ifdef _WIN32
+    // 7. Windows NTFS junction (reparse point) must be rejected and reported as
+    //    skippedReparseOrSymlink (capture stdout/stderr to avoid garbled OEM output).
+    const QString junctionPath = temp.filePath(QStringLiteral("junction_dir"));
+    QProcess mklinkProc;
+    mklinkProc.setProcessChannelMode(QProcess::MergedChannels);
+    mklinkProc.start(QStringLiteral("cmd.exe"),
+                     QStringList{QStringLiteral("/c"), QStringLiteral("mklink"),
+                                 QStringLiteral("/J"), QDir::toNativeSeparators(junctionPath),
+                                 QDir::toNativeSeparators(dirOne)});
+    const bool mklinkDone = mklinkProc.waitForFinished(10000);
+    const bool mklinkOk =
+        mklinkDone && mklinkProc.exitStatus() == QProcess::NormalExit && mklinkProc.exitCode() == 0;
+    if (!mklinkOk) {
+        model.clear();
+        QSKIP("Skipping NTFS junction rejection check: mklink /J unavailable in this environment");
+    }
+    const AddPathsResult jRes = model.addPathsDetailed(QStringList{junctionPath});
+    QCOMPARE(jRes.added, 0);
+    QCOMPARE(jRes.skippedReparseOrSymlink, 1);
+    // Clean up junction before temp teardown (suppress stdout/stderr).
+    QProcess rmdirProc;
+    rmdirProc.setProcessChannelMode(QProcess::MergedChannels);
+    rmdirProc.start(QStringLiteral("cmd.exe"),
+                    QStringList{QStringLiteral("/c"), QStringLiteral("rmdir"),
+                                QDir::toNativeSeparators(junctionPath)});
+    (void)rmdirProc.waitForFinished(10000);
+#endif
 
     model.clear();
     QCOMPARE(model.rowCount(), 0);
@@ -233,20 +272,30 @@ void GuiModelsTests::packQueueModelCancelAndDestroyDuringScan() {
     QVERIFY(temp.isValid());
 
     const QString busyDir = temp.filePath(QStringLiteral("scan_cancel_dir"));
-    for (int i = 0; i < 60; ++i) {
-        QVERIFY(writeBytes(toFsPath(busyDir) / ("sub_" + std::to_string(i % 6)) /
+    for (int i = 0; i < 400; ++i) {
+        QVERIFY(writeBytes(toFsPath(busyDir) / ("sub_" + std::to_string(i % 20)) /
                                ("f_" + std::to_string(i) + ".bin"),
                            std::vector<std::uint8_t>(64, 0xAB)));
     }
 
-    // Remove and clear while scanning is queued/running, then destroy cleanly
+    // Remove and clear while scanning is queued/running, drain queued events, then destroy cleanly
     auto model = std::make_unique<PackQueueModel>();
     QCOMPARE(model->addPaths(QStringList{busyDir}), 1);
+    QVERIFY(model->isScanning());
     model->clear();
     QVERIFY(!model->isScanning());
     QCOMPARE(model->rowCount(), 0);
 
+    // Pump event loop to ensure no stale queued scan completion mutates the cleared model.
+    QCoreApplication::processEvents();
+    QTest::qWait(50);
+    QCoreApplication::processEvents();
+    QVERIFY(!model->isScanning());
+    QCOMPARE(model->rowCount(), 0);
+    QCOMPARE(model->totalSizeBytes(), std::uint64_t{0});
+
     QCOMPARE(model->addPaths(QStringList{busyDir}), 1);
+    QVERIFY(model->isScanning());
     model.reset(); // destructor must cancel and join scanThread_ without hanging
 }
 
@@ -314,6 +363,31 @@ void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
     QVERIFY(!sanitized.runtime.memoryBudgetBytes.has_value());
     QVERIFY(!sanitized.runtime.maxOutputBytes.has_value());
     QCOMPARE(sanitized.runtime.maxFiles, max_archive_files);
+
+    // 2b. R10: Tampered short invalid customRecipeOrSeed & bad recent/archives entries
+    {
+        QSettings rawIni(iniPath, QSettings::IniFormat);
+        rawIni.setValue(QStringLiteral("compression/customRecipeOrSeed"),
+                        QStringLiteral("not_a_valid_recipe_or_seed"));
+        const QString validRecent = temp.filePath(QStringLiteral("good_recent.sarc"));
+        const QString ctrlRecent = QStringLiteral("C:/bad\x01path.sarc");
+        const QString delRecent = QStringLiteral("C:/bad\x7fpath.sarc");
+        const QString overlongRecent = QString(4097, QLatin1Char('x')) + QStringLiteral(".sarc");
+        rawIni.setValue(QStringLiteral("recent/archives"),
+                        QStringList{ctrlRecent, validRecent, delRecent, overlongRecent});
+        rawIni.sync();
+
+        const SettingsStore checkStore(iniPath);
+        QVERIFY(checkStore.load().compression.customRecipeOrSeed.isEmpty());
+        const QStringList loadedRecents = checkStore.loadRecentArchives();
+        QCOMPARE(loadedRecents.size(), 1);
+        QCOMPARE(loadedRecents.first(), QDir::toNativeSeparators(validRecent));
+
+        // recordRecentArchive also rejects control chars and overlong (>4096) entries.
+        QCOMPARE(checkStore.recordRecentArchive(ctrlRecent).size(), 1);
+        QCOMPARE(checkStore.recordRecentArchive(overlongRecent).size(), 1);
+        QCOMPARE(checkStore.loadRecentArchives(), loadedRecents);
+    }
 
     // 3. resolveCompressionConfig valid & invalid cases
     {
@@ -439,22 +513,40 @@ void GuiModelsTests::archiveBrowserModelNavigationSortingAndBoundedSearch() {
     nestedB.alias = true;
     listing.files.push_back(nestedB);
 
+    ListedFile nestedCjk1;
+    nestedCjk1.path = "中文文档/说明手册.txt";
+    nestedCjk1.size = 512;
+    nestedCjk1.modified = 1'700'000'300'000'000'000LL;
+    nestedCjk1.generation = 2;
+    nestedCjk1.frames = 3;
+    listing.files.push_back(nestedCjk1);
+
+    ListedFile nestedCjk2;
+    nestedCjk2.path = "中文文档/数据报表.bin";
+    nestedCjk2.size = 2048;
+    nestedCjk2.modified = 1'700'000'050'000'000'000LL;
+    nestedCjk2.generation = 1;
+    nestedCjk2.frames = 1;
+    listing.files.push_back(nestedCjk2);
+
     listing.empty_directories.push_back("empty_root");
     listing.empty_directories.push_back("docs/empty_sub");
     model.setListing(std::move(listing));
 
-    // Root: 2 folders + 1 file, folders stay above files in BOTH asc & desc sort orders!
-    QCOMPARE(model.folderCount(), 2);
+    // Root: 3 folders + 1 file, folders stay above files in BOTH asc & desc sort orders!
+    QCOMPARE(model.folderCount(), 3);
     QCOMPARE(model.fileCount(), 1);
     proxy.sort(ArchiveBrowserModel::ColumnName, Qt::AscendingOrder);
     QVERIFY(proxy.index(0, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
     QVERIFY(proxy.index(1, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
-    QVERIFY(!proxy.index(2, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+    QVERIFY(proxy.index(2, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+    QVERIFY(!proxy.index(3, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
 
     proxy.sort(ArchiveBrowserModel::ColumnName, Qt::DescendingOrder);
     QVERIFY(proxy.index(0, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
     QVERIFY(proxy.index(1, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
-    QVERIFY(!proxy.index(2, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+    QVERIFY(proxy.index(2, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+    QVERIFY(!proxy.index(3, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
 
     // Enter "docs": ".." pinned at row 0 in BOTH asc & desc orders
     QVERIFY(model.enterDirectory(QStringLiteral("docs")));
@@ -475,6 +567,50 @@ void GuiModelsTests::archiveBrowserModelNavigationSortingAndBoundedSearch() {
     QVERIFY(!model.isSearchTruncated());
     QCOMPARE(model.rowCount(), 1);
     QCOMPARE(model.archivePathAt(0), QStringLiteral("docs/guide/intro.md"));
+
+    // R8: Caseless CJK UTF-8 search fast path + typed sorting across columns
+    model.setSearchFilter(QStringLiteral("中文文档"));
+    QVERIFY(model.isSearching());
+    QCOMPARE(model.folderCount(), 1);
+    QCOMPARE(model.fileCount(), 2);
+    proxy.sort(ArchiveBrowserModel::ColumnSize, Qt::DescendingOrder);
+    QVERIFY(proxy.index(0, 0).data(ArchiveBrowserModel::RoleIsDirectory).toBool());
+    QCOMPARE(proxy.index(1, ArchiveBrowserModel::ColumnSize)
+                 .data(ArchiveBrowserModel::RoleSort)
+                 .toULongLong(),
+             quint64{2048});
+    QCOMPARE(proxy.index(2, ArchiveBrowserModel::ColumnSize)
+                 .data(ArchiveBrowserModel::RoleSort)
+                 .toULongLong(),
+             quint64{512});
+
+    proxy.sort(ArchiveBrowserModel::ColumnGeneration, Qt::AscendingOrder);
+    QCOMPARE(proxy.index(1, ArchiveBrowserModel::ColumnGeneration)
+                 .data(ArchiveBrowserModel::RoleSort)
+                 .toUInt(),
+             quint32{1});
+    QCOMPARE(proxy.index(2, ArchiveBrowserModel::ColumnGeneration)
+                 .data(ArchiveBrowserModel::RoleSort)
+                 .toUInt(),
+             quint32{2});
+
+    proxy.sort(ArchiveBrowserModel::ColumnFrames, Qt::DescendingOrder);
+    QCOMPARE(proxy.index(1, ArchiveBrowserModel::ColumnFrames)
+                 .data(ArchiveBrowserModel::RoleSort)
+                 .toULongLong(),
+             quint64{3});
+    QCOMPARE(proxy.index(2, ArchiveBrowserModel::ColumnFrames)
+                 .data(ArchiveBrowserModel::RoleSort)
+                 .toULongLong(),
+             quint64{1});
+
+    model.setSearchFilter(QStringLiteral("说明手册"));
+    QCOMPARE(model.rowCount(), 1);
+    QCOMPARE(model.archivePathAt(0), QStringLiteral("中文文档/说明手册.txt"));
+
+    model.setSearchFilter(QStringLiteral("不存在的关键词"));
+    QCOMPARE(model.rowCount(), 0);
+
     model.setSearchFilter(QString{});
     QCOMPARE(model.currentPath(), QStringLiteral("docs"));
 
@@ -492,6 +628,245 @@ void GuiModelsTests::archiveBrowserModelNavigationSortingAndBoundedSearch() {
     model.setSearchFilter(QStringLiteral("item_"));
     QVERIFY(model.isSearchTruncated());
     QCOMPARE(static_cast<std::size_t>(model.rowCount()), ArchiveBrowserModel::kMaxSearchResults);
+}
+
+void GuiModelsTests::generationHistoryMatchesDescribeAndList() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    std::error_code ec;
+
+    // 1. Build a real 3-generation archive with distinct tiers/recipes, Chinese names, and nested
+    //    subdirectories.
+    const QString g0Dir = temp.filePath(QStringLiteral("hist_g0"));
+    QVERIFY(writeUtf8Text(toFsPath(g0Dir) / toFsPath(QStringLiteral("第一代/说明.txt")),
+                          "Gen 0 Chinese readme.\n第一代内容。\n"));
+    QVERIFY(writeBytes(toFsPath(g0Dir) / toFsPath(QStringLiteral("第一代/嵌套/数据0.bin")),
+                       makeDeterministicBytes(16 * 1024 + 13, 1001)));
+    QVERIFY(writeUtf8Text(toFsPath(g0Dir) / "shared/alpha.txt", "Gen 0 shared alpha.\n"));
+    fs::create_directories(toFsPath(g0Dir) / toFsPath(QStringLiteral("第一代/空目录")), ec);
+    QVERIFY(!ec);
+
+    const QString g1Dir = temp.filePath(QStringLiteral("hist_g1"));
+    QVERIFY(writeUtf8Text(toFsPath(g1Dir) / toFsPath(QStringLiteral("第二代/中文报告.md")),
+                          "# 第二代报告\n内容。\n"));
+    QVERIFY(writeUtf8Text(toFsPath(g1Dir) / "shared/beta.txt", "Gen 1 shared beta.\n"));
+    QVERIFY(writeBytes(toFsPath(g1Dir) / toFsPath(QStringLiteral("第二代/子目录/负载1.bin")),
+                       makeDeterministicBytes(20 * 1024 + 37, 2002)));
+
+    const QString g2Dir = temp.filePath(QStringLiteral("hist_g2"));
+    QVERIFY(writeUtf8Text(toFsPath(g2Dir) / toFsPath(QStringLiteral("第三代/最终清单.txt")),
+                          "Gen 2 manifest.\n"));
+    QVERIFY(writeUtf8Text(toFsPath(g2Dir) / toFsPath(QStringLiteral("shared/gamma_中文.txt")),
+                          "Gen 2 shared Chinese gamma.\n"));
+
+    const auto tier0 = find_tier("fastest");
+    QVERIFY(tier0.has_value());
+    const auto tier1 = find_tier("faster");
+    QVERIFY(tier1.has_value());
+    const auto mediumTier = find_tier("medium");
+    QVERIFY(mediumTier.has_value());
+    seedarc::experimental::Constraints fastDec;
+    fastDec.fast_decode = true;
+    const auto constrained2 = constrain_tier(*mediumTier, fastDec);
+    QVERIFY(constrained2.has_value());
+
+    const auto expected0 = resolve_recipe(tier0->recipe);
+    const auto expected1 = resolve_recipe(tier1->recipe);
+    const auto expected2 = resolve_recipe(constrained2->recipe);
+    QVERIFY(expected0.has_value() && expected1.has_value() && expected2.has_value());
+
+    const fs::path arc0 = toFsPath(temp.filePath(QStringLiteral("hist_0.sarc")));
+    const fs::path arc1 = toFsPath(temp.filePath(QStringLiteral("hist_1.sarc")));
+    const fs::path arc2 = toFsPath(temp.filePath(QStringLiteral("hist_2.sarc")));
+
+    {
+        PackOptions opts;
+        opts.recipe = expected0->recipe;
+        const auto r = pack_tree(toFsPath(g0Dir), arc0, opts);
+        QVERIFY2(r.has_value(), r ? "" : r.error().message.c_str());
+    }
+    {
+        PackOptions opts;
+        opts.recipe = expected1->recipe;
+        const auto r = append_tree(arc0, toFsPath(g1Dir), arc1, opts);
+        QVERIFY2(r.has_value(), r ? "" : r.error().message.c_str());
+    }
+    {
+        PackOptions opts;
+        opts.recipe = expected2->recipe;
+        const auto r = append_tree(arc1, toFsPath(g2Dir), arc2, opts);
+        QVERIFY2(r.has_value(), r ? "" : r.error().message.c_str());
+    }
+
+    // 2. Describe and list the real 3-generation archive
+    const auto desc = describe_archive(arc2);
+    QVERIFY2(desc.has_value(), desc ? "" : desc.error().message.c_str());
+    QCOMPARE(desc->generations.size(), std::size_t{3});
+
+    const auto listing = list_archive(arc2);
+    QVERIFY2(listing.has_value(), listing ? "" : listing.error().message.c_str());
+    QCOMPARE(listing->files.size(), std::size_t{8});
+
+    // 3. Verify ArchiveGenerationsModel DisplayRole and custom roles match describe_archive exactly
+    ArchiveGenerationsModel genModel;
+    QCOMPARE(genModel.rowCount(), 0);
+    QCOMPARE(genModel.columnCount(), static_cast<int>(ArchiveGenerationsModel::ColumnCount));
+    for (int col = 0; col < ArchiveGenerationsModel::ColumnCount; ++col) {
+        QVERIFY(!genModel.headerData(col, Qt::Horizontal, Qt::DisplayRole).toString().isEmpty());
+    }
+
+    genModel.setGenerations(desc->generations);
+    QCOMPARE(genModel.rowCount(), 3);
+    QVERIFY(!genModel.generationAt(-1).has_value());
+    QVERIFY(!genModel.generationAt(3).has_value());
+
+    const std::vector<seedarc::experimental::ResolvedRecipe> expectedRecipes{*expected0, *expected1,
+                                                                             *expected2};
+
+    for (int i = 0; i < 3; ++i) {
+        const auto &gd = desc->generations[static_cast<std::size_t>(i)];
+        QCOMPARE(gd.recipe, expectedRecipes[static_cast<std::size_t>(i)].recipe);
+        QCOMPARE(gd.recipe_seed, expectedRecipes[static_cast<std::size_t>(i)].recipe_seed);
+
+        const auto at = genModel.generationAt(i);
+        QVERIFY(at.has_value());
+        QCOMPARE(at->index, gd.index);
+        QCOMPARE(at->files, gd.files);
+        QCOMPARE(at->frames, gd.frames);
+        QCOMPARE(at->raw_bytes, gd.raw_bytes);
+        QCOMPARE(at->recipe, gd.recipe);
+        QCOMPARE(at->recipe_seed, gd.recipe_seed);
+
+        const QModelIndex idx0 = genModel.index(i, ArchiveGenerationsModel::ColumnIndex);
+        QCOMPARE(idx0.data(Qt::DisplayRole).toString(), QString::number(gd.index));
+        QCOMPARE(genModel.index(i, ArchiveGenerationsModel::ColumnFiles)
+                     .data(Qt::DisplayRole)
+                     .toString(),
+                 QString::number(gd.files));
+        QCOMPARE(genModel.index(i, ArchiveGenerationsModel::ColumnFrames)
+                     .data(Qt::DisplayRole)
+                     .toString(),
+                 QString::number(gd.frames));
+        QCOMPARE(genModel.index(i, ArchiveGenerationsModel::ColumnRawBytes)
+                     .data(Qt::DisplayRole)
+                     .toString(),
+                 formatBytes(gd.raw_bytes));
+        QCOMPARE(
+            genModel.index(i, ArchiveGenerationsModel::ColumnSeed).data(Qt::DisplayRole).toString(),
+            formatSeedHex(gd.recipe_seed));
+        QCOMPARE(genModel.index(i, ArchiveGenerationsModel::ColumnRecipe)
+                     .data(Qt::DisplayRole)
+                     .toString(),
+                 fromArchivePath(gd.recipe));
+
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleGenerationIndex).toUInt(),
+                 static_cast<quint32>(gd.index));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleFileCount).toULongLong(),
+                 static_cast<quint64>(gd.files));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleFrameCount).toULongLong(),
+                 static_cast<quint64>(gd.frames));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleRawBytes).toULongLong(),
+                 static_cast<quint64>(gd.raw_bytes));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleSeedValue).toUInt(),
+                 static_cast<quint32>(gd.recipe_seed));
+        QCOMPARE(idx0.data(ArchiveGenerationsModel::RoleRecipeText).toString(),
+                 fromArchivePath(gd.recipe));
+    }
+
+    // 4. Verify ArchiveBrowserModel generation filtering matches list_archive() 1-to-1
+    ArchiveBrowserModel browser;
+    ArchiveSortProxyModel proxy;
+    proxy.setSourceModel(&browser);
+    browser.setListing(*listing);
+
+    QVERIFY(!browser.isGenerationFiltered());
+    QCOMPARE(browser.headerData(ArchiveBrowserModel::ColumnName, Qt::Horizontal, Qt::DisplayRole)
+                 .toString(),
+             QStringLiteral("名称"));
+
+    const int initialRootFolders = browser.folderCount();
+    const int initialRootFiles = browser.fileCount();
+    std::vector<QString> initialRootPaths;
+    for (int r = 0; r < browser.rowCount(); ++r) {
+        initialRootPaths.push_back(browser.archivePathAt(r));
+    }
+    QCOMPARE(initialRootFolders, 4); // shared, 第一代, 第二代, 第三代
+    QCOMPARE(initialRootFiles, 0);
+
+    using RowInfo = std::tuple<std::uint64_t, std::uint32_t>;
+    for (std::uint32_t g = 0; g < 3; ++g) {
+        browser.setGenerationFilter(g);
+        QVERIFY(browser.isGenerationFiltered());
+        QCOMPARE(browser.generationFilter(), std::optional<std::uint32_t>{g});
+        QCOMPARE(browser.folderCount(), 0);
+        QCOMPARE(
+            browser.headerData(ArchiveBrowserModel::ColumnName, Qt::Horizontal, Qt::DisplayRole)
+                .toString(),
+            QStringLiteral("路径"));
+
+        std::map<QString, RowInfo> expectedRows;
+        for (const auto &lf : listing->files) {
+            if (lf.generation == g) {
+                expectedRows.emplace(fromArchivePath(lf.path), RowInfo{lf.size, lf.generation});
+            }
+        }
+        QVERIFY(!expectedRows.empty());
+
+        std::map<QString, RowInfo> observedRows;
+        QCOMPARE(browser.rowCount(), static_cast<int>(expectedRows.size()));
+        QCOMPARE(browser.fileCount(), static_cast<int>(expectedRows.size()));
+        for (int r = 0; r < browser.rowCount(); ++r) {
+            QVERIFY(!browser.isParentNavAt(r));
+            QVERIFY(!browser.isDirectoryAt(r));
+            const QString path = browser.archivePathAt(r);
+            const quint64 size = browser.index(r, ArchiveBrowserModel::ColumnSize)
+                                     .data(ArchiveBrowserModel::RoleSort)
+                                     .toULongLong();
+            const QString genText = browser.index(r, ArchiveBrowserModel::ColumnGeneration)
+                                        .data(Qt::DisplayRole)
+                                        .toString();
+            QCOMPARE(genText, QString::number(g));
+            observedRows.emplace(path, RowInfo{static_cast<std::uint64_t>(size), g});
+        }
+        QCOMPARE(observedRows, expectedRows);
+
+        // Proxy sort works cleanly in generation-filtered mode
+        proxy.sort(ArchiveBrowserModel::ColumnSize, Qt::DescendingOrder);
+        QCOMPARE(proxy.rowCount(), static_cast<int>(expectedRows.size()));
+    }
+
+    // 5. Combined generation filter + search filter (ASCII & Chinese)
+    browser.setGenerationFilter(std::uint32_t{1});
+    browser.setSearchFilter(QStringLiteral("SHARED"));
+    QCOMPARE(browser.rowCount(), 1);
+    QCOMPARE(browser.archivePathAt(0), QStringLiteral("shared/beta.txt"));
+
+    browser.setGenerationFilter(std::uint32_t{2});
+    browser.setSearchFilter(QStringLiteral("中文"));
+    QCOMPARE(browser.rowCount(), 1);
+    QCOMPARE(browser.archivePathAt(0), QStringLiteral("shared/gamma_中文.txt"));
+
+    // Clear search while keeping generation filter -> shows all gen 2 files
+    browser.setSearchFilter(QString{});
+    QCOMPARE(browser.rowCount(), 2);
+
+    // 6. Clearing generation filter restores full root directory tree
+    browser.setGenerationFilter(std::nullopt);
+    QVERIFY(!browser.isGenerationFiltered());
+    QVERIFY(!browser.generationFilter().has_value());
+    QCOMPARE(browser.headerData(ArchiveBrowserModel::ColumnName, Qt::Horizontal, Qt::DisplayRole)
+                 .toString(),
+             QStringLiteral("名称"));
+    QCOMPARE(browser.folderCount(), initialRootFolders);
+    QCOMPARE(browser.fileCount(), initialRootFiles);
+    std::vector<QString> restoredRootPaths;
+    for (int r = 0; r < browser.rowCount(); ++r) {
+        restoredRootPaths.push_back(browser.archivePathAt(r));
+    }
+    QCOMPARE(restoredRootPaths, initialRootPaths);
+
+    genModel.clear();
+    QCOMPARE(genModel.rowCount(), 0);
 }
 
 QTEST_GUILESS_MAIN(GuiModelsTests)

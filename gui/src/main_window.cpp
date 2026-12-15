@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "main_window.hpp"
 
+#include "append_page.hpp"
 #include "browse_page.hpp"
+#include "consolidate_page.hpp"
 #include "extract_target_dialog.hpp"
 #include "motion.hpp"
 #include "pack_page.hpp"
 #include "settings_page.hpp"
+#include "splice_page.hpp"
+#include "split_archive_dialog.hpp"
 #include "ui_helpers.hpp"
 
 #include <QAbstractButton>
@@ -35,6 +39,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -60,9 +65,12 @@ constexpr int kMinWindowHeight = 640;
 constexpr int kRailWidth = 60;
 constexpr int kElapsedTimerIntervalMs = 250;
 
-constexpr int kModuleBrowse = 0;
-constexpr int kModulePack = 1;
-constexpr int kModuleSettings = 2;
+constexpr int kModuleBrowse = static_cast<int>(MainWindow::ModuleIndex::Browse);
+constexpr int kModulePack = static_cast<int>(MainWindow::ModuleIndex::Pack);
+constexpr int kModuleAppend = static_cast<int>(MainWindow::ModuleIndex::Append);
+constexpr int kModuleConsolidate = static_cast<int>(MainWindow::ModuleIndex::Consolidate);
+constexpr int kModuleSplice = static_cast<int>(MainWindow::ModuleIndex::Splice);
+constexpr int kModuleSettings = static_cast<int>(MainWindow::ModuleIndex::Settings);
 
 QString operationDisplayName(OperationKind kind) {
     switch (kind) {
@@ -74,6 +82,20 @@ QString operationDisplayName(OperationKind kind) {
         return QStringLiteral("校验归档");
     case OperationKind::Inspect:
         return QStringLiteral("读取归档列表");
+    case OperationKind::Describe:
+        return QStringLiteral("读取归档信息");
+    case OperationKind::Append:
+        return QStringLiteral("追加到归档");
+    case OperationKind::Consolidate:
+        return QStringLiteral("整理归档");
+    case OperationKind::CheckSplice:
+        return QStringLiteral("预检拼包");
+    case OperationKind::Splice:
+        return QStringLiteral("拼包合并");
+    case OperationKind::CheckSplit:
+        return QStringLiteral("预检拆包");
+    case OperationKind::Split:
+        return QStringLiteral("拆包另存");
     case OperationKind::None:
         break;
     }
@@ -129,7 +151,8 @@ bool isInteractiveCaptionChild(QWidget *widget, const QWidget *root) {
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
-    : QMainWindow(parent), runner_(new OperationRunner(this)), elapsedTimer_(new QTimer(this)) {
+    : QMainWindow(parent), runner_(new OperationRunner(this)),
+      preflightRunner_(new OperationRunner(this)), elapsedTimer_(new QTimer(this)) {
     settings_ = settingsStore_.load();
     activePalette_ = paletteFromKey(settings_.appearance.paletteId);
     activeDarkMode_ = settings_.appearance.darkMode;
@@ -141,10 +164,13 @@ MainWindow::MainWindow(QWidget *parent)
 
     settingsPage_->setSettings(settings_);
     packPage_->initializeDefaults(settings_);
+    appendPage_->initializeDefaults(settings_);
+    consolidatePage_->initializeDefaults(settings_);
+    splicePage_->initializeDefaults(settings_);
     browsePage_->setRuntimeSummary(settings_.runtime);
     browsePage_->setRecentArchives(settingsStore_.loadRecentArchives());
 
-    selectModule(kModulePack);
+    selectModule(ModuleIndex::Pack);
     applyCurrentTheme();
     updateFooterIdleSummary();
 }
@@ -168,11 +194,17 @@ void MainWindow::setupUi() {
     pageStack_->setFocusPolicy(Qt::ClickFocus);
     browsePage_ = new BrowsePage(pageStack_);
     packPage_ = new PackPage(pageStack_);
+    appendPage_ = new AppendPage(pageStack_);
+    consolidatePage_ = new ConsolidatePage(pageStack_);
+    splicePage_ = new SplicePage(pageStack_);
     settingsPage_ = new SettingsPage(pageStack_);
 
-    pageStack_->addWidget(browsePage_);   // 0
-    pageStack_->addWidget(packPage_);     // 1
-    pageStack_->addWidget(settingsPage_); // 2
+    pageStack_->addWidget(browsePage_);      // 0
+    pageStack_->addWidget(packPage_);        // 1
+    pageStack_->addWidget(appendPage_);      // 2
+    pageStack_->addWidget(consolidatePage_); // 3
+    pageStack_->addWidget(splicePage_);      // 4
+    pageStack_->addWidget(settingsPage_);    // 5
     bodyLayout->addWidget(pageStack_, 1);
 
     rootLayout->addLayout(bodyLayout, 1);
@@ -313,6 +345,18 @@ QWidget *MainWindow::createModuleRail() {
     packRailBtn_->setToolTip(QStringLiteral("压缩打包文件与文件夹"));
     packRailBtn_->setAccessibleName(QStringLiteral("切换到压缩打包页面"));
 
+    appendRailBtn_ = makeRailButton(QStringLiteral("追加"), true, rail);
+    appendRailBtn_->setToolTip(QStringLiteral("向已有归档追加新世代（写出新包）"));
+    appendRailBtn_->setAccessibleName(QStringLiteral("切换到追加到归档页面"));
+
+    consolidateRailBtn_ = makeRailButton(QStringLiteral("整理"), true, rail);
+    consolidateRailBtn_->setToolTip(QStringLiteral("将多代归档重压整理为 1 代"));
+    consolidateRailBtn_->setAccessibleName(QStringLiteral("切换到整理归档页面"));
+
+    spliceRailBtn_ = makeRailButton(QStringLiteral("拼包"), true, rail);
+    spliceRailBtn_->setToolTip(QStringLiteral("按顺序合并多个归档（不重压，写出新包）"));
+    spliceRailBtn_->setAccessibleName(QStringLiteral("切换到拼包合并归档页面"));
+
     auto *sep = new QFrame(rail);
     sep->setObjectName(QStringLiteral("RailSeparator"));
     sep->setFixedSize(32, 1);
@@ -325,12 +369,18 @@ QWidget *MainWindow::createModuleRail() {
     railGroup_->setExclusive(true);
     railGroup_->addButton(browseRailBtn_, kModuleBrowse);
     railGroup_->addButton(packRailBtn_, kModulePack);
+    railGroup_->addButton(appendRailBtn_, kModuleAppend);
+    railGroup_->addButton(consolidateRailBtn_, kModuleConsolidate);
+    railGroup_->addButton(spliceRailBtn_, kModuleSplice);
     railGroup_->addButton(settingsRailBtn_, kModuleSettings);
 
     layout->addWidget(railBrandIcon_, 0, Qt::AlignHCenter);
     layout->addSpacing(6);
     layout->addWidget(browseRailBtn_, 0, Qt::AlignHCenter);
     layout->addWidget(packRailBtn_, 0, Qt::AlignHCenter);
+    layout->addWidget(appendRailBtn_, 0, Qt::AlignHCenter);
+    layout->addWidget(consolidateRailBtn_, 0, Qt::AlignHCenter);
+    layout->addWidget(spliceRailBtn_, 0, Qt::AlignHCenter);
     layout->addStretch(1);
     layout->addWidget(sep, 0, Qt::AlignHCenter);
     layout->addWidget(settingsRailBtn_, 0, Qt::AlignHCenter);
@@ -346,20 +396,62 @@ void MainWindow::connectSignals() {
 
     // SettingsPage
     connect(settingsPage_, &SettingsPage::settingsChanged, this, &MainWindow::onSettingsChanged);
+    connect(settingsPage_, &SettingsPage::appearanceExplicitlySelected, this,
+            &MainWindow::onAppearanceExplicitlySelected);
     connect(settingsPage_, &SettingsPage::resetToFactoryRequested, this,
             &MainWindow::onResetToFactoryRequested);
     connect(settingsPage_, &SettingsPage::backToPackRequested, this,
-            [this]() { selectModule(kModulePack); });
+            [this]() { selectModule(ModuleIndex::Pack); });
 
     // PackPage
     connect(packPage_, &PackPage::packRequested, this, &MainWindow::onPackRequested);
     connect(packPage_, &PackPage::openArchiveRequested, this, &MainWindow::onOpenArchiveRequested);
     connect(packPage_, &PackPage::jobStateChanged, this, [this]() { updateFooterIdleSummary(); });
 
+    // AppendPage
+    connect(appendPage_, &AppendPage::describeArchiveRequested, this,
+            [this](const QString &archivePath) {
+                requestArchiveDescribe(archivePath, DescribeTarget::Append);
+            });
+    connect(appendPage_, &AppendPage::appendRequested, this, &MainWindow::onAppendRequested);
+    connect(appendPage_, &AppendPage::openArchiveRequested, this,
+            &MainWindow::onOpenArchiveRequested);
+    connect(appendPage_, &AppendPage::jobStateChanged, this,
+            [this]() { updateFooterIdleSummary(); });
+
+    // ConsolidatePage
+    connect(consolidatePage_, &ConsolidatePage::describeArchiveRequested, this,
+            [this](const QString &archivePath) {
+                requestArchiveDescribe(archivePath, DescribeTarget::Consolidate);
+            });
+    connect(consolidatePage_, &ConsolidatePage::consolidateRequested, this,
+            &MainWindow::onConsolidateRequested);
+    connect(consolidatePage_, &ConsolidatePage::openArchiveRequested, this,
+            &MainWindow::onOpenArchiveRequested);
+    connect(consolidatePage_, &ConsolidatePage::jobStateChanged, this,
+            [this]() { updateFooterIdleSummary(); });
+
+    // SplicePage
+    connect(splicePage_, &SplicePage::checkSpliceRequested, this,
+            &MainWindow::onCheckSpliceRequested);
+    connect(splicePage_, &SplicePage::cancelSpliceCheckRequested, this,
+            &MainWindow::cancelSplicePreflight);
+    connect(splicePage_, &SplicePage::spliceRequested, this, &MainWindow::onSpliceRequested);
+    connect(splicePage_, &SplicePage::openArchiveRequested, this,
+            &MainWindow::onOpenArchiveRequested);
+    connect(splicePage_, &SplicePage::jobStateChanged, this,
+            [this]() { updateFooterIdleSummary(); });
+
     // BrowsePage
     connect(browsePage_, &BrowsePage::inspectRequested, this, &MainWindow::onInspectRequested);
     connect(browsePage_, &BrowsePage::verifyRequested, this, &MainWindow::onVerifyRequested);
     connect(browsePage_, &BrowsePage::extractRequested, this, &MainWindow::onExtractRequested);
+    connect(browsePage_, &BrowsePage::appendToArchiveRequested, this,
+            &MainWindow::onAppendToArchiveRequested);
+    connect(browsePage_, &BrowsePage::consolidateArchiveRequested, this,
+            &MainWindow::onConsolidateArchiveRequested);
+    connect(browsePage_, &BrowsePage::splitGenerationsRequested, this,
+            &MainWindow::onSplitGenerationsRequested);
     connect(browsePage_, &BrowsePage::archiveStateChanged, this,
             [this]() { updateFooterIdleSummary(); });
     connect(browsePage_, &BrowsePage::clearRecentArchivesRequested, this, [this]() {
@@ -367,27 +459,44 @@ void MainWindow::connectSignals() {
         browsePage_->setRecentArchives({});
     });
     connect(browsePage_, &BrowsePage::openSettingsRequested, this,
-            [this]() { selectModule(kModuleSettings); });
+            [this]() { selectModule(ModuleIndex::Settings); });
 
     // Footer & timer
     connect(footerBar_, &FooterBar::cancelRequested, this, &MainWindow::onCancelRequested);
     connect(elapsedTimer_, &QTimer::timeout, this, &MainWindow::onElapsedTimerTick);
 
-    // OperationRunner
+    // OperationRunner (heavy operations)
     connect(runner_, &OperationRunner::runningChanged, this, &MainWindow::onRunningChanged);
     connect(runner_, &OperationRunner::progressChanged, this, &MainWindow::onProgressChanged);
     connect(runner_, &OperationRunner::expansionConfirmationRequired, this,
             &MainWindow::onExpansionConfirmationRequired);
     connect(runner_, &OperationRunner::packFinished, this, &MainWindow::onPackFinished);
+    connect(runner_, &OperationRunner::appendFinished, this, &MainWindow::onAppendFinished);
+    connect(runner_, &OperationRunner::consolidateFinished, this,
+            &MainWindow::onConsolidateFinished);
+    connect(runner_, &OperationRunner::spliceFinished, this, &MainWindow::onSpliceFinished);
+    connect(runner_, &OperationRunner::splitFinished, this, &MainWindow::onSplitFinished);
     connect(runner_, &OperationRunner::extractFinished, this, &MainWindow::onExtractFinished);
     connect(runner_, &OperationRunner::verifyFinished, this, &MainWindow::onVerifyFinished);
     connect(runner_, &OperationRunner::inspectFinished, this, &MainWindow::onInspectFinished);
     connect(runner_, &OperationRunner::operationCancelled, this, &MainWindow::onOperationCancelled);
     connect(runner_, &OperationRunner::operationFailed, this, &MainWindow::onOperationFailed);
+
+    // Dedicated preflight runner (lightweight read-only Describe / CheckSplice / CheckSplit)
+    connect(preflightRunner_, &OperationRunner::describeFinished, this,
+            &MainWindow::onDescribeFinished);
+    connect(preflightRunner_, &OperationRunner::spliceCheckFinished, this,
+            &MainWindow::onSpliceCheckFinished);
+    connect(preflightRunner_, &OperationRunner::splitCheckFinished, this,
+            &MainWindow::onSplitCheckFinished);
+    connect(preflightRunner_, &OperationRunner::operationCancelled, this,
+            &MainWindow::onPreflightCancelled);
+    connect(preflightRunner_, &OperationRunner::operationFailed, this,
+            &MainWindow::onPreflightFailed);
 }
 
-void MainWindow::selectModule(int index) {
-    const int clamped = std::clamp(index, kModuleBrowse, kModuleSettings);
+void MainWindow::selectModule(ModuleIndex module) {
+    const int clamped = std::clamp(static_cast<int>(module), kModuleBrowse, kModuleSettings);
     if (auto *btn = railGroup_->button(clamped); btn != nullptr) {
         btn->setChecked(true);
     }
@@ -419,12 +528,14 @@ void MainWindow::openArchiveInBrowse(const QString &archivePath) {
     if (closing_ || runner_->isRunning() || archivePath.trimmed().isEmpty()) {
         return;
     }
-    selectModule(kModuleBrowse);
+    selectModule(ModuleIndex::Browse);
     browsePage_->openArchivePath(archivePath, true);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event) {
     if (!runner_->isRunning()) {
+        pendingPreflight_ = std::monostate{};
+        preflightRunner_->cancel();
         dismissActiveExpansionDialog();
         event->accept();
         return;
@@ -445,6 +556,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
                         QStringLiteral("当前有正在执行的操作（%1）。是否取消该操作并退出 SeedArc？")
                             .arg(operationDisplayName(runner_->currentOperation())),
                         QMessageBox::NoButton, this);
+    box->setTextFormat(Qt::PlainText);
     QPushButton *abortBtn =
         box->addButton(QStringLiteral("强制中断并退出"), QMessageBox::DestructiveRole);
     QPushButton *keepBtn = box->addButton(QStringLiteral("继续执行"), QMessageBox::RejectRole);
@@ -463,9 +575,14 @@ void MainWindow::closeEvent(QCloseEvent *event) {
             return;
         }
         closing_ = true;
+        pendingPreflight_ = std::monostate{};
+        preflightRunner_->cancel();
         dismissActiveExpansionDialog();
         if (activeErrorDialog_ != nullptr) {
             activeErrorDialog_->close();
+        }
+        if (activeSplitDialog_ != nullptr) {
+            activeSplitDialog_->close();
         }
         if (runner_->isRunning()) {
             runner_->cancel();
@@ -513,8 +630,12 @@ bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr
         auto *msg = static_cast<MSG *>(message);
         if (msg->message == WM_NCCALCSIZE && msg->wParam == TRUE) {
             auto *params = reinterpret_cast<NCCALCSIZE_PARAMS *>(msg->lParam);
+            if (params == nullptr) {
+                return false;
+            }
             if (IsZoomed(msg->hwnd)) {
-                const UINT dpi = GetDpiForWindow(msg->hwnd);
+                const UINT rawDpi = GetDpiForWindow(msg->hwnd);
+                const UINT dpi = rawDpi == 0 ? 96U : rawDpi;
                 const int pad = GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
                 const int cx = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) + pad;
                 const int cy = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + pad;
@@ -529,12 +650,10 @@ bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr
         if (msg->message == WM_NCHITTEST) {
             const int px = GET_X_LPARAM(msg->lParam);
             const int py = GET_Y_LPARAM(msg->lParam);
-            RECT winRect{};
-            GetWindowRect(msg->hwnd, &winRect);
-
             const qreal dpr = std::max(1.0, devicePixelRatioF());
             const int border = std::max(6, static_cast<int>(std::lround(6.0 * dpr)));
-            if (!IsZoomed(msg->hwnd)) {
+            RECT winRect{};
+            if (!IsZoomed(msg->hwnd) && GetWindowRect(msg->hwnd, &winRect) != FALSE) {
                 const bool onLeft = px >= winRect.left && px < winRect.left + border;
                 const bool onRight = px < winRect.right && px >= winRect.right - border;
                 const bool onTop = py >= winRect.top && py < winRect.top + border;
@@ -575,14 +694,15 @@ bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr
             }
 
             POINT clientPt{px, py};
-            ScreenToClient(msg->hwnd, &clientPt);
-            const QPoint localPos(static_cast<int>(std::floor(clientPt.x / dpr)),
-                                  static_cast<int>(std::floor(clientPt.y / dpr)));
-            if (localPos.y() >= 0 && localPos.y() < metrics::kTopBarMinHeight) {
-                QWidget *hit = childAt(localPos);
-                if (!isInteractiveCaptionChild(hit, this)) {
-                    *result = HTCAPTION;
-                    return true;
+            if (ScreenToClient(msg->hwnd, &clientPt) != FALSE) {
+                const QPoint localPos(static_cast<int>(std::floor(clientPt.x / dpr)),
+                                      static_cast<int>(std::floor(clientPt.y / dpr)));
+                if (rect().contains(localPos) && localPos.y() < metrics::kTopBarMinHeight) {
+                    QWidget *hit = childAt(localPos);
+                    if (!isInteractiveCaptionChild(hit, this)) {
+                        *result = HTCAPTION;
+                        return true;
+                    }
                 }
             }
         }
@@ -592,6 +712,10 @@ bool MainWindow::nativeEvent(const QByteArray &eventType, void *message, qintptr
 #endif
 
 void MainWindow::onModuleSelected(int index) {
+    if (pageStack_->currentIndex() == kModuleSplice && index != kModuleSplice) {
+        splicePage_->cancelPendingPreflight();
+        cancelSplicePreflight();
+    }
     QWidget *outgoing = (pageStack_->currentIndex() != index && isVisible())
                             ? pageStack_->currentWidget()
                             : nullptr;
@@ -618,6 +742,9 @@ void MainWindow::onSettingsChanged(const AppSettings &newSettings) {
     settingsStore_.save(settings_);
 
     packPage_->syncDefaults(prevSettings, settings_);
+    appendPage_->syncDefaults(prevSettings, settings_);
+    consolidatePage_->syncDefaults(prevSettings, settings_);
+    splicePage_->syncDefaults(prevSettings, settings_);
     browsePage_->setRuntimeSummary(settings_.runtime);
 
     if (appearanceEdited) {
@@ -634,6 +761,26 @@ void MainWindow::onSettingsChanged(const AppSettings &newSettings) {
     updateFooterIdleSummary(false);
 }
 
+void MainWindow::onAppearanceExplicitlySelected(const AppearanceConfig &appearance) {
+    startupPaletteOverridden_ = false;
+    startupDarkOverridden_ = false;
+    const bool persistedChanged = (settings_.appearance != appearance);
+    settings_.appearance = appearance;
+    if (persistedChanged) {
+        settingsStore_.save(settings_);
+    }
+    settingsPage_->setAppearanceDisplay(appearance, appearance);
+
+    const PaletteId newPalette = paletteFromKey(appearance.paletteId);
+    const bool newDark = appearance.darkMode;
+    if (newPalette != activePalette_ || newDark != activeDarkMode_) {
+        activePalette_ = newPalette;
+        activeDarkMode_ = newDark;
+        applyCurrentTheme();
+    }
+    updateFooterIdleSummary(false);
+}
+
 void MainWindow::onResetToFactoryRequested() {
     if (closing_ || runner_->isRunning()) {
         return;
@@ -642,8 +789,9 @@ void MainWindow::onResetToFactoryRequested() {
     QMessageBox box(
         QMessageBox::Question, QStringLiteral("恢复出厂默认设置"),
         QStringLiteral("确认将全局默认压缩策略、运行参数与外观主题恢复为出厂默认值吗？\n\n"
-                       "打包页中已手动修改的单次覆写参数将被保留。"),
+                       "各任务页中已手动修改的单次覆写参数将被保留，最近打开记录将被清空。"),
         QMessageBox::NoButton, this);
+    box.setTextFormat(Qt::PlainText);
     QPushButton *resetBtn = box.addButton(QStringLiteral("恢复默认"), QMessageBox::DestructiveRole);
     QPushButton *cancelBtn = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
     box.setDefaultButton(cancelBtn);
@@ -665,6 +813,9 @@ void MainWindow::onResetToFactoryRequested() {
 
     settingsPage_->setSettings(settings_);
     packPage_->syncDefaults(prevSettings, settings_);
+    appendPage_->syncDefaults(prevSettings, settings_);
+    consolidatePage_->syncDefaults(prevSettings, settings_);
+    splicePage_->syncDefaults(prevSettings, settings_);
     browsePage_->setRuntimeSummary(settings_.runtime);
     browsePage_->setRecentArchives({});
     applyCurrentTheme();
@@ -687,6 +838,9 @@ void MainWindow::applyCurrentTheme() {
     }
     footerBar_->applyThemeColors(tokens);
     packPage_->applyThemeColors(tokens);
+    appendPage_->applyThemeColors(tokens);
+    consolidatePage_->applyThemeColors(tokens);
+    splicePage_->applyThemeColors(tokens);
     browsePage_->applyThemeColors(tokens);
     settingsPage_->applyThemeColors(tokens);
 }
@@ -697,6 +851,13 @@ void MainWindow::updateRailIcons(const ThemeTokens &tokens) {
         IconKind::Browse, activeIdx == kModuleBrowse ? tokens.accentFg : tokens.iconMuted, 18));
     packRailBtn_->setIcon(makeIcon(
         IconKind::Pack, activeIdx == kModulePack ? tokens.accentFg : tokens.iconMuted, 18));
+    appendRailBtn_->setIcon(makeIcon(
+        IconKind::Append, activeIdx == kModuleAppend ? tokens.accentFg : tokens.iconMuted, 18));
+    consolidateRailBtn_->setIcon(
+        makeIcon(IconKind::Consolidate,
+                 activeIdx == kModuleConsolidate ? tokens.accentFg : tokens.iconMuted, 18));
+    spliceRailBtn_->setIcon(makeIcon(
+        IconKind::Splice, activeIdx == kModuleSplice ? tokens.accentFg : tokens.iconMuted, 18));
     settingsRailBtn_->setIcon(makeIcon(
         IconKind::Settings, activeIdx == kModuleSettings ? tokens.accentFg : tokens.iconMuted, 18));
 }
@@ -705,6 +866,15 @@ void MainWindow::updateWindowTitle() {
     switch (pageStack_->currentIndex()) {
     case kModuleBrowse:
         setWindowTitle(QStringLiteral("SeedArc — 浏览归档"));
+        break;
+    case kModuleAppend:
+        setWindowTitle(QStringLiteral("SeedArc — 追加到归档"));
+        break;
+    case kModuleConsolidate:
+        setWindowTitle(QStringLiteral("SeedArc — 整理归档"));
+        break;
+    case kModuleSplice:
+        setWindowTitle(QStringLiteral("SeedArc — 拼包（合并归档）"));
         break;
     case kModuleSettings:
         setWindowTitle(QStringLiteral("SeedArc — 全局默认设置"));
@@ -722,19 +892,77 @@ void MainWindow::updateFooterIdleSummary(bool forceReset) {
     }
     hasStickyFooterOutcome_ = false;
 
-    const RuntimeConfig jobRuntime = packPage_->currentRuntimeConfig();
-    const QString jobsText = jobRuntime.packJobs.has_value() ? QString::number(*jobRuntime.packJobs)
-                                                             : QStringLiteral("auto");
-    const QString memText = jobRuntime.memoryBudgetBytes.has_value()
-                                ? formatCompactByteLimit(*jobRuntime.memoryBudgetBytes)
-                                : QStringLiteral("按档位默认");
-    const QString rightMeta = QStringLiteral("打包线程 %1 · 内存 %2").arg(jobsText, memText);
+    const int currentIdx = pageStack_->currentIndex();
+    RuntimeConfig jobRuntime = packPage_->currentRuntimeConfig();
+    if (currentIdx == kModuleAppend) {
+        jobRuntime = appendPage_->currentRuntimeConfig();
+    } else if (currentIdx == kModuleConsolidate) {
+        jobRuntime = consolidatePage_->currentRuntimeConfig();
+    } else if (currentIdx == kModuleSplice) {
+        jobRuntime = splicePage_->currentRuntimeConfig();
+    } else if (currentIdx == kModuleSettings) {
+        jobRuntime = settings_.runtime;
+    }
+
+    QString rightMeta;
+    if (currentIdx == kModuleSplice) {
+        const QString jobsText = jobRuntime.extractJobs.has_value()
+                                     ? QString::number(*jobRuntime.extractJobs)
+                                     : QStringLiteral("auto");
+        const QString memText = jobRuntime.memoryBudgetBytes.has_value()
+                                    ? formatCompactByteLimit(*jobRuntime.memoryBudgetBytes)
+                                    : QStringLiteral("按档位默认");
+        rightMeta = QStringLiteral("解码线程 %1 · 内存 %2").arg(jobsText, memText);
+    } else {
+        const QString jobsText = jobRuntime.packJobs.has_value()
+                                     ? QString::number(*jobRuntime.packJobs)
+                                     : QStringLiteral("auto");
+        const QString memText = jobRuntime.memoryBudgetBytes.has_value()
+                                    ? formatCompactByteLimit(*jobRuntime.memoryBudgetBytes)
+                                    : QStringLiteral("按档位默认");
+        rightMeta = QStringLiteral("打包线程 %1 · 内存 %2").arg(jobsText, memText);
+    }
 
     QString leftText;
-    if (pageStack_->currentIndex() == kModuleBrowse && browsePage_->hasLoadedArchive()) {
+    if (currentIdx == kModuleBrowse && browsePage_->hasLoadedArchive()) {
         const QFileInfo fi(browsePage_->loadedArchivePath());
         leftText = QStringLiteral("已加载归档 %1 · %2 个文件")
                        .arg(fi.fileName(), QString::number(browsePage_->loadedFileCount()));
+    } else if (currentIdx == kModuleAppend) {
+        const CompressionResolution res = appendPage_->currentCompressionResolution();
+        if (appendPage_->isInheritingLastGeneration()) {
+            leftText = res.effectiveRecipe.isEmpty()
+                           ? QStringLiteral("追加策略：沿用上一代（待选择源归档）")
+                           : QStringLiteral("追加策略：沿用上一代 · %1").arg(res.effectiveRecipe);
+        } else if (res.valid) {
+            leftText = QStringLiteral("追加策略：%1").arg(res.effectiveRecipe);
+        } else {
+            leftText = QStringLiteral("追加压缩策略配置无效，请检查自定义 Seed 或约束条件");
+        }
+    } else if (currentIdx == kModuleConsolidate) {
+        const CompressionResolution res = consolidatePage_->currentCompressionResolution();
+        if (consolidatePage_->isInheritingLastGeneration()) {
+            leftText = res.effectiveRecipe.isEmpty()
+                           ? QStringLiteral("整理策略：沿用最后一代（待选择源归档）")
+                           : QStringLiteral("整理策略：沿用最后一代 · %1").arg(res.effectiveRecipe);
+        } else if (res.valid) {
+            leftText = QStringLiteral("整理策略：%1").arg(res.effectiveRecipe);
+        } else {
+            leftText = QStringLiteral("整理压缩策略配置无效，请检查自定义 Seed 或约束条件");
+        }
+    } else if (currentIdx == kModuleSplice) {
+        const auto inputCount = splicePage_->inputArchivePaths().size();
+        if (inputCount == 0) {
+            leftText = QStringLiteral("拼包：请添加至少 2 个 .sarc 归档（帧原样拷贝，不重压）");
+        } else if (inputCount == 1) {
+            leftText = QStringLiteral("拼包：已添加 1 个归档，请再添加至少 1 个归档");
+        } else if (splicePage_->outputArchivePath().isEmpty()) {
+            leftText = QStringLiteral("拼包：已添加 %1 个归档，请指定输出路径").arg(inputCount);
+        } else {
+            leftText = QStringLiteral("拼包：%1 个输入归档 · 帧原样拷贝，不重压").arg(inputCount);
+        }
+    } else if (currentIdx == kModuleSettings) {
+        leftText = QStringLiteral("全局默认设置 · 修改将自动保存并同步至各任务页");
     } else {
         const CompressionResolution res = packPage_->currentCompressionResolution();
         if (res.valid) {
@@ -767,11 +995,221 @@ void MainWindow::onPackRequested(const PackRequest &request) {
     }
 }
 
+void MainWindow::onAppendRequested(const AppendRequest &request) {
+    if (closing_ || runner_->isRunning()) {
+        return;
+    }
+    activeAppendOutputPath_ = request.outputArchive;
+    if (!runner_->startAppend(request)) {
+        activeAppendOutputPath_.clear();
+    }
+}
+
+void MainWindow::onConsolidateRequested(const ConsolidateRequest &request) {
+    if (closing_ || runner_->isRunning()) {
+        return;
+    }
+    activeConsolidateOutputPath_ = request.outputArchive;
+    if (!runner_->startConsolidate(request)) {
+        activeConsolidateOutputPath_.clear();
+    }
+}
+
+void MainWindow::onCheckSpliceRequested(const SpliceCheckRequest &request) {
+    if (closing_ || pageStack_->currentIndex() != kModuleSplice || activeSplitDialog_ != nullptr) {
+        splicePage_->cancelPendingPreflight();
+        return;
+    }
+    if (preflightRunner_->isRunning()) {
+        pendingPreflight_ = request;
+        preflightRunner_->cancel();
+        return;
+    }
+    if (!preflightRunner_->startCheckSplice(request)) {
+        splicePage_->setSpliceCheckCancelled();
+    }
+}
+
+void MainWindow::onSpliceRequested(const SpliceRequest &request) {
+    if (closing_ || runner_->isRunning()) {
+        return;
+    }
+    activeSpliceInputPaths_ = request.archivePaths;
+    activeSpliceOutputPath_ = request.outputArchive;
+    if (!runner_->startSplice(request)) {
+        activeSpliceInputPaths_.clear();
+        activeSpliceOutputPath_.clear();
+    }
+}
+
+void MainWindow::onSplitGenerationsRequested(const QString &archivePath,
+                                             const QList<std::uint32_t> &generations,
+                                             std::uint32_t totalGenerations) {
+    if (closing_ || runner_->isRunning() || archivePath.trimmed().isEmpty() ||
+        generations.isEmpty()) {
+        return;
+    }
+    if (activeSplitDialog_ != nullptr) {
+        activeSplitDialog_->raise();
+        activeSplitDialog_->activateWindow();
+        return;
+    }
+
+    splicePage_->cancelPendingPreflight();
+    cancelSplicePreflight();
+
+    auto *dialog = new SplitArchiveDialog(archivePath, generations, totalGenerations,
+                                          themeTokens(activePalette_, activeDarkMode_), this);
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
+    activeSplitDialog_ = dialog;
+
+    connect(dialog, &SplitArchiveDialog::checkSplitRequested, this,
+            &MainWindow::onCheckSplitRequested);
+    connect(dialog, &QDialog::finished, this, [this, dialog, archivePath, generations](int result) {
+        const QString outputArchive = dialog->outputArchivePath();
+        if (activeSplitDialog_ == dialog) {
+            activeSplitDialog_.clear();
+        }
+        cancelSplitPreflight();
+
+        if (result != QDialog::Accepted) {
+            return;
+        }
+        if (closing_ || outputArchive.trimmed().isEmpty()) {
+            return;
+        }
+        if (runner_->isRunning()) {
+            QMessageBox box(
+                QMessageBox::Warning, QStringLiteral("无法开始拆包"),
+                QStringLiteral("当前有正在执行的操作（%1），请等待该操作完成或取消后再执行拆包。")
+                    .arg(operationDisplayName(runner_->currentOperation())),
+                QMessageBox::NoButton, this);
+            box.setTextFormat(Qt::PlainText);
+            QPushButton *okBtn = box.addButton(QStringLiteral("知道了"), QMessageBox::AcceptRole);
+            box.setDefaultButton(okBtn);
+            box.setEscapeButton(okBtn);
+            styleThemedMessageBox(&box, okBtn, nullptr);
+            box.exec();
+            return;
+        }
+
+        activeSplitSourcePath_ = archivePath;
+        activeSplitOutputPath_ = outputArchive;
+        SplitRequest request;
+        request.archivePath = archivePath;
+        request.generations = generations;
+        request.outputArchive = outputArchive;
+        request.runtime = settings_.runtime;
+        if (!runner_->startSplit(request)) {
+            activeSplitSourcePath_.clear();
+            activeSplitOutputPath_.clear();
+        }
+    });
+
+    dialog->open();
+}
+
+void MainWindow::onCheckSplitRequested(const SplitCheckRequest &request) {
+    if (closing_ || activeSplitDialog_ == nullptr) {
+        return;
+    }
+    if (preflightRunner_->isRunning()) {
+        pendingPreflight_ = request;
+        activeSplitDialog_->setCheckBusy(true);
+        preflightRunner_->cancel();
+        return;
+    }
+    activeSplitDialog_->setCheckBusy(true);
+    if (!preflightRunner_->startCheckSplit(request)) {
+        activeSplitDialog_->setCheckBusy(false);
+    }
+}
+
+void MainWindow::requestArchiveDescribe(const QString &archivePath, DescribeTarget target) {
+    if (closing_ || archivePath.trimmed().isEmpty()) {
+        return;
+    }
+    if (preflightRunner_->isRunning()) {
+        pendingPreflight_ = PendingDescribeRequest{archivePath, target};
+        preflightRunner_->cancel();
+        return;
+    }
+    activeDescribeTarget_ = target;
+    activeDescribePath_ = archivePath;
+    if (!preflightRunner_->startDescribe(archivePath)) {
+        activeDescribeTarget_ = DescribeTarget::None;
+        activeDescribePath_.clear();
+    }
+}
+
+void MainWindow::cancelSplicePreflight() {
+    if (std::holds_alternative<SpliceCheckRequest>(pendingPreflight_)) {
+        pendingPreflight_ = std::monostate{};
+    }
+    if (preflightRunner_->isRunning() &&
+        preflightRunner_->currentOperation() == OperationKind::CheckSplice) {
+        preflightRunner_->cancel();
+    }
+}
+
+void MainWindow::cancelSplitPreflight() {
+    if (std::holds_alternative<SplitCheckRequest>(pendingPreflight_)) {
+        pendingPreflight_ = std::monostate{};
+    }
+    if (preflightRunner_->isRunning() &&
+        preflightRunner_->currentOperation() == OperationKind::CheckSplit) {
+        preflightRunner_->cancel();
+    }
+}
+
+bool MainWindow::drainPendingPreflight() {
+    if (closing_) {
+        pendingPreflight_ = std::monostate{};
+        return false;
+    }
+    if (std::holds_alternative<std::monostate>(pendingPreflight_)) {
+        return false;
+    }
+    PendingPreflightRequest next = std::move(pendingPreflight_);
+    pendingPreflight_ = std::monostate{};
+
+    if (auto *describeReq = std::get_if<PendingDescribeRequest>(&next); describeReq != nullptr) {
+        requestArchiveDescribe(describeReq->archivePath, describeReq->target);
+        return true;
+    }
+    if (auto *spliceReq = std::get_if<SpliceCheckRequest>(&next); spliceReq != nullptr) {
+        onCheckSpliceRequested(*spliceReq);
+        return true;
+    }
+    if (auto *splitReq = std::get_if<SplitCheckRequest>(&next); splitReq != nullptr) {
+        onCheckSplitRequested(*splitReq);
+        return true;
+    }
+    return false;
+}
+
 void MainWindow::onOpenArchiveRequested(const QString &archivePath) {
     if (closing_ || runner_->isRunning() || archivePath.isEmpty()) {
         return;
     }
     openArchiveInBrowse(archivePath);
+}
+
+void MainWindow::onAppendToArchiveRequested(const QString &archivePath) {
+    if (closing_ || runner_->isRunning() || archivePath.trimmed().isEmpty()) {
+        return;
+    }
+    selectModule(ModuleIndex::Append);
+    appendPage_->setSourceArchivePath(archivePath, true);
+}
+
+void MainWindow::onConsolidateArchiveRequested(const QString &archivePath) {
+    if (closing_ || runner_->isRunning() || archivePath.trimmed().isEmpty()) {
+        return;
+    }
+    selectModule(ModuleIndex::Consolidate);
+    consolidatePage_->setSourceArchivePath(archivePath, true);
 }
 
 void MainWindow::onInspectRequested(const QString &archivePath) {
@@ -814,6 +1252,7 @@ void MainWindow::onExtractRequested(const QString &archivePath,
             QStringLiteral("目标目录已存在：\n%1\n\nSeedArc 不会覆盖已有目录，请重新指定新的目录。")
                 .arg(targetDir),
             QMessageBox::NoButton, this);
+        box.setTextFormat(Qt::PlainText);
         QPushButton *okBtn = box.addButton(QStringLiteral("知道了"), QMessageBox::AcceptRole);
         box.setDefaultButton(okBtn);
         box.setEscapeButton(okBtn);
@@ -862,13 +1301,16 @@ void MainWindow::onElapsedTimerTick() {
 }
 
 void MainWindow::onRunningChanged(bool running) {
+    const OperationKind op = runner_->currentOperation();
+
     if (running) {
         hasStickyFooterOutcome_ = false;
         operationClock_.start();
         elapsedTimer_->start();
-        footerBar_->setRunningState(
-            runner_->currentOperation(),
-            QStringLiteral("正在%1…").arg(operationDisplayName(runner_->currentOperation())));
+        const QString phaseText = (op == OperationKind::Consolidate)
+                                      ? QString()
+                                      : QStringLiteral("正在%1…").arg(operationDisplayName(op));
+        footerBar_->setRunningState(op, phaseText);
     } else {
         elapsedTimer_->stop();
         dismissActiveExpansionDialog();
@@ -878,6 +1320,9 @@ void MainWindow::onRunningChanged(bool running) {
     }
 
     packPage_->setRunning(running);
+    appendPage_->setRunning(running);
+    consolidatePage_->setRunning(running);
+    splicePage_->setRunning(running);
     browsePage_->setRunning(running);
     settingsPage_->setControlsEnabled(!running);
 
@@ -926,6 +1371,7 @@ void MainWindow::onExpansionConfirmationRequired(quint64 promptId, quint64 outpu
     // Non-modal child dialog so the user can also click the footer Cancel button at any time.
     auto *box = new QMessageBox(QMessageBox::Warning, QStringLiteral("可疑解压膨胀警告"), message,
                                 QMessageBox::NoButton, this);
+    box->setTextFormat(Qt::PlainText);
     QPushButton *continueBtn =
         box->addButton(QStringLiteral("继续解压"), QMessageBox::DestructiveRole);
     QPushButton *cancelBtn = box->addButton(QStringLiteral("取消解压"), QMessageBox::RejectRole);
@@ -953,9 +1399,12 @@ void MainWindow::onExpansionConfirmationRequired(quint64 promptId, quint64 outpu
 }
 
 void MainWindow::onPackFinished(const seedarc::experimental::PackSummary &summary) {
-    packPage_->showPackResult(activePackOutputPath_, summary);
-    if (!activePackOutputPath_.isEmpty()) {
-        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(activePackOutputPath_));
+    const QString outputPath = activePackOutputPath_;
+    activePackOutputPath_.clear();
+
+    packPage_->showPackResult(outputPath, summary);
+    if (!outputPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(outputPath));
     }
 
     const QString ratioText = formatRatioPercent(summary.archive_bytes, summary.input_bytes, 2);
@@ -975,7 +1424,7 @@ void MainWindow::onPackFinished(const seedarc::experimental::PackSummary &summar
         QStringLiteral(
             "输出归档：%1\n规范配方：%2\n规范 Seed：%3\n文件数：%4，空目录：%5，帧数：%6\n"
             "输入大小：%7 → 归档大小：%8（压缩比 %9）\n工作线程：%10")
-            .arg(activePackOutputPath_, recipeText, seedText)
+            .arg(outputPath, recipeText, seedText)
             .arg(summary.files)
             .arg(summary.empty_directories)
             .arg(summary.frames)
@@ -986,14 +1435,229 @@ void MainWindow::onPackFinished(const seedarc::experimental::PackSummary &summar
     footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
 }
 
+void MainWindow::onAppendFinished(const seedarc::experimental::AppendSummary &summary) {
+    const QString outputPath = activeAppendOutputPath_;
+    activeAppendOutputPath_.clear();
+
+    appendPage_->showAppendResult(outputPath, summary);
+    if (!outputPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(outputPath));
+    }
+
+    const QString seedText = formatSeedHex(summary.added.recipe_seed);
+    const QString recipeText = fromArchivePath(summary.added.recipe);
+    const QString strategySource =
+        summary.recipe_from_last ? QStringLiteral("沿用上一代") : QStringLiteral("指定配方");
+
+    QString workersText = QStringLiteral("%1 个工作线程").arg(summary.added.jobs.workers);
+    if (summary.added.jobs.automatic && !summary.added.jobs.limited_by.empty()) {
+        workersText.append(QStringLiteral("（自动，受限于 %1）")
+                               .arg(fromArchivePath(summary.added.jobs.limited_by)));
+    }
+
+    const QString headline =
+        QStringLiteral("追加完成：第 #%1 代 · 新增 %2 个文件 · 归档 %3 → %4 · Seed %5")
+            .arg(summary.generation)
+            .arg(summary.added.files)
+            .arg(formatBytes(summary.old_archive_bytes), formatBytes(summary.added.archive_bytes),
+                 seedText);
+    const QString detail =
+        QStringLiteral("输出归档：%1\n新增代号：第 #%2 代（%3）\n规范配方：%4\n规范 Seed：%5\n"
+                       "新增文件：%6，新增帧数：%7，归档空目录：%8\n"
+                       "旧包大小：%9 → 新包大小：%10\n工作线程：%11")
+            .arg(outputPath)
+            .arg(summary.generation)
+            .arg(strategySource, recipeText, seedText)
+            .arg(summary.added.files)
+            .arg(summary.added.frames)
+            .arg(summary.added.empty_directories)
+            .arg(formatBytesDetailed(summary.old_archive_bytes),
+                 formatBytesDetailed(summary.added.archive_bytes), workersText);
+
+    hasStickyFooterOutcome_ = true;
+    footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+}
+
+void MainWindow::onConsolidateFinished(const seedarc::experimental::ConsolidateSummary &summary) {
+    const QString outputPath = activeConsolidateOutputPath_;
+    activeConsolidateOutputPath_.clear();
+
+    consolidatePage_->showConsolidateResult(outputPath, summary);
+    if (!outputPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(outputPath));
+    }
+
+    const QString seedText = formatSeedHex(summary.packed.recipe_seed);
+    const QString recipeText = fromArchivePath(summary.packed.recipe);
+    const QString strategySource =
+        summary.recipe_from_last ? QStringLiteral("沿用最后一代") : QStringLiteral("指定配方");
+
+    QString workersText = QStringLiteral("%1 个工作线程").arg(summary.packed.jobs.workers);
+    if (summary.packed.jobs.automatic && !summary.packed.jobs.limited_by.empty()) {
+        workersText.append(QStringLiteral("（自动，受限于 %1）")
+                               .arg(fromArchivePath(summary.packed.jobs.limited_by)));
+    }
+
+    QString detail =
+        QStringLiteral("输出归档：%1\n代数变化：%2 代 → 1 代（%3）\n规范配方：%4\n规范 Seed：%5\n"
+                       "文件数：%6，空目录：%7，帧数：%8\n"
+                       "归档体积：%9 → %10\n工作线程：%11")
+            .arg(outputPath)
+            .arg(summary.generations_before)
+            .arg(strategySource, recipeText, seedText)
+            .arg(summary.packed.files)
+            .arg(summary.packed.empty_directories)
+            .arg(summary.packed.frames)
+            .arg(formatBytesDetailed(summary.archive_bytes_before),
+                 formatBytesDetailed(summary.packed.archive_bytes), workersText);
+
+    hasStickyFooterOutcome_ = true;
+    if (summary.leftover.empty()) {
+        const QString headline = QStringLiteral("整理完成：%1 代 → 1 代 · 归档 %2 → %3 · Seed %4")
+                                     .arg(summary.generations_before)
+                                     .arg(formatBytes(summary.archive_bytes_before),
+                                          formatBytes(summary.packed.archive_bytes), seedText);
+        footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+    } else {
+        const QString leftoverText = QString::fromUtf8(
+            summary.leftover.data(), static_cast<qsizetype>(summary.leftover.size()));
+        detail.append(QStringLiteral("\n\n注意：新归档已完整写出，但暂存目录未完全删除：\n%1")
+                          .arg(leftoverText));
+        footerBar_->setCompletedState(FooterBar::StatusTone::Warning,
+                                      QStringLiteral("整理完成（暂存目录有残留）"), detail, true);
+    }
+}
+
+void MainWindow::onSpliceCheckFinished(const QStringList &archivePaths,
+                                       const QString &outputArchive,
+                                       const seedarc::experimental::GenerationsCheck &check) {
+    if (drainPendingPreflight()) {
+        return;
+    }
+    if (pageStack_->currentIndex() == kModuleSplice && activeSplitDialog_ == nullptr) {
+        splicePage_->setSpliceCheckResult(archivePaths, outputArchive, check);
+        updateFooterIdleSummary(false);
+    }
+}
+
+void MainWindow::onSpliceFinished(const seedarc::experimental::SpliceSummary &summary) {
+    const QStringList inputPaths = activeSpliceInputPaths_;
+    const QString outputPath = activeSpliceOutputPath_;
+    activeSpliceInputPaths_.clear();
+    activeSpliceOutputPath_.clear();
+
+    splicePage_->showSpliceResult(inputPaths, outputPath, summary);
+    if (!outputPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(outputPath));
+    }
+
+    QStringList genMappingLines;
+    genMappingLines.reserve(static_cast<qsizetype>(summary.generations.size()));
+    for (std::size_t i = 0; i < summary.generations.size(); ++i) {
+        const auto &src = summary.generations[i];
+        QString srcName;
+        if (src.input < static_cast<std::size_t>(inputPaths.size())) {
+            const QFileInfo fi(inputPaths[static_cast<qsizetype>(src.input)]);
+            srcName = fi.fileName().isEmpty() ? inputPaths[static_cast<qsizetype>(src.input)]
+                                              : fi.fileName();
+        } else {
+            srcName = QStringLiteral("输入 #%1").arg(src.input + 1);
+        }
+        genMappingLines.push_back(
+            QStringLiteral("  #%1 ← %2（原第 #%3 代）").arg(i).arg(srcName).arg(src.generation));
+    }
+
+    const QString headline = QStringLiteral("拼包完成：%1 代 · %2 个文件 · 归档 %3（不重压）")
+                                 .arg(summary.generations.size())
+                                 .arg(summary.files)
+                                 .arg(formatBytes(summary.archive_bytes));
+    QString detail =
+        QStringLiteral("输出归档：%1\n总代数：%2 代，文件数：%3，空目录：%4，帧数：%5\n"
+                       "输入归档合计：%6 → 新归档大小：%7")
+            .arg(outputPath)
+            .arg(summary.generations.size())
+            .arg(summary.files)
+            .arg(summary.empty_directories)
+            .arg(summary.frames)
+            .arg(formatBytesDetailed(summary.input_archive_bytes),
+                 formatBytesDetailed(summary.archive_bytes));
+    if (!genMappingLines.isEmpty()) {
+        detail.append(QStringLiteral("\n各代来源：\n"));
+        detail.append(genMappingLines.join(QLatin1Char('\n')));
+    }
+
+    hasStickyFooterOutcome_ = true;
+    footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+}
+
+void MainWindow::onSplitCheckFinished(const QString &archivePath,
+                                      const QList<std::uint32_t> &generations,
+                                      const QString &outputArchive,
+                                      const seedarc::experimental::GenerationsCheck &check) {
+    if (drainPendingPreflight()) {
+        return;
+    }
+    if (activeSplitDialog_ != nullptr) {
+        activeSplitDialog_->setCheckResult(archivePath, generations, outputArchive, check);
+    }
+    updateFooterIdleSummary(false);
+}
+
+void MainWindow::onSplitFinished(const seedarc::experimental::SplitSummary &summary) {
+    const QString sourcePath = activeSplitSourcePath_;
+    const QString outputPath = activeSplitOutputPath_;
+    activeSplitSourcePath_.clear();
+    activeSplitOutputPath_.clear();
+
+    if (!outputPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(outputPath));
+    }
+
+    QStringList genMappingLines;
+    genMappingLines.reserve(static_cast<qsizetype>(summary.generations.size()));
+    for (std::size_t i = 0; i < summary.generations.size(); ++i) {
+        const auto &src = summary.generations[i];
+        genMappingLines.push_back(QStringLiteral("  #%1 ← 原第 #%2 代").arg(i).arg(src.generation));
+    }
+
+    const QFileInfo outFi(outputPath);
+    const QString outName = outFi.fileName().isEmpty() ? outputPath : outFi.fileName();
+    const QString headline = QStringLiteral("拆包完成：%1 · %2 代 / %3 个文件 · 归档 %4（不重压）")
+                                 .arg(outName)
+                                 .arg(summary.generations.size())
+                                 .arg(summary.files)
+                                 .arg(formatBytes(summary.archive_bytes));
+    QString detail =
+        QStringLiteral(
+            "源归档：%1\n输出归档：%2\n新包代数：%3 代，文件数：%4，空目录：%5，帧数：%6\n"
+            "源归档大小：%7 → 新归档大小：%8")
+            .arg(sourcePath, outputPath)
+            .arg(summary.generations.size())
+            .arg(summary.files)
+            .arg(summary.empty_directories)
+            .arg(summary.frames)
+            .arg(formatBytesDetailed(summary.input_archive_bytes),
+                 formatBytesDetailed(summary.archive_bytes));
+    if (!genMappingLines.isEmpty()) {
+        detail.append(QStringLiteral("\n各代映射：\n"));
+        detail.append(genMappingLines.join(QLatin1Char('\n')));
+    }
+
+    hasStickyFooterOutcome_ = true;
+    footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, true);
+}
+
 void MainWindow::onExtractFinished(const seedarc::experimental::ExtractSummary &summary) {
+    const QString targetDir = activeExtractTargetDir_;
+    activeExtractTargetDir_.clear();
+
     const QString headline = QStringLiteral("解压完成：%1 个文件，%2 个目录（%3）")
                                  .arg(summary.files)
                                  .arg(summary.directories)
                                  .arg(formatBytes(summary.bytes));
     const QString detail =
         QStringLiteral("解压目标：%1\n文件数：%2，目录数：%3，总字节数：%4，解码帧数：%5")
-            .arg(activeExtractTargetDir_)
+            .arg(targetDir)
             .arg(summary.files)
             .arg(summary.directories)
             .arg(formatBytesDetailed(summary.bytes))
@@ -1020,9 +1684,12 @@ void MainWindow::onVerifyFinished(const seedarc::experimental::VerifySummary &su
 
 void MainWindow::onInspectFinished(const seedarc::experimental::ArchiveDescription &description,
                                    const seedarc::experimental::ArchiveListing &listing) {
-    browsePage_->setArchiveData(activeInspectPath_, description, listing);
-    if (!activeInspectPath_.isEmpty()) {
-        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(activeInspectPath_));
+    const QString inspectPath = activeInspectPath_;
+    activeInspectPath_.clear();
+
+    browsePage_->setArchiveData(inspectPath, description, listing);
+    if (!inspectPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(inspectPath));
     }
 
     const QString headline = QStringLiteral("归档已加载：%1 个文件，%2 个空目录 · Seed %3")
@@ -1032,7 +1699,7 @@ void MainWindow::onInspectFinished(const seedarc::experimental::ArchiveDescripti
     const QString detail = QStringLiteral("归档文件：%1\n规范配方：%2\n规范 Seed：%3，格式 v%4\n"
                                           "文件数：%5（空目录 %6，别名 %7），%8 代 / %9 帧\n"
                                           "原始展开大小：%10，归档大小：%11")
-                               .arg(activeInspectPath_, fromArchivePath(description.recipe),
+                               .arg(inspectPath, fromArchivePath(description.recipe),
                                     formatSeedHex(description.recipe_seed))
                                .arg(description.format_version)
                                .arg(description.files)
@@ -1047,24 +1714,117 @@ void MainWindow::onInspectFinished(const seedarc::experimental::ArchiveDescripti
     footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
 }
 
+void MainWindow::onDescribeFinished(const QString &archivePath,
+                                    const seedarc::experimental::ArchiveDescription &description) {
+    const DescribeTarget target = activeDescribeTarget_;
+    const QString expectedPath = activeDescribePath_;
+    activeDescribeTarget_ = DescribeTarget::None;
+    activeDescribePath_.clear();
+
+    const QString normalized = QDir::toNativeSeparators(archivePath.trimmed());
+    auto matchesPage = [&](const QString &pagePath) {
+        return !pagePath.trimmed().isEmpty() &&
+               (normalizedArchivePathsEqual(pagePath, normalized) ||
+                (!expectedPath.isEmpty() && normalizedArchivePathsEqual(pagePath, expectedPath)));
+    };
+    if (matchesPage(appendPage_->sourceArchivePath())) {
+        appendPage_->setSourceArchiveDescription(normalized, description);
+    } else if (target == DescribeTarget::Append && appendPage_->sourceArchivePath().isEmpty()) {
+        appendPage_->clearSourceArchiveDescription();
+    }
+    if (matchesPage(consolidatePage_->sourceArchivePath())) {
+        consolidatePage_->setSourceArchiveDescription(normalized, description);
+    } else if (target == DescribeTarget::Consolidate &&
+               consolidatePage_->sourceArchivePath().isEmpty()) {
+        consolidatePage_->clearSourceArchiveDescription();
+    }
+
+    if (!runner_->isRunning()) {
+        const QFileInfo fi(normalized);
+        const QString headline =
+            QStringLiteral("已读取源归档：%1 · %2 代 / %3 个文件 · 末代 Seed %4")
+                .arg(fi.fileName().isEmpty() ? normalized : fi.fileName())
+                .arg(description.generations.size())
+                .arg(description.files)
+                .arg(formatSeedHex(description.recipe_seed));
+        const QString detail =
+            QStringLiteral("源归档：%1\n当前代数：%2 代，文件数：%3（空目录 %4），帧数：%5\n"
+                           "末代配方：%6\n末代 Seed：%7\n"
+                           "展开大小：%8，归档大小：%9")
+                .arg(normalized)
+                .arg(description.generations.size())
+                .arg(description.files)
+                .arg(description.empty_directories)
+                .arg(description.frames)
+                .arg(fromArchivePath(description.recipe), formatSeedHex(description.recipe_seed),
+                     formatBytesDetailed(description.expanded_bytes),
+                     formatBytesDetailed(description.archive_bytes));
+
+        hasStickyFooterOutcome_ = true;
+        footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false,
+                                      false);
+    }
+
+    (void)drainPendingPreflight();
+}
+
 void MainWindow::onOperationCancelled(OperationKind kind) {
+    if (kind == OperationKind::Pack) {
+        activePackOutputPath_.clear();
+    } else if (kind == OperationKind::Extract) {
+        activeExtractTargetDir_.clear();
+    } else if (kind == OperationKind::Inspect) {
+        activeInspectPath_.clear();
+    } else if (kind == OperationKind::Append) {
+        activeAppendOutputPath_.clear();
+    } else if (kind == OperationKind::Consolidate) {
+        activeConsolidateOutputPath_.clear();
+    } else if (kind == OperationKind::Splice) {
+        activeSpliceInputPaths_.clear();
+        activeSpliceOutputPath_.clear();
+    } else if (kind == OperationKind::Split) {
+        activeSplitSourcePath_.clear();
+        activeSplitOutputPath_.clear();
+    }
+
     const QString opName = operationDisplayName(kind);
     const QString headline = QStringLiteral("%1已取消，未留下不完整文件。").arg(opName);
     const QString detail =
         QStringLiteral("已取消：%1已中止。目标输出未发布，临时文件已清理。").arg(opName);
 
     hasStickyFooterOutcome_ = true;
-    footerBar_->setCompletedState(FooterBar::StatusTone::Warning, headline, detail, false);
+    footerBar_->setCompletedState(FooterBar::StatusTone::Cancelled, headline, detail, false);
 }
 
 void MainWindow::onOperationFailed(OperationKind kind, seedarc::ErrorCode code,
                                    const QString &title, const QString &message) {
-    if (kind == OperationKind::Inspect) {
+    if (kind == OperationKind::Pack) {
+        activePackOutputPath_.clear();
+    } else if (kind == OperationKind::Extract) {
+        activeExtractTargetDir_.clear();
+    } else if (kind == OperationKind::Inspect) {
+        activeInspectPath_.clear();
         browsePage_->clearArchiveView();
+    } else if (kind == OperationKind::Append) {
+        activeAppendOutputPath_.clear();
+    } else if (kind == OperationKind::Consolidate) {
+        activeConsolidateOutputPath_.clear();
+    } else if (kind == OperationKind::Splice) {
+        activeSpliceInputPaths_.clear();
+        activeSpliceOutputPath_.clear();
+    } else if (kind == OperationKind::Split) {
+        activeSplitSourcePath_.clear();
+        activeSplitOutputPath_.clear();
     }
 
     const QString opName = operationDisplayName(kind);
-    const QString headline = QStringLiteral("%1失败：%2").arg(opName, title);
+    const bool showMessageInHeadline =
+        !message.isEmpty() &&
+        (kind == OperationKind::Splice || kind == OperationKind::Split ||
+         (kind == OperationKind::Append && code == seedarc::ErrorCode::output_conflict));
+    const QString headline = showMessageInHeadline
+                                 ? QStringLiteral("%1失败：%2 — %3").arg(opName, title, message)
+                                 : QStringLiteral("%1失败：%2").arg(opName, title);
     const QString fullDetail =
         QStringLiteral("操作：%1\n错误类型：%2\n核心库信息：%3")
             .arg(opName, title, message.isEmpty() ? QStringLiteral("（无附加信息）") : message);
@@ -1086,6 +1846,7 @@ void MainWindow::onOperationFailed(OperationKind kind, seedarc::ErrorCode code,
          code == seedarc::ErrorCode::invalid_argument || code == seedarc::ErrorCode::unsafe_path);
     auto *box = new QMessageBox(isUserInputWarning ? QMessageBox::Warning : QMessageBox::Critical,
                                 dialogTitle, fullDetail, QMessageBox::NoButton, this);
+    box->setTextFormat(Qt::PlainText);
     QPushButton *okBtn = box->addButton(QStringLiteral("确定"), QMessageBox::AcceptRole);
     box->setDefaultButton(okBtn);
     box->setEscapeButton(okBtn);
@@ -1099,6 +1860,99 @@ void MainWindow::onOperationFailed(OperationKind kind, seedarc::ErrorCode code,
         }
     });
     box->open();
+}
+
+void MainWindow::onPreflightCancelled(OperationKind kind) {
+    const DescribeTarget describeTarget = activeDescribeTarget_;
+    const QString describeExpectedPath = activeDescribePath_;
+    if (kind == OperationKind::Describe) {
+        activeDescribeTarget_ = DescribeTarget::None;
+        activeDescribePath_.clear();
+    }
+
+    const auto *nextDescribe = std::get_if<PendingDescribeRequest>(&pendingPreflight_);
+    const bool sameDescribePending = kind == OperationKind::Describe && nextDescribe != nullptr &&
+                                     nextDescribe->target == describeTarget;
+    if (kind == OperationKind::Describe && !sameDescribePending) {
+        if (describeTarget == DescribeTarget::Append &&
+            (describeExpectedPath.isEmpty() ||
+             normalizedArchivePathsEqual(appendPage_->sourceArchivePath(), describeExpectedPath))) {
+            appendPage_->clearSourceArchiveDescription();
+        } else if (describeTarget == DescribeTarget::Consolidate &&
+                   (describeExpectedPath.isEmpty() ||
+                    normalizedArchivePathsEqual(consolidatePage_->sourceArchivePath(),
+                                                describeExpectedPath))) {
+            consolidatePage_->clearSourceArchiveDescription();
+        }
+    }
+
+    if (drainPendingPreflight()) {
+        return;
+    }
+
+    if (kind == OperationKind::CheckSplice) {
+        splicePage_->setSpliceCheckCancelled();
+        updateFooterIdleSummary(false);
+    } else if (kind == OperationKind::CheckSplit) {
+        if (activeSplitDialog_ != nullptr) {
+            activeSplitDialog_->setCheckCancelled();
+        }
+        updateFooterIdleSummary(false);
+    }
+}
+
+void MainWindow::onPreflightFailed(OperationKind kind, seedarc::ErrorCode code,
+                                   const QString &title, const QString &message) {
+    Q_UNUSED(code);
+    const DescribeTarget describeTarget = activeDescribeTarget_;
+    const QString describeExpectedPath = activeDescribePath_;
+    if (kind == OperationKind::Describe) {
+        activeDescribeTarget_ = DescribeTarget::None;
+        activeDescribePath_.clear();
+    }
+
+    const QString errHint =
+        message.isEmpty() ? title : QStringLiteral("%1：%2").arg(title, message);
+    const auto *nextDescribe = std::get_if<PendingDescribeRequest>(&pendingPreflight_);
+    const bool sameDescribePending = kind == OperationKind::Describe && nextDescribe != nullptr &&
+                                     nextDescribe->target == describeTarget;
+    if (kind == OperationKind::Describe && !sameDescribePending) {
+        if (describeTarget == DescribeTarget::Append &&
+            (describeExpectedPath.isEmpty() ||
+             normalizedArchivePathsEqual(appendPage_->sourceArchivePath(), describeExpectedPath))) {
+            appendPage_->clearSourceArchiveDescription(errHint);
+        } else if (describeTarget == DescribeTarget::Consolidate &&
+                   (describeExpectedPath.isEmpty() ||
+                    normalizedArchivePathsEqual(consolidatePage_->sourceArchivePath(),
+                                                describeExpectedPath))) {
+            consolidatePage_->clearSourceArchiveDescription(errHint);
+        }
+    }
+
+    if (drainPendingPreflight()) {
+        return;
+    }
+
+    if (kind == OperationKind::Describe) {
+        // Already surfaced to the target page above.
+    } else if (kind == OperationKind::CheckSplice) {
+        splicePage_->setSpliceCheckFailed(errHint);
+    } else if (kind == OperationKind::CheckSplit) {
+        if (activeSplitDialog_ != nullptr) {
+            activeSplitDialog_->setCheckFailed(errHint);
+        }
+    }
+
+    if (!runner_->isRunning()) {
+        const QString opName = operationDisplayName(kind);
+        const QString headline = QStringLiteral("%1失败：%2").arg(opName, title);
+        const QString fullDetail =
+            QStringLiteral("操作：%1\n错误类型：%2\n核心库信息：%3")
+                .arg(opName, title, message.isEmpty() ? QStringLiteral("（无附加信息）") : message);
+        hasStickyFooterOutcome_ = true;
+        footerBar_->setCompletedState(FooterBar::StatusTone::Error, headline, fullDetail, true,
+                                      false);
+    }
 }
 
 } // namespace seedarc::gui

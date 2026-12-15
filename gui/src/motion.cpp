@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "motion.hpp"
 
+#include "theme.hpp"
+
 #include <QEasingCurve>
 #include <QEvent>
 #include <QPainter>
@@ -182,7 +184,7 @@ void CollapsibleSection::setExpanded(bool expanded) {
 
 AnimatedRailIndicator::AnimatedRailIndicator(QWidget *railParent)
     : QWidget(railParent), slideAnim_(new QVariantAnimation(this)),
-      accentColor_(QColor(QStringLiteral("#6baeff"))) {
+      accentColor_(activeThemeTokens().accentFg) {
     setAttribute(Qt::WA_TransparentForMouseEvents, true);
     setAttribute(Qt::WA_NoSystemBackground, true);
     setFocusPolicy(Qt::NoFocus);
@@ -198,6 +200,15 @@ AnimatedRailIndicator::AnimatedRailIndicator(QWidget *railParent)
         if (r.isValid()) {
             setGeometry(r);
             update();
+        }
+    });
+    connect(slideAnim_, &QVariantAnimation::finished, this, [this]() {
+        if (target_ != nullptr) {
+            const QRect dest = indicatorRectFor(target_);
+            if (dest.isValid() && geometry() != dest) {
+                setGeometry(dest);
+                update();
+            }
         }
     });
 }
@@ -297,6 +308,10 @@ void CrossfadeOverlay::start(QStackedWidget *stack, QWidget *outgoingPage, int d
     // Remove any in-flight overlay so rapid module clicks never pile up.
     for (CrossfadeOverlay *existing : stack->findChildren<CrossfadeOverlay *>()) {
         if (existing != nullptr) {
+            if (existing->fadeAnim_ != nullptr) {
+                existing->fadeAnim_->stop();
+            }
+            existing->hide();
             existing->deleteLater();
         }
     }
@@ -364,6 +379,10 @@ void animateProgressBar(QProgressBar *bar, int targetValue, int durationMs) {
         return;
     }
 
+    if (anim != nullptr) {
+        anim->stop();
+    }
+
     const int current = bar->value();
     if (current == clamped) {
         return;
@@ -377,7 +396,6 @@ void animateProgressBar(QProgressBar *bar, int targetValue, int durationMs) {
                          [bar](const QVariant &v) { bar->setValue(v.toInt()); });
     }
 
-    anim->stop();
     anim->setDuration(dur);
     anim->setStartValue(current);
     anim->setEndValue(clamped);

@@ -14,6 +14,7 @@ class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QMessageBox;
+class QMimeData;
 class QVBoxLayout;
 class QWidget;
 
@@ -30,6 +31,10 @@ void repolish(QWidget *widget);
                                           int innerSpacing = metrics::kSpace1);
 // Renders plain multi-line text with comfortable 150% line-height (§4.5).
 void setProseText(QLabel *label, const QString &plainText);
+// Escapes untrusted plain text for QToolTip so Qt never interprets embedded HTML tags.
+[[nodiscard]] QString plainToolTip(const QString &plainText);
+// Escapes '&' as '&&' so dynamic file/folder names on QPushButton do not become mnemonics.
+[[nodiscard]] QString escapeButtonMnemonic(QString text);
 // Replaces Qt Fusion's heavy circular clear icon with the crisp outline IconKind::Close (§2.7.1).
 void configureLineEditClearIcon(QLineEdit *edit, const ThemeTokens &tokens);
 // Applies SeedArc button hierarchy (primary / destructive / secondary) to a QMessageBox (§2.8,
@@ -52,5 +57,12 @@ void selectMemBudgetCombo(QComboBox *combo, std::optional<std::uint64_t> bytes);
 
 [[nodiscard]] bool fsPathExists(const QString &path);
 [[nodiscard]] bool fsPathIsDirectory(const QString &path);
+
+[[nodiscard]] QString ensureSarcExtension(QString path);
+[[nodiscard]] QString archiveStemFromPath(const QString &archivePath);
+[[nodiscard]] QString suggestDerivedArchivePath(const QString &sourcePath, const QString &suffix);
+[[nodiscard]] bool normalizedArchivePathsEqual(const QString &lhs, const QString &rhs);
+[[nodiscard]] bool pathsReferToSameFile(const QString &lhs, const QString &rhs);
+[[nodiscard]] std::optional<QString> extractSingleDroppedSarc(const QMimeData *mimeData);
 
 } // namespace seedarc::gui

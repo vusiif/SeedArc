@@ -4,7 +4,6 @@
 #include "settings_store.hpp"
 #include "theme.hpp"
 
-#include <QString>
 #include <QWidget>
 
 #include <optional>
@@ -38,6 +37,7 @@ class SettingsPage : public QWidget {
 
   signals:
     void settingsChanged(const seedarc::gui::AppSettings &settings);
+    void appearanceExplicitlySelected(const seedarc::gui::AppearanceConfig &appearance);
     void resetToFactoryRequested();
     void backToPackRequested();
 
@@ -71,7 +71,6 @@ class SettingsPage : public QWidget {
     QLabel *summaryAppearanceValue_ = nullptr;
 
     // Right bar & cards
-    QWidget *rightCanvas_ = nullptr;
     QWidget *columnsContainer_ = nullptr;
     QBoxLayout *columnsLayout_ = nullptr;
     QFrame *leftSettingCard_ = nullptr;

@@ -6,6 +6,7 @@
 #include "seedarc/solid_archive.hpp"
 #include "settings_store.hpp"
 
+#include <QList>
 #include <QMetaType>
 #include <QObject>
 #include <QString>
@@ -39,6 +40,47 @@ struct VerifyRequest {
     RuntimeConfig runtime;
 };
 
+struct AppendRequest {
+    QString archivePath;
+    QStringList inputPaths;
+    QString outputArchive;
+    bool inheritLastRecipe = true;
+    CompressionConfig compression;
+    RuntimeConfig runtime;
+};
+
+struct ConsolidateRequest {
+    QString archivePath;
+    QString outputArchive;
+    bool inheritLastRecipe = true;
+    CompressionConfig compression;
+    RuntimeConfig runtime;
+};
+
+struct SpliceCheckRequest {
+    QStringList archivePaths;
+    QString outputArchive;
+};
+
+struct SpliceRequest {
+    QStringList archivePaths;
+    QString outputArchive;
+    RuntimeConfig runtime;
+};
+
+struct SplitCheckRequest {
+    QString archivePath;
+    QList<std::uint32_t> generations;
+    QString outputArchive;
+};
+
+struct SplitRequest {
+    QString archivePath;
+    QList<std::uint32_t> generations;
+    QString outputArchive;
+    RuntimeConfig runtime;
+};
+
 class OperationRunner : public QObject {
     Q_OBJECT
 
@@ -62,6 +104,13 @@ class OperationRunner : public QObject {
     bool startExtract(const ExtractRequest &request);
     bool startVerify(const VerifyRequest &request);
     bool startInspect(const QString &archivePath);
+    bool startDescribe(const QString &archivePath);
+    bool startAppend(const AppendRequest &request);
+    bool startConsolidate(const ConsolidateRequest &request);
+    bool startCheckSplice(const SpliceCheckRequest &request);
+    bool startSplice(const SpliceRequest &request);
+    bool startCheckSplit(const SplitCheckRequest &request);
+    bool startSplit(const SplitRequest &request);
 
     void respondToExpansionPrompt(quint64 promptId, bool allow);
     void cancel();
@@ -76,6 +125,17 @@ class OperationRunner : public QObject {
     void verifyFinished(const seedarc::experimental::VerifySummary &summary);
     void inspectFinished(const seedarc::experimental::ArchiveDescription &description,
                          const seedarc::experimental::ArchiveListing &listing);
+    void describeFinished(const QString &archivePath,
+                          const seedarc::experimental::ArchiveDescription &description);
+    void appendFinished(const seedarc::experimental::AppendSummary &summary);
+    void consolidateFinished(const seedarc::experimental::ConsolidateSummary &summary);
+    void spliceCheckFinished(const QStringList &archivePaths, const QString &outputArchive,
+                             const seedarc::experimental::GenerationsCheck &check);
+    void spliceFinished(const seedarc::experimental::SpliceSummary &summary);
+    void splitCheckFinished(const QString &archivePath, const QList<std::uint32_t> &generations,
+                            const QString &outputArchive,
+                            const seedarc::experimental::GenerationsCheck &check);
+    void splitFinished(const seedarc::experimental::SplitSummary &summary);
 
     void operationCancelled(seedarc::gui::OperationKind kind);
     void operationFailed(seedarc::gui::OperationKind kind, seedarc::ErrorCode code,
@@ -89,7 +149,8 @@ class OperationRunner : public QObject {
 
     [[nodiscard]] seedarc::experimental::ProgressCallback makeProgressCallback(std::uint64_t opId);
 
-    template <typename EmitFn> void finishOnUiThread(std::uint64_t opId, EmitFn &&emitOutcome);
+    template <typename EmitFn>
+    void finishOnUiThread(std::uint64_t opId, bool cancelWinsOnFinish, EmitFn &&emitOutcome);
 
     void emitErrorOrCancel(OperationKind kind, const seedarc::Error &error);
 
@@ -116,6 +177,17 @@ Q_DECLARE_METATYPE(seedarc::experimental::ExtractSummary)
 Q_DECLARE_METATYPE(seedarc::experimental::VerifySummary)
 Q_DECLARE_METATYPE(seedarc::experimental::ArchiveDescription)
 Q_DECLARE_METATYPE(seedarc::experimental::ArchiveListing)
+Q_DECLARE_METATYPE(seedarc::experimental::AppendSummary)
+Q_DECLARE_METATYPE(seedarc::experimental::ConsolidateSummary)
+Q_DECLARE_METATYPE(seedarc::experimental::GenerationsCheck)
+Q_DECLARE_METATYPE(seedarc::experimental::GenerationsSummary)
+Q_DECLARE_METATYPE(QList<std::uint32_t>)
 Q_DECLARE_METATYPE(seedarc::gui::PackRequest)
 Q_DECLARE_METATYPE(seedarc::gui::ExtractRequest)
 Q_DECLARE_METATYPE(seedarc::gui::VerifyRequest)
+Q_DECLARE_METATYPE(seedarc::gui::AppendRequest)
+Q_DECLARE_METATYPE(seedarc::gui::ConsolidateRequest)
+Q_DECLARE_METATYPE(seedarc::gui::SpliceCheckRequest)
+Q_DECLARE_METATYPE(seedarc::gui::SpliceRequest)
+Q_DECLARE_METATYPE(seedarc::gui::SplitCheckRequest)
+Q_DECLARE_METATYPE(seedarc::gui::SplitRequest)

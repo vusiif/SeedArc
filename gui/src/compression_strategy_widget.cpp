@@ -22,11 +22,11 @@
 #include <QVBoxLayout>
 #include <QVariant>
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 namespace seedarc::gui {
 
@@ -120,6 +120,15 @@ void CompressionStrategyWidget::setupUi() {
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(metrics::kSpace3);
 
+    // 0. Optional inherit-last-generation checkbox (hidden by default for Pack/Settings)
+    inheritCheck_ = makeCheckBox(QStringLiteral("沿用上一代压缩策略"), this);
+    QFont inheritFont = uiFont(9.0);
+    inheritFont.setWeight(QFont::DemiBold);
+    inheritCheck_->setFont(inheritFont);
+    inheritCheck_->setAccessibleName(QStringLiteral("沿用上一代压缩策略"));
+    inheritCheck_->setVisible(false);
+    root->addWidget(inheritCheck_);
+
     // 1. Preference tier group (inner = 4px, outer = 12px)
     tierCombo_ = makeComboBox(this);
     tierCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
@@ -209,6 +218,7 @@ void CompressionStrategyWidget::setupUi() {
     previewGroup->addWidget(recipeLineLabel_);
 
     statusHintLabel_ = new QLabel(this);
+    statusHintLabel_->setTextFormat(Qt::PlainText);
     statusHintLabel_->setProperty("role", QStringLiteral("muted"));
     statusHintLabel_->setWordWrap(true);
     statusHintLabel_->setMinimumWidth(0);
@@ -234,6 +244,7 @@ void CompressionStrategyWidget::setupUi() {
         foldButton_->setAccessibleName(QStringLiteral("展开或收起约束与时间精度"));
 
         foldSummaryLabel_ = new QLabel(this);
+        foldSummaryLabel_->setTextFormat(Qt::PlainText);
         foldSummaryLabel_->setProperty("role", QStringLiteral("muted"));
         foldSummaryLabel_->setFont(uiFont(8.5));
         foldSummaryLabel_->setVisible(false);
@@ -333,6 +344,17 @@ void CompressionStrategyWidget::setupUi() {
     }
 
     // Wire signals
+    connect(inheritCheck_, &QCheckBox::toggled, this, [this](bool checked) {
+        if (updatingUi_) {
+            return;
+        }
+        inheritLastGeneration_ = checked;
+        updateResolutionDisplay();
+        updateDetailsToggleVisual();
+        emit inheritLastGenerationChanged(isInheritingLastGeneration());
+        emit configChanged(config());
+    });
+
     connect(tierCombo_, &QComboBox::activated, this, [this](int index) {
         if (updatingUi_) {
             return;
@@ -340,6 +362,7 @@ void CompressionStrategyWidget::setupUi() {
         const QString selectedKey = tierCombo_->itemData(index, Qt::UserRole).toString();
         if (selectedKey == kCustomTierKey) {
             // Keep the currently displayed canonical Seed ready for editing.
+            savedCustomSeed_ = seedEdit_->text();
             onUserEdited();
             seedEdit_->setFocus(Qt::OtherFocusReason);
             seedEdit_->selectAll();
@@ -351,10 +374,11 @@ void CompressionStrategyWidget::setupUi() {
         onUserEdited();
     });
 
-    connect(seedEdit_, &QLineEdit::textChanged, this, [this](const QString &) {
+    connect(seedEdit_, &QLineEdit::textChanged, this, [this](const QString &text) {
         if (updatingUi_) {
             return;
         }
+        savedCustomSeed_ = text;
         if (!isCustomMode()) {
             const int customIdx = tierCombo_->findData(QString(kCustomTierKey), Qt::UserRole);
             if (customIdx >= 0) {
@@ -373,6 +397,7 @@ void CompressionStrategyWidget::setupUi() {
                                              Qt::UserRole);
         }
         if (presetIdx >= 0) {
+            savedCustomSeed_.clear();
             updatingUi_ = true;
             tierCombo_->setCurrentIndex(presetIdx);
             updatingUi_ = false;
@@ -458,6 +483,8 @@ void CompressionStrategyWidget::applyConfigToWidgets(const CompressionConfig &co
     }
 
     const QString custom = config.customRecipeOrSeed.trimmed();
+    savedCustomSeed_ = custom;
+    showingInheritedInSeedEdit_ = false;
     if (!custom.isEmpty()) {
         const int customIdx = tierCombo_->findData(QString(kCustomTierKey), Qt::UserRole);
         if (customIdx >= 0) {
@@ -483,7 +510,8 @@ CompressionConfig CompressionStrategyWidget::config() const {
     const QString fallbackTier = fromArchivePath(seedarc::experimental::default_tier);
     if (isCustomMode()) {
         cfg.tierName = lastPresetTierName_.isEmpty() ? fallbackTier : lastPresetTierName_;
-        cfg.customRecipeOrSeed = seedEdit_->text().trimmed();
+        cfg.customRecipeOrSeed =
+            (isInheritingLastGeneration() ? savedCustomSeed_ : seedEdit_->text()).trimmed();
     } else {
         const QString tierKey = tierCombo_->currentData(Qt::UserRole).toString();
         cfg.tierName = tierKey.isEmpty() ? fallbackTier : tierKey;
@@ -497,19 +525,14 @@ CompressionConfig CompressionStrategyWidget::config() const {
     return cfg;
 }
 
-bool CompressionStrategyWidget::isValid() const { return lastResolution_.valid; }
+bool CompressionStrategyWidget::isValid() const {
+    return isInheritingLastGeneration() || lastResolution_.valid;
+}
 
 CompressionResolution CompressionStrategyWidget::lastResolution() const { return lastResolution_; }
 
 void CompressionStrategyWidget::setControlsEnabled(bool enabled) {
     controlsEnabled_ = enabled;
-    tierCombo_->setEnabled(enabled);
-    seedEdit_->setEnabled(enabled);
-    clearSeedButton_->setEnabled(enabled && isCustomMode());
-    exactTimesCheck_->setEnabled(enabled);
-    if (foldButton_ != nullptr) {
-        foldButton_->setEnabled(true);
-    }
     updateConstraintEnablement();
 }
 
@@ -518,26 +541,185 @@ void CompressionStrategyWidget::applyThemeColors(const ThemeTokens &tokens) {
     updateDetailsToggleVisual();
 }
 
+void CompressionStrategyWidget::setInheritModeEnabled(bool enabled, const QString &checkboxText) {
+    inheritModeEnabled_ = enabled;
+    const QString label =
+        checkboxText.isEmpty() ? QStringLiteral("沿用上一代压缩策略") : checkboxText;
+    inheritBadgeText_ = label.contains(QStringLiteral("最后一代")) ? QStringLiteral("沿用最后一代")
+                                                                   : QStringLiteral("沿用上一代");
+    if (inheritCheck_ != nullptr) {
+        inheritCheck_->setText(label);
+        inheritCheck_->setAccessibleName(label);
+        inheritCheck_->setVisible(enabled);
+    }
+    updateResolutionDisplay();
+    updateDetailsToggleVisual();
+}
+
+void CompressionStrategyWidget::setInheritLastGeneration(bool inherit) {
+    inheritLastGeneration_ = inherit;
+    if (inheritCheck_ != nullptr) {
+        updatingUi_ = true;
+        inheritCheck_->setChecked(inherit);
+        updatingUi_ = false;
+    }
+    updateResolutionDisplay();
+    updateDetailsToggleVisual();
+}
+
+bool CompressionStrategyWidget::isInheritingLastGeneration() const noexcept {
+    return inheritModeEnabled_ && inheritLastGeneration_;
+}
+
+void CompressionStrategyWidget::setInheritedRecipePreview(
+    const QString &canonicalRecipe, std::optional<std::uint32_t> canonicalSeed,
+    const QString &emptyHint) {
+    inheritedRecipe_ = canonicalRecipe.trimmed();
+    inheritedCanonicalSeed_ = canonicalSeed;
+    inheritedEmptyHint_ = emptyHint;
+    if (isInheritingLastGeneration()) {
+        updateResolutionDisplay();
+    }
+}
+
+void CompressionStrategyWidget::setExactTimesVisible(bool visible) {
+    exactTimesVisible_ = visible;
+    if (exactTimesCheck_ != nullptr) {
+        exactTimesCheck_->setVisible(visible);
+    }
+    if (foldButton_ != nullptr) {
+        if (visible) {
+            foldButton_->setText(QStringLiteral("约束与时间精度"));
+            foldButton_->setAccessibleName(QStringLiteral("展开或收起约束与时间精度"));
+        } else {
+            foldButton_->setText(QStringLiteral("档位约束"));
+            foldButton_->setAccessibleName(QStringLiteral("展开或收起档位约束"));
+        }
+    }
+    updateDetailsToggleVisual();
+}
+
 void CompressionStrategyWidget::updateConstraintEnablement() {
+    const bool inheriting = isInheritingLastGeneration();
     const bool customMode = isCustomMode();
-    const bool constraintsInteractive = controlsEnabled_ && !customMode;
+    const bool strategyInteractive = controlsEnabled_ && !inheriting;
+    const bool constraintsInteractive = strategyInteractive && !customMode;
+
+    if (inheritCheck_ != nullptr) {
+        inheritCheck_->setEnabled(controlsEnabled_);
+    }
+    tierCombo_->setEnabled(strategyInteractive);
+    seedEdit_->setEnabled(strategyInteractive);
+    exactTimesCheck_->setEnabled(controlsEnabled_);
+    if (foldButton_ != nullptr) {
+        foldButton_->setEnabled(true);
+    }
+
     fastDecodeCheck_->setEnabled(constraintsInteractive);
     maxExtractCombo_->setEnabled(constraintsInteractive);
     maxDecodeMemCombo_->setEnabled(constraintsInteractive);
     maxPackMemCombo_->setEnabled(constraintsInteractive);
 
-    const QString disabledTip =
-        customMode ? QStringLiteral("当前为自定义种子模式，档位约束不生效") : QString();
+    QString disabledTip;
+    if (inheriting) {
+        disabledTip = QStringLiteral("当前沿用原归档配方，档位约束不生效");
+    } else if (customMode) {
+        disabledTip = QStringLiteral("当前为自定义种子模式，档位约束不生效");
+    }
     maxExtractCombo_->setToolTip(disabledTip);
     maxDecodeMemCombo_->setToolTip(disabledTip);
     maxPackMemCombo_->setToolTip(disabledTip);
 
-    clearSeedButton_->setVisible(customMode);
-    clearSeedButton_->setEnabled(controlsEnabled_ && customMode);
+    clearSeedButton_->setVisible(customMode && !inheriting);
+    clearSeedButton_->setEnabled(strategyInteractive && customMode);
 }
 
 void CompressionStrategyWidget::updateResolutionDisplay() {
+    if (isInheritingLastGeneration()) {
+        lastResolution_ = CompressionResolution{};
+        lastResolution_.valid = true;
+        lastResolution_.isCustomRecipe = false;
+        lastResolution_.effectiveRecipe = inheritedRecipe_;
+        lastResolution_.canonicalSeed = inheritedCanonicalSeed_;
+
+        updateConstraintEnablement();
+        setBadge(presetBadge_, inheritBadgeText_, "neutral");
+        canonicalChangedBadge_->setVisible(false);
+        seedEdit_->setProperty("invalid", false);
+        repolish(seedEdit_);
+
+        if (inheritedRecipe_.isEmpty()) {
+            const QString inheritedHex = inheritedCanonicalSeed_.has_value()
+                                             ? formatSeedHex(*inheritedCanonicalSeed_)
+                                             : QStringLiteral("—");
+            showingInheritedInSeedEdit_ = true;
+            if (seedEdit_->text() != inheritedHex) {
+                updatingUi_ = true;
+                seedEdit_->setText(inheritedHex);
+                updatingUi_ = false;
+            }
+            canonicalSeedEdit_->setText(inheritedHex);
+            recipeLineLabel_->setText(inheritedEmptyHint_.isEmpty() ? QStringLiteral("—")
+                                                                    : inheritedEmptyHint_);
+            statusHintLabel_->setProperty("role", QStringLiteral("muted"));
+            repolish(statusHintLabel_);
+            statusHintLabel_->clear();
+            statusHintLabel_->setVisible(false);
+            return;
+        }
+
+        const std::string recipeUtf8 = inheritedRecipe_.toUtf8().toStdString();
+        if (!lastResolution_.canonicalSeed.has_value()) {
+            if (const auto resolved = seedarc::experimental::resolve_recipe(recipeUtf8);
+                resolved.has_value()) {
+                lastResolution_.canonicalSeed = resolved->recipe_seed;
+            }
+        }
+        if (const auto packMem = seedarc::experimental::recipe_pack_memory(recipeUtf8);
+            packMem.has_value()) {
+            lastResolution_.packMemoryBytes = *packMem;
+        }
+        if (const auto decodeMem = seedarc::experimental::recipe_decode_memory(recipeUtf8);
+            decodeMem.has_value()) {
+            lastResolution_.decodeMemoryBytes = *decodeMem;
+        }
+
+        const QString inheritedHex = lastResolution_.canonicalSeed.has_value()
+                                         ? formatSeedHex(*lastResolution_.canonicalSeed)
+                                         : QStringLiteral("—");
+        showingInheritedInSeedEdit_ = true;
+        if (seedEdit_->text() != inheritedHex) {
+            updatingUi_ = true;
+            seedEdit_->setText(inheritedHex);
+            updatingUi_ = false;
+        }
+        canonicalSeedEdit_->setText(inheritedHex);
+        recipeLineLabel_->setText(inheritedRecipe_);
+
+        QString hint;
+        if (lastResolution_.packMemoryBytes.has_value() &&
+            lastResolution_.decodeMemoryBytes.has_value()) {
+            hint = QStringLiteral("预估压缩内存 %1 · 解压内存 %2")
+                       .arg(formatBytes(*lastResolution_.packMemoryBytes),
+                            formatBytes(*lastResolution_.decodeMemoryBytes));
+        }
+
+        statusHintLabel_->setProperty("role", QStringLiteral("muted"));
+        repolish(statusHintLabel_);
+        statusHintLabel_->setText(hint);
+        statusHintLabel_->setVisible(!hint.isEmpty());
+        return;
+    }
+
     const bool customMode = isCustomMode();
+    if (showingInheritedInSeedEdit_) {
+        showingInheritedInSeedEdit_ = false;
+        if (customMode && seedEdit_->text() != savedCustomSeed_) {
+            updatingUi_ = true;
+            seedEdit_->setText(savedCustomSeed_);
+            updatingUi_ = false;
+        }
+    }
     const CompressionConfig cfg = config();
 
     if (customMode && cfg.customRecipeOrSeed.isEmpty()) {
@@ -560,6 +742,11 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
     }
 
     if (!lastResolution_.valid) {
+        if (!customMode && seedEdit_->text() != QStringLiteral("—")) {
+            updatingUi_ = true;
+            seedEdit_->setText(QStringLiteral("—"));
+            updatingUi_ = false;
+        }
         recipeLineLabel_->setText(QStringLiteral("—"));
         canonicalSeedEdit_->setText(QStringLiteral("—"));
         canonicalChangedBadge_->setVisible(false);
@@ -637,20 +824,23 @@ void CompressionStrategyWidget::updateDetailsToggleVisual() {
     foldButton_->setIcon(makeRotatedChevronIcon(chevronProgress_, tokens_.iconMuted, 12));
 
     const CompressionConfig cfg = config();
+    const bool inheriting = isInheritingLastGeneration();
     int activeExtras = 0;
-    if (cfg.fastDecode) {
-        ++activeExtras;
+    if (!inheriting && !isCustomMode()) {
+        if (cfg.fastDecode) {
+            ++activeExtras;
+        }
+        if (cfg.maxExtractBytes.has_value()) {
+            ++activeExtras;
+        }
+        if (cfg.maxDecodeMemory.has_value()) {
+            ++activeExtras;
+        }
+        if (cfg.maxPackMemory.has_value()) {
+            ++activeExtras;
+        }
     }
-    if (cfg.maxExtractBytes.has_value()) {
-        ++activeExtras;
-    }
-    if (cfg.maxDecodeMemory.has_value()) {
-        ++activeExtras;
-    }
-    if (cfg.maxPackMemory.has_value()) {
-        ++activeExtras;
-    }
-    if (cfg.exactTimes) {
+    if (exactTimesVisible_ && cfg.exactTimes) {
         ++activeExtras;
     }
 

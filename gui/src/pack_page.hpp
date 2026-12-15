@@ -48,7 +48,6 @@ class PackPage : public QWidget {
     [[nodiscard]] CompressionResolution currentCompressionResolution() const;
     [[nodiscard]] bool isCompressionOverridden() const;
     [[nodiscard]] bool isRuntimeOverridden() const;
-    [[nodiscard]] bool isAnyOverridden() const;
 
   signals:
     void packRequested(const seedarc::gui::PackRequest &request);

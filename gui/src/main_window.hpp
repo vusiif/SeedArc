@@ -10,6 +10,7 @@
 #include "theme.hpp"
 
 #include <QElapsedTimer>
+#include <QList>
 #include <QMainWindow>
 #include <QPointer>
 #include <QString>
@@ -17,6 +18,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <variant>
 
 class QButtonGroup;
 class QCloseEvent;
@@ -33,18 +35,31 @@ class QToolButton;
 namespace seedarc::gui {
 
 class AnimatedRailIndicator;
+class AppendPage;
 class BrowsePage;
+class ConsolidatePage;
 class PackPage;
 class SettingsPage;
+class SplicePage;
+class SplitArchiveDialog;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
 
   public:
+    enum class ModuleIndex : int {
+        Browse = 0,
+        Pack = 1,
+        Append = 2,
+        Consolidate = 3,
+        Splice = 4,
+        Settings = 5,
+    };
+
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override = default;
 
-    void selectModule(int index);
+    void selectModule(ModuleIndex module);
     void applyStartupThemeOverride(const QString &paletteKey, std::optional<bool> darkMode);
     void openArchiveInBrowse(const QString &archivePath);
 
@@ -61,10 +76,21 @@ class MainWindow : public QMainWindow {
     void onModuleSelected(int index);
 
     void onSettingsChanged(const seedarc::gui::AppSettings &newSettings);
+    void onAppearanceExplicitlySelected(const seedarc::gui::AppearanceConfig &appearance);
     void onResetToFactoryRequested();
 
     void onPackRequested(const seedarc::gui::PackRequest &request);
+    void onAppendRequested(const seedarc::gui::AppendRequest &request);
+    void onConsolidateRequested(const seedarc::gui::ConsolidateRequest &request);
+    void onCheckSpliceRequested(const seedarc::gui::SpliceCheckRequest &request);
+    void onSpliceRequested(const seedarc::gui::SpliceRequest &request);
+    void onSplitGenerationsRequested(const QString &archivePath,
+                                     const QList<std::uint32_t> &generations,
+                                     std::uint32_t totalGenerations);
+    void onCheckSplitRequested(const seedarc::gui::SplitCheckRequest &request);
     void onOpenArchiveRequested(const QString &archivePath);
+    void onAppendToArchiveRequested(const QString &archivePath);
+    void onConsolidateArchiveRequested(const QString &archivePath);
     void onInspectRequested(const QString &archivePath);
     void onVerifyRequested(const QString &archivePath);
     void onExtractRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
@@ -78,15 +104,46 @@ class MainWindow : public QMainWindow {
                                          quint64 archiveBytes);
 
     void onPackFinished(const seedarc::experimental::PackSummary &summary);
+    void onAppendFinished(const seedarc::experimental::AppendSummary &summary);
+    void onConsolidateFinished(const seedarc::experimental::ConsolidateSummary &summary);
+    void onSpliceCheckFinished(const QStringList &archivePaths, const QString &outputArchive,
+                               const seedarc::experimental::GenerationsCheck &check);
+    void onSpliceFinished(const seedarc::experimental::SpliceSummary &summary);
+    void onSplitCheckFinished(const QString &archivePath, const QList<std::uint32_t> &generations,
+                              const QString &outputArchive,
+                              const seedarc::experimental::GenerationsCheck &check);
+    void onSplitFinished(const seedarc::experimental::SplitSummary &summary);
     void onExtractFinished(const seedarc::experimental::ExtractSummary &summary);
     void onVerifyFinished(const seedarc::experimental::VerifySummary &summary);
     void onInspectFinished(const seedarc::experimental::ArchiveDescription &description,
                            const seedarc::experimental::ArchiveListing &listing);
+    void onDescribeFinished(const QString &archivePath,
+                            const seedarc::experimental::ArchiveDescription &description);
     void onOperationCancelled(seedarc::gui::OperationKind kind);
     void onOperationFailed(seedarc::gui::OperationKind kind, seedarc::ErrorCode code,
                            const QString &title, const QString &message);
+    void onPreflightCancelled(seedarc::gui::OperationKind kind);
+    void onPreflightFailed(seedarc::gui::OperationKind kind, seedarc::ErrorCode code,
+                           const QString &title, const QString &message);
 
   private:
+    enum class DescribeTarget : std::uint8_t {
+        None,
+        Append,
+        Consolidate,
+    };
+
+    struct PendingDescribeRequest {
+        QString archivePath;
+        DescribeTarget target = DescribeTarget::None;
+    };
+    using PendingPreflightRequest =
+        std::variant<std::monostate, PendingDescribeRequest, SpliceCheckRequest, SplitCheckRequest>;
+
+    void requestArchiveDescribe(const QString &archivePath, DescribeTarget target);
+    void cancelSplicePreflight();
+    void cancelSplitPreflight();
+    bool drainPendingPreflight();
     void setupUi();
     QWidget *createModuleRail();
     void createWindowCaptionControls(QWidget *parent);
@@ -118,8 +175,10 @@ class MainWindow : public QMainWindow {
     QPointer<QMessageBox> activeCloseDialog_;
     QPointer<QMessageBox> activeExpansionDialog_;
     QPointer<QMessageBox> activeErrorDialog_;
+    QPointer<SplitArchiveDialog> activeSplitDialog_;
 
     OperationRunner *runner_ = nullptr;
+    OperationRunner *preflightRunner_ = nullptr;
     QTimer *elapsedTimer_ = nullptr;
     QElapsedTimer operationClock_;
 
@@ -128,6 +187,9 @@ class MainWindow : public QMainWindow {
     AnimatedRailIndicator *railIndicator_ = nullptr;
     QToolButton *browseRailBtn_ = nullptr;
     QToolButton *packRailBtn_ = nullptr;
+    QToolButton *appendRailBtn_ = nullptr;
+    QToolButton *consolidateRailBtn_ = nullptr;
+    QToolButton *spliceRailBtn_ = nullptr;
     QToolButton *settingsRailBtn_ = nullptr;
     QLabel *railBrandIcon_ = nullptr;
 
@@ -139,6 +201,9 @@ class MainWindow : public QMainWindow {
     QStackedWidget *pageStack_ = nullptr;
     BrowsePage *browsePage_ = nullptr;
     PackPage *packPage_ = nullptr;
+    AppendPage *appendPage_ = nullptr;
+    ConsolidatePage *consolidatePage_ = nullptr;
+    SplicePage *splicePage_ = nullptr;
     SettingsPage *settingsPage_ = nullptr;
     FooterBar *footerBar_ = nullptr;
 
@@ -146,6 +211,15 @@ class MainWindow : public QMainWindow {
     QString activeInspectPath_;
     QString activeExtractTargetDir_;
     QString activePackOutputPath_;
+    QString activeAppendOutputPath_;
+    QString activeConsolidateOutputPath_;
+    QStringList activeSpliceInputPaths_;
+    QString activeSpliceOutputPath_;
+    QString activeSplitSourcePath_;
+    QString activeSplitOutputPath_;
+    QString activeDescribePath_;
+    DescribeTarget activeDescribeTarget_ = DescribeTarget::None;
+    PendingPreflightRequest pendingPreflight_;
 };
 
 } // namespace seedarc::gui
