@@ -224,6 +224,19 @@
       }
     },
     {
+      "name": "clang-linux-tsan",
+      "displayName": "Clang TSan (all runnable tests; data races in the worker threads)",
+      "inherits": "vcpkg-linux",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_CXX_FLAGS": "-fsanitize=thread -O1 -fno-omit-frame-pointer",
+        "CMAKE_C_FLAGS": "-fsanitize=thread -O1 -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread"
+      }
+    },
+    {
       "name": "clang-linux-fuzz",
       "displayName": "Clang libFuzzer + ASan + UBSan (fuzz targets only)",
       "inherits": "vcpkg-linux",
@@ -348,6 +361,11 @@
       "name": "clang-linux-asan-ubsan",
       "inherits": "linux-build",
       "configurePreset": "clang-linux-asan-ubsan"
+    },
+    {
+      "name": "clang-linux-tsan",
+      "inherits": "linux-build",
+      "configurePreset": "clang-linux-tsan"
     },
     {
       "name": "clang-linux-fuzz",
@@ -481,6 +499,14 @@
       "environment": {
         "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1",
         "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1"
+      }
+    },
+    {
+      "name": "clang-linux-tsan",
+      "inherits": "linux-tests",
+      "configurePreset": "clang-linux-tsan",
+      "environment": {
+        "TSAN_OPTIONS": "halt_on_error=1:second_deadlock_stack=1:history_size=4"
       }
     },
     {

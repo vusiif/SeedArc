@@ -47,7 +47,10 @@ if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
         endif()
         add_test(NAME fuzz.replay.${target}
             COMMAND seedarc_fuzz_replay_${target} "${CMAKE_CURRENT_SOURCE_DIR}/corpus/${target}" ${extra_seeds})
-        set_tests_properties(fuzz.replay.${target} PROPERTIES TIMEOUT 30)
+        # A hang guard, not a speed check: under ASan + UBSan the solid replay (which decodes every
+        # input with one and two threads since the 2026-12-14 review) took 22.7 s alone and passed
+        # 30 s when the machine was busy, so the limit leaves room for sanitizer builds.
+        set_tests_properties(fuzz.replay.${target} PROPERTIES TIMEOUT 120)
     endforeach()
 endif()
 

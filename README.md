@@ -45,6 +45,21 @@ seedarc extract out.sarc -o <新目录> [--max-output <字节>] [--no-recheck] [
 
 Release 将上述 preset 名替换为 `msvc-vs2026-release`，可执行文件位于对应目录的 `cli/Release/`。GCC / Clang 用法及检查命令见[开发环境](docs/development.md)，各里程碑验证记录由 STATUS 链接。
 
+**加固编译选项（自己编译、尤其要解压来路不明的归档时建议确认）**：这些选项不修正 bug，而是让潜在的内存错误更难被利用（多半变成程序直接退出）。项目的 CMake 不显式添加它们，因为常见工具链大多已默认开启。
+- Ubuntu 的 GCC（实测 24.04 的 GCC 14）：默认已开 `_FORTIFY_SOURCE=3`、`-fstack-protector-strong`、`-fstack-clash-protection`、`-fcf-protection`、PIE、`-z relro -z now`。显式写出后编出的程序逐字节相同，无需再加。
+- 其他发行版的 GCC 或自己安装的 Clang 未必默认开启，可以在配置时补上：
+
+  ```sh
+  cmake --preset gcc-linux-release \
+    -DCMAKE_C_FLAGS="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection -fcf-protection=full -fPIE" \
+    -DCMAKE_CXX_FLAGS="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection -fcf-protection=full -fPIE" \
+    -DCMAKE_EXE_LINKER_FLAGS="-pie -Wl,-z,relro -Wl,-z,now"
+  ```
+
+  用 `readelf -h -l -d` 可以核对：类型应为 `DYN`，并有 `GNU_RELRO` 和 `BIND_NOW`。
+- MSVC 默认已开 ASLR（`/DYNAMICBASE`）、DEP（`/NXCOMPAT`）和 `/GS` 栈保护；控制流防护 `/guard:cf` 需要另外加（编译和链接都要加，例如配置时给 `CMAKE_CXX_FLAGS`、`CMAKE_C_FLAGS`、`CMAKE_EXE_LINKER_FLAGS` 各补一个 `/guard:cf`；命令行给的值会替换 CMake 的默认值，所以要连同默认的 `/DWIN32 /D_WINDOWS /EHsc` 一起写），本机粗测打包慢约 1–2%，解压和 verify 无差别。
+- 依据：[review-followup 实验记录](research/experiments/20261214-review-followup-main-001/record.md)。
+
 - [开发计划](docs/development-plan.md)
 - [当前进度与协作交接](STATUS.md)
 - [研究归档](research/README.md)：探索思路、配置、数据集清单、实验记录、基准和分析脚本。
