@@ -10,6 +10,7 @@
 #include "seedarc/safe_output.hpp"
 #include "solid/container.hpp"
 #include "solid/decode.hpp"
+#include "solid/inspect.hpp"
 #include "solid/progress.hpp"
 #include "solid/worker_errors.hpp"
 
@@ -716,4 +717,12 @@ class ParallelWrite {
     // Last: joined first on destruction, while everything above still exists.
     std::vector<std::jthread> threads_;
 };
+// Shared by extract_archive, consolidate_archive and remove_from_archive (ADR-0021).
+[[nodiscard]] std::expected<SafeOutputDirectory, Error>
+staging_for(const std::filesystem::path &target);
+
+[[nodiscard]] std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a,
+                                               const solid::Pick &p, const ExtractOptions &options,
+                                               ExtractSummary &s, solid::ProgressReporter &progress,
+                                               std::uint64_t output, std::stop_token stop);
 } // namespace seedarc::experimental::extraction

@@ -115,8 +115,10 @@ struct ResolvedRecipe {
 // Progress of pack_tree, extract_archive and verify_archive (GUI-001). append_tree reports the
 // encoding of its new generation and the final check; consolidate_archive reports the packing of
 // the rebuilt archive (not the extraction before it); splice_archives and split_archive report the
-// decoding of the frames they copy and the final check. Reports never change the bytes written, the
-// results or the errors; cancelling still goes through the stop_token.
+// decoding of the frames they copy and the final check; remove_from_archive reports decoding (for
+// copied or extracted generations), preparing and encoding (for rebuilt generations) and the final
+// check. Reports never change the bytes written, the results or the errors; cancelling still goes
+// through the stop_token.
 enum class ProgressPhase : std::uint8_t {
     preparing, // pack: listing the input and laying out the frames (reads files to find
                // duplicates); total 0, not known in advance
@@ -503,4 +505,85 @@ splice_archives(std::span<const std::filesystem::path> archives,
 split_archive(const std::filesystem::path &archive, std::span<const std::uint32_t> generations,
               const std::filesystem::path &output, const SplitOptions &options,
               std::stop_token stop = {});
+
+// ---- remove files from an archive (ADR-0021) --------------------------------------------------
+// Writes a new archive `output` (never replaced; `archive` is never changed) holding the archive
+// minus the selected paths, processed per generation (D1): untouched generations have their stored
+// frame bytes copied as they are once decoded and checked; generations touched by a removal are
+// extracted (kept files only) into a private staging directory next to `output` and repacked with
+// their own recipe (D5) and recorded modification times; generations losing all their files are
+// dropped and later generations shift down (unless no files remain anywhere and recorded empty
+// directories stay, in which case generation 0 stays with 0 files). Emptied parent directories are
+// recorded as leaf empty directories (D2); leaving neither files nor empty directories is refused
+// with invalid_argument (D4).
+
+enum class RemoveAction : std::uint8_t { copy, rebuild, drop };
+
+struct RemoveOptions {
+    // 1..16, or unset for automatic (ADR-0009 for encoding; min(hardware_concurrency, 8) bounded
+    // by memory_budget for decoding and staging). Never changes the output bytes or errors.
+    std::optional<unsigned> jobs;
+    std::optional<std::uint64_t> memory_budget;
+    // 1..100 when memory_budget is unset (R18).
+    std::uint32_t memory_budget_percent = 50;
+    ProgressCallback on_progress;
+};
+
+struct RemoveGenerationPlan {
+    std::uint32_t old_generation = 0;
+    std::optional<std::uint32_t> new_generation; // unset when action == drop
+    RemoveAction action = RemoveAction::copy;
+    std::uint64_t kept_files = 0;
+    std::uint64_t removed_files = 0;
+    std::uint64_t kept_bytes = 0;    // expanded; for rebuild, staging disk space for this gen
+    std::uint64_t removed_bytes = 0; // expanded
+    std::string recipe;              // canonical text
+};
+
+struct RemovePlan {
+    std::vector<PlanIssue> issues;                 // empty: the operation can go ahead
+    std::vector<RemoveGenerationPlan> generations; // one per old generation, in order
+    std::uint64_t removed_files = 0;
+    std::uint64_t removed_bytes = 0; // saturating
+    std::uint64_t removed_empty_directories = 0;
+    std::uint64_t added_empty_directories = 0; // D2 newly emptied leaf directories
+    std::uint64_t kept_files = 0;
+    std::uint64_t kept_bytes = 0; // saturating
+    std::uint64_t kept_empty_directories = 0;
+    // Peak staging disk space needed next to `output`: max(kept_bytes) across rebuilt generations.
+    std::uint64_t staging_bytes = 0;
+    std::uint64_t copied_frame_bytes = 0; // stored bytes of copied generations
+    std::uint64_t input_archive_bytes = 0;
+    [[nodiscard]] bool ok() const noexcept { return issues.empty(); }
+};
+
+struct RemoveSummary {
+    std::vector<RemoveGenerationPlan> generations; // one per old generation, in order
+    std::uint64_t removed_files = 0;
+    std::uint64_t removed_bytes = 0;
+    std::uint64_t removed_empty_directories = 0;
+    std::uint64_t added_empty_directories = 0;
+    std::uint64_t files = 0;
+    std::uint64_t empty_directories = 0;
+    std::uint64_t frames = 0;
+    std::uint64_t archive_bytes = 0;
+    std::uint64_t input_archive_bytes = 0;
+    // Empty when every staging directory was removed; else what was left behind (the new archive
+    // is published and complete either way).
+    std::string leftover;
+};
+
+// Reads only the header, GEN records and index of `archive` (every index check, no frame decoded)
+// and writes nothing. Lists every problem it finds (empty/invalid/unknown paths, empty result D4,
+// existing or invalid output, damaged header/index) and reports which generations would be copied,
+// rebuilt or dropped along with estimated staging space.
+[[nodiscard]] RemovePlan check_remove(const std::filesystem::path &archive,
+                                      std::span<const std::string> paths,
+                                      const std::filesystem::path &output,
+                                      std::stop_token stop = {});
+
+[[nodiscard]] std::expected<RemoveSummary, Error>
+remove_from_archive(const std::filesystem::path &archive, std::span<const std::string> paths,
+                    const std::filesystem::path &output, const RemoveOptions &options = {},
+                    std::stop_token stop = {});
 } // namespace seedarc::experimental

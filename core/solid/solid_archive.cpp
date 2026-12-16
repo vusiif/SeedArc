@@ -109,12 +109,10 @@ std::expected<SafeOutputFile, Error> solid::begin_output(const std::filesystem::
 // file on hold path, size, time and group; `source` reads those files in that order. Fills the
 // generation's record offset, body and frame range, its frames, and its entries' frames and
 // CRC32C values.
-namespace {
-
 std::expected<JobsReport, Error>
-write_generation(SafeOutputFile &out, solid::Index &index, const solid::FileSource &source,
-                 const PackOptions &options, solid::ProgressReporter &progress,
-                 std::stop_token stop, const solid::PackHooks *research = nullptr) {
+solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::FileSource &source,
+                        const PackOptions &options, solid::ProgressReporter &progress,
+                        std::stop_token stop, const solid::PackHooks *research) {
     // Review 2026-12-14 R18: 0 would leave no budget at all, above 100 more than the memory there
     // is; refused before any file is read.
     if (!options.memory_budget &&
@@ -183,8 +181,6 @@ write_generation(SafeOutputFile &out, solid::Index &index, const solid::FileSour
     }
     return std::move(*jobs);
 }
-
-} // namespace
 
 // Trailer and footer after the last frame; the reader's own checks over what was written (the
 // frames were checked as they were encoded or copied): footer, trailer, GEN records and the whole
@@ -314,8 +310,7 @@ std::vector<std::string_view> paths_of(const std::vector<InputEntry> &files) {
 }
 } // namespace
 
-namespace {
-solid::Grouping grouping_of(const solid::Recipe &recipe,
+solid::Grouping solid::grouping_of(const solid::Recipe &recipe,
                                    const std::vector<internal::InputEntry> &files,
                                    std::span<const std::uint8_t> is_store) {
     std::map<std::string, std::uint64_t> key_bytes; // sizes summed; add_entries checks overflow
@@ -332,7 +327,7 @@ solid::Grouping grouping_of(const solid::Recipe &recipe,
     return solid::grouping_by_bytes(recipe.plan, key_bytes);
 }
 
-std::expected<std::vector<std::uint8_t>, Error> probe_if_needed(TreeFiles &source,
+std::expected<std::vector<std::uint8_t>, Error> solid::probe_if_needed(TreeFiles &source,
                                                                        const solid::Recipe &recipe,
                                                                        const PackOptions &options,
                                                                        std::stop_token stop) {
@@ -362,7 +357,6 @@ std::expected<std::vector<std::uint8_t>, Error> probe_if_needed(TreeFiles &sourc
     }
     return source.probe_store(*rules, probe_threads, cache_budget, stop);
 }
-} // namespace
 
 namespace solid {
 std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem::path> inputs,
@@ -572,13 +566,13 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
                   "the new files clash with the archive's paths: " + ok.error().message});
     }
     TreeFiles source{listing->trees, files, listing->owner};
-    auto store_flags = probe_if_needed(source, *chosen, options, stop);
+    auto store_flags = solid::probe_if_needed(source, *chosen, options, stop);
     if (!store_flags) {
         return std::unexpected(store_flags.error());
     }
     auto &active_gen = index.generations.back();
     active_gen.grouping = from_last ? before.generations.back().grouping
-                                    : grouping_of(*chosen, files, *store_flags);
+                                    : solid::grouping_of(*chosen, files, *store_flags);
     for (std::size_t i = 0; i < files.size(); ++i) {
         index.entries[active_gen.first_file + i].group =
             (!store_flags->empty() && (*store_flags)[i] != 0)
@@ -627,7 +621,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (out->bytes_written() != before.trailer_offset) {
         return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
     }
-    auto jobs = write_generation(*out, index, source, options, progress, stop);
+    auto jobs = solid::write_generation(*out, index, source, options, progress, stop);
     if (!jobs) {
         return std::unexpected(jobs.error());
     }

@@ -1,6 +1,6 @@
 # ADR-0021：从包里删除文件（写成新包，按代重建）
 
-- 状态：**已接受（2026-12-15），未实现**。用户逐项决定（第 2 节）：D1 "按代重建"、D2 "记成空目录"（**没有选推荐项**）、D3 "remove"、D4 先选了"写一个空包"，得知格式 v1 读取端拒绝空包、要改冻结格式（C 级）后改选"拒绝"、D5 "只用该代自己的"。没有写产品代码。
+- 状态：**已接受并已实施（2026-12-16，未提交，DEV-075）**。用户逐项决定（第 2 节）：D1 "按代重建"、D2 "记成空目录"（**没有选推荐项**）、D3 "remove"、D4 先选了"写一个空包"，得知格式 v1 读取端拒绝空包、要改冻结格式（C 级）后改选"拒绝"、D5 "只用该代自己的"。
 - 日期：2026-12-15
 - 起草：主 Agent（Claude）
 - 决定人：用户
@@ -132,3 +132,22 @@ SeedArc 的目录是隐含的（由文件路径推出），只有"空目录"单�
 - 线程数无关：不同 `jobs` 下新包逐字节相同。
 - 测试和样本：`solid.archive` 新增删除组；`cli` 新增 `remove` 用例和 `cli.usage` 用法错误；fuzz 语料不需要新格式样本（新包是普通 v1）。
 - 构建：MSVC 与 WSL GCC 0 警告，全量 `ctest`；Sanitizer 放 us2。
+
+---
+
+## 6. 实施与验证记录（DEV-075，2026-12-16，未提交）
+
+### 改动摘要
+- **公共 API（B 级，不改格式 v1 与已有接口）**：`core/include/seedarc/solid_archive.hpp` 新增 `RemoveAction`（`copy`/`rebuild`/`drop`）、`RemoveOptions`、`RemoveGenerationPlan`、`RemovePlan`、`RemoveSummary`、`check_remove`、`remove_from_archive`，并补充 `ProgressPhase` 说明。
+- **核心实现与内部复用**：
+  - 导出既有内部能力以避免逻辑重复：`core/solid/pack.hpp`（`write_generation`、`grouping_of`、`probe_if_needed`）、`core/solid/splice.hpp`（`patch_body`）、`core/solid/staging.hpp`（`staging_for`、`stage`）。
+  - 新增 `core/solid/remove.{hpp,cpp}` 并加入 `core/CMakeLists.txt`：`plan_removal` 纯函数完成路径选择、D2 最深层叶子空目录保留（先计算极小未覆盖选中集 `S_min` 再通过 `solid::empty_directories` 去祖先，避免多层删空或 `-` / `/` 字节序陷阱）、D4 空包拒绝、D1 按代分类（含“文件删光但留有 D2 空目录”时保留 0 文件 gen 0 的格式 v1 边界）。执行阶段逐代流式处理：未受影响代解码核对后原样复制帧字节；受影响代逐代暂存（峰值磁盘 `max(kept_bytes)`）、保留原修改时间与本代原配方（含修订 4/5/6 `/store`）重建并立即按身份回收暂存目录；发布前 `before_commit` 逐项核对重读索引的文件路径、大小、CRC32C、修改时间、空目录与每代配方。
+- **CLI**：`cli/main.cpp`、`cli/args.hpp` 新增 `seedarc remove <archive> <path>... -o <new-archive> [--check] [--json] [--jobs N|auto] [--memory-budget <bytes>]`，支持 `--` 前导短横路径与 Windows 反斜杠转 `/`，拒绝不适用选项（`--tier`/`--recipe`/`--exact-times`/`--max-files`/约束/`--generations`/`--max-output`/`--no-recheck`），帮助文本明确说明 D2 删空目录与空包拒绝行为。
+- **测试**：新增 `tests/solid_remove_tests.cpp`（纯内存 D1/D2/D4 规划测试 + 单代 rev 6 `/store` + `k>1` + 去重主文件删除逐字节一致 + 跨修订 4/5/6 多代前缀一致/重建/丢弃/仅删空目录 + 0 文件空目录 gen 0 + 17 MiB 切段文件去重晋升 + 复制代/重建代帧损坏 + 事前/中途取消 + 进度单调性），`tests/check_cli.cmake` 新增 `cli.remove`（含 `--check`/`--json`/`--`/Windows 反斜杠/Linux `/dev/full` 两种退出码分支）与 `cli.usage` 断言。
+
+### 实测验证
+- **本机 MSVC（VS 2026）Release**：0 警告，**41/41**（核心/CLI/金样本/fuzz 回放）+ 补边界测试后 **5/5** 复核通过。
+- **WSL GCC 15.2 Release**：**0 警告**，**42/42 通过**（含 `solid.archive`、`cli.remove` `/dev/full`、`golden.v1.reproduce`）。
+- **WSL Clang ASan + UBSan**：**0 警告**，**12/12 通过**（`solid.archive`、`cli.remove/usage/splice/round_trip/tiers`、`golden.v1.decode/bad`、`fuzz.replay.solid/recipe`、`kind.vectors`、`filesystem.safe_output`），**0 Sanitizer 报告**。
+- **WSL Clang TSan**：**0 警告**，**1/1 通过**（`solid.archive`，179.6 s），**0 数据竞争**。
+- **未运行项**：CLion MCP 阶段性诊断；本机 MSVC 重跑耗时研究长测（`research.solid_recipe` / `solid.many_files`，核心编码器/容器字节未改）；远端服务器长时 fuzz。

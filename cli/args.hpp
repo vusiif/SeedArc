@@ -36,8 +36,8 @@ struct Operands {
     bool no_recheck = false;                               // extract only
     std::optional<std::uint64_t> max_output;               // extract only
     std::optional<std::vector<std::uint32_t>> generations; // split only
-    bool check_only = false;                               // splice and split
-    bool json = false;                                     // splice and split
+    bool check_only = false;                               // splice, split and remove
+    bool json = false;                                     // splice, split and remove
     seedarc::experimental::Constraints constraints;
 };
 

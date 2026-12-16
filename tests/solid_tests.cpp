@@ -507,6 +507,7 @@ int main(int argc, char **argv) {
         header_tests();
         expansion_tests();
         filter_tests(nullptr);
+        remove_plan_tests();
 #if defined(_WIN32) || defined(__linux__)
         const bool many = argc == 3 && std::string_view{argv[2]} == "many";
         if (argc != 2 && !many) {
@@ -530,6 +531,7 @@ int main(int argc, char **argv) {
                 parallel_decode_tests(work);
                 generation_tests(work);
                 splice_tests(work);
+                remove_tests(work);
                 input_file_tests(work);
                 input_names_tests(work);
                 progress_tests(work);

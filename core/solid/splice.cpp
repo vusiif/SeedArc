@@ -419,17 +419,17 @@ Error out_of_memory() {
 }
 
 Error limit(std::string what) { return {ErrorCode::resource_limit, std::move(what)}; }
+} // namespace
 
 // Overwrites the first 16 bytes of a GEN body: its own offset, generation index, first file.
-void patch_body(std::vector<std::byte> &body, std::uint64_t offset, std::uint32_t generation,
-                std::uint32_t first_file) {
+void solid::patch_body(std::vector<std::byte> &body, std::uint64_t offset, std::uint32_t generation,
+                       std::uint32_t first_file) {
     std::vector<std::byte> head;
     solid::put(head, offset, 8);
     solid::put(head, generation, 4);
     solid::put(head, first_file, 4);
     std::ranges::copy(head, body.begin());
 }
-} // namespace
 
 // The inputs' indexes are checked, so every range below lies within them; the sums across
 // inputs are checked here.

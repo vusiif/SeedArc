@@ -24,7 +24,7 @@ add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp crc32c.cpp
     codec/lzma_sdk.cpp codec/x86_filter.cpp
     # Solid recipe archives (docs/core-port-plan.md P2).
     solid/recipe.cpp solid/tiers.cpp solid/constraints.cpp solid/container.cpp solid/layout.cpp solid/encode.cpp
-    solid/decode.cpp solid/solid_archive.cpp solid/extract.cpp solid/input_source.cpp solid/inspect.cpp solid/splice.cpp
+    solid/decode.cpp solid/solid_archive.cpp solid/extract.cpp solid/input_source.cpp solid/inspect.cpp solid/splice.cpp solid/remove.cpp
     # File facts from the pinned KindProbe ruleset (third_party/kindprobe): read-only matcher.
     kind/json_reader.cpp kind/kind_probe.cpp kind/builtin_rules.cpp)
 # Linux safe output / input enumeration (ADR-0004); the files are empty on other platforms.

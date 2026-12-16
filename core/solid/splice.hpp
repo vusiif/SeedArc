@@ -32,4 +32,8 @@ struct GenerationRef {
 // those not at the top level whose top-level directory holds a file of `moved`.
 [[nodiscard]] std::vector<std::string> split_directories(const Index &moved,
                                                          std::span<const std::string> recorded);
+
+// Overwrites the first 16 bytes of a GEN body: its own offset, generation index and first file.
+void patch_body(std::vector<std::byte> &body, std::uint64_t offset, std::uint32_t generation,
+                std::uint32_t first_file);
 } // namespace seedarc::experimental::solid

@@ -293,6 +293,9 @@ void progress_tests(const fs::path &work);
 void generation_tests(const fs::path &work);
 // ADR-0020: splice and split.
 void splice_tests(const fs::path &work);
+// ADR-0021: remove files from an archive.
+void remove_plan_tests();
+void remove_tests(const fs::path &work);
 void many_files_tests(const fs::path &work);
 void input_file_tests(const fs::path &work);
 void input_names_tests(const fs::path &work);

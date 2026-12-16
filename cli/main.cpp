@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // seedarc: compress / describe / verify / extract on the solid recipe format (port plan P3,
 // docs/core-port-plan.md section 3.3); append, consolidate and extraction of selected paths (P7,
-// ADR-0016); splice and split (ADR-0020). Format version 1 is frozen (ADR-0017); the program
-// itself is still alpha.
+// ADR-0016); splice and split (ADR-0020); remove (ADR-0021). Format version 1 is frozen
+// (ADR-0017); the program itself is still alpha.
 #include "args.hpp"
 #include "console.hpp"
 #include "output.hpp"
@@ -56,6 +56,8 @@ constexpr std::string_view help =
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc split <archive> --generations <i,j,...> -o <new-archive> [--check] [--json]\n"
     "                [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  seedarc remove <archive> <path>... -o <new-archive> [--check] [--json]\n"
+    "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc describe <archive>\n"
     "  seedarc list <archive>\n"
     "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>]\n"
@@ -130,6 +132,15 @@ constexpr std::string_view help =
     "folder that holds a chosen file. Both decode and check every frame they copy. --check only\n"
     "reads the indexes and reports every problem found (writing nothing); --json prints the\n"
     "result, or the check, as JSON.\n"
+    "\n"
+    "remove writes a new archive holding the old one minus the chosen paths (archive paths, as\n"
+    "list prints them; a folder means everything below it). Generations untouched by the removal\n"
+    "have their compressed frames copied after decoding and checking; touched generations are\n"
+    "rebuilt with their own recipe and recorded modification times; emptied generations are\n"
+    "dropped. Emptying a parent directory records it as an empty directory (removing a recorded\n"
+    "empty directory a/b records a if a is now empty; remove the top-level folder a to drop the\n"
+    "whole chain). Removing everything is refused (delete the archive file instead). --check only\n"
+    "reads the index and reports what would happen and any problems; --json prints JSON.\n"
     "\n"
     "list reads only the index, never the compressed data. One line per file, tab separated:\n"
     "size, modification time (UTC), generation, frames, the bytes decoded to extract that file\n"
@@ -414,6 +425,133 @@ int splice_or_split(const Operands &o, bool splice, std::size_t threads, std::st
     return print_generations(splice ? "spliced" : "split", *r, o.json);
 }
 
+std::string_view remove_action_name(seedarc::experimental::RemoveAction action) {
+    using seedarc::experimental::RemoveAction;
+    switch (action) {
+    case RemoveAction::copy:
+        return "copy";
+    case RemoveAction::rebuild:
+        return "rebuild";
+    case RemoveAction::drop:
+        return "drop";
+    }
+    return "copy";
+}
+
+std::string
+remove_generations_json(std::span<const seedarc::experimental::RemoveGenerationPlan> gens) {
+    std::string out = "[";
+    for (std::size_t i = 0; i < gens.size(); ++i) {
+        const auto &g = gens[i];
+        out += (i == 0 ? "{" : ",{");
+        out += "\"old_generation\":" + std::to_string(g.old_generation) + ",\"new_generation\":";
+        out += g.new_generation ? std::to_string(*g.new_generation) : std::string{"null"};
+        out += ",\"action\":\"" + std::string{remove_action_name(g.action)} +
+               "\",\"kept_files\":" + std::to_string(g.kept_files) +
+               ",\"removed_files\":" + std::to_string(g.removed_files) +
+               ",\"kept_bytes\":" + std::to_string(g.kept_bytes) +
+               ",\"removed_bytes\":" + std::to_string(g.removed_bytes) +
+               ",\"recipe\":" + json_string(g.recipe) + "}";
+    }
+    return out + "]";
+}
+
+int print_remove_check(const seedarc::experimental::RemovePlan &p, bool json) {
+    if (json) {
+        std::cout << "{\"ok\":" << (p.ok() ? "true" : "false") << ",\"issues\":[";
+        for (std::size_t i = 0; i < p.issues.size(); ++i) {
+            const auto &issue = p.issues[i];
+            std::cout << (i == 0 ? "" : ",") << "{\"code\":\"" << code_name(issue.code)
+                      << "\",\"message\":" << json_string(issue.message) << '}';
+        }
+        std::cout << "],\"generations\":" << remove_generations_json(p.generations)
+                  << ",\"removed_files\":" << p.removed_files
+                  << ",\"removed_bytes\":" << p.removed_bytes
+                  << ",\"removed_empty_directories\":" << p.removed_empty_directories
+                  << ",\"added_empty_directories\":" << p.added_empty_directories
+                  << ",\"kept_files\":" << p.kept_files << ",\"kept_bytes\":" << p.kept_bytes
+                  << ",\"kept_empty_directories\":" << p.kept_empty_directories
+                  << ",\"staging_bytes\":" << p.staging_bytes
+                  << ",\"copied_frame_bytes\":" << p.copied_frame_bytes
+                  << ",\"input_archive_bytes\":" << p.input_archive_bytes << "}\n";
+    } else if (p.ok()) {
+        std::size_t copied = 0, rebuilt = 0, dropped = 0;
+        for (const auto &g : p.generations) {
+            if (g.action == seedarc::experimental::RemoveAction::copy) {
+                ++copied;
+            } else if (g.action == seedarc::experimental::RemoveAction::rebuild) {
+                ++rebuilt;
+            } else {
+                ++dropped;
+            }
+        }
+        std::cout << "check: ok, removing " << p.removed_files << " files (" << p.removed_bytes
+                  << " bytes), " << p.removed_empty_directories << " empty directories; keeping "
+                  << p.kept_files << " files (" << p.kept_bytes << " bytes), "
+                  << p.kept_empty_directories << " empty directories (" << p.added_empty_directories
+                  << " added)\n"
+                  << "generations: " << copied << " copy, " << rebuilt << " rebuild, " << dropped
+                  << " drop; staging: " << p.staging_bytes << " bytes\n";
+    } else {
+        for (const auto &issue : p.issues) {
+            std::cerr << "seedarc: " << terminal_text(issue.message) << '\n';
+        }
+    }
+    if (!std::cout) {
+        return 5;
+    }
+    return p.ok() ? 0 : exit_code(p.issues.front().code);
+}
+
+int remove_cmd(const Operands &o, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    const auto chosen = archive_paths(std::span{o.positional}.subspan(1));
+    if (!chosen) {
+        return usage_error("a path to remove is not valid Unicode");
+    }
+    if (o.check_only) {
+        return print_remove_check(check_remove(o.positional.front(), *chosen, *o.output, stop),
+                                  o.json);
+    }
+    RemoveOptions options;
+    options.jobs = o.jobs;
+    options.memory_budget = o.memory_budget;
+    const auto r = remove_from_archive(o.positional.front(), *chosen, *o.output, options, stop);
+    if (!r) {
+        return report_error(r.error());
+    }
+    if (o.json) {
+        std::cout << "{\"generations\":" << remove_generations_json(r->generations)
+                  << ",\"removed_files\":" << r->removed_files
+                  << ",\"removed_bytes\":" << r->removed_bytes
+                  << ",\"removed_empty_directories\":" << r->removed_empty_directories
+                  << ",\"added_empty_directories\":" << r->added_empty_directories
+                  << ",\"files\":" << r->files << ",\"empty_directories\":" << r->empty_directories
+                  << ",\"frames\":" << r->frames << ",\"archive_bytes\":" << r->archive_bytes
+                  << ",\"input_archive_bytes\":" << r->input_archive_bytes
+                  << ",\"leftover\":" << json_string(r->leftover) << "}\n";
+    } else {
+        std::cout << "removed: " << r->removed_files << " files (" << r->removed_bytes
+                  << " bytes), " << r->removed_empty_directories << " empty directories\n"
+                  << "archive: " << r->input_archive_bytes << " -> " << r->archive_bytes
+                  << " bytes, " << r->files << " files, " << r->empty_directories
+                  << " empty directories (" << r->added_empty_directories << " added), "
+                  << r->frames << " frames\n";
+        for (const auto &g : r->generations) {
+            std::cout << "generation " << g.old_generation << ": " << remove_action_name(g.action);
+            if (g.new_generation) {
+                std::cout << " -> generation " << *g.new_generation;
+            }
+            std::cout << " (" << g.kept_files << " kept, " << g.removed_files << " removed)\n";
+        }
+    }
+    if (!r->leftover.empty()) {
+        std::cerr << "seedarc: warning: the archive is complete, but " << terminal_text(r->leftover)
+                  << '\n';
+    }
+    return std::cout ? 0 : 5;
+}
+
 int list(const fs::path &archive) {
     const auto l = seedarc::experimental::list_archive(archive);
     if (!l) {
@@ -478,10 +616,11 @@ int run(const std::vector<Argument> &arguments) {
     const bool is_extract = is(command, "extract");
     const bool is_splice = is(command, "splice");
     const bool is_split = is(command, "split");
+    const bool is_remove = is(command, "remove");
     const bool packs = is_compress || is_append || is_consolidate;
     const bool moves = is_splice || is_split; // whole generations, nothing recompressed
-    if (!packs && !moves && !is_extract && !is(command, "verify") && !is(command, "describe") &&
-        !is(command, "list")) {
+    if (!packs && !moves && !is_remove && !is_extract && !is(command, "verify") &&
+        !is(command, "describe") && !is(command, "list")) {
         return usage_error("unknown command or option: " + printable(command));
     }
     std::string problem;
@@ -490,25 +629,30 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error(std::move(problem));
     }
     const auto count = operands->positional.size();
-    if (is_append || is_splice ? count < 2 : is_extract || is_compress ? count == 0 : count != 1) {
-        return usage_error(is_append     ? std::string{"append requires an archive and an input"}
-                           : is_splice   ? std::string{"splice requires at least two archives"}
+    if (is_append || is_splice || is_remove ? count < 2
+        : is_extract || is_compress         ? count == 0
+                                            : count != 1) {
+        return usage_error(is_append   ? std::string{"append requires an archive and an input"}
+                           : is_splice ? std::string{"splice requires at least two archives"}
+                           : is_remove
+                               ? std::string{"remove requires an archive and at least one path"}
                            : is_extract  ? std::string{"extract requires an archive"}
                            : is_compress ? std::string{"compress requires an input"}
                                          : printable(command) + " requires exactly one input path");
     }
-    if ((packs || moves || is_extract) != operands->output.has_value()) {
-        return usage_error(packs || moves || is_extract ? printable(command) + " requires -o <path>"
-                                                        : printable(command) + " does not take -o");
+    if ((packs || moves || is_remove || is_extract) != operands->output.has_value()) {
+        return usage_error(packs || moves || is_remove || is_extract
+                               ? printable(command) + " requires -o <path>"
+                               : printable(command) + " does not take -o");
     }
     if (is_split != operands->generations.has_value()) {
         return usage_error(is_split ? std::string{"split requires --generations"}
                                     : std::string{"--generations applies only to split"});
     }
-    if (!moves && (operands->check_only || operands->json)) {
-        return usage_error("--check and --json apply only to splice and split");
+    if (!moves && !is_remove && (operands->check_only || operands->json)) {
+        return usage_error("--check and --json apply only to splice, split and remove");
     }
-    const bool decodes = is_extract || is(command, "verify") || moves;
+    const bool decodes = is_extract || is(command, "verify") || moves || is_remove;
     if (!packs && (operands->tier || operands->recipe || operands->max_files ||
                    operands->constraints.any() || operands->exact_times)) {
         return usage_error("--tier, --recipe, --max-files, --exact-times and the constraints "
@@ -516,7 +660,7 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (!packs && !decodes && (operands->jobs_given || operands->memory_budget)) {
         return usage_error("--jobs and --memory-budget apply to compress, append, consolidate, "
-                           "splice, split, extract and verify");
+                           "splice, split, remove, extract and verify");
     }
     // DES-003: threads to decode (and for extract, to write and check) with. Not given or auto:
     // the processor's threads, at most 8 (P5, 2026-12-12: the smallest count within 10% of the
@@ -564,6 +708,9 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (moves) {
         return splice_or_split(*operands, is_splice, threads, stop);
+    }
+    if (is_remove) {
+        return remove_cmd(*operands, stop);
     }
     if (is_extract) {
         const auto chosen = archive_paths(std::span{operands->positional}.subspan(1));

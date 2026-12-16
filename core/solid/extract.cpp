@@ -32,11 +32,7 @@
 
 namespace seedarc::experimental {
 
-namespace {
-using extraction::cancelled;
-using extraction::ParallelWrite;
-using extraction::Staging;
-
+namespace extraction {
 // The staging directory for `target`, next to it.
 std::expected<SafeOutputDirectory, Error> staging_for(const std::filesystem::path &target) {
     const auto parent = SafeOutputDirectory::open_existing(target.parent_path());
@@ -118,6 +114,14 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
     progress.end();
     return {};
 }
+} // namespace extraction
+
+namespace {
+using extraction::cancelled;
+using extraction::stage;
+using extraction::Staging;
+using extraction::staging_for;
+
 std::expected<void, Error> with_cleanup(std::expected<void, Error> r, Staging &staging) {
     if (r) {
         return r;

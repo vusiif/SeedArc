@@ -8,6 +8,7 @@
 #include "seedarc/safe_output.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
+#include "solid/input_source.hpp"
 #include "solid/progress.hpp"
 
 #include <expected>
@@ -56,4 +57,16 @@ finish_archive(SafeOutputFile &out, Index &index,
 // byte order, each once.
 [[nodiscard]] std::vector<std::string>
 empty_directories(std::vector<std::string> candidates, const std::vector<std::string_view> &files);
+
+// Helpers shared by pack_tree, append_tree and remove_from_archive (ADR-0021):
+[[nodiscard]] Grouping grouping_of(const Recipe &recipe,
+                                   const std::vector<internal::InputEntry> &files,
+                                   std::span<const std::uint8_t> is_store = {});
+[[nodiscard]] std::expected<std::vector<std::uint8_t>, Error>
+probe_if_needed(TreeFiles &source, const Recipe &recipe, const PackOptions &options,
+                std::stop_token stop);
+[[nodiscard]] std::expected<JobsReport, Error>
+write_generation(SafeOutputFile &out, Index &index, const FileSource &source,
+                 const PackOptions &options, ProgressReporter &progress, std::stop_token stop,
+                 const PackHooks *research = nullptr);
 } // namespace seedarc::experimental::solid
