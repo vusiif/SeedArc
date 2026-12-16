@@ -1,0 +1,59 @@
+{
+  "experiment_id": "20261216-kindprobe-store-neon-001",
+  "task_id": "DEV-073",
+  "idea_ref": "research/ideas/kindprobe-store-r0.md",
+  "date": "2026-12-16",
+  "ruleset_id": "sha256:4331dcae7434bc3c15b2adaa871f3eccb0d25f516fd868c484cd975381d0b72c",
+  "seed": "dev073-kindprobe-store-r0",
+  "tiers": ["fastest", "faster", "medium", "smaller", "smallest"],
+  "thresholds": {
+    "e1_byte_weighted_saving_lt_pct": 1.0,
+    "e2_whole_archive_increase_le_pct": 0.1,
+    "smallest_policy": "always_compress_record_only"
+  },
+  "e1_sampling": {
+    "group_cap_bytes": 134217728,
+    "max_file_bytes": 67108864,
+    "max_files_per_group": 1000,
+    "largest_quota_files": 10,
+    "largest_quota_bytes": 67108864,
+    "deduplicate_by_sha256": true,
+    "control_groups": [
+      "mixed:pe",
+      "mixed:zip",
+      "unknown:<unrecognized>",
+      "unknown:psd",
+      "unknown:pdf",
+      "limited:zip",
+      "limited:cfb"
+    ],
+    "special_large": {
+      "mov": {
+        "select": "smallest_file",
+        "tiers": ["fastest", "faster", "medium", "smaller", "smallest"],
+        "exploratory": false
+      },
+      "lz4": {
+        "select": "single_file",
+        "tiers": ["fastest", "faster", "medium", "smaller"],
+        "exploratory": false
+      },
+      "lz4_head128m": {
+        "slice_bytes": 134217728,
+        "tiers": ["fastest", "faster", "medium", "smaller", "smallest"],
+        "exploratory": true
+      }
+    }
+  },
+  "e2_mixed": {
+    "base_tree_label": "dup-local-dev-r1/cargo",
+    "ratios": [0.05, 0.15, 0.40],
+    "compressed_pool_formats": [
+      "zip", "rar", "flac", "7z", "gzip", "png", "jpeg", "xz", "mp3", "mp4", "webp", "ogg"
+    ],
+    "interleave_across_base_dirs": true,
+    "tiers": ["fastest", "faster", "medium", "smaller", "smallest"]
+  },
+  "verify_every_archive": true,
+  "jobs_mode": "auto"
+}

@@ -1,0 +1,409 @@
+{
+  "e1": {
+    "compressed:zip": {
+      "kind": "compressed",
+      "format": "zip",
+      "files": 74,
+      "bytes": 134217714,
+      "manifest_sha256": "8447f0090b670e26df417b9704ffc76ddd8e888f11bf5125c7d72cdff97ff613"
+    },
+    "compressed:rar": {
+      "kind": "compressed",
+      "format": "rar",
+      "files": 27,
+      "bytes": 117715700,
+      "manifest_sha256": "320fbcc19edee17c1ce8f4ca4aea0176fec959e40f3ef0d92fbe141a10e373a7"
+    },
+    "compressed:flac": {
+      "kind": "compressed",
+      "format": "flac",
+      "files": 3,
+      "bytes": 129628531,
+      "manifest_sha256": "bb2ea4cf1522c8721441777d5c50b4b84f375e7489fe31ad120d8e828a7a9870"
+    },
+    "compressed:7z": {
+      "kind": "compressed",
+      "format": "7z",
+      "files": 47,
+      "bytes": 134106767,
+      "manifest_sha256": "70c250671f81f73e9ca7a7453d1374cab470a933b977c404eb3bbb306c9b9d1a"
+    },
+    "compressed:gzip": {
+      "kind": "compressed",
+      "format": "gzip",
+      "files": 86,
+      "bytes": 134217706,
+      "manifest_sha256": "dc47f56ece047495eacd46714a6bc8ce6a868f8192d6f44903f61899fbb9d147"
+    },
+    "compressed:png": {
+      "kind": "compressed",
+      "format": "png",
+      "files": 777,
+      "bytes": 134217720,
+      "manifest_sha256": "55e2e4e665749f3c24e6ff6263031dfd1d9c4a29d352aa371128e707e59c7709"
+    },
+    "compressed:jpeg": {
+      "kind": "compressed",
+      "format": "jpeg",
+      "files": 74,
+      "bytes": 134217714,
+      "manifest_sha256": "4dc9ac14f5c9844bc7eadd1bdfacde100d19a383507d906614fb4f3d9a203c76"
+    },
+    "compressed:xz": {
+      "kind": "compressed",
+      "format": "xz",
+      "files": 40,
+      "bytes": 134217476,
+      "manifest_sha256": "186a96f679fb62455ceadd01109934a4e423a506141657e967eef5b11b2aae39"
+    },
+    "compressed:mp3": {
+      "kind": "compressed",
+      "format": "mp3",
+      "files": 17,
+      "bytes": 132984944,
+      "manifest_sha256": "4185b6c6110c636ea2a0cb687f870de0e5ee8fe0406f4e2c59a9844331008445"
+    },
+    "compressed:mp4": {
+      "kind": "compressed",
+      "format": "mp4",
+      "files": 14,
+      "bytes": 132993380,
+      "manifest_sha256": "417abe4285a79a16a9a1f19dbe369c734070391eda8144e502af8b2aaa73191c"
+    },
+    "compressed:webp": {
+      "kind": "compressed",
+      "format": "webp",
+      "files": 1000,
+      "bytes": 35637298,
+      "manifest_sha256": "967b29125a4a6116bf04e87718fb08387cdf030cad47d8b03ac9ef075fccd0d0"
+    },
+    "compressed:ogg": {
+      "kind": "compressed",
+      "format": "ogg",
+      "files": 47,
+      "bytes": 108205447,
+      "manifest_sha256": "71c210a48e603af5e4f4724f9ac9dc5838990bedb6fdaacf7c90a50f2dc0a0e3"
+    },
+    "compressed:gif": {
+      "kind": "compressed",
+      "format": "gif",
+      "files": 47,
+      "bytes": 42382624,
+      "manifest_sha256": "a0fd88b8c4ca1213cc996ee07b5ed386249def2b247970fddba602595cc62c1a"
+    },
+    "compressed:cab": {
+      "kind": "compressed",
+      "format": "cab",
+      "files": 21,
+      "bytes": 48403339,
+      "manifest_sha256": "e10ff17fc26b19fd7ac87ee8381747d573880492eb3e8054ccfee5f536589347"
+    },
+    "compressed:woff2": {
+      "kind": "compressed",
+      "format": "woff2",
+      "files": 69,
+      "bytes": 8545380,
+      "manifest_sha256": "2c2312e15cbec3b3ea641ce0b3dacd889a46d12131493322813d578e6c43dbd2"
+    },
+    "compressed:deb": {
+      "kind": "compressed",
+      "format": "deb",
+      "files": 3,
+      "bytes": 8258508,
+      "manifest_sha256": "d678ad051ffd4a7ec67a47c004e87bd41cbd923762ec16400fbdebdaa5bc34c7"
+    },
+    "compressed:zstd": {
+      "kind": "compressed",
+      "format": "zstd",
+      "files": 14,
+      "bytes": 6311091,
+      "manifest_sha256": "3f791d4f92b4e852e595509d4550c508f4e6ff4b0ffa1785059774f9caad4e5a"
+    },
+    "compressed:woff": {
+      "kind": "compressed",
+      "format": "woff",
+      "files": 29,
+      "bytes": 4688492,
+      "manifest_sha256": "364f943f9f49ec6106cc3520b2778abe74904ff0e00bf8a64b6462af3c44a1f3"
+    },
+    "compressed:crx": {
+      "kind": "compressed",
+      "format": "crx",
+      "files": 8,
+      "bytes": 4682276,
+      "manifest_sha256": "7dc9378b9f39146607ab1a9b591c80be44fce9404c1d5477d67414be28580b76"
+    },
+    "compressed:heic": {
+      "kind": "compressed",
+      "format": "heic",
+      "files": 3,
+      "bytes": 3018662,
+      "manifest_sha256": "7298d0db0fc9d5111d77bec906f7831849eed0224e04150213555a8b8242e3f9"
+    },
+    "compressed:chm": {
+      "kind": "compressed",
+      "format": "chm",
+      "files": 7,
+      "bytes": 2174989,
+      "manifest_sha256": "86ac1d0c5454246cd3f8156a4338986dfce2b79853f55057f124e3d08dc29388"
+    },
+    "compressed:bzip2": {
+      "kind": "compressed",
+      "format": "bzip2",
+      "files": 15,
+      "bytes": 943961,
+      "manifest_sha256": "66e0183f9c764916b7d657814f99328163e3a81c902b254883e2d5d2c09d6bf2"
+    },
+    "compressed:bcfks": {
+      "kind": "compressed",
+      "format": "bcfks",
+      "files": 1,
+      "bytes": 89,
+      "manifest_sha256": "a43eb19b4261cd49e4571045a2a26dc3703559e86a75577b01fac4fb2fd8dc87"
+    },
+    "control:mixed:pe": {
+      "kind": "control",
+      "format": "mixed:pe",
+      "files": 81,
+      "bytes": 134217696,
+      "manifest_sha256": "8603c33b8ac6f71490b79c881d8214140fdb80b94bb42847d83bce917d446247"
+    },
+    "control:mixed:zip": {
+      "kind": "control",
+      "format": "mixed:zip",
+      "files": 36,
+      "bytes": 134217447,
+      "manifest_sha256": "cb5c72f7dbaf5be8836424664456dae5dc86a1f9cc66e82710e1cfa32107dfff"
+    },
+    "control:unknown:<unrecognized>": {
+      "kind": "control",
+      "format": "unknown:<unrecognized>",
+      "files": 362,
+      "bytes": 134217728,
+      "manifest_sha256": "e2cdefabb6a011ea9d8c846028508a6addce450035bd6410dc74d286eb2dcbad"
+    },
+    "control:unknown:psd": {
+      "kind": "control",
+      "format": "unknown:psd",
+      "files": 83,
+      "bytes": 133538414,
+      "manifest_sha256": "f22405b72a7a423da0753c093b5af417c2b2f9324aa0b5954e34cdeeb33e62e4"
+    },
+    "control:unknown:pdf": {
+      "kind": "control",
+      "format": "unknown:pdf",
+      "files": 54,
+      "bytes": 134213308,
+      "manifest_sha256": "1e3c79cfd93c212573e6f591bb706f5add5294cfcbc55e1bbe150205c99866bd"
+    },
+    "control:limited:zip": {
+      "kind": "control",
+      "format": "limited:zip",
+      "files": 13,
+      "bytes": 127026399,
+      "manifest_sha256": "699c06e3ff6cb408c30896959a0d4a7590ee3e0318e641ec1dfc2e4da932779a"
+    },
+    "control:limited:cfb": {
+      "kind": "control",
+      "format": "limited:cfb",
+      "files": 12,
+      "bytes": 127417928,
+      "manifest_sha256": "849cb39fc0fa355f0eec2b05dd4136e2c749dcb24101da2ac2cbace848aa787e"
+    }
+  },
+  "special": {
+    "special:mov": {
+      "kind": "compressed_large",
+      "format": "mov",
+      "files": 1,
+      "bytes": 936226693,
+      "tiers": [
+        "fastest",
+        "faster",
+        "medium",
+        "smaller",
+        "smallest"
+      ],
+      "exploratory": false
+    },
+    "special:lz4": {
+      "kind": "compressed_large",
+      "format": "lz4",
+      "files": 1,
+      "bytes": 6374708796,
+      "tiers": [
+        "fastest",
+        "faster",
+        "medium",
+        "smaller"
+      ],
+      "exploratory": false
+    },
+    "exploratory:lz4_head128m": {
+      "kind": "compressed_slice_exploratory",
+      "format": "lz4",
+      "files": 1,
+      "bytes": 134217728,
+      "tiers": [
+        "fastest",
+        "faster",
+        "medium",
+        "smaller",
+        "smallest"
+      ],
+      "exploratory": true
+    }
+  },
+  "e2": {
+    "mix_05": {
+      "target_ratio": 0.05,
+      "actual_ratio": 0.06888,
+      "base_files": 14888,
+      "base_bytes": 268434309,
+      "c_files": 8,
+      "c_bytes": 19857294,
+      "c_by_format": {
+        "zip": {
+          "files": 1,
+          "bytes": 2721513
+        },
+        "rar": {
+          "files": 1,
+          "bytes": 38834
+        },
+        "7z": {
+          "files": 1,
+          "bytes": 503493
+        },
+        "gzip": {
+          "files": 1,
+          "bytes": 184781
+        },
+        "png": {
+          "files": 1,
+          "bytes": 164119
+        },
+        "jpeg": {
+          "files": 1,
+          "bytes": 8432748
+        },
+        "xz": {
+          "files": 1,
+          "bytes": 2564
+        },
+        "mp3": {
+          "files": 1,
+          "bytes": 7809242
+        }
+      }
+    },
+    "mix_15": {
+      "target_ratio": 0.15,
+      "actual_ratio": 0.15893,
+      "base_files": 14888,
+      "base_bytes": 268434309,
+      "c_files": 27,
+      "c_bytes": 50723224,
+      "c_by_format": {
+        "zip": {
+          "files": 3,
+          "bytes": 2954675
+        },
+        "rar": {
+          "files": 3,
+          "bytes": 286621
+        },
+        "7z": {
+          "files": 3,
+          "bytes": 1884452
+        },
+        "gzip": {
+          "files": 3,
+          "bytes": 2222596
+        },
+        "png": {
+          "files": 3,
+          "bytes": 416698
+        },
+        "jpeg": {
+          "files": 3,
+          "bytes": 8463754
+        },
+        "xz": {
+          "files": 3,
+          "bytes": 10780444
+        },
+        "mp3": {
+          "files": 3,
+          "bytes": 21143738
+        },
+        "mp4": {
+          "files": 1,
+          "bytes": 512248
+        },
+        "webp": {
+          "files": 1,
+          "bytes": 68066
+        },
+        "ogg": {
+          "files": 1,
+          "bytes": 1989932
+        }
+      }
+    },
+    "mix_40": {
+      "target_ratio": 0.4,
+      "actual_ratio": 0.40346,
+      "base_files": 14888,
+      "base_bytes": 268434309,
+      "c_files": 75,
+      "c_bytes": 181549112,
+      "c_by_format": {
+        "zip": {
+          "files": 8,
+          "bytes": 3284764
+        },
+        "rar": {
+          "files": 8,
+          "bytes": 2000107
+        },
+        "7z": {
+          "files": 8,
+          "bytes": 20925379
+        },
+        "gzip": {
+          "files": 8,
+          "bytes": 9301387
+        },
+        "png": {
+          "files": 7,
+          "bytes": 425163
+        },
+        "jpeg": {
+          "files": 7,
+          "bytes": 19256934
+        },
+        "xz": {
+          "files": 7,
+          "bytes": 38430508
+        },
+        "mp3": {
+          "files": 7,
+          "bytes": 62838788
+        },
+        "mp4": {
+          "files": 5,
+          "bytes": 13506416
+        },
+        "webp": {
+          "files": 5,
+          "bytes": 240984
+        },
+        "ogg": {
+          "files": 5,
+          "bytes": 11338682
+        }
+      }
+    }
+  }
+}

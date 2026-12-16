@@ -159,4 +159,18 @@ seedarc_target_defaults(seedarc_filter_probe)
 add_executable(seedarc_path_check path_check.cpp)
 target_link_libraries(seedarc_path_check PRIVATE SeedArc::core)
 seedarc_target_defaults(seedarc_path_check)
+# DEV-073: read-only KindProbe directory scanner (kindprobe-store-r0 section 5.3).
+add_executable(seedarc_kind_scan kind_scan.cpp)
+target_link_libraries(seedarc_kind_scan PRIVATE SeedArc::core)
+if(WIN32)
+    target_link_libraries(seedarc_kind_scan PRIVATE shell32)
+endif()
+seedarc_target_defaults(seedarc_kind_scan)
+if(BUILD_TESTING)
+    add_test(NAME research.kind_scan COMMAND "${CMAKE_COMMAND}"
+        "-DTOOL=$<TARGET_FILE:seedarc_kind_scan>"
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/kind-scan-check-$<CONFIG>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/check_kind_scan.cmake")
+    set_tests_properties(research.kind_scan PROPERTIES TIMEOUT 60)
+endif()
 
