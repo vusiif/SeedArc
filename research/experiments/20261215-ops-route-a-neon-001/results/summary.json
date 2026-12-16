@@ -1,0 +1,3048 @@
+{
+  "ablation": {
+    "faster": {
+      "size_under_time": {
+        "mean_oracle_gain": 0.010626,
+        "tiers": {
+          "tier0": {
+            "full_tree_model": {
+              "leaf": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+              "n": 30,
+              "train_val": 0.0
+            },
+            "mean_cv_gain": -0.0,
+            "passes_gate": false,
+            "recovery_of_oracle": -0.0,
+            "worst_size_regression": 0.0,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a": {
+            "full_tree_model": {
+              "leaf": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+              "n": 30,
+              "train_val": 0.0
+            },
+            "mean_cv_gain": -0.001469,
+            "passes_gate": false,
+            "recovery_of_oracle": -0.1382,
+            "worst_size_regression": 0.027587,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a_1b": {
+            "full_tree_model": {
+              "feature": "tier1b.probe_weighted_entropy",
+              "gt": {
+                "leaf": "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86",
+                "n": 2,
+                "train_val": 0.06183
+              },
+              "le": {
+                "leaf": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+                "n": 28,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 7.3083
+            },
+            "mean_cv_gain": -0.001529,
+            "passes_gate": false,
+            "recovery_of_oracle": -0.1439,
+            "worst_size_regression": 0.027587,
+            "worst_wall_regression": -0.0
+          }
+        }
+      },
+      "time_under_size": {
+        "mean_oracle_gain": 0.08744,
+        "tiers": {
+          "tier0": {
+            "full_tree_model": {
+              "feature": "tier0.total_bytes",
+              "gt": {
+                "leaf": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+                "n": 28,
+                "train_val": 0.0
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                "n": 2,
+                "train_val": 0.30853
+              },
+              "n": 30,
+              "threshold": 58135001.0
+            },
+            "mean_cv_gain": 0.138386,
+            "passes_gate": false,
+            "recovery_of_oracle": 1.5826,
+            "worst_size_regression": 0.025658,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a": {
+            "full_tree_model": {
+              "feature": "tier0.total_bytes",
+              "gt": {
+                "leaf": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+                "n": 28,
+                "train_val": 0.0
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                "n": 2,
+                "train_val": 0.30853
+              },
+              "n": 30,
+              "threshold": 58135001.0
+            },
+            "mean_cv_gain": 0.18088,
+            "passes_gate": false,
+            "recovery_of_oracle": 2.0686,
+            "worst_size_regression": 0.027587,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a_1b": {
+            "full_tree_model": {
+              "feature": "tier1b.probe_weighted_entropy",
+              "gt": {
+                "leaf": "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86",
+                "n": 2,
+                "train_val": 1.25473
+              },
+              "le": {
+                "feature": "tier0.total_bytes",
+                "gt": {
+                  "leaf": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 26,
+                  "train_val": 0.0
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.30853
+                },
+                "n": 28,
+                "threshold": 58135001.0
+              },
+              "n": 30,
+              "threshold": 7.3083
+            },
+            "mean_cv_gain": 0.066096,
+            "passes_gate": false,
+            "recovery_of_oracle": 0.7559,
+            "worst_size_regression": 0.027587,
+            "worst_wall_regression": -0.0
+          }
+        }
+      }
+    },
+    "medium": {
+      "size_under_time": {
+        "mean_oracle_gain": 5e-06,
+        "tiers": {
+          "tier0": {
+            "full_tree_model": {
+              "feature": "tier0.ext_compressed_media_ratio",
+              "gt": {
+                "feature": "tier0.max_file_bytes",
+                "gt": {
+                  "leaf": "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.01556
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.01023
+                },
+                "n": 4,
+                "threshold": 4702597.0
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                "n": 26,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.3594
+            },
+            "mean_cv_gain": -0.00085,
+            "passes_gate": false,
+            "recovery_of_oracle": -167.8152,
+            "worst_size_regression": 0.023982,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a": {
+            "full_tree_model": {
+              "feature": "tier0.ext_compressed_media_ratio",
+              "gt": {
+                "feature": "tier0.max_file_bytes",
+                "gt": {
+                  "leaf": "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.01556
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.01023
+                },
+                "n": 4,
+                "threshold": 4702597.0
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                "n": 26,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.3594
+            },
+            "mean_cv_gain": -0.003487,
+            "passes_gate": false,
+            "recovery_of_oracle": -688.7311,
+            "worst_size_regression": 0.056829,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a_1b": {
+            "full_tree_model": {
+              "feature": "tier1b.probe_weighted_entropy",
+              "gt": {
+                "feature": "tier0.file_count",
+                "gt": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 0.01731
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.01073
+                },
+                "n": 5,
+                "threshold": 212.5
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 6.7355
+            },
+            "mean_cv_gain": -0.00011,
+            "passes_gate": false,
+            "recovery_of_oracle": -21.7165,
+            "worst_size_regression": 0.001789,
+            "worst_wall_regression": -0.0
+          }
+        }
+      },
+      "time_under_size": {
+        "mean_oracle_gain": 0.054934,
+        "tiers": {
+          "tier0": {
+            "full_tree_model": {
+              "feature": "tier0.dup_size_upper_ratio",
+              "gt": {
+                "feature": "tier0.ext_compressed_media_ratio",
+                "gt": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.20995
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 0.35989
+                },
+                "n": 5,
+                "threshold": 0.3985
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.5934
+            },
+            "mean_cv_gain": 0.02837,
+            "passes_gate": false,
+            "recovery_of_oracle": 0.5164,
+            "worst_size_regression": 0.023982,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a": {
+            "full_tree_model": {
+              "feature": "tier0.dup_size_upper_ratio",
+              "gt": {
+                "feature": "tier0.ext_compressed_media_ratio",
+                "gt": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.20995
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 0.35989
+                },
+                "n": 5,
+                "threshold": 0.3985
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.5934
+            },
+            "mean_cv_gain": 0.034844,
+            "passes_gate": false,
+            "recovery_of_oracle": 0.6343,
+            "worst_size_regression": 0.056829,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a_1b": {
+            "full_tree_model": {
+              "feature": "tier1b.probe_weighted_entropy",
+              "gt": {
+                "feature": "tier0.file_count",
+                "gt": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 0.36171
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.21979
+                },
+                "n": 5,
+                "threshold": 212.5
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 6.7355
+            },
+            "mean_cv_gain": 0.009958,
+            "passes_gate": false,
+            "recovery_of_oracle": 0.1813,
+            "worst_size_regression": 0.000817,
+            "worst_wall_regression": -0.0
+          }
+        }
+      }
+    },
+    "smaller": {
+      "size_under_time": {
+        "mean_oracle_gain": 4e-06,
+        "tiers": {
+          "tier0": {
+            "full_tree_model": {
+              "feature": "tier0.ext_compressed_media_ratio",
+              "gt": {
+                "feature": "tier0.file_count",
+                "gt": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.04144
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 0.09498
+                },
+                "n": 5,
+                "threshold": 400.0
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.3008
+            },
+            "mean_cv_gain": -0.001813,
+            "passes_gate": false,
+            "recovery_of_oracle": -509.8479,
+            "worst_size_regression": 0.051116,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a": {
+            "full_tree_model": {
+              "feature": "tier0.ext_compressed_media_ratio",
+              "gt": {
+                "feature": "tier0.file_count",
+                "gt": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.04144
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 0.09498
+                },
+                "n": 5,
+                "threshold": 400.0
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.3008
+            },
+            "mean_cv_gain": -0.001813,
+            "passes_gate": false,
+            "recovery_of_oracle": -509.8479,
+            "worst_size_regression": 0.051116,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a_1b": {
+            "full_tree_model": {
+              "feature": "tier0.ext_compressed_media_ratio",
+              "gt": {
+                "feature": "tier1b.probe_weighted_entropy",
+                "gt": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 0.09528
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.04179
+                },
+                "n": 5,
+                "threshold": 7.2005
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.3008
+            },
+            "mean_cv_gain": -0.001813,
+            "passes_gate": false,
+            "recovery_of_oracle": -509.8508,
+            "worst_size_regression": 0.051116,
+            "worst_wall_regression": -0.0
+          }
+        }
+      },
+      "time_under_size": {
+        "mean_oracle_gain": 0.155927,
+        "tiers": {
+          "tier0": {
+            "full_tree_model": {
+              "feature": "tier0.ext_compressed_media_ratio",
+              "gt": {
+                "feature": "tier0.total_bytes",
+                "gt": {
+                  "leaf": "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 2.02335
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.72738
+                },
+                "n": 5,
+                "threshold": 100638537.0
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.3008
+            },
+            "mean_cv_gain": 0.126874,
+            "passes_gate": false,
+            "recovery_of_oracle": 0.8137,
+            "worst_size_regression": 0.051116,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a": {
+            "full_tree_model": {
+              "feature": "tier0.ext_compressed_media_ratio",
+              "gt": {
+                "feature": "tier0.total_bytes",
+                "gt": {
+                  "leaf": "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 2.02335
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.72738
+                },
+                "n": 5,
+                "threshold": 100638537.0
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.3008
+            },
+            "mean_cv_gain": 0.126874,
+            "passes_gate": false,
+            "recovery_of_oracle": 0.8137,
+            "worst_size_regression": 0.051116,
+            "worst_wall_regression": -0.0
+          },
+          "tier0_1a_1b": {
+            "full_tree_model": {
+              "feature": "tier0.ext_compressed_media_ratio",
+              "gt": {
+                "feature": "tier1b.probe_weighted_entropy",
+                "gt": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+                  "n": 3,
+                  "train_val": 1.91976
+                },
+                "le": {
+                  "leaf": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+                  "n": 2,
+                  "train_val": 0.84065
+                },
+                "n": 5,
+                "threshold": 7.2005
+              },
+              "le": {
+                "leaf": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+                "n": 25,
+                "train_val": 0.0
+              },
+              "n": 30,
+              "threshold": 0.3008
+            },
+            "mean_cv_gain": 0.126874,
+            "passes_gate": false,
+            "recovery_of_oracle": 0.8137,
+            "worst_size_regression": 0.051116,
+            "worst_wall_regression": -0.0
+          }
+        }
+      }
+    }
+  },
+  "cross_cpu_anchors": {
+    "checked": 60,
+    "matched": 60
+  },
+  "crossover": {
+    "bin": [
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.0,
+          "tier1b.probe_high_entropy_75_ratio": 0.0,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 4.4311,
+          "tier1b.probe_x86_ratio": 0.21845
+        },
+        "p_hard": 0,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 25847210,
+            "size_vs_zstd15": 0.00346,
+            "wall_ratio_vs_zstd15": 0.555,
+            "wall_s": 3.091
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 23115097,
+            "size_vs_zstd15": -0.10261,
+            "wall_ratio_vs_zstd15": 1.32,
+            "wall_s": 7.356
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 21411205,
+            "size_vs_zstd15": -0.16876,
+            "wall_ratio_vs_zstd15": 1.759,
+            "wall_s": 9.802
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 21035029,
+            "size_vs_zstd15": -0.18336,
+            "wall_ratio_vs_zstd15": 2.14,
+            "wall_s": 11.928
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 20864018,
+            "size_vs_zstd15": -0.19,
+            "wall_ratio_vs_zstd15": 3.437,
+            "wall_s": 19.155
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 26110234,
+            "size_vs_zstd15": 0.01367,
+            "wall_ratio_vs_zstd15": 0.387,
+            "wall_s": 2.159
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 25758008,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 5.573
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 24461640,
+            "size_vs_zstd15": -0.05033,
+            "wall_ratio_vs_zstd15": 1.722,
+            "wall_s": 9.598
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 29353377,
+            "size_vs_zstd15": 0.13958,
+            "wall_ratio_vs_zstd15": 0.078,
+            "wall_s": 0.434
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 26476138,
+            "size_vs_zstd15": 0.02788,
+            "wall_ratio_vs_zstd15": 0.206,
+            "wall_s": 1.15
+          }
+        },
+        "tree": "bin-0"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.101772,
+          "tier1b.probe_high_entropy_75_ratio": 0.148758,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 5.045,
+          "tier1b.probe_x86_ratio": 0.182047
+        },
+        "p_hard": 15,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 41383418,
+            "size_vs_zstd15": -0.00369,
+            "wall_ratio_vs_zstd15": 1.977,
+            "wall_s": 9.824
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 39188669,
+            "size_vs_zstd15": -0.05653,
+            "wall_ratio_vs_zstd15": 3.239,
+            "wall_s": 16.091
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 37805268,
+            "size_vs_zstd15": -0.08983,
+            "wall_ratio_vs_zstd15": 2.067,
+            "wall_s": 10.269
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 37563026,
+            "size_vs_zstd15": -0.09566,
+            "wall_ratio_vs_zstd15": 2.408,
+            "wall_s": 11.963
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 37427077,
+            "size_vs_zstd15": -0.09894,
+            "wall_ratio_vs_zstd15": 3.263,
+            "wall_s": 16.213
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 41868156,
+            "size_vs_zstd15": 0.00798,
+            "wall_ratio_vs_zstd15": 0.445,
+            "wall_s": 2.213
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 41536619,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 4.968
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 40448459,
+            "size_vs_zstd15": -0.0262,
+            "wall_ratio_vs_zstd15": 2.492,
+            "wall_s": 12.379
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 44385543,
+            "size_vs_zstd15": 0.06859,
+            "wall_ratio_vs_zstd15": 0.085,
+            "wall_s": 0.421
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 42089010,
+            "size_vs_zstd15": 0.0133,
+            "wall_ratio_vs_zstd15": 0.223,
+            "wall_s": 1.108
+          }
+        },
+        "tree": "bin-15"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.172454,
+          "tier1b.probe_high_entropy_75_ratio": 0.29789,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 5.5793,
+          "tier1b.probe_x86_ratio": 0.15891
+        },
+        "p_hard": 30,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 59037853,
+            "size_vs_zstd15": 0.00582,
+            "wall_ratio_vs_zstd15": 2.364,
+            "wall_s": 14.363
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 56997589,
+            "size_vs_zstd15": -0.02894,
+            "wall_ratio_vs_zstd15": 3.931,
+            "wall_s": 23.889
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 55763400,
+            "size_vs_zstd15": -0.04997,
+            "wall_ratio_vs_zstd15": 1.799,
+            "wall_s": 10.935
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 55420658,
+            "size_vs_zstd15": -0.05581,
+            "wall_ratio_vs_zstd15": 1.995,
+            "wall_s": 12.121
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 55275935,
+            "size_vs_zstd15": -0.05827,
+            "wall_ratio_vs_zstd15": 2.606,
+            "wall_s": 15.835
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 58906828,
+            "size_vs_zstd15": 0.00358,
+            "wall_ratio_vs_zstd15": 0.399,
+            "wall_s": 2.422
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 58696468,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 6.077
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 57778876,
+            "size_vs_zstd15": -0.01563,
+            "wall_ratio_vs_zstd15": 2.616,
+            "wall_s": 15.898
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 61448806,
+            "size_vs_zstd15": 0.04689,
+            "wall_ratio_vs_zstd15": 0.086,
+            "wall_s": 0.52
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 59276114,
+            "size_vs_zstd15": 0.00988,
+            "wall_ratio_vs_zstd15": 0.207,
+            "wall_s": 1.259
+          }
+        },
+        "tree": "bin-30"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.273462,
+          "tier1b.probe_high_entropy_75_ratio": 0.500071,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 6.4296,
+          "tier1b.probe_x86_ratio": 0.129141
+        },
+        "p_hard": 50,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 82151333,
+            "size_vs_zstd15": 0.00922,
+            "wall_ratio_vs_zstd15": 3.108,
+            "wall_s": 17.933
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 80446044,
+            "size_vs_zstd15": -0.01173,
+            "wall_ratio_vs_zstd15": 4.321,
+            "wall_s": 24.933
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 79500502,
+            "size_vs_zstd15": -0.02335,
+            "wall_ratio_vs_zstd15": 2.156,
+            "wall_s": 12.442
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 78894727,
+            "size_vs_zstd15": -0.03079,
+            "wall_ratio_vs_zstd15": 2.239,
+            "wall_s": 12.917
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 78794587,
+            "size_vs_zstd15": -0.03202,
+            "wall_ratio_vs_zstd15": 2.568,
+            "wall_s": 14.82
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 81627214,
+            "size_vs_zstd15": 0.00278,
+            "wall_ratio_vs_zstd15": 0.427,
+            "wall_s": 2.466
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 81401172,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 5.77
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 80725702,
+            "size_vs_zstd15": -0.0083,
+            "wall_ratio_vs_zstd15": 2.748,
+            "wall_s": 15.855
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 83971237,
+            "size_vs_zstd15": 0.03157,
+            "wall_ratio_vs_zstd15": 0.097,
+            "wall_s": 0.562
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 82251808,
+            "size_vs_zstd15": 0.01045,
+            "wall_ratio_vs_zstd15": 0.214,
+            "wall_s": 1.234
+          }
+        },
+        "tree": "bin-50"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.390768,
+          "tier1b.probe_high_entropy_75_ratio": 0.750328,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 7.113,
+          "tier1b.probe_x86_ratio": 0.064558
+        },
+        "p_hard": 75,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 107970702,
+            "size_vs_zstd15": -0.00298,
+            "wall_ratio_vs_zstd15": 3.869,
+            "wall_s": 17.519
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 107772551,
+            "size_vs_zstd15": -0.00481,
+            "wall_ratio_vs_zstd15": 5.474,
+            "wall_s": 24.787
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 107222282,
+            "size_vs_zstd15": -0.00989,
+            "wall_ratio_vs_zstd15": 2.697,
+            "wall_s": 12.21
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 106826771,
+            "size_vs_zstd15": -0.01355,
+            "wall_ratio_vs_zstd15": 2.524,
+            "wall_s": 11.43
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 106798580,
+            "size_vs_zstd15": -0.01381,
+            "wall_ratio_vs_zstd15": 3.2,
+            "wall_s": 14.49
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 108420257,
+            "size_vs_zstd15": 0.00117,
+            "wall_ratio_vs_zstd15": 0.406,
+            "wall_s": 1.837
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 108293812,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 4.528
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 107911043,
+            "size_vs_zstd15": -0.00353,
+            "wall_ratio_vs_zstd15": 3.661,
+            "wall_s": 16.578
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 109390445,
+            "size_vs_zstd15": 0.01013,
+            "wall_ratio_vs_zstd15": 0.122,
+            "wall_s": 0.553
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 108707028,
+            "size_vs_zstd15": 0.00382,
+            "wall_ratio_vs_zstd15": 0.217,
+            "wall_s": 0.983
+          }
+        },
+        "tree": "bin-75"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.5,
+          "tier1b.probe_high_entropy_75_ratio": 1.0,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 7.9517,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 100,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226929,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 8.739,
+            "wall_s": 18.57
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226929,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 12.178,
+            "wall_s": 25.878
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226916,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 5.76,
+            "wall_s": 12.24
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226916,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 4.712,
+            "wall_s": 10.013
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226957,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 4.753,
+            "wall_s": 10.1
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 134221715,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 0.361,
+            "wall_s": 0.767
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 134221715,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 2.125
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 134221755,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 7.829,
+            "wall_s": 16.637
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 134221745,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 0.294,
+            "wall_s": 0.624
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 134221715,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 0.333,
+            "wall_s": 0.707
+          }
+        },
+        "tree": "hard-100"
+      }
+    ],
+    "src": [
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.0,
+          "tier1b.probe_high_entropy_75_ratio": 0.00333,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 4.8264,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 0,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 17614913,
+            "size_vs_zstd15": 0.12858,
+            "wall_ratio_vs_zstd15": 0.261,
+            "wall_s": 2.554
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 16199429,
+            "size_vs_zstd15": 0.03789,
+            "wall_ratio_vs_zstd15": 0.724,
+            "wall_s": 7.074
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 14581873,
+            "size_vs_zstd15": -0.06575,
+            "wall_ratio_vs_zstd15": 1.435,
+            "wall_s": 14.028
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 13664354,
+            "size_vs_zstd15": -0.12453,
+            "wall_ratio_vs_zstd15": 1.976,
+            "wall_s": 19.316
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 13424872,
+            "size_vs_zstd15": -0.13988,
+            "wall_ratio_vs_zstd15": 2.354,
+            "wall_s": 23.013
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 15872918,
+            "size_vs_zstd15": 0.01697,
+            "wall_ratio_vs_zstd15": 0.294,
+            "wall_s": 2.879
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 15608095,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 9.776
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 14627423,
+            "size_vs_zstd15": -0.06283,
+            "wall_ratio_vs_zstd15": 1.325,
+            "wall_s": 12.952
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 19907389,
+            "size_vs_zstd15": 0.27545,
+            "wall_ratio_vs_zstd15": 0.075,
+            "wall_s": 0.736
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 16272206,
+            "size_vs_zstd15": 0.04255,
+            "wall_ratio_vs_zstd15": 0.173,
+            "wall_s": 1.687
+          }
+        },
+        "tree": "src-0"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.101721,
+          "tier1b.probe_high_entropy_75_ratio": 0.236437,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 5.5639,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 15,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 35306358,
+            "size_vs_zstd15": 0.0519,
+            "wall_ratio_vs_zstd15": 1.037,
+            "wall_s": 10.1
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 34073086,
+            "size_vs_zstd15": 0.01516,
+            "wall_ratio_vs_zstd15": 1.622,
+            "wall_s": 15.791
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 32666160,
+            "size_vs_zstd15": -0.02676,
+            "wall_ratio_vs_zstd15": 1.441,
+            "wall_s": 14.035
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 31854337,
+            "size_vs_zstd15": -0.05095,
+            "wall_ratio_vs_zstd15": 1.887,
+            "wall_s": 18.371
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 31654082,
+            "size_vs_zstd15": -0.05691,
+            "wall_ratio_vs_zstd15": 2.22,
+            "wall_s": 21.613
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 33794442,
+            "size_vs_zstd15": 0.00686,
+            "wall_ratio_vs_zstd15": 0.316,
+            "wall_s": 3.079
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 33564282,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 9.737
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 32720784,
+            "size_vs_zstd15": -0.02513,
+            "wall_ratio_vs_zstd15": 1.426,
+            "wall_s": 13.881
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 37306010,
+            "size_vs_zstd15": 0.11148,
+            "wall_ratio_vs_zstd15": 0.069,
+            "wall_s": 0.669
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 34138679,
+            "size_vs_zstd15": 0.01711,
+            "wall_ratio_vs_zstd15": 0.169,
+            "wall_s": 1.642
+          }
+        },
+        "tree": "src-15"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.172414,
+          "tier1b.probe_high_entropy_75_ratio": 0.422494,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 6.1149,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 30,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 52837739,
+            "size_vs_zstd15": 0.02519,
+            "wall_ratio_vs_zstd15": 1.331,
+            "wall_s": 11.131
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 51866008,
+            "size_vs_zstd15": 0.00634,
+            "wall_ratio_vs_zstd15": 2.768,
+            "wall_s": 23.153
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 50678415,
+            "size_vs_zstd15": -0.0167,
+            "wall_ratio_vs_zstd15": 1.623,
+            "wall_s": 13.579
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 50080738,
+            "size_vs_zstd15": -0.0283,
+            "wall_ratio_vs_zstd15": 1.915,
+            "wall_s": 16.015
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 49929305,
+            "size_vs_zstd15": -0.03124,
+            "wall_ratio_vs_zstd15": 2.286,
+            "wall_s": 19.124
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 51732851,
+            "size_vs_zstd15": 0.00375,
+            "wall_ratio_vs_zstd15": 0.32,
+            "wall_s": 2.676
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 51539326,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 8.365
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 50802343,
+            "size_vs_zstd15": -0.0143,
+            "wall_ratio_vs_zstd15": 1.932,
+            "wall_s": 16.162
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 54544240,
+            "size_vs_zstd15": 0.0583,
+            "wall_ratio_vs_zstd15": 0.085,
+            "wall_s": 0.711
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 52006564,
+            "size_vs_zstd15": 0.00907,
+            "wall_ratio_vs_zstd15": 0.178,
+            "wall_s": 1.485
+          }
+        },
+        "tree": "src-30"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.273438,
+          "tier1b.probe_high_entropy_75_ratio": 0.607838,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 6.7676,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 50,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 76966045,
+            "size_vs_zstd15": 0.01046,
+            "wall_ratio_vs_zstd15": 2.664,
+            "wall_s": 16.875
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 76332309,
+            "size_vs_zstd15": 0.00214,
+            "wall_ratio_vs_zstd15": 3.84,
+            "wall_s": 24.329
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 75419528,
+            "size_vs_zstd15": -0.00984,
+            "wall_ratio_vs_zstd15": 2.052,
+            "wall_s": 13.002
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 75047620,
+            "size_vs_zstd15": -0.01472,
+            "wall_ratio_vs_zstd15": 2.305,
+            "wall_s": 14.601
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 74931783,
+            "size_vs_zstd15": -0.01624,
+            "wall_ratio_vs_zstd15": 2.848,
+            "wall_s": 18.045
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 76323711,
+            "size_vs_zstd15": 0.00203,
+            "wall_ratio_vs_zstd15": 0.365,
+            "wall_s": 2.311
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 76168984,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 6.335
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 75617159,
+            "size_vs_zstd15": -0.00724,
+            "wall_ratio_vs_zstd15": 2.582,
+            "wall_s": 16.36
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 78341459,
+            "size_vs_zstd15": 0.02852,
+            "wall_ratio_vs_zstd15": 0.116,
+            "wall_s": 0.738
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 76510078,
+            "size_vs_zstd15": 0.00448,
+            "wall_ratio_vs_zstd15": 0.224,
+            "wall_s": 1.418
+          }
+        },
+        "tree": "src-50"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.390625,
+          "tier1b.probe_high_entropy_75_ratio": 0.789684,
+          "tier1b.probe_utf8_cjk_ratio": 1e-06,
+          "tier1b.probe_weighted_entropy": 7.3285,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 75,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 105789012,
+            "size_vs_zstd15": 0.00348,
+            "wall_ratio_vs_zstd15": 3.286,
+            "wall_s": 15.851
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 105457563,
+            "size_vs_zstd15": 0.00033,
+            "wall_ratio_vs_zstd15": 5.115,
+            "wall_s": 24.676
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 105024684,
+            "size_vs_zstd15": -0.00377,
+            "wall_ratio_vs_zstd15": 2.526,
+            "wall_s": 12.187
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 104877905,
+            "size_vs_zstd15": -0.00517,
+            "wall_ratio_vs_zstd15": 2.686,
+            "wall_s": 12.957
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 104810914,
+            "size_vs_zstd15": -0.0058,
+            "wall_ratio_vs_zstd15": 3.046,
+            "wall_s": 14.693
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 105518324,
+            "size_vs_zstd15": 0.00091,
+            "wall_ratio_vs_zstd15": 0.384,
+            "wall_s": 1.854
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 105422578,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 4.824
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 105162748,
+            "size_vs_zstd15": -0.00246,
+            "wall_ratio_vs_zstd15": 3.303,
+            "wall_s": 15.932
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 106524560,
+            "size_vs_zstd15": 0.01045,
+            "wall_ratio_vs_zstd15": 0.169,
+            "wall_s": 0.815
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 105612118,
+            "size_vs_zstd15": 0.0018,
+            "wall_ratio_vs_zstd15": 0.245,
+            "wall_s": 1.184
+          }
+        },
+        "tree": "src-75"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.5,
+          "tier1b.probe_high_entropy_75_ratio": 1.0,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 7.9517,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 100,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226929,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 8.739,
+            "wall_s": 18.57
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226929,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 12.178,
+            "wall_s": 25.878
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226916,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 5.76,
+            "wall_s": 12.24
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226916,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 4.712,
+            "wall_s": 10.013
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226957,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 4.753,
+            "wall_s": 10.1
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 134221715,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 0.361,
+            "wall_s": 0.767
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 134221715,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 2.125
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 134221755,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 7.829,
+            "wall_s": 16.637
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 134221745,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 0.294,
+            "wall_s": 0.624
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 134221715,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 0.333,
+            "wall_s": 0.707
+          }
+        },
+        "tree": "hard-100"
+      }
+    ],
+    "zh": [
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.0,
+          "tier1b.probe_high_entropy_75_ratio": 0.0,
+          "tier1b.probe_utf8_cjk_ratio": 0.344587,
+          "tier1b.probe_weighted_entropy": 5.418,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 0,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 16302387,
+            "size_vs_zstd15": 0.11596,
+            "wall_ratio_vs_zstd15": 0.209,
+            "wall_s": 2.807
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 15415557,
+            "size_vs_zstd15": 0.05525,
+            "wall_ratio_vs_zstd15": 1.024,
+            "wall_s": 13.776
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 13404710,
+            "size_vs_zstd15": -0.0824,
+            "wall_ratio_vs_zstd15": 1.17,
+            "wall_s": 15.737
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 12859167,
+            "size_vs_zstd15": -0.11974,
+            "wall_ratio_vs_zstd15": 1.468,
+            "wall_s": 19.747
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 12704941,
+            "size_vs_zstd15": -0.1303,
+            "wall_ratio_vs_zstd15": 1.593,
+            "wall_s": 21.431
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 14983266,
+            "size_vs_zstd15": 0.02566,
+            "wall_ratio_vs_zstd15": 0.276,
+            "wall_s": 3.71
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 14608445,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 13.455
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 13810182,
+            "size_vs_zstd15": -0.05464,
+            "wall_ratio_vs_zstd15": 1.412,
+            "wall_s": 19.001
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 17870464,
+            "size_vs_zstd15": 0.2233,
+            "wall_ratio_vs_zstd15": 0.033,
+            "wall_s": 0.448
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 15479869,
+            "size_vs_zstd15": 0.05965,
+            "wall_ratio_vs_zstd15": 0.105,
+            "wall_s": 1.408
+          }
+        },
+        "tree": "zh-0"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.063093,
+          "tier1b.probe_high_entropy_75_ratio": 0.14416,
+          "tier1b.probe_utf8_cjk_ratio": 0.30507,
+          "tier1b.probe_weighted_entropy": 5.793,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 15,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 23194620,
+            "size_vs_zstd15": 0.06083,
+            "wall_ratio_vs_zstd15": 0.449,
+            "wall_s": 4.912
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 22466080,
+            "size_vs_zstd15": 0.02751,
+            "wall_ratio_vs_zstd15": 1.418,
+            "wall_s": 15.524
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 20802384,
+            "size_vs_zstd15": -0.04858,
+            "wall_ratio_vs_zstd15": 1.229,
+            "wall_s": 13.459
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 20402891,
+            "size_vs_zstd15": -0.06685,
+            "wall_ratio_vs_zstd15": 1.586,
+            "wall_s": 17.37
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 20276289,
+            "size_vs_zstd15": -0.07264,
+            "wall_ratio_vs_zstd15": 1.696,
+            "wall_s": 18.575
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 22193265,
+            "size_vs_zstd15": 0.01503,
+            "wall_ratio_vs_zstd15": 0.304,
+            "wall_s": 3.332
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 21864559,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 10.95
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 21147532,
+            "size_vs_zstd15": -0.03279,
+            "wall_ratio_vs_zstd15": 1.582,
+            "wall_s": 17.319
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 24507009,
+            "size_vs_zstd15": 0.12086,
+            "wall_ratio_vs_zstd15": 0.044,
+            "wall_s": 0.482
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 22537501,
+            "size_vs_zstd15": 0.03078,
+            "wall_ratio_vs_zstd15": 0.125,
+            "wall_s": 1.368
+          }
+        },
+        "tree": "zh-15"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.203765,
+          "tier1b.probe_high_entropy_75_ratio": 0.298758,
+          "tier1b.probe_utf8_cjk_ratio": 0.253374,
+          "tier1b.probe_weighted_entropy": 6.1878,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 30,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 31365748,
+            "size_vs_zstd15": 0.03338,
+            "wall_ratio_vs_zstd15": 0.948,
+            "wall_s": 8.437
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 30772569,
+            "size_vs_zstd15": 0.01384,
+            "wall_ratio_vs_zstd15": 2.006,
+            "wall_s": 17.845
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 29443049,
+            "size_vs_zstd15": -0.02996,
+            "wall_ratio_vs_zstd15": 1.418,
+            "wall_s": 12.621
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 29190781,
+            "size_vs_zstd15": -0.03827,
+            "wall_ratio_vs_zstd15": 1.884,
+            "wall_s": 16.76
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 29086082,
+            "size_vs_zstd15": -0.04172,
+            "wall_ratio_vs_zstd15": 2.036,
+            "wall_s": 18.12
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 30637740,
+            "size_vs_zstd15": 0.0094,
+            "wall_ratio_vs_zstd15": 0.316,
+            "wall_s": 2.815
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 30352435,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 8.898
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 29733268,
+            "size_vs_zstd15": -0.0204,
+            "wall_ratio_vs_zstd15": 2.011,
+            "wall_s": 17.898
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 32448775,
+            "size_vs_zstd15": 0.06907,
+            "wall_ratio_vs_zstd15": 0.048,
+            "wall_s": 0.425
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 30875411,
+            "size_vs_zstd15": 0.01723,
+            "wall_ratio_vs_zstd15": 0.15,
+            "wall_s": 1.334
+          }
+        },
+        "tree": "zh-30"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.328128,
+          "tier1b.probe_high_entropy_75_ratio": 0.501098,
+          "tier1b.probe_utf8_cjk_ratio": 0.183569,
+          "tier1b.probe_weighted_entropy": 6.7035,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 50,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 41800059,
+            "size_vs_zstd15": 0.01793,
+            "wall_ratio_vs_zstd15": 1.181,
+            "wall_s": 13.612
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 41379195,
+            "size_vs_zstd15": 0.00768,
+            "wall_ratio_vs_zstd15": 2.002,
+            "wall_s": 23.073
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 40415584,
+            "size_vs_zstd15": -0.01579,
+            "wall_ratio_vs_zstd15": 1.231,
+            "wall_s": 14.194
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 40234137,
+            "size_vs_zstd15": -0.0202,
+            "wall_ratio_vs_zstd15": 1.519,
+            "wall_s": 17.512
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 40162275,
+            "size_vs_zstd15": -0.02195,
+            "wall_ratio_vs_zstd15": 1.601,
+            "wall_s": 18.457
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 41268658,
+            "size_vs_zstd15": 0.00499,
+            "wall_ratio_vs_zstd15": 0.254,
+            "wall_s": 2.932
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 41063784,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 11.526
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 40618597,
+            "size_vs_zstd15": -0.01084,
+            "wall_ratio_vs_zstd15": 1.536,
+            "wall_s": 17.709
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 42564151,
+            "size_vs_zstd15": 0.03654,
+            "wall_ratio_vs_zstd15": 0.041,
+            "wall_s": 0.468
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 41430646,
+            "size_vs_zstd15": 0.00893,
+            "wall_ratio_vs_zstd15": 0.116,
+            "wall_s": 1.342
+          }
+        },
+        "tree": "zh-50"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.406253,
+          "tier1b.probe_high_entropy_75_ratio": 0.750812,
+          "tier1b.probe_utf8_cjk_ratio": 0.082547,
+          "tier1b.probe_weighted_entropy": 7.288,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 75,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 54152980,
+            "size_vs_zstd15": 0.00553,
+            "wall_ratio_vs_zstd15": 2.894,
+            "wall_s": 15.337
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 53980238,
+            "size_vs_zstd15": 0.00232,
+            "wall_ratio_vs_zstd15": 4.224,
+            "wall_s": 22.384
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 53566610,
+            "size_vs_zstd15": -0.00536,
+            "wall_ratio_vs_zstd15": 1.624,
+            "wall_s": 8.606
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 53487655,
+            "size_vs_zstd15": -0.00682,
+            "wall_ratio_vs_zstd15": 1.618,
+            "wall_s": 8.573
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 53443976,
+            "size_vs_zstd15": -0.00764,
+            "wall_ratio_vs_zstd15": 1.765,
+            "wall_s": 9.352
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 53953086,
+            "size_vs_zstd15": 0.00182,
+            "wall_ratio_vs_zstd15": 0.292,
+            "wall_s": 1.547
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 53855179,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 5.299
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 53652092,
+            "size_vs_zstd15": -0.00377,
+            "wall_ratio_vs_zstd15": 2.957,
+            "wall_s": 15.668
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 54514913,
+            "size_vs_zstd15": 0.01225,
+            "wall_ratio_vs_zstd15": 0.077,
+            "wall_s": 0.408
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 54017413,
+            "size_vs_zstd15": 0.00301,
+            "wall_ratio_vs_zstd15": 0.162,
+            "wall_s": 0.858
+          }
+        },
+        "tree": "zh-75"
+      },
+      {
+        "features": {
+          "tier0.ext_compressed_media_ratio": 0.5,
+          "tier1b.probe_high_entropy_75_ratio": 1.0,
+          "tier1b.probe_utf8_cjk_ratio": 0.0,
+          "tier1b.probe_weighted_entropy": 7.9517,
+          "tier1b.probe_x86_ratio": 0.0
+        },
+        "p_hard": 100,
+        "recipes": {
+          "lzma2-1-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226929,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 8.739,
+            "wall_s": 18.57
+          },
+          "lzma2-3-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226929,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 12.178,
+            "wall_s": 25.878
+          },
+          "lzma2-5-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226916,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 5.76,
+            "wall_s": 12.24
+          },
+          "lzma2-9-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226916,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 4.712,
+            "wall_s": 10.013
+          },
+          "lzma2-9e-sdk/frame-32MiB/dedup/x86": {
+            "bytes": 134226957,
+            "size_vs_zstd15": 4e-05,
+            "wall_ratio_vs_zstd15": 4.753,
+            "wall_s": 10.1
+          },
+          "zstd-12/frame-32MiB/dedup/x86": {
+            "bytes": 134221715,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 0.361,
+            "wall_s": 0.767
+          },
+          "zstd-15/frame-32MiB/dedup/x86": {
+            "bytes": 134221715,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 1.0,
+            "wall_s": 2.125
+          },
+          "zstd-17/frame-32MiB/dedup/x86": {
+            "bytes": 134221755,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 7.829,
+            "wall_s": 16.637
+          },
+          "zstd-3/frame-32MiB/dedup/x86": {
+            "bytes": 134221745,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 0.294,
+            "wall_s": 0.624
+          },
+          "zstd-9/frame-32MiB/dedup/x86": {
+            "bytes": 134221715,
+            "size_vs_zstd15": 0.0,
+            "wall_ratio_vs_zstd15": 0.333,
+            "wall_s": 0.707
+          }
+        },
+        "tree": "hard-100"
+      }
+    ]
+  },
+  "headroom": {
+    "all-balanced": {
+      "faster": {
+        "base_bytes": 51161182,
+        "base_wall_s": 14.321,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 55445909,
+        "base_wall_s": 0.611,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 47780853,
+        "base_wall_s": 25.943,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 47138106,
+        "base_wall_s": 69.375,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin-0": {
+      "faster": {
+        "base_bytes": 25758008,
+        "base_wall_s": 5.573,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 29353377,
+        "base_wall_s": 0.434,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 20864018,
+        "base_wall_s": 19.155,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 19908912,
+        "base_wall_s": 47.088,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin-15": {
+      "faster": {
+        "base_bytes": 41536619,
+        "base_wall_s": 4.968,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 44385543,
+        "base_wall_s": 0.421,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 37427077,
+        "base_wall_s": 16.213,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 36673096,
+        "base_wall_s": 40.899,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin-30": {
+      "faster": {
+        "base_bytes": 58696468,
+        "base_wall_s": 6.077,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 61448806,
+        "base_wall_s": 0.52,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 55275935,
+        "base_wall_s": 15.835,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 54564894,
+        "base_wall_s": 40.625,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin-50": {
+      "faster": {
+        "base_bytes": 81401172,
+        "base_wall_s": 5.77,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 83971237,
+        "base_wall_s": 0.562,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 78794587,
+        "base_wall_s": 14.82,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 78723472,
+        "base_wall_s": 37.099,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin-75": {
+      "faster": {
+        "base_bytes": 108293812,
+        "base_wall_s": 4.528,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 109390445,
+        "base_wall_s": 0.553,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 106798580,
+        "base_wall_s": 14.49,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 106772096,
+        "base_wall_s": 35.205,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin20-src20-zh20-hard40": {
+      "faster": {
+        "base_bytes": 69064865,
+        "base_wall_s": 7.804,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 71953894,
+        "base_wall_s": 0.621,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 66614606,
+        "base_wall_s": 20.602,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 66547477,
+        "base_wall_s": 41.124,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin30-src30-zh20-hard20": {
+      "faster": {
+        "base_bytes": 46203026,
+        "base_wall_s": 7.879,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 51469184,
+        "base_wall_s": 0.601,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 42978943,
+        "base_wall_s": 21.155,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 42881639,
+        "base_wall_s": 48.872,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin50-src50": {
+      "faster": {
+        "base_bytes": 23692775,
+        "base_wall_s": 8.099,
+        "best_size_recipe": "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-3-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "h_size": 0.049279,
+        "h_time": 0.113718
+      },
+      "fastest": {
+        "base_bytes": 28076723,
+        "base_wall_s": 0.591,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 19799431,
+        "base_wall_s": 20.83,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 19267678,
+        "base_wall_s": 54.166,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin50-zh50": {
+      "faster": {
+        "base_bytes": 21988026,
+        "base_wall_s": 9.727,
+        "best_size_recipe": "solid/lzma2-3-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-3-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "h_size": 0.031083,
+        "h_time": 0.108255
+      },
+      "fastest": {
+        "base_bytes": 25853154,
+        "base_wall_s": 0.455,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 18633924,
+        "base_wall_s": 19.831,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 18113312,
+        "base_wall_s": 45.676,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "bin60-src20-hard20": {
+      "faster": {
+        "base_bytes": 47115113,
+        "base_wall_s": 5.914,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 50508004,
+        "base_wall_s": 0.562,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 43500683,
+        "base_wall_s": 15.868,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 42972591,
+        "base_wall_s": 41.059,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "cargo-256MiB": {
+      "faster": {
+        "base_bytes": 24304452,
+        "base_wall_s": 17.176,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 30521554,
+        "base_wall_s": 1.021,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 20953429,
+        "base_wall_s": 44.785,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 18492200,
+        "base_wall_s": 126.156,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "hard-100": {
+      "faster": {
+        "base_bytes": 134221715,
+        "base_wall_s": 2.125,
+        "best_size_recipe": "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.695529
+      },
+      "fastest": {
+        "base_bytes": 134221745,
+        "base_wall_s": 0.624,
+        "best_size_recipe": "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 134226957,
+        "base_wall_s": 10.1,
+        "best_size_recipe": "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 3.9e-05,
+        "h_time": 0.938218
+      },
+      "smaller": {
+        "base_bytes": 134226897,
+        "base_wall_s": 35.233,
+        "best_size_recipe": "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 3.9e-05,
+        "h_time": 0.982289
+      }
+    },
+    "mix-small-32MiB": {
+      "faster": {
+        "base_bytes": 11240381,
+        "base_wall_s": 5.221,
+        "best_size_recipe": "solid/lzma2-3-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-3-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "h_size": 0.03094,
+        "h_time": 0.241525
+      },
+      "fastest": {
+        "base_bytes": 11991715,
+        "base_wall_s": 0.403,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 10367726,
+        "base_wall_s": 9.115,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.000113,
+        "h_time": 0.027537
+      },
+      "smaller": {
+        "base_bytes": 10366556,
+        "base_wall_s": 8.864,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "mix-small-64MiB": {
+      "faster": {
+        "base_bytes": 23405114,
+        "base_wall_s": 4.835,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 25376077,
+        "base_wall_s": 0.433,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 21523658,
+        "base_wall_s": 10.594,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 21478575,
+        "base_wall_s": 21.329,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "rustup-245MiB": {
+      "faster": {
+        "base_bytes": 62684984,
+        "base_wall_s": 11.02,
+        "best_size_recipe": "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "h_size": 0.022258,
+        "h_time": 0.405172
+      },
+      "fastest": {
+        "base_bytes": 72839551,
+        "base_wall_s": 0.858,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 50446893,
+        "base_wall_s": 32.306,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 44218598,
+        "base_wall_s": 111.911,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "silesia-pure": {
+      "faster": {
+        "base_bytes": 13219614,
+        "base_wall_s": 10.103,
+        "best_size_recipe": "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.082459,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 15820339,
+        "base_wall_s": 0.361,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 11343275,
+        "base_wall_s": 21.573,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 11343992,
+        "base_wall_s": 40.686,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 6.3e-05,
+        "h_time": 0.469768
+      }
+    },
+    "src-0": {
+      "faster": {
+        "base_bytes": 15608095,
+        "base_wall_s": 9.776,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 19907389,
+        "base_wall_s": 0.736,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 13424872,
+        "base_wall_s": 23.013,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 13109518,
+        "base_wall_s": 69.837,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "src-15": {
+      "faster": {
+        "base_bytes": 33564282,
+        "base_wall_s": 9.737,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 37306010,
+        "base_wall_s": 0.669,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 31654082,
+        "base_wall_s": 21.613,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 31499748,
+        "base_wall_s": 56.927,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "src-30": {
+      "faster": {
+        "base_bytes": 51539326,
+        "base_wall_s": 8.365,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 54544240,
+        "base_wall_s": 0.711,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 49929305,
+        "base_wall_s": 19.124,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 49758786,
+        "base_wall_s": 51.532,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "src-50": {
+      "faster": {
+        "base_bytes": 76168984,
+        "base_wall_s": 6.335,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 78341459,
+        "base_wall_s": 0.738,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 74931783,
+        "base_wall_s": 18.045,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 74804092,
+        "base_wall_s": 42.351,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "src-75": {
+      "faster": {
+        "base_bytes": 105422578,
+        "base_wall_s": 4.824,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 106524560,
+        "base_wall_s": 0.815,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 104810914,
+        "base_wall_s": 14.693,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 104777059,
+        "base_wall_s": 35.23,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "src50-zh50": {
+      "faster": {
+        "base_bytes": 17996080,
+        "base_wall_s": 9.891,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 21818002,
+        "base_wall_s": 0.558,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 15760224,
+        "base_wall_s": 20.969,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 15512973,
+        "base_wall_s": 53.392,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "src60-zh20-hard20": {
+      "faster": {
+        "base_bytes": 42528153,
+        "base_wall_s": 10.168,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 46233030,
+        "base_wall_s": 0.777,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 40362091,
+        "base_wall_s": 22.946,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 40146138,
+        "base_wall_s": 54.415,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "wiki-pure": {
+      "faster": {
+        "base_bytes": 14594708,
+        "base_wall_s": 22.515,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "h_size": 0.083087,
+        "h_time": 0.298734
+      },
+      "fastest": {
+        "base_bytes": 17721355,
+        "base_wall_s": 0.515,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 13068660,
+        "base_wall_s": 35.271,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 12731299,
+        "base_wall_s": 60.577,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "zh-0": {
+      "faster": {
+        "base_bytes": 14608445,
+        "base_wall_s": 13.455,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 17870464,
+        "base_wall_s": 0.448,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 12704941,
+        "base_wall_s": 21.431,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 12666217,
+        "base_wall_s": 45.584,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "zh-15": {
+      "faster": {
+        "base_bytes": 21864559,
+        "base_wall_s": 10.95,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 24507009,
+        "base_wall_s": 0.482,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 20276289,
+        "base_wall_s": 18.575,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 20266040,
+        "base_wall_s": 37.602,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "zh-30": {
+      "faster": {
+        "base_bytes": 30352435,
+        "base_wall_s": 8.898,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 32448775,
+        "base_wall_s": 0.425,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 29086082,
+        "base_wall_s": 18.12,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 28984007,
+        "base_wall_s": 30.585,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    },
+    "zh-50": {
+      "faster": {
+        "base_bytes": 41063784,
+        "base_wall_s": 11.526,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+        "h_size": 0.019669,
+        "h_time": 0.133784
+      },
+      "fastest": {
+        "base_bytes": 42564151,
+        "base_wall_s": 0.468,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 40162275,
+        "base_wall_s": 18.457,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 40162470,
+        "base_wall_s": 24.683,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 5e-06,
+        "h_time": 0.252238
+      }
+    },
+    "zh-75": {
+      "faster": {
+        "base_bytes": 53855179,
+        "base_wall_s": 5.299,
+        "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "fastest": {
+        "base_bytes": 54514913,
+        "base_wall_s": 0.408,
+        "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "medium": {
+        "base_bytes": 53443976,
+        "base_wall_s": 9.352,
+        "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      },
+      "smaller": {
+        "base_bytes": 53443581,
+        "base_wall_s": 17.818,
+        "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "h_size": 0.0,
+        "h_time": 0.0
+      }
+    }
+  },
+  "in1_elapsed_s": 13239,
+  "integrity": {
+    "failed_evals": [],
+    "issues": [],
+    "ok": true
+  },
+  "repeat_noise": {
+    "max_ratio": 1.3993,
+    "median_ratio": 1.0285,
+    "pairs": 480
+  },
+  "trees_order": [
+    "bin-0",
+    "bin-15",
+    "bin-30",
+    "bin-50",
+    "bin-75",
+    "src-0",
+    "src-15",
+    "src-30",
+    "src-50",
+    "src-75",
+    "zh-0",
+    "zh-15",
+    "zh-30",
+    "zh-50",
+    "zh-75",
+    "hard-100",
+    "wiki-pure",
+    "silesia-pure",
+    "bin50-src50",
+    "bin50-zh50",
+    "src50-zh50",
+    "bin60-src20-hard20",
+    "src60-zh20-hard20",
+    "bin30-src30-zh20-hard20",
+    "bin20-src20-zh20-hard40",
+    "all-balanced",
+    "mix-small-32MiB",
+    "mix-small-64MiB",
+    "cargo-256MiB",
+    "rustup-245MiB"
+  ],
+  "us2_elapsed_s": 12219,
+  "us2_extra_summary": {
+    "lzma2-5-sdk/frame-16MiB/dedup/x86": {
+      "beats_in1_min_count": 0,
+      "mean_delta_vs_faster": -0.05393,
+      "mean_delta_vs_medium": 0.02939,
+      "min_delta_vs_faster": -0.15986,
+      "min_delta_vs_medium": 0.0,
+      "recipe": "solid/lzma2-5-sdk/g1-r0/frame-16MiB/dedup/x86",
+      "trees": 30
+    },
+    "lzma2-5-sdk/frame-64MiB/dedup/x86": {
+      "beats_in1_min_count": 0,
+      "mean_delta_vs_faster": -0.05826,
+      "mean_delta_vs_medium": 0.02448,
+      "min_delta_vs_faster": -0.17046,
+      "min_delta_vs_medium": -0.0,
+      "recipe": "solid/lzma2-5-sdk/g1-r0/frame-64MiB/dedup/x86",
+      "trees": 30
+    },
+    "lzma2-9-sdk/frame-16MiB/dedup/x86": {
+      "beats_in1_min_count": 0,
+      "mean_delta_vs_faster": -0.06564,
+      "mean_delta_vs_medium": 0.0162,
+      "min_delta_vs_faster": -0.16995,
+      "min_delta_vs_medium": 0.0,
+      "recipe": "solid/lzma2-9-sdk/g1-r0/frame-16MiB/dedup/x86",
+      "trees": 30
+    },
+    "lzma2-9-sdk/frame-64MiB/dedup/x86": {
+      "beats_in1_min_count": 0,
+      "mean_delta_vs_faster": -0.07988,
+      "mean_delta_vs_medium": -0.00012,
+      "min_delta_vs_faster": -0.20768,
+      "min_delta_vs_medium": -0.02459,
+      "recipe": "solid/lzma2-9-sdk/g1-r0/frame-64MiB/dedup/x86",
+      "trees": 30
+    },
+    "lzma2-9e-sdk/frame-128MiB/dedup/x86": {
+      "beats_in1_min_count": 4,
+      "mean_delta_vs_faster": -0.09045,
+      "mean_delta_vs_medium": -0.01227,
+      "min_delta_vs_faster": -0.22921,
+      "min_delta_vs_medium": -0.07655,
+      "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup/x86",
+      "trees": 30
+    },
+    "lzma2-9e-sdk/frame-32MiB/dedup": {
+      "beats_in1_min_count": 0,
+      "mean_delta_vs_faster": -0.07898,
+      "mean_delta_vs_medium": 0.001,
+      "min_delta_vs_faster": -0.18767,
+      "min_delta_vs_medium": -0.0,
+      "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup",
+      "trees": 30
+    },
+    "lzma2-9e-sdk/frame-64MiB/dedup/x86": {
+      "beats_in1_min_count": 1,
+      "mean_delta_vs_faster": -0.0855,
+      "mean_delta_vs_medium": -0.00649,
+      "min_delta_vs_faster": -0.21175,
+      "min_delta_vs_medium": -0.02581,
+      "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-64MiB/dedup/x86",
+      "trees": 30
+    },
+    "zstd-1/frame-32MiB/dedup/x86": {
+      "beats_in1_min_count": 0,
+      "mean_delta_vs_faster": 0.19594,
+      "mean_delta_vs_medium": 0.31298,
+      "min_delta_vs_faster": 0.0,
+      "min_delta_vs_medium": -4e-05,
+      "recipe": "solid/zstd-1/g1-r0/frame-32MiB/dedup/x86",
+      "trees": 30
+    },
+    "zstd-15/frame-128MiB/dedup/x86": {
+      "beats_in1_min_count": 1,
+      "mean_delta_vs_faster": -0.0094,
+      "mean_delta_vs_medium": 0.07994,
+      "min_delta_vs_faster": -0.082,
+      "min_delta_vs_medium": -4e-05,
+      "recipe": "solid/zstd-15/g1-r0/frame-128MiB/dedup/x86",
+      "trees": 30
+    },
+    "zstd-15/frame-16MiB/dedup/x86": {
+      "beats_in1_min_count": 0,
+      "mean_delta_vs_faster": 0.0075,
+      "mean_delta_vs_medium": 0.09953,
+      "min_delta_vs_faster": 0.0,
+      "min_delta_vs_medium": -4e-05,
+      "recipe": "solid/zstd-15/g1-r0/frame-16MiB/dedup/x86",
+      "trees": 30
+    },
+    "zstd-15/frame-32MiB/dedup": {
+      "beats_in1_min_count": 1,
+      "mean_delta_vs_faster": 0.00098,
+      "mean_delta_vs_medium": 0.09205,
+      "min_delta_vs_faster": -0.0,
+      "min_delta_vs_medium": -4e-05,
+      "recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup",
+      "trees": 30
+    },
+    "zstd-19/frame-32MiB/dedup/x86": {
+      "beats_in1_min_count": 0,
+      "mean_delta_vs_faster": -0.04591,
+      "mean_delta_vs_medium": 0.03878,
+      "min_delta_vs_faster": -0.10017,
+      "min_delta_vs_medium": -4e-05,
+      "recipe": "solid/zstd-19/g1-r0/frame-32MiB/dedup/x86",
+      "trees": 30
+    }
+  }
+}

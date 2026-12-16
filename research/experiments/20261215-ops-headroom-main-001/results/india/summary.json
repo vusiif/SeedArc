@@ -1,0 +1,1363 @@
+{
+  "build": {
+    "exit": 0,
+    "kind": "build",
+    "warnings": 0
+  },
+  "cli_sha256": "3fb0e6795da8c2f0f6ae64ee338693af7f4e0f0c608c3cae7cb49274f4e38ea2",
+  "cpu_count": 4,
+  "cpu_model": "AMD EPYC 7K62 48-Core Processor",
+  "elapsed_s": 16439,
+  "eval_count": 625,
+  "host": "vps-in1",
+  "inputs": {
+    "kind": "inputs",
+    "ops_task.py": "46568909e95cf682fc75bab049f2d808d80efe98247c0a16469c5d371f86cf0b",
+    "quick": false,
+    "source.zip": "d4af37d5f1d59b3085bebeb8894c5d47e1990dda14c7e76e7eed04e841c1fe35"
+  },
+  "integrity": {
+    "failed_evals": [],
+    "issues": [],
+    "ok": true
+  },
+  "platform": "Linux-6.8.0-155-generic-x86_64-with-glibc2.39",
+  "quick": false,
+  "raw_path": "raw.jsonl",
+  "repeat_noise": {
+    "max_ratio": 1.3249,
+    "median_ratio": 1.0257,
+    "over_10pct": 18,
+    "over_5pct": 57,
+    "pairs": 210
+  },
+  "summary": {
+    "decision": "continue_round2",
+    "total_trees": 10,
+    "trees_with_headroom": [
+      "rustup",
+      "silesia",
+      "wiki-text",
+      "mix-bin"
+    ],
+    "trees_without_headroom": [
+      "cargo",
+      "npm",
+      "linux-src",
+      "native-bin",
+      "mix-text",
+      "mix-all"
+    ]
+  },
+  "thresholds": {
+    "h_s_min": 0.005,
+    "h_size_min": 0.005,
+    "h_time_min": 0.1,
+    "wall_slack": 1.05
+  },
+  "trees": {
+    "cargo": {
+      "has_headroom": false,
+      "meta": {
+        "bytes": 268434309,
+        "files": 14888
+      },
+      "mix": null,
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 18481258,
+        "base_maxrss_bytes": 2629455872,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 122.689,
+        "best_bytes": 18481257,
+        "best_maxrss_bytes": 2629591040,
+        "best_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+        "best_role": "neighbour",
+        "best_wall_s": 123.399,
+        "candidates": 21,
+        "combo": [
+          {
+            "bytes": 18481257,
+            "factors": [
+              "x86"
+            ],
+            "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+            "saved_bytes": 1,
+            "saved_ratio": 0.0
+          }
+        ],
+        "h_s": 0.0,
+        "improving_neighbours": [
+          {
+            "bytes": 18481257,
+            "factor": "x86",
+            "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+            "saved_bytes": 1,
+            "saved_ratio": 0.0,
+            "value": false,
+            "wall_s": 123.399
+          }
+        ],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 1
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 24303745,
+          "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 14.23,
+          "best_time_bytes": 24303745,
+          "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 14.23,
+          "bytes": 24303745,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 530731008,
+          "rep_walls_s": [
+            14.23,
+            14.74
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 14.23
+        },
+        "fastest": {
+          "best_size_bytes": 30517039,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.943,
+          "best_time_bytes": 30517039,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.943,
+          "bytes": 30517039,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 270630912,
+          "rep_walls_s": [
+            0.988,
+            0.943
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.943
+        },
+        "medium": {
+          "best_size_bytes": 20951870,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 39.171,
+          "best_time_bytes": 20951870,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 39.171,
+          "bytes": 20951870,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 1404846080,
+          "rep_walls_s": [
+            39.171,
+            40.119
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 39.171
+        },
+        "smaller": {
+          "best_size_bytes": 18491384,
+          "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 119.365,
+          "best_time_bytes": 18491384,
+          "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_time_wall_s": 119.365,
+          "bytes": 18491384,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 1704349696,
+          "rep_walls_s": [
+            120.35,
+            119.365
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 119.365
+        }
+      },
+      "triggers": []
+    },
+    "linux-src": {
+      "has_headroom": false,
+      "meta": {
+        "bytes": 50331389,
+        "files": 3625
+      },
+      "mix": null,
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 6494151,
+        "base_maxrss_bytes": 584830976,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 25.715,
+        "best_bytes": 6494144,
+        "best_maxrss_bytes": 584916992,
+        "best_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup/x86",
+        "best_role": "neighbour",
+        "best_wall_s": 24.443,
+        "candidates": 21,
+        "combo": [
+          {
+            "bytes": 6494144,
+            "factors": [
+              "dict"
+            ],
+            "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup/x86",
+            "saved_bytes": 7,
+            "saved_ratio": 1e-06
+          }
+        ],
+        "h_s": 1e-06,
+        "improving_neighbours": [
+          {
+            "bytes": 6494144,
+            "factor": "dict",
+            "recipe": "solid/lzma2-9e-sdk/g1-r0/frame-whole/dedup/x86",
+            "saved_bytes": 7,
+            "saved_ratio": 1e-06,
+            "value": "",
+            "wall_s": 24.443
+          }
+        ],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 7
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 7478930,
+          "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 6.99,
+          "best_time_bytes": 7478930,
+          "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 6.99,
+          "bytes": 7478930,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 243658752,
+          "rep_walls_s": [
+            7.017,
+            6.99
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 6.99
+        },
+        "fastest": {
+          "best_size_bytes": 9456753,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.394,
+          "best_time_bytes": 9456753,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.394,
+          "bytes": 9456753,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 113799168,
+          "rep_walls_s": [
+            0.415,
+            0.394
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.394
+        },
+        "medium": {
+          "best_size_bytes": 6562770,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 13.532,
+          "best_time_bytes": 6562770,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 13.532,
+          "bytes": 6562770,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 552058880,
+          "rep_walls_s": [
+            13.532,
+            13.708
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 13.532
+        },
+        "smaller": {
+          "best_size_bytes": 6494151,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 23.966,
+          "best_time_bytes": 6494151,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup/x86",
+          "best_time_wall_s": 23.966,
+          "bytes": 6494151,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.065944,
+          "h_time_meets": false,
+          "maxrss_bytes": 584704000,
+          "rep_walls_s": [
+            27.4,
+            25.658
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 25.658
+        }
+      },
+      "triggers": []
+    },
+    "mix-all": {
+      "has_headroom": false,
+      "meta": {
+        "bytes": 126398766,
+        "files": 1508
+      },
+      "mix": {
+        "shares": {
+          "cargo": 25,
+          "native-bin": 15,
+          "rustup": 25,
+          "silesia": 20,
+          "wiki-text": 15
+        },
+        "taken_bytes": {
+          "cargo": 33554432,
+          "native-bin": 20065536,
+          "rustup": 33554372,
+          "silesia": 19224426,
+          "wiki-text": 20000000
+        }
+      },
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 23963406,
+        "base_maxrss_bytes": 1380360192,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 60.884,
+        "best_bytes": 23963404,
+        "best_maxrss_bytes": 1382350848,
+        "best_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "best_role": "neighbour",
+        "best_wall_s": 61.915,
+        "candidates": 21,
+        "combo": [
+          {
+            "bytes": 23963404,
+            "factors": [
+              "dict"
+            ],
+            "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-whole/dedup/x86",
+            "saved_bytes": 2,
+            "saved_ratio": 0.0
+          }
+        ],
+        "h_s": 0.0,
+        "improving_neighbours": [
+          {
+            "bytes": 23963404,
+            "factor": "dict",
+            "recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-whole/dedup/x86",
+            "saved_bytes": 2,
+            "saved_ratio": 0.0,
+            "value": "-dict128MiB",
+            "wall_s": 61.915
+          }
+        ],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 2
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 28021105,
+          "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 16.054,
+          "best_time_bytes": 28021105,
+          "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 16.054,
+          "bytes": 28021105,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 531005440,
+          "rep_walls_s": [
+            16.422,
+            16.054
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 16.054
+        },
+        "fastest": {
+          "best_size_bytes": 33838046,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.549,
+          "best_time_bytes": 33838046,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.549,
+          "bytes": 33838046,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 272240640,
+          "rep_walls_s": [
+            0.554,
+            0.549
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.549
+        },
+        "medium": {
+          "best_size_bytes": 24118412,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 28.675,
+          "best_time_bytes": 24118412,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 28.675,
+          "bytes": 24118412,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 1361051648,
+          "rep_walls_s": [
+            28.675,
+            29.181
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 28.675
+        },
+        "smaller": {
+          "best_size_bytes": 23963406,
+          "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 62.226,
+          "best_time_bytes": 23963406,
+          "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_time_wall_s": 62.226,
+          "bytes": 23963406,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 1382326272,
+          "rep_walls_s": [
+            63.133,
+            62.226
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 62.226
+        }
+      },
+      "triggers": []
+    },
+    "mix-bin": {
+      "has_headroom": true,
+      "meta": {
+        "bytes": 134205075,
+        "files": 1053
+      },
+      "mix": {
+        "shares": {
+          "cargo": 20,
+          "native-bin": 30,
+          "rustup": 50
+        },
+        "taken_bytes": {
+          "cargo": 26843545,
+          "native-bin": 40252692,
+          "rustup": 67108838
+        }
+      },
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 19819733,
+        "base_maxrss_bytes": 1421770752,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 52.162,
+        "best_bytes": 19819733,
+        "best_maxrss_bytes": 1421770752,
+        "best_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "best_role": "base",
+        "best_wall_s": 52.162,
+        "candidates": 20,
+        "combo": [],
+        "h_s": 0.0,
+        "improving_neighbours": [],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 0
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 24315027,
+          "best_size_recipe": "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 1684561,
+          "best_size_wall_s": 6.542,
+          "best_time_bytes": 25791471,
+          "best_time_recipe": "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 2.874,
+          "bytes": 25999588,
+          "h_size": 0.064792,
+          "h_size_meets": true,
+          "h_time": 0.717876,
+          "h_time_meets": true,
+          "maxrss_bytes": 530870272,
+          "rep_walls_s": [
+            10.187,
+            10.697
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 10.187
+        },
+        "fastest": {
+          "best_size_bytes": 29707439,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.468,
+          "best_time_bytes": 29707439,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.468,
+          "bytes": 29707439,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 282656768,
+          "rep_walls_s": [
+            0.468,
+            0.48
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.468
+        },
+        "medium": {
+          "best_size_bytes": 20653087,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+          "best_size_saved_bytes": 765465,
+          "best_size_wall_s": 17.781,
+          "best_time_bytes": 20653087,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+          "best_time_wall_s": 17.781,
+          "bytes": 21418552,
+          "h_size": 0.035738,
+          "h_size_meets": true,
+          "h_time": 0.119665,
+          "h_time_meets": true,
+          "maxrss_bytes": 1426087936,
+          "rep_walls_s": [
+            20.308,
+            20.198
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 20.198
+        },
+        "smaller": {
+          "best_size_bytes": 19819733,
+          "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 51.685,
+          "best_time_bytes": 19819733,
+          "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_time_wall_s": 51.685,
+          "bytes": 19819733,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 1423323136,
+          "rep_walls_s": [
+            51.685,
+            51.863
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 51.685
+        }
+      },
+      "triggers": [
+        "medium:H_size",
+        "medium:H_time",
+        "faster:H_size",
+        "faster:H_time"
+      ]
+    },
+    "mix-text": {
+      "has_headroom": false,
+      "meta": {
+        "bytes": 133663295,
+        "files": 5975
+      },
+      "mix": {
+        "shares": {
+          "cargo": 50,
+          "linux-src": 25,
+          "wiki-text": 25
+        },
+        "taken_bytes": {
+          "cargo": 67108864,
+          "linux-src": 33554431,
+          "wiki-text": 33000000
+        }
+      },
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 20245549,
+        "base_maxrss_bytes": 1470275584,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 89.967,
+        "best_bytes": 20245145,
+        "best_maxrss_bytes": 1471193088,
+        "best_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+        "best_role": "neighbour",
+        "best_wall_s": 87.743,
+        "candidates": 21,
+        "combo": [
+          {
+            "bytes": 20245145,
+            "factors": [
+              "x86"
+            ],
+            "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+            "saved_bytes": 404,
+            "saved_ratio": 2e-05
+          }
+        ],
+        "h_s": 2e-05,
+        "improving_neighbours": [
+          {
+            "bytes": 20245145,
+            "factor": "x86",
+            "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+            "saved_bytes": 404,
+            "saved_ratio": 2e-05,
+            "value": false,
+            "wall_s": 87.743
+          }
+        ],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 404
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 23158197,
+          "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 22.7,
+          "best_time_bytes": 23158197,
+          "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 22.7,
+          "bytes": 23158197,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 548716544,
+          "rep_walls_s": [
+            22.7,
+            23.01
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 22.7
+        },
+        "fastest": {
+          "best_size_bytes": 28513292,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.663,
+          "best_time_bytes": 28513292,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.663,
+          "bytes": 28513292,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 287707136,
+          "rep_walls_s": [
+            0.663,
+            0.702
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.663
+        },
+        "medium": {
+          "best_size_bytes": 20388141,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 38.787,
+          "best_time_bytes": 20388141,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 38.787,
+          "bytes": 20388141,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 1355214848,
+          "rep_walls_s": [
+            40.538,
+            38.787
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 38.787
+        },
+        "smaller": {
+          "best_size_bytes": 20245549,
+          "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 87.288,
+          "best_time_bytes": 20245549,
+          "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_time_wall_s": 87.288,
+          "bytes": 20245549,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 1472372736,
+          "rep_walls_s": [
+            87.288,
+            87.559
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 87.288
+        }
+      },
+      "triggers": []
+    },
+    "native-bin": {
+      "has_headroom": false,
+      "meta": {
+        "bytes": 67072886,
+        "files": 63
+      },
+      "mix": null,
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 4718243,
+        "base_maxrss_bytes": 496885760,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 17.231,
+        "best_bytes": 4718243,
+        "best_maxrss_bytes": 496885760,
+        "best_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "best_role": "base",
+        "best_wall_s": 17.231,
+        "candidates": 20,
+        "combo": [],
+        "h_s": 0.0,
+        "improving_neighbours": [],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 0
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 5878533,
+          "best_size_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 2.456,
+          "best_time_bytes": 5878533,
+          "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 2.456,
+          "bytes": 5878533,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 229441536,
+          "rep_walls_s": [
+            2.456,
+            2.61
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 2.456
+        },
+        "fastest": {
+          "best_size_bytes": 8317753,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.236,
+          "best_time_bytes": 8317753,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.236,
+          "bytes": 8317753,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 99209216,
+          "rep_walls_s": [
+            0.236,
+            0.251
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.236
+        },
+        "medium": {
+          "best_size_bytes": 4768120,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 13.459,
+          "best_time_bytes": 4768120,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 13.459,
+          "bytes": 4768120,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 382435328,
+          "rep_walls_s": [
+            13.493,
+            13.459
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 13.459
+        },
+        "smaller": {
+          "best_size_bytes": 4718243,
+          "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 17.282,
+          "best_time_bytes": 4718243,
+          "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_time_wall_s": 17.282,
+          "bytes": 4718243,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 495702016,
+          "rep_walls_s": [
+            17.282,
+            17.412
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 17.282
+        }
+      },
+      "triggers": []
+    },
+    "npm": {
+      "has_headroom": false,
+      "meta": {
+        "bytes": 18964168,
+        "files": 1087
+      },
+      "mix": null,
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 1650648,
+        "base_maxrss_bytes": 255479808,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 6.393,
+        "best_bytes": 1650640,
+        "best_maxrss_bytes": 255229952,
+        "best_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+        "best_role": "neighbour",
+        "best_wall_s": 6.965,
+        "candidates": 21,
+        "combo": [
+          {
+            "bytes": 1650640,
+            "factors": [
+              "x86"
+            ],
+            "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+            "saved_bytes": 8,
+            "saved_ratio": 5e-06
+          }
+        ],
+        "h_s": 5e-06,
+        "improving_neighbours": [
+          {
+            "bytes": 1650640,
+            "factor": "x86",
+            "recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup",
+            "saved_bytes": 8,
+            "saved_ratio": 5e-06,
+            "value": false,
+            "wall_s": 6.965
+          }
+        ],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 8
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 1884460,
+          "best_size_recipe": "solid/zstd-15/g1-r0/frame-128MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 3.061,
+          "best_time_bytes": 1884460,
+          "best_time_recipe": "solid/zstd-15/g1-r0/frame-128MiB/dedup/x86",
+          "best_time_wall_s": 3.061,
+          "bytes": 1884460,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.010666,
+          "h_time_meets": false,
+          "maxrss_bytes": 113676288,
+          "rep_walls_s": [
+            3.094,
+            3.25
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 3.094
+        },
+        "fastest": {
+          "best_size_bytes": 2539012,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.187,
+          "best_time_bytes": 2539012,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.187,
+          "bytes": 2539012,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 62763008,
+          "rep_walls_s": [
+            0.187,
+            0.198
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.187
+        },
+        "medium": {
+          "best_size_bytes": 1650650,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup/x86",
+          "best_size_saved_bytes": 845,
+          "best_size_wall_s": 6.423,
+          "best_time_bytes": 1651495,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 6.4,
+          "bytes": 1651495,
+          "h_size": 0.000512,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 255623168,
+          "rep_walls_s": [
+            6.4,
+            6.496
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 6.4
+        },
+        "smaller": {
+          "best_size_bytes": 1650650,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 6.423,
+          "best_time_bytes": 1650650,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup/x86",
+          "best_time_wall_s": 6.423,
+          "bytes": 1650650,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.038329,
+          "h_time_meets": false,
+          "maxrss_bytes": 255692800,
+          "rep_walls_s": [
+            6.777,
+            6.679
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 6.679
+        }
+      },
+      "triggers": []
+    },
+    "rustup": {
+      "has_headroom": true,
+      "meta": {
+        "bytes": 257342222,
+        "files": 283
+      },
+      "mix": null,
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 43651815,
+        "base_maxrss_bytes": 2698227712,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 111.27,
+        "best_bytes": 43651815,
+        "best_maxrss_bytes": 2698227712,
+        "best_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "best_role": "base",
+        "best_wall_s": 111.27,
+        "candidates": 20,
+        "combo": [],
+        "h_s": 0.0,
+        "improving_neighbours": [],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 0
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 61307488,
+          "best_size_recipe": "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 1377467,
+          "best_size_wall_s": 6.5,
+          "best_time_bytes": 61307488,
+          "best_time_recipe": "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 6.5,
+          "bytes": 62684955,
+          "h_size": 0.021974,
+          "h_size_meets": true,
+          "h_time": 0.367704,
+          "h_time_meets": true,
+          "maxrss_bytes": 575246336,
+          "rep_walls_s": [
+            10.413,
+            10.28
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 10.28
+        },
+        "fastest": {
+          "best_size_bytes": 72839483,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.822,
+          "best_time_bytes": 72839483,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.822,
+          "bytes": 72839483,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 300126208,
+          "rep_walls_s": [
+            0.822,
+            0.909
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.822
+        },
+        "medium": {
+          "best_size_bytes": 50446883,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 30.763,
+          "best_time_bytes": 50446883,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 30.763,
+          "bytes": 50446883,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 1536958464,
+          "rep_walls_s": [
+            30.763,
+            31.1
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 30.763
+        },
+        "smaller": {
+          "best_size_bytes": 44218555,
+          "best_size_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 106.713,
+          "best_time_bytes": 44218555,
+          "best_time_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "best_time_wall_s": 106.713,
+          "bytes": 44218555,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 1709342720,
+          "rep_walls_s": [
+            108.486,
+            106.713
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 106.713
+        }
+      },
+      "triggers": [
+        "faster:H_size",
+        "faster:H_time"
+      ]
+    },
+    "silesia": {
+      "has_headroom": true,
+      "meta": {
+        "bytes": 74384271,
+        "files": 5
+      },
+      "mix": null,
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 11343989,
+        "base_maxrss_bytes": 889323520,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 37.13,
+        "best_bytes": 11343989,
+        "best_maxrss_bytes": 889323520,
+        "best_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "best_role": "base",
+        "best_wall_s": 37.13,
+        "candidates": 20,
+        "combo": [],
+        "h_s": 0.0,
+        "improving_neighbours": [],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 0
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 12129535,
+          "best_size_recipe": "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 1090075,
+          "best_size_wall_s": 9.354,
+          "best_time_bytes": 13219610,
+          "best_time_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 9.146,
+          "bytes": 13219610,
+          "h_size": 0.082459,
+          "h_size_meets": true,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 355467264,
+          "rep_walls_s": [
+            9.146,
+            9.461
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 9.146
+        },
+        "fastest": {
+          "best_size_bytes": 15820336,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.325,
+          "best_time_bytes": 15820336,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.325,
+          "bytes": 15820336,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 161910784,
+          "rep_walls_s": [
+            0.345,
+            0.325
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.325
+        },
+        "medium": {
+          "best_size_bytes": 11343273,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 19.168,
+          "best_time_bytes": 11343273,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 19.168,
+          "bytes": 11343273,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 750071808,
+          "rep_walls_s": [
+            19.168,
+            19.523
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 19.168
+        },
+        "smaller": {
+          "best_size_bytes": 11343273,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 716,
+          "best_size_wall_s": 19.168,
+          "best_time_bytes": 11343273,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 19.168,
+          "bytes": 11343989,
+          "h_size": 6.3e-05,
+          "h_size_meets": false,
+          "h_time": 0.498286,
+          "h_time_meets": true,
+          "maxrss_bytes": 889585664,
+          "rep_walls_s": [
+            38.488,
+            38.205
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 38.205
+        }
+      },
+      "triggers": [
+        "smaller:H_time",
+        "faster:H_size"
+      ]
+    },
+    "wiki-text": {
+      "has_headroom": true,
+      "meta": {
+        "bytes": 50000000,
+        "files": 50
+      },
+      "mix": null,
+      "part_p_candidates": 21,
+      "part_s": {
+        "base_bytes": 12731285,
+        "base_maxrss_bytes": 582254592,
+        "base_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "base_wall_s": 55.685,
+        "best_bytes": 12731285,
+        "best_maxrss_bytes": 582254592,
+        "best_recipe": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+        "best_role": "base",
+        "best_wall_s": 55.685,
+        "candidates": 20,
+        "combo": [],
+        "h_s": 0.0,
+        "improving_neighbours": [],
+        "leave_one_out": [],
+        "meets_threshold": false,
+        "saved_bytes": 0
+      },
+      "tiers": {
+        "faster": {
+          "best_size_bytes": 13382060,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+          "best_size_saved_bytes": 1212613,
+          "best_size_wall_s": 14.523,
+          "best_time_bytes": 13382060,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+          "best_time_wall_s": 14.523,
+          "bytes": 14594673,
+          "h_size": 0.083086,
+          "h_size_meets": true,
+          "h_time": 0.295786,
+          "h_time_meets": true,
+          "maxrss_bytes": 243503104,
+          "rep_walls_s": [
+            20.623,
+            20.723
+          ],
+          "tier_recipe": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 20.623
+        },
+        "fastest": {
+          "best_size_bytes": 17721342,
+          "best_size_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 0.463,
+          "best_time_bytes": 17721342,
+          "best_time_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 0.463,
+          "bytes": 17721342,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 115781632,
+          "rep_walls_s": [
+            0.463,
+            0.474
+          ],
+          "tier_recipe": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 0.463
+        },
+        "medium": {
+          "best_size_bytes": 13068649,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 33.652,
+          "best_time_bytes": 13068649,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "best_time_wall_s": 33.652,
+          "bytes": 13068649,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.0,
+          "h_time_meets": false,
+          "maxrss_bytes": 527056896,
+          "rep_walls_s": [
+            33.682,
+            33.652
+          ],
+          "tier_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+          "wall_s": 33.652
+        },
+        "smaller": {
+          "best_size_bytes": 12731285,
+          "best_size_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup/x86",
+          "best_size_saved_bytes": 0,
+          "best_size_wall_s": 54.545,
+          "best_time_bytes": 12731285,
+          "best_time_recipe": "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup/x86",
+          "best_time_wall_s": 54.545,
+          "bytes": 12731285,
+          "h_size": 0.0,
+          "h_size_meets": false,
+          "h_time": 0.020279,
+          "h_time_meets": false,
+          "maxrss_bytes": 582451200,
+          "rep_walls_s": [
+            57.831,
+            55.674
+          ],
+          "tier_recipe": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+          "wall_s": 55.674
+        }
+      },
+      "triggers": [
+        "faster:H_size",
+        "faster:H_time"
+      ]
+    }
+  },
+  "trees_order": [
+    "cargo",
+    "rustup",
+    "npm",
+    "linux-src",
+    "native-bin",
+    "silesia",
+    "wiki-text",
+    "mix-text",
+    "mix-bin",
+    "mix-all"
+  ]
+}
