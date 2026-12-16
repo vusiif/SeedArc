@@ -67,6 +67,10 @@ class InputFile {
     ~InputFile();
 
     [[nodiscard]] std::expected<std::size_t, Error> read(std::span<std::byte> buffer);
+    // Reads exactly `buffer.size()` bytes at `offset` without changing the sequential read
+    // position (used by bounded header/tail/container probes on an already-open handle).
+    [[nodiscard]] std::expected<void, Error> read_at(std::uint64_t offset,
+                                                     std::span<std::byte> buffer);
     // Moves the read position to `offset` (at most the enumerated size); only before a read.
     [[nodiscard]] std::expected<void, Error> seek(std::uint64_t offset);
     // After the last read: the file ended exactly at the enumerated size and its size and

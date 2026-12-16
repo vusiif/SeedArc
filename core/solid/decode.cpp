@@ -164,20 +164,42 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
                                                 std::span<const Entry *const> members,
                                                 bool keep_stored) {
     const auto &frame = m.frames[f];
+    const bool is_store = frame.group == store_group;
     DecodedFrame out;
-    try {
-        out.raw = std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(frame.raw));
-    } catch (const std::bad_alloc &) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
-    }
     const auto &fields = m.generation_of(frame).recipe.fields;
-    if (auto d = codec::decompress_solid_codec(fields.codec, stored, *out.raw); !d) {
-        return std::unexpected(
-            Error{ErrorCode::integrity_error, "solid archive: frame " + std::to_string(f) +
-                                                  " does not decode: " + d.error().message});
-    }
-    if (keep_stored) {
-        out.stored = std::move(stored);
+    if (is_store) {
+        if (stored.size() != frame.raw) {
+            return std::unexpected(
+                Error{ErrorCode::integrity_error,
+                      "solid archive: store frame " + std::to_string(f) + " size mismatch"});
+        }
+        try {
+            if (keep_stored) {
+                out.raw = std::make_shared<std::vector<std::byte>>(stored);
+                out.stored = std::move(stored);
+            } else {
+                // Zero-copy delivery for uncompressed store frames (ADR-0022).
+                out.raw = std::make_shared<std::vector<std::byte>>(std::move(stored));
+            }
+        } catch (const std::bad_alloc &) {
+            return std::unexpected(
+                Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
+        }
+    } else {
+        try {
+            out.raw = std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(frame.raw));
+        } catch (const std::bad_alloc &) {
+            return std::unexpected(
+                Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
+        }
+        if (auto d = codec::decompress_solid_codec(fields.codec, stored, *out.raw); !d) {
+            return std::unexpected(
+                Error{ErrorCode::integrity_error, "solid archive: frame " + std::to_string(f) +
+                                                      " does not decode: " + d.error().message});
+        }
+        if (keep_stored) {
+            out.stored = std::move(stored);
+        }
     }
     try {
         for (const auto *e : members) {
@@ -185,10 +207,10 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
             if (e->frames == 1 && !out.hashed.contains(range)) {
                 // parse_index checked that the range lies in the frame; each range is visited
                 // once, so a filtered file (ADR-0019) is inverted once however many aliases name
-                // it.
+                // it. Store frames (ADR-0022) never apply x86 filtering.
                 const auto file = std::span<std::byte>{*out.raw}.subspan(
                     static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
-                if (fields.filter == filter_x86 && codec::x86_filter_applies(file)) {
+                if (!is_store && fields.filter == filter_x86 && codec::x86_filter_applies(file)) {
                     codec::x86_filter_decode(file);
                 }
                 out.hashed.emplace(range, crc32c(file));
@@ -426,9 +448,13 @@ std::size_t decode_workers(const Index &m, const std::vector<std::size_t> &order
             // archive size, so the sum does not wrap. The decoder's own state comes on top:
             // for LZMA2 a dictionary as large as the output (review 2026-12-14 R15).
             const auto &frame = m.frames[f];
-            const auto decoder =
-                codec::solid_decoder_memory(m.generation_of(frame).recipe.fields.codec, frame.raw);
-            per_frame = std::max({per_frame, frame.raw + frame.stored, decoder.value_or(0)});
+            if (frame.group == store_group) {
+                per_frame = std::max(per_frame, frame.raw + frame.stored);
+            } else {
+                const auto decoder = codec::solid_decoder_memory(
+                    m.generation_of(frame).recipe.fields.codec, frame.raw);
+                per_frame = std::max({per_frame, frame.raw + frame.stored, decoder.value_or(0)});
+            }
         }
         const auto fit = *options.memory_budget / per_frame;
         jobs = fit < 2 ? 1 : static_cast<std::size_t>(std::min<std::uint64_t>(jobs, fit - 1));

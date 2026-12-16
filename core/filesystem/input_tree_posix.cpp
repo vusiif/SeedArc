@@ -487,6 +487,33 @@ std::expected<std::size_t, Error> InputFile::read(std::span<std::byte> buffer) {
     return filled;
 }
 
+std::expected<void, Error> InputFile::read_at(std::uint64_t offset, std::span<std::byte> buffer) {
+    if (offset > impl_->size || buffer.size() > impl_->size - offset ||
+        offset + buffer.size() > static_cast<std::uint64_t>(std::numeric_limits<off_t>::max())) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid input read offset"});
+    }
+    std::size_t filled = 0;
+    while (filled < buffer.size()) {
+        const auto count = std::min(buffer.size() - filled, std::size_t{1024 * 1024});
+        const auto got = ::pread(impl_->file.get(), buffer.data() + filled, count,
+                                 static_cast<off_t>(offset + filled));
+        if (got < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return std::unexpected(with_path(posix_error("read input"), impl_->path));
+        }
+        if (got == 0) {
+            return std::unexpected(impl_->changed());
+        }
+        if (static_cast<std::size_t>(got) > count) {
+            return std::unexpected(Error{ErrorCode::io_error, "read returned too many bytes"});
+        }
+        filled += static_cast<std::size_t>(got);
+    }
+    return {};
+}
+
 std::expected<void, Error> InputFile::confirm_unchanged() {
     if (impl_->consumed != impl_->size) {
         return std::unexpected(impl_->changed());

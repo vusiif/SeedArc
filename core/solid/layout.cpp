@@ -170,8 +170,17 @@ plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t group
         }
     }
 
-    std::vector<FramePlan> plan;
+    std::vector<std::uint8_t> group_order;
+    group_order.reserve(groups + (recipe.store != store_none ? 1 : 0));
     for (std::size_t g = 0; g < groups; ++g) {
+        group_order.push_back(static_cast<std::uint8_t>(g));
+    }
+    if (recipe.store != store_none) {
+        group_order.push_back(store_group);
+    }
+
+    std::vector<FramePlan> plan;
+    for (const std::uint8_t g : group_order) {
         bool open = false;
         std::uint64_t budget = 0;
         for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -195,7 +204,7 @@ plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t group
                 e.frame = static_cast<std::uint32_t>(plan.size());
                 for (std::uint64_t at = 0; at < size; at += limit) {
                     FramePlan piece;
-                    piece.group = static_cast<std::uint8_t>(g);
+                    piece.group = g;
                     piece.members.push_back(i);
                     piece.crc_known.push_back(known[i]);
                     piece.raw = std::min(limit, size - at);
@@ -206,7 +215,7 @@ plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t group
                 continue;
             }
             if (!open || size > limit - budget) {
-                plan.push_back({static_cast<std::uint8_t>(g), {}, {}, 0});
+                plan.push_back({g, {}, {}, 0});
                 open = true;
                 budget = 0;
             }

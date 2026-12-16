@@ -854,7 +854,7 @@ void split_tests(const fs::path &work) {
             "GEN record with another first file", [](auto &b) { b[12] = std::byte{1}; },
             ErrorCode::malformed_archive);
         gen_refused(
-            "an unknown mapping revision", [](auto &b) { b[16] = std::byte{6}; },
+            "an unknown mapping revision", [](auto &b) { b[16] = std::byte{7}; },
             ErrorCode::unsupported_feature);
         gen_refused(
             "mapping revision 3", [](auto &b) { b[16] = std::byte{3}; },

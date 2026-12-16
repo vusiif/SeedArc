@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Writes the seeds of the recipe fuzz target (fuzz/recipe_fuzz.cpp) to fuzz/corpus/recipe/:
-the five tier recipes' canonical texts (core/solid/tiers.cpp) with and without the x86 filter,
-their canonical Seeds as "0x" text and as 4 bytes little endian, the edges of the numbering
-(0, recipe_count_r4 - 1, recipe_count_r4, recipe_count - 1, recipe_count, 0xffffffff), and a few
-near misses of the canonical spelling. The numbering is seed mapping revision 5 as recipe.hpp
-describes it; the replay test checks every value against the C++ mapping, so a slip here only
-weakens a seed. Run once; the seeds are kept in Git."""
+the five tier recipes' canonical texts (core/solid/tiers.cpp) with and without the x86 filter and
+KindProbe store routing, their canonical Seeds as "0x" text and as 4 bytes little endian, the
+edges of the numbering (0, recipe_count_r4 - 1, recipe_count_r4, recipe_count_r5 - 1,
+recipe_count_r5, recipe_count - 1, recipe_count, 0xffffffff), and a few near misses of the
+canonical spelling. The numbering is seed mapping revision 6 as recipe.hpp describes it; the
+replay test checks every value against the C++ mapping, so a slip here only weakens a seed. Run
+once; the seeds are kept in Git."""
 import struct
 import sys
 from pathlib import Path
@@ -32,15 +33,18 @@ def codec_settings():
 
 SETTINGS = codec_settings()
 RECIPE_COUNT_R4 = len(SETTINGS) * len(FRAMES) * 2 * PLAN_COUNT
-RECIPE_COUNT = 2 * RECIPE_COUNT_R4
+RECIPE_COUNT_R5 = 2 * RECIPE_COUNT_R4
+RECIPE_COUNT = 2 * RECIPE_COUNT_R5
 assert RECIPE_COUNT_R4 == 74_472
+assert RECIPE_COUNT_R5 == 148_944
+assert RECIPE_COUNT == 297_888
 
 
-def number(codec, level, extreme, dict_code, sdk, frame, dedup, x86):
+def number(codec, level, extreme, dict_code, sdk, frame, dedup, x86, store=False):
     """The canonical Seed of a recipe with one group (plan 0)."""
     c = SETTINGS.index((codec, level, extreme, dict_code, sdk))
-    return ((c * len(FRAMES) + FRAMES.index(frame)) * 2 + dedup) * PLAN_COUNT + \
-        (RECIPE_COUNT_R4 if x86 else 0)
+    return (((c * len(FRAMES) + FRAMES.index(frame)) * 2 + dedup) * PLAN_COUNT +
+            (RECIPE_COUNT_R4 if x86 else 0) + (RECIPE_COUNT_R5 if store else 0))
 
 
 TIERS = {
@@ -52,11 +56,12 @@ TIERS = {
 }
 
 
-def text(setting, frame, x86):
+def text(setting, frame, x86, store=False):
     codec, level, extreme, dict_code, sdk = setting
     return (f'solid/{codec}-{level}' + ('e' if extreme else '') +
             (f'-dict{DICTS[dict_code]}' if dict_code else '') + ('-sdk' if sdk else '') +
-            f'/g1-r0/frame-{frame}/dedup' + ('/x86' if x86 else ''))
+            f'/g1-r0/frame-{frame}/dedup' + ('/x86' if x86 else '') +
+            ('/store' if store else ''))
 
 
 def write(name, data):
@@ -67,13 +72,14 @@ def main():
     HERE.mkdir(parents=True, exist_ok=True)
     for tier, (setting, frame) in TIERS.items():
         for x86 in (False, True):
-            label = f'{tier}-x86' if x86 else tier
-            write(f'text-{label}', text(setting, frame, x86).encode())
-            value = number(*setting, frame, 1, x86)
-            write(f'seed-{label}', f'0x{value:x}'.encode())
-            write(f'value-{label}', struct.pack('<I', value))
-    for value in (0, RECIPE_COUNT_R4 - 1, RECIPE_COUNT_R4, RECIPE_COUNT - 1, RECIPE_COUNT,
-                  0xffffffff):
+            for store in (False, True):
+                label = tier + ('-x86' if x86 else '') + ('-store' if store else '')
+                write(f'text-{label}', text(setting, frame, x86, store).encode())
+                value = number(*setting, frame, 1, x86, store)
+                write(f'seed-{label}', f'0x{value:x}'.encode())
+                write(f'value-{label}', struct.pack('<I', value))
+    for value in (0, RECIPE_COUNT_R4 - 1, RECIPE_COUNT_R4, RECIPE_COUNT_R5 - 1, RECIPE_COUNT_R5,
+                  RECIPE_COUNT - 1, RECIPE_COUNT, 0xffffffff):
         write(f'value-{value:08x}', struct.pack('<I', value))
         write(f'seed-{value:08x}', f'0x{value:x}'.encode())
     near = {
@@ -85,6 +91,8 @@ def main():
         'near-sdk-0': 'solid/lzma2-0-sdk/g1-r0/frame-whole',
         'near-frame-1GiB': 'solid/zstd-1/g1-r0/frame-1024MiB',
         'near-order': 'solid/zstd-1/g1-r0/frame-whole/x86/dedup',
+        'near-store-order': 'solid/zstd-1/g1-r0/frame-whole/store/x86',
+        'near-store-twice': 'solid/zstd-1/g1-r0/frame-whole/store/store',
         'near-seed-upper': '0xABC',
         'near-seed-long': '0x123456789',
         'near-seed-empty': '0x',

@@ -272,12 +272,6 @@ std::vector<Case> make_cases(const std::vector<char> &base) {
                          b[16] = std::byte{5};
                          return true;
                      })});
-    cases.push_back({"revision-6", "open", ErrorCode::unsupported_feature,
-                     "seed mapping revision 6, which this reader does not know",
-                     gen_changed(base, [](auto &b) {
-                         b[16] = std::byte{6};
-                         return true;
-                     })});
     cases.push_back({"revision-3", "open", ErrorCode::unsupported_feature,
                      "seed mapping revision 3 (dropped with ADR-0015)",
                      gen_changed(base, [](auto &b) {
@@ -285,12 +279,36 @@ std::vector<Case> make_cases(const std::vector<char> &base) {
                          return true;
                      })});
     cases.push_back({"revision-5-past-count", "open", ErrorCode::malformed_archive,
-                     "a revision 5 record holding a Seed past the recipe count",
+                     "a revision 5 record holding a Seed past the revision 5 recipe count",
                      gen_changed(base, [&](auto &b) {
                          b[16] = std::byte{5};
+                         set_seed(b, seed_of(b) + solid::recipe_count_r5);
+                         return true;
+                     })});
+    // Added with seed mapping revision 6 (ADR-0022; revision-6 moved to revision-7).
+    cases.push_back({"revision-7", "open", ErrorCode::unsupported_feature,
+                     "seed mapping revision 7, which this reader does not know",
+                     gen_changed(base, [](auto &b) {
+                         b[16] = std::byte{7};
+                         return true;
+                     })});
+    cases.push_back({"revision-6-unstore", "open", ErrorCode::malformed_archive,
+                     "a revision 6 record holding a recipe without store routing",
+                     gen_changed(base, [](auto &b) {
+                         b[16] = std::byte{6};
+                         return true;
+                     })});
+    cases.push_back({"revision-6-past-count", "open", ErrorCode::malformed_archive,
+                     "a revision 6 record holding a Seed past the revision 6 recipe count",
+                     gen_changed(base, [&](auto &b) {
+                         b[16] = std::byte{6};
                          set_seed(b, seed_of(b) + solid::recipe_count);
                          return true;
                      })});
+    index_case("rev4-store-group", "a revision 4 frame claiming store_group 0xff", [](auto &m) {
+        m.frames[0].group = solid::store_group;
+        m.frames[0].stored = m.frames[0].raw;
+    });
     for (const auto &c : cases) {
         check(!c.bytes.empty() && c.bytes != base, "case built: " + c.name);
     }

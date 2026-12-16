@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Fuzz target: the recipe texts and the seed mapping (solid/recipe.hpp, revisions 4 and 5;
-// review 2026-12-14 R29). The whole input is one text for parse_recipe and parse_seed_text; when
-// it has at least 4 bytes, the first 4 (little endian) are also a Seed value. Only what the header
-// promises is asserted:
+// Fuzz target: the recipe texts and the seed mapping (solid/recipe.hpp, revisions 4, 5 and 6;
+// review 2026-12-14 R29, ADR-0022). The whole input is one text for parse_recipe and
+// parse_seed_text; when it has at least 4 bytes, the first 4 (little endian) are also a Seed
+// value. Only what the header promises is asserted:
 //   * any value decodes to a valid recipe, whose encode_seed is the canonical Seed, value mod
 //     recipe_count, and is the number a GEN record of the recipe's own revision may hold;
 //   * recipe_text prints a valid recipe in the canonical spelling that parse_recipe reads back to
@@ -10,7 +10,8 @@
 //     back;
 //   * parse_recipe accepts a text without "0x" only when it is that canonical spelling of a valid
 //     recipe, and a "0x" text exactly when parse_seed_text does, meaning decode_seed of the value;
-//   * the x86 filter does not change a recipe's trailer level (revision 5).
+//   * neither the x86 filter (revision 5) nor KindProbe store routing (revision 6) changes a
+//     recipe's trailer level.
 // fuzz/make_recipe_seeds.py writes the seeds.
 #include "solid/recipe.hpp"
 
@@ -29,8 +30,9 @@ void require(bool condition) {
     }
 }
 
-std::uint32_t unfiltered_trailer_level(solid::Recipe r) {
+std::uint32_t base_trailer_level(solid::Recipe r) {
     r.fields.filter = solid::filter_none;
+    r.fields.store = solid::store_none;
     return solid::trailer_level(r);
 }
 
@@ -44,8 +46,15 @@ void check_recipe(const solid::Recipe &r) {
     const auto text = solid::recipe_text(r);
     const auto parsed = solid::parse_recipe(text);
     require(parsed && *parsed == r);
-    require((r.fields.filter == solid::filter_x86) == text.ends_with("/x86"));
-    require(solid::trailer_level(r) == unfiltered_trailer_level(r));
+    std::string_view base = text;
+    if (r.fields.store == solid::store_kindprobe_r2) {
+        require(base.ends_with("/store"));
+        base.remove_suffix(6);
+    } else {
+        require(!base.ends_with("/store"));
+    }
+    require((r.fields.filter == solid::filter_x86) == base.ends_with("/x86"));
+    require(solid::trailer_level(r) == base_trailer_level(r));
 }
 
 void check_value(std::uint32_t value) {

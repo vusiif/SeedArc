@@ -25,6 +25,9 @@ dir-bad-path.sarc	open	unsafe_path	a directory path that leaves the output
 seed-non-canonical.sarc	open	malformed_archive	the recipe under a non-canonical Seed, every checksum right
 split-crc.sarc	data	integrity_error	a split file and its alias with the wrong CRC32C (checked at the last piece)
 revision-5-unfiltered.sarc	open	malformed_archive	a revision 5 record holding a recipe without the x86 filter
-revision-6.sarc	open	unsupported_feature	seed mapping revision 6, which this reader does not know
 revision-3.sarc	open	unsupported_feature	seed mapping revision 3 (dropped with ADR-0015)
-revision-5-past-count.sarc	open	malformed_archive	a revision 5 record holding a Seed past the recipe count
+revision-5-past-count.sarc	open	malformed_archive	a revision 5 record holding a Seed past the revision 5 recipe count
+revision-7.sarc	open	unsupported_feature	seed mapping revision 7, which this reader does not know
+revision-6-unstore.sarc	open	malformed_archive	a revision 6 record holding a recipe without store routing
+revision-6-past-count.sarc	open	malformed_archive	a revision 6 record holding a Seed past the revision 6 recipe count
+rev4-store-group.sarc	open	malformed_archive	a revision 4 frame claiming store_group 0xff

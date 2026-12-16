@@ -20,12 +20,16 @@ namespace {
 // ADR-0019 (user, 2026-12-13, "All five tiers"): every tier adds the per-file x86 filter (seed
 // mapping revision 5). Local measurement on the dev trees bin-all / dev-all: -4.3 to -4.8% / -0.57
 // to -0.65% archive bytes per tier (research/experiments/20261213-adr0019-gate-main-001).
+// ADR-0022 (user, 2026-12-16): smaller, medium, faster and fastest add KindProbe seedarc-r2
+// store routing (seed mapping revision 6, "/store"); smallest stays revision 5 and tries to
+// compress every file. DEV-073 measured 40.66% of local bytes as compressed & !limited at 0.45-
+// 0.74% whole-disk size cost (research/experiments/20261216-kindprobe-store-neon-001).
 constexpr std::array<Tier, 5> table{{
     {"smallest", "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86", 50},
-    {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86", 75},
-    {"medium", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86", 50},
-    {"faster", "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86", 50},
-    {"fastest", "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86", 50},
+    {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store", 75},
+    {"medium", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store", 50},
+    {"faster", "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store", 50},
+    {"fastest", "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store", 50},
 }};
 
 struct Renamed {

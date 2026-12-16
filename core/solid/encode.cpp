@@ -180,6 +180,7 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     // Joins, encodes, then decodes the frame and compares it with what was joined.
     const auto encode_one = [&](std::size_t f) {
         try {
+            const bool is_store = plan[f].group == store_group;
             std::vector<std::byte> joined;
             joined.reserve(static_cast<std::size_t>(std::max<std::uint64_t>(plan[f].raw, 1)));
             const auto &members = plan[f].members;
@@ -204,14 +205,20 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                     return;
                 }
                 entries[i].crc = *added; // each member belongs to one frame only; original bytes
-                // ADR-0019: whole files only (split pieces never), after the CRC32C of the
-                // original.
-                if (recipe.filter == filter_x86) {
+                // ADR-0019 / ADR-0022: whole non-store files only (split pieces and store frames
+                // never), after the CRC32C of the original.
+                if (!is_store && recipe.filter == filter_x86) {
                     const auto file = std::span{joined}.subspan(at);
                     if (codec::x86_filter_applies(file)) {
                         codec::x86_filter_encode(file);
                     }
                 }
+            }
+            if (is_store) {
+                // ADR-0022: store frames hold uncompressed bytes directly; CRC32C of every member
+                // was already computed above.
+                encoded[f] = std::move(joined);
+                return;
             }
             if (joined.empty()) {
                 joined.push_back(std::byte{0}); // retain a frame for all-empty files
@@ -254,19 +261,36 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
         // while writing) a buffer the frame decodes into; nothing is reserved for frames held
         // until layout, the window below bounds those.
         report.automatic = true;
-        std::uint64_t largest = 1;
+        std::uint64_t largest_compressed = 0;
+        std::uint64_t largest_store = 0;
         for (const auto &f : plan) {
-            largest = std::max(largest, f.raw);
+            if (f.group == store_group) {
+                largest_store = std::max(largest_store, f.raw);
+            } else {
+                largest_compressed =
+                    std::max(largest_compressed, std::max<std::uint64_t>(f.raw, 1));
+            }
         }
-        const bool sdk = recipe.encoder == encoder_sdk;
-        const auto worker = worker_pack_memory(recipe, largest);
+        const std::uint64_t largest =
+            std::max<std::uint64_t>({std::uint64_t{1}, largest_compressed, largest_store});
+        const bool sdk = largest_compressed > 0 && recipe.encoder == encoder_sdk;
+        std::uint64_t compressed_worker = 0;
+        if (largest_compressed > 0) {
+            const auto worker = worker_pack_memory(recipe, largest_compressed);
+            if (!worker) {
+                return std::unexpected(Error{ErrorCode::resource_limit,
+                                             "cannot read the memory budget for the workers"});
+            }
+            compressed_worker = *worker;
+        }
         const auto physical = memory_limit_bytes();
         const auto resident = resident_bytes();
-        if (!worker || (!options.memory_budget && !physical) || !resident) {
+        if ((!options.memory_budget && !physical) || !resident) {
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "cannot read the memory budget for the workers"});
         }
-        const auto per_worker = *worker;
+        // Store frames need no codec state or decode-back buffer (~1x frame raw size).
+        const auto per_worker = std::max({std::uint64_t{1}, compressed_worker, largest_store});
         // One worker that cannot fit in the memory there is at all would be killed part way
         // (hk1, 2026-12-08): refuse before the first frame. --jobs N skips this check.
         if (physical && per_worker > (*physical > *resident ? *physical - *resident : 0)) {

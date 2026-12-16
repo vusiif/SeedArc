@@ -16,7 +16,7 @@
 //            reserved zero u32
 //   record   "SARCGEN1" | body length (4) | body | CRC32C(body) (4); the body starts with the
 //            record's own offset (8)
-//   GEN body offset (8) | generation index (4) | its first file (4) | mapping revision 4 (2) |
+//   GEN body offset (8) | generation index (4) | its first file (4) | mapping revision 4/5/6 (2) |
 //            4 (2) | canonical Seed (4) | key count (4) | keys: text, group id (1) | group count
 //            (4) | per group 16 zero bytes (no dictionaries)
 //   trailer  u64 raw length | one Zstandard frame of the raw trailer (ADR-0010)
@@ -69,6 +69,9 @@ inline constexpr std::uint64_t max_trailer_raw = std::uint64_t{256} << 20;
 inline constexpr std::uint32_t trailer_zstd_level = default_trailer_level;
 inline constexpr std::uint32_t max_trailer_level = 22;
 inline constexpr std::uint32_t max_generations = 1024;
+// ADR-0022 (mapping revision 6): reserved frame and entry group id for uncompressed store frames.
+// Sits outside the GEN record's 0..max_groups-1 compressed group table.
+inline constexpr std::uint8_t store_group = 0xff;
 
 // A frame's stored size never exceeds this for its raw size (both codecs store incompressible
 // data with little framing); the reader refuses more before it allocates anything.
@@ -118,7 +121,7 @@ struct Frame {
     std::uint64_t offset = 0;
     std::uint64_t stored = 0;
     std::uint64_t raw = 0;
-    std::uint8_t group = 0; // in its generation's grouping
+    std::uint8_t group = 0; // in its generation's grouping, or store_group (revision 6)
     std::uint32_t generation = 0;
     bool operator==(const Frame &) const = default;
 };

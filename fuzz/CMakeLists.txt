@@ -22,6 +22,9 @@
 # of revisions 4, 4, 5 and 4 joined by seedarc splice. The solid target also splits every accepted
 # archive in memory (generations chosen by the input's bytes) and requires the reader to accept
 # the result with exactly the index planned.
+# core-v1-store.sarc (ADR-0022, 2026-12-16): seed mapping revision 6, a zstd-1/x86/store archive
+# holding a compressed text frame and a store_group (0xff) frame with a PNG and its dedup alias,
+# an empty file and an empty directory.
 # frame: the Zstandard and LZMA2 frame decoders by themselves, full and partial (REV-002 3.3
 # item 9); corpus/frame holds small frames written by make_frame_seeds.py, among them Zstandard
 # frames of several blocks and LZMA2 streams of several chunks (review 2026-12-14 R29), and the

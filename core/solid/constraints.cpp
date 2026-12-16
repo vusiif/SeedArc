@@ -27,7 +27,8 @@ struct FastDecode {
 constexpr std::array<FastDecode, 3> fast_decode{{
     {"smallest", ""},
     {"smaller", ""},
-    {"medium", "solid/zstd-19/g1-r0/frame-128MiB/dedup/x86"}, // keeps the tier's filter (ADR-0019)
+    {"medium",
+     "solid/zstd-19/g1-r0/frame-128MiB/dedup/x86/store"}, // keeps filter & store (ADR-0019/0022)
 }};
 
 // Frame codes from the largest limit down: whole (1 GiB), 256, 128, 64, 32, 16 MiB.

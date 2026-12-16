@@ -32,11 +32,11 @@ from pathlib import Path
 MIB = 1 << 20
 FRAME = 16 * MIB  # the smallest frame limit, so split cases stay small
 T0 = 1_577_934_245_000_000_000  # 2020-01-02 03:04:05 UTC, in ns
-# Seed + N names the same recipe: N is the recipe count of mapping revision 5 (ADR-0019; it was
-# 74 472 under revision 4, where 0xb54 + 74 472 named zstd-9. Under revision 5 that value names
-# zstd-9 with the x86 filter, so the spelling below moved to the revision 5 count).
-NONCANONICAL = 148_944
-R4_COUNT = 74_472  # revision 4's recipe count: + this is the same recipe with the x86 filter
+# Seed + N names the same recipe: N is the recipe count of mapping revision 6 (ADR-0022; it was
+# 74 472 under revision 4 and 148 944 under revision 5).
+NONCANONICAL = 297_888
+R4_COUNT = 74_472   # + this is the same recipe with /x86 (revision 5)
+R5_COUNT = 148_944  # + this is the same recipe with /store (revision 6)
 
 
 # --- deterministic content -------------------------------------------------------------------
@@ -190,8 +190,39 @@ def tree_grouped():
             ('empty-dir/', None, None)]
 
 
+def png_blob(label, n):
+    """Valid PNG signature + IHDR (KindProbe seedarc-r2: payload=compressed, limited=false)
+    followed by deterministic incompressible bytes."""
+    hdr = bytes([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE,
+    ])
+    return hdr + stream(label, n)
+
+
+def zstd_blob(label, n):
+    """Zstandard frame magic + deterministic incompressible bytes (KindProbe seedarc-r2:
+    payload=compressed, limited=false)."""
+    return b'\x28\xb5\x2f\xfd' + stream(label, n)
+
+
+def tree_store():
+    """ADR-0022: already-compressed files routed to store_group (small, duplicate alias, >128 KiB
+    tail-probed, and zstd) alongside compressible text, x86 PE, empty file and empty dir."""
+    return [('img/icon.png', png_blob('store-icon', 8_000), T0),
+            ('img/icon-copy.png', png_blob('store-icon', 8_000), T0 + 100),
+            ('img/big.png', png_blob('store-big', 160_000), T0 + 200),
+            ('arc/blob.zst', zstd_blob('store-zst', 24_000), T0 + 300),
+            ('storebin/app.exe', x86_image('store-app', 24_000, 'pe-x64'), T0 + 400),
+            ('store-notes.txt', text('store-notes', 4_000), T0 + 500),
+            ('store-empty', b'', T0),
+            ('store-hollow/', None, None)]
+
+
 TREES = {f.__name__[5:]: f for f in (tree_mixed, tree_split, tree_misc, tree_gen0, tree_gen1,
-                                     tree_gen2, tree_seed, tree_grouped, tree_x86)}
+                                     tree_gen2, tree_seed, tree_grouped, tree_x86, tree_store)}
 
 # --- cases ------------------------------------------------------------------------------------
 # steps: ('compress', tree, recipe) | ('append', tree, recipe) | ('consolidate', recipe) |
@@ -241,10 +272,19 @@ CASES = {
                   ('append', 'gen2', 'solid/lzma2-6-sdk/g1-r0/frame-whole'),
                   ('splice', ('x86', 'solid/zstd-3/g1-r0/frame-32MiB/dedup/x86')),
                   ('split', '3,0')],
+    # Added 2026-12-16 (ADR-0022): seed mapping revision 6, KindProbe seedarc-r2 store routing,
+    # and an archive mixing revisions 4, 5 and 6 across generations.
+    'store-zstd': [('compress', 'store', 'solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store')],
+    'store-lzma2-sdk': [('compress', 'store', 'solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store')],
+    'store-generations': [('compress', 'gen0', 'solid/zstd-9/g1-r0/frame-32MiB/dedup'),
+                          ('append', 'x86', 'solid/zstd-9/g1-r0/frame-32MiB/dedup/x86'),
+                          ('append', 'store', 'solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store')],
 }
 ALSO = {'seed-canonical': [hex(0xb54 + NONCANONICAL), 'solid/zstd-9/g1-r0/frame-32MiB'],
         # zstd-3, frame code 2, dedup, g1: ((2 x 6 + 2) x 2 + 1) x 29 = 841; + R4_COUNT for x86.
-        'x86-zstd': [hex(841 + R4_COUNT), hex(841 + R4_COUNT + NONCANONICAL)]}
+        'x86-zstd': [hex(841 + R4_COUNT), hex(841 + R4_COUNT + NONCANONICAL)],
+        'store-zstd': [hex(841 + R4_COUNT + R5_COUNT),
+                       hex(841 + R4_COUNT + R5_COUNT + NONCANONICAL)]}
 
 
 def case_trees(name):

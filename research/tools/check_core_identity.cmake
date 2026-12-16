@@ -55,6 +55,9 @@ function(both name tree recipe jobs core_recipe)
     if(ARGC GREATER 5 AND ARGV5 STREQUAL "x86")
         set(core_text "${recipe}/x86")
         set(compare_option "--core-x86")
+    elseif(ARGC GREATER 5 AND ARGV5 STREQUAL "x86-store")
+        set(core_text "${recipe}/x86/store")
+        set(compare_option "--core-x86-store")
     endif()
     run(0 ignored "${TOOL}" --jobs 1 recipe-pack seed "${recipe}" "${root}/${tree}" "${research_out}")
     run(0 packed "${CORE}" pack "${core_recipe}" "${root}/${tree}" "${core_out}" --jobs ${jobs})
@@ -116,16 +119,16 @@ if(NOT aliases EQUAL 2)
 endif()
 
 # 3. The five tiers by name (automatic workers, the tier's budget) against recipe-pack of the
-#    recipe without the x86 filter every tier carries since ADR-0019 (small/all holds no x86
-#    image, so the frames are the same); the retired names fail with the new one and publish
-#    nothing.
-foreach(case "smallest;solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup"
-        "smaller;solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup"
-        "medium;solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup"
-        "faster;solid/zstd-15/g1-r0/frame-32MiB/dedup"
-        "fastest;solid/zstd-3/g1-r0/frame-32MiB/dedup")
-    list(POP_FRONT case tier recipe)
-    both("tier-${tier}" "small/all" "${recipe}" auto "tier:${tier}" x86)
+#    recipe without /x86 (ADR-0019) and /store (ADR-0022; smaller..fastest carry /store, smallest
+#    does not). small/all holds no x86 image and no compressed file, so the frames are identical;
+#    the retired names fail with the new one and publish nothing.
+foreach(case "smallest;solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup;x86"
+        "smaller;solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup;x86-store"
+        "medium;solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup;x86-store"
+        "faster;solid/zstd-15/g1-r0/frame-32MiB/dedup;x86-store"
+        "fastest;solid/zstd-3/g1-r0/frame-32MiB/dedup;x86-store")
+    list(POP_FRONT case tier recipe mode)
+    both("tier-${tier}" "small/all" "${recipe}" auto "tier:${tier}" "${mode}")
     string(JSON packed_tier GET "${packed}" tier)
     if(NOT packed_tier STREQUAL tier)
         message(FATAL_ERROR "tier ${tier}: ${packed}")

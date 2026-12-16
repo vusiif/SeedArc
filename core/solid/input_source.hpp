@@ -5,15 +5,18 @@
 // for the layout and the encoder. Internal to libseedarc.
 #include "filesystem/input_tree.hpp"
 #include "seedarc/error.hpp"
+#include "seedarc/kind_probe.hpp"
 #include "seedarc/safe_output.hpp"
 #include "solid/encode.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -42,7 +45,19 @@ class TreeFiles final : public solid::FileSource {
 
     std::uint64_t size(std::size_t i) const override { return files_[i].size; }
 
+    // ADR-0022 (revision 6): probes every non-empty file once with `rules` using the same
+    // DirectoryCache and identity checks, returning 1 for files routed to store_group
+    // (payload == compressed && !limited) and 0 otherwise. Small files (<= head + tail, 128 KiB)
+    // are read in full once so their CRC32C and bounded byte cache avoid reopening them during
+    // layout and encoding.
+    [[nodiscard]] std::expected<std::vector<std::uint8_t>, Error>
+    probe_store(const kind::Ruleset &rules, unsigned threads, std::uint64_t cache_budget_bytes,
+                std::stop_token stop);
+
     std::expected<std::uint32_t, Error> crc(std::size_t i) const override {
+        if (!cached_crc_.empty() && cached_crc_[i]) {
+            return *cached_crc_[i];
+        }
         Crc32c c;
         Lease cache{*this, owner_[i]};
         auto r = chunks(i, cache.get(), [&](std::span<const std::byte> piece) { c.update(piece); });
@@ -55,6 +70,12 @@ class TreeFiles final : public solid::FileSource {
     std::expected<bool, Error> same(std::size_t i, std::size_t j) const override {
         if (files_[i].size != files_[j].size) {
             return false;
+        }
+        if (!cached_data_.empty()) {
+            std::lock_guard lock(cache_mutex_);
+            if (cached_data_[i] && cached_data_[j]) {
+                return std::ranges::equal(*cached_data_[i], *cached_data_[j]);
+            }
         }
         Lease cache{*this, owner_[i]};
         Lease other_cache{*this, owner_[j]};
@@ -103,6 +124,24 @@ class TreeFiles final : public solid::FileSource {
         if (offset > f.size || length > f.size - offset) {
             return std::unexpected(Error{ErrorCode::invalid_argument, "read outside the file"});
         }
+        if (!cached_data_.empty() && offset == 0 && length == f.size) {
+            std::optional<std::vector<std::byte>> hit;
+            {
+                std::lock_guard lock(cache_mutex_);
+                if (cached_data_[i]) {
+                    hit = std::move(cached_data_[i]);
+                    cached_data_[i].reset();
+                }
+            }
+            if (hit) {
+                const auto crc = *cached_crc_[i];
+                if (expected && crc != *expected) {
+                    return std::unexpected(input_changed(f.path));
+                }
+                joined.insert(joined.end(), hit->begin(), hit->end());
+                return crc;
+            }
+        }
         auto file = [&] {
             Lease cache{*this, owner_[i]};
             return tree_of(i).open_file(f, cache.get());
@@ -132,7 +171,16 @@ class TreeFiles final : public solid::FileSource {
         if (!unchanged) {
             return std::unexpected(unchanged.error());
         }
+        if (!cached_head_crc_.empty() && offset == 0 && cached_head_crc_[i] &&
+            target.size() >= cached_head_len_ &&
+            crc32c(target.first(cached_head_len_)) != *cached_head_crc_[i]) {
+            return std::unexpected(input_changed(f.path));
+        }
         const auto crc = crc32c(target);
+        if (!cached_crc_.empty() && offset == 0 && length == f.size && cached_crc_[i] &&
+            crc != *cached_crc_[i]) {
+            return std::unexpected(input_changed(f.path));
+        }
         if (expected && crc != *expected) {
             return std::unexpected(input_changed(f.path));
         }
@@ -222,6 +270,11 @@ class TreeFiles final : public solid::FileSource {
     const std::vector<std::uint32_t> &owner_; // owner_[i]: the tree files_[i] was listed from
     mutable std::mutex mutex_;
     mutable std::vector<std::vector<std::unique_ptr<internal::DirectoryCache>>> idle_; // per tree
+    std::vector<std::optional<std::uint32_t>> cached_crc_;
+    std::vector<std::optional<std::uint32_t>> cached_head_crc_;
+    std::size_t cached_head_len_ = 0;
+    mutable std::mutex cache_mutex_;
+    mutable std::vector<std::optional<std::vector<std::byte>>> cached_data_;
 };
 
 // The opened inputs and the regular files and directories they hold: files in plain UTF-8 byte

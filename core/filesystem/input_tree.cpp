@@ -511,6 +511,38 @@ std::expected<std::size_t, Error> InputFile::read(std::span<std::byte> buffer) {
     return filled;
 }
 
+std::expected<void, Error> InputFile::read_at(std::uint64_t offset, std::span<std::byte> buffer) {
+    if (offset > impl_->size || buffer.size() > impl_->size - offset ||
+        offset > static_cast<std::uint64_t>(std::numeric_limits<LONGLONG>::max())) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid input read offset"});
+    }
+    if (buffer.empty()) {
+        return {};
+    }
+    LARGE_INTEGER to{};
+    to.QuadPart = static_cast<LONGLONG>(offset);
+    if (!SetFilePointerEx(impl_->file.get(), to, nullptr, FILE_BEGIN)) {
+        return std::unexpected(with_path(win_error("seek input"), impl_->path));
+    }
+    std::size_t filled = 0;
+    while (filled < buffer.size()) {
+        const auto count =
+            static_cast<DWORD>((std::min)(buffer.size() - filled, std::size_t{1024 * 1024}));
+        DWORD got = 0;
+        if (!ReadFile(impl_->file.get(), buffer.data() + filled, count, &got, nullptr)) {
+            return std::unexpected(with_path(win_error("read input"), impl_->path));
+        }
+        if (got == 0) {
+            return std::unexpected(impl_->changed());
+        }
+        if (got > count) {
+            return std::unexpected(Error{ErrorCode::io_error, "read returned too many bytes"});
+        }
+        filled += got;
+    }
+    return {};
+}
+
 std::expected<void, Error> InputFile::confirm_unchanged() {
     if (impl_->consumed != impl_->size) {
         return std::unexpected(impl_->changed());
@@ -604,6 +636,10 @@ std::expected<InputFile, Error> InputTree::open_file(const InputEntry &, Directo
 }
 
 std::expected<std::size_t, Error> InputFile::read(std::span<std::byte>) {
+    return std::unexpected(unsupported());
+}
+
+std::expected<void, Error> InputFile::read_at(std::uint64_t, std::span<std::byte>) {
     return std::unexpected(unsupported());
 }
 

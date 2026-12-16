@@ -155,12 +155,13 @@ void archive_filter_tests(const fs::path &work) {
     // 3. The same tree under the filtered recipe changes the frames that hold images.
     check(frames_of(a_plain) != frames_of(a_x86), "x86: the filtered frames differ");
 
-    // 4. A tier: every tier carries the filter (ADR-0019, all five tiers).
+    // 4. A tier: every tier carries the filter (ADR-0019); fastest also carries /store (rev 6,
+    //    ADR-0022), while smallest stays revision 5.
     const auto fastest = find_tier("fastest");
     const auto t = work / "x86-tier.sarc";
     const auto pt = fastest ? pack_tree(tree, t, pack_options(std::string{fastest->recipe}, 1u))
                             : std::unexpected(fastest.error());
-    check(pt && revision_byte(t) == 5, "x86: the fastest tier writes revision 5");
+    check(pt && revision_byte(t) == 6, "x86: the fastest tier writes revision 6 (/x86/store)");
     const auto out3 = work / "x86-tier-out";
     check(extract_archive(t, out3).has_value(), "x86: extract the tier archive");
     check_same_tree(snapshot(out3), snapshot(tree), "x86: tier round trip");

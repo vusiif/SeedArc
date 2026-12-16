@@ -25,8 +25,8 @@ int cmd_recipe_pack(std::string_view representation, std::string_view recipe_arg
         return 2;
     }
     // DEV-048: streamed input and output (stream_pack.hpp); the same archive bytes as cmd_pack.
-    return cmd_recipe_pack_streamed(representation == "seed" ? "seed-solid" : "explicit-solid", *recipe,
-                                    input, out);
+    return cmd_recipe_pack_streamed(representation == "seed" ? "seed-solid" : "explicit-solid",
+                                    *recipe, input, out);
 }
 
 // ADR-0013 amendment 2 / T4: `recipe-estimate RECIPE...` prints, one JSON line per recipe, the
@@ -54,9 +54,8 @@ int cmd_recipe_estimate(std::span<const std::string_view> recipes) {
 // defaults, which never change the bytes: without a leading --jobs it uses --jobs auto and the
 // tier's memory budget; an explicit --jobs (and --memory-budget) on the command line wins. The
 // archive records the recipe only, never the tier name.
-// ADR-0019: every tier's recipe ends in /x86, which this container (mapping revision 4) cannot
-// write; the tier packs its recipe without the filter, as research.core_identity section 3 does,
-// and the report says so ("x86_filter":"dropped").
+// ADR-0019 / ADR-0022: product tiers carry /x86 (rev 5) and /store (rev 6), which this research
+// container (mapping revision 4) cannot write; drop them and report what was dropped.
 int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs::path &out,
                          bool jobs_given) {
     const auto tier = seedarc::experimental::find_tier(name);
@@ -64,8 +63,13 @@ int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs:
         std::cerr << tier.error().message << '\n';
         return 2;
     }
+    constexpr std::string_view store_suffix = "/store";
     constexpr std::string_view x86_suffix = "/x86";
     std::string_view recipe = tier->recipe;
+    const bool store_dropped = recipe.ends_with(store_suffix);
+    if (store_dropped) {
+        recipe.remove_suffix(store_suffix.size());
+    }
     const bool x86_dropped = recipe.ends_with(x86_suffix);
     if (x86_dropped) {
         recipe.remove_suffix(x86_suffix.size());
@@ -83,6 +87,9 @@ int cmd_recipe_pack_tier(std::string_view name, const fs::path &input, const fs:
               << ",\"recipe\":" << json_string(recipe);
     if (x86_dropped) {
         std::cerr << ",\"x86_filter\":\"dropped\"";
+    }
+    if (store_dropped) {
+        std::cerr << ",\"store\":\"dropped\"";
     }
     std::cerr << ",\"jobs\":";
     if (auto_encode_jobs) {
@@ -108,19 +115,20 @@ int cmd_memory_estimate(std::string_view recipe_arg) {
         std::cerr << "not a solid-recipe-r1 recipe (text form or 0x Seed)\n";
         return 2;
     }
-    const auto frame = std::min<std::uint64_t>(recipe_frame_limit(recipe->fields), codec::max_solid_bytes);
+    const auto frame =
+        std::min<std::uint64_t>(recipe_frame_limit(recipe->fields), codec::max_solid_bytes);
     const auto encoder =
         recipe->fields.encoder == recipe_encoder_sdk
             ? codec::lzma2_sdk_encoder_memory(recipe->fields.level, recipe->fields.extreme,
-                                                 recipe_dict_size(recipe->fields), frame)
+                                              recipe_dict_size(recipe->fields), frame)
             : codec::solid_encoder_memory(recipe->fields.codec, recipe->fields.level, frame,
-                                             recipe->fields.extreme,
-                                             recipe_dict_size(recipe->fields));
+                                          recipe->fields.extreme, recipe_dict_size(recipe->fields));
     if (!encoder) {
         return fail(encoder.error());
     }
-    std::cout << "{\"schema\":\"seedarc.memory-estimate.r0\",\"recipe\":" << json_string(recipe_text(*recipe))
-              << ",\"frame_bytes\":" << frame << ",\"encoder_and_output_bytes\":" << *encoder
+    std::cout << "{\"schema\":\"seedarc.memory-estimate.r0\",\"recipe\":"
+              << json_string(recipe_text(*recipe)) << ",\"frame_bytes\":" << frame
+              << ",\"encoder_and_output_bytes\":" << *encoder
               << ",\"per_worker_bytes\":" << frame + *encoder << "}\n";
     return std::cout ? 0 : 1;
 }
@@ -211,7 +219,8 @@ int cmd_describe(const fs::path &archive) {
             check = "mapping revision 2: Zstd 9 fixed by the revision; frame limit not recorded";
         }
         gens += (gens.empty() ? "" : ",") + std::string{"{\"generation\":"} +
-                std::to_string(g.index) + ",\"files\":" + std::to_string(g.files_after - g.first_file) +
+                std::to_string(g.index) +
+                ",\"files\":" + std::to_string(g.files_after - g.first_file) +
                 ",\"mapping_revision\":" + std::to_string(g.mapping_revision) +
                 ",\"representation\":" + (g.has_seed ? "\"seed\"" : "\"explicit\"") +
                 ",\"recipe\":" + recipe + ",\"recipe_seed\":" + seed +
@@ -330,8 +339,8 @@ int cmd_consolidate(const fs::path &archive, const std::optional<fs::path> &out,
               << ",\"recipe\":" << json_string(recipe_text(*recipe))
               << ",\"recipe_from\":" << (recipe_arg ? "\"argument\"" : "\"last generation\"")
               << ",\"archive_bytes_before\":" << before << ",\"archive_bytes_after\":" << after
-              << ",\"saved_bytes\":" << saved << ",\"saved_share\":"
-              << static_cast<double>(saved) / static_cast<double>(before)
+              << ",\"saved_bytes\":" << saved
+              << ",\"saved_share\":" << static_cast<double>(saved) / static_cast<double>(before)
               << ",\"decode_wall_ms\":" << decode_wall << ",\"pack_wall_ms\":" << pack_wall
               << ",\"call_wall_ms\":" << wall_ms() - w << ",\"call_cpu_ms\":" << cpu_ms() - c
               << ",\"byte_exact\":true," << peak_memory_json() << "}\n";
@@ -346,13 +355,16 @@ int cmd_consolidate(const fs::path &archive, const std::optional<fs::path> &out,
 std::expected<std::vector<std::byte>, Error> with_trailer_form(std::span<const std::byte> bytes,
                                                                Model m, bool zstd) {
     if (m.header.revision != 5 || !m.header.solid() || m.gens.size() != 1) {
-        return std::unexpected(bad("trailer-recode covers one-generation revision-5 solid archives"));
+        return std::unexpected(
+            bad("trailer-recode covers one-generation revision-5 solid archives"));
     }
     if (m.header.zstd_trailer() == zstd) {
         return std::unexpected(bad("the archive already has that trailer form"));
     }
-    m.header.flags = zstd ? (m.header.flags | flag_zstd_trailer) : (m.header.flags & ~flag_zstd_trailer);
-    std::vector<std::byte> out(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(m.trailer_offset));
+    m.header.flags =
+        zstd ? (m.header.flags | flag_zstd_trailer) : (m.header.flags & ~flag_zstd_trailer);
+    std::vector<std::byte> out(bytes.begin(),
+                               bytes.begin() + static_cast<std::ptrdiff_t>(m.trailer_offset));
     const auto head = header_of(m.header);
     std::ranges::copy(head, out.begin());
     if (auto r = finish_container(out, m); !r) {
@@ -386,9 +398,10 @@ int cmd_trailer_recode(const fs::path &archive, const fs::path &out, bool zstd) 
     if (auto r = write_new(out, *recoded); !r) {
         return fail(r.error());
     }
-    std::cout << "{\"schema\":\"seedarc.trailer-recode.r0\",\"form\":" << (zstd ? "\"zstd\"" : "\"raw\"")
-              << ",\"archive_bytes_before\":" << bytes->size() << ",\"archive_bytes_after\":"
-              << recoded->size() << ",\"trailer_raw_bytes\":" << again->trailer_raw_bytes << "}\n";
+    std::cout << "{\"schema\":\"seedarc.trailer-recode.r0\",\"form\":"
+              << (zstd ? "\"zstd\"" : "\"raw\"") << ",\"archive_bytes_before\":" << bytes->size()
+              << ",\"archive_bytes_after\":" << recoded->size()
+              << ",\"trailer_raw_bytes\":" << again->trailer_raw_bytes << "}\n";
     return std::cout ? 0 : 1;
 }
 
@@ -424,7 +437,9 @@ int cmd_trailer_fault(const fs::path &archive, const fs::path &out, std::string_
     }
     std::vector<std::byte> stored;
     const auto length = [&](std::uint64_t v) { put(stored, v, 8); };
-    const auto add = [&](std::span<const std::byte> s) { stored.insert(stored.end(), s.begin(), s.end()); };
+    const auto add = [&](std::span<const std::byte> s) {
+        stored.insert(stored.end(), s.begin(), s.end());
+    };
     if (fault == "raw-length-over") {
         length(max_trailer_raw + 1), add(*frame);
     } else if (fault == "raw-length-short") {
@@ -445,7 +460,8 @@ int cmd_trailer_fault(const fs::path &archive, const fs::path &out, std::string_
         std::cerr << "unknown trailer fault: " << fault << "\n";
         return 2;
     }
-    std::vector<std::byte> result(bytes->begin(), bytes->begin() + static_cast<std::ptrdiff_t>(m->trailer_offset));
+    std::vector<std::byte> result(bytes->begin(),
+                                  bytes->begin() + static_cast<std::ptrdiff_t>(m->trailer_offset));
     const auto head = header_of(h);
     std::ranges::copy(head, result.begin());
     result.insert(result.end(), stored.begin(), stored.end());

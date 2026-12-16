@@ -283,6 +283,8 @@ inline bool leftovers(const fs::path &dir) {
 void archive_tests(const fs::path &work);
 // ADR-0019: the x86 filter rule, and archives when `work` is given.
 void filter_tests(const fs::path *work);
+// ADR-0022: mapping revision 6 KindProbe store routing and store_group = 0xff.
+void store_tests(const fs::path &work);
 void dedup_tests(const fs::path &work);
 void deep_tests(const fs::path &work);
 void split_tests(const fs::path &work);

@@ -40,27 +40,35 @@ def layout(path):
 
 
 R4_COUNT = 74_472
+R5_COUNT = 2 * R4_COUNT
 
 
-def as_x86(gen):
-    """The revision 5 GEN body of the same recipe with the x86 filter (revision at 16, Seed at 20)."""
+def as_revision(gen, rev):
+    """The revision 5 (x86) or 6 (x86 + store) GEN body of the same recipe."""
     if len(gen) < 24 or struct.unpack('<H', gen[16:18])[0] != 4:
         return None
     seed = struct.unpack('<I', gen[20:24])[0]
-    return gen[:16] + struct.pack('<H', 5) + gen[18:20] + struct.pack('<I', seed + R4_COUNT) + gen[24:]
+    add = R4_COUNT if rev == 5 else (R4_COUNT + R5_COUNT)
+    return gen[:16] + struct.pack('<H', rev) + gen[18:20] + struct.pack('<I', seed + add) + gen[24:]
 
 
 def main():
-    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] != '--core-x86'):
+    if len(sys.argv) not in (3, 4) or (
+            len(sys.argv) == 4 and sys.argv[3] not in ('--core-x86', '--core-x86-store')):
         raise SystemExit(__doc__)
     research, core = sys.argv[1], sys.argv[2]
-    x86 = len(sys.argv) == 4
+    opt = sys.argv[3] if len(sys.argv) == 4 else ''
     r_start, r_end, r_gen, r_magic = layout(research)
     c_start, c_end, c_gen, c_magic = layout(core)
-    want_gen = as_x86(r_gen) if x86 else r_gen
+    if opt == '--core-x86':
+        want_gen = as_revision(r_gen, 5)
+    elif opt == '--core-x86-store':
+        want_gen = as_revision(r_gen, 6)
+    else:
+        want_gen = r_gen
     result = {'research_magic': r_magic.decode('latin-1'), 'core_magic': c_magic.decode('latin-1'),
-              'frame_bytes': r_end - r_start, 'core_x86': x86, 'gen_equal': want_gen == c_gen,
-              'frames_equal': False}
+              'frame_bytes': r_end - r_start, 'core_x86': opt != '', 'core_store': opt == '--core-x86-store',
+              'gen_equal': want_gen == c_gen, 'frames_equal': False}
     if r_end - r_start == c_end - c_start and r_magic == b'SADXR004' and c_magic == b'SEEDARC1':
         with open(research, 'rb') as a, open(core, 'rb') as b:
             a.seek(r_start)

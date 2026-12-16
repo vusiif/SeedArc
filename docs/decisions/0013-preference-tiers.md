@@ -1,6 +1,6 @@
 # ADR-0013：偏好档（快档 / 中档 / 小档）的默认配方
 
-- 状态：**已接受**（用户 2026-11-30："按推荐定"），同日在研究工具中实现，用户说"开始吧"，见文末"实现"一节。**2026-12-02 修订 1**：扩为五档并改名，见文末"修订 1"（已实现）。**2026-12-06 修订 2**：约束规则，见文末"修订 2"。**2026-12-13 修订 4**：五档都加 x86 过滤器（映射修订 5），见文末"修订 4"。
+- 状态：**已接受**（用户 2026-11-30："按推荐定"），同日在研究工具中实现，用户说"开始吧"，见文末"实现"一节。**2026-12-02 修订 1**：扩为五档并改名，见文末"修订 1"（已实现）。**2026-12-06 修订 2**：约束规则，见文末"修订 2"。**2026-12-13 修订 4**：五档都加 x86 过滤器（映射修订 5），见文末"修订 4"。**2026-12-16 修订 5**：`smaller`、`medium`（含 `--fast-decode`）、`faster`、`fastest` 加 KindProbe 存储分流 `/store`（映射修订 6），`smallest` 保持修订 5，见文末"修订 5"。
 - 日期：2026-11-30
 - 起草：主 Agent（Claude）
 - 决定人：用户
@@ -197,3 +197,19 @@
 - `--fast-decode` 把 medium 换成 `solid/zstd-19/g1-r0/frame-128MiB/dedup/x86`，保留过滤器。约束只调整帧和字典，不碰过滤器。
 - trailer 级别不变（19 / 19 / 9 / 19 / 3）；内存估计不变（过滤是原地进行的）。
 - 档位写出的包现在是映射修订 5：旧程序解不开（ADR-0017 只承诺向后兼容）。没有 x86 映像的树，帧字节与不带过滤器的配方相同，只有 GEN 记录不同。
+
+## 修订 5（2026-12-16）：四档启用 KindProbe 存储分流（映射修订 6），`smallest` 保持修订 5
+
+- 状态：**已接受（用户 2026-12-16："都可以，开始吧"），已实现（未提交）**。依据与实测见 [ADR-0022](0022-mapping-revision-6-kindprobe-store.md) 与 [DEV-073](../../research/experiments/20261216-kindprobe-store-neon-001/record.md)。约束规则修订号不变（仍是 2）：约束只调整编码器族、帧和字典，保留 `filter` 与 `store` 字段。
+
+| 档 | 配方 | 映射修订 |
+| --- | --- | --- |
+| smallest | `solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86` | 5 |
+| smaller | `solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store` | 6 |
+| medium | `solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store` | 6 |
+| faster | `solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store` | 6 |
+| fastest | `solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store` | 6 |
+
+- `--fast-decode` 把 `medium` 换成 `solid/zstd-19/g1-r0/frame-128MiB/dedup/x86/store`，同时保留 `/x86` 与 `/store`。
+- trailer 级别不变（19 / 19 / 9 / 19 / 3：`trailer_level` 剥离 `filter` 与 `store`）；存储帧工作内存与解码状态按 ADR-0022 D4 单独计费，不增加上界估计。
+- `smaller` / `medium` / `faster` / `fastest` 写出的包升级为映射修订 6，旧版软件按既定规则以 `unsupported_feature` 拒绝；`smallest` 仍为修订 5，逐字节不变。

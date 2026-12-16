@@ -16,7 +16,9 @@ void recipe_tests() {
           "solid/lzma2-9e-dict1024MiB-sdk/g4-r1/frame-64MiB/dedup",
           "solid/lzma2-6-dict128MiB/g1-r0/frame-32MiB", "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
           "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
-          "solid/zstd-9/g1-r0/frame-whole/x86"}) {
+          "solid/zstd-9/g1-r0/frame-whole/x86", "solid/zstd-9/g1-r0/frame-whole/store",
+          "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store",
+          "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store"}) {
         const auto r = parse_recipe(t);
         check(r && recipe_text(*r) == t, std::string{"recipe round trip: "} + t);
         check(r && decode_seed(encode_seed(*r)) == r, std::string{"Seed round trip: "} + t);
@@ -34,25 +36,39 @@ void recipe_tests() {
     const auto g8 = parse_recipe("solid/zstd-1/g8-r3/frame-whole");
     check(g8 && encode_seed(*g8) == 28, "Seed of zstd-1 g8-r3 whole");
     check(seed_text(0) == "0x0" && seed_text(0xae0) == "0xae0", "Seed text");
-    // Seed mapping revision 5 (ADR-0019): the same recipe with the x86 filter is its revision 4
-    // number + 74 472; the record of a recipe carries revision 4 without the filter, 5 with it.
-    static_assert(recipe_count_r4 == 74'472 && recipe_count == 2 * recipe_count_r4,
-                  "revision 5 count");
+    // Seed mapping revision 5 (ADR-0019) and revision 6 (ADR-0022).
+    static_assert(recipe_count_r4 == 74'472 && recipe_count_r5 == 2 * recipe_count_r4 &&
+                      recipe_count == 2 * recipe_count_r5,
+                  "revision 6 count");
     const auto medium_x86 = parse_recipe("solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86");
-    check(medium && medium_x86 && medium_x86->fields.filter == filter_x86 &&
+    const auto medium_store = parse_recipe("solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store");
+    check(medium && medium_x86 && medium_store && medium_x86->fields.filter == filter_x86 &&
+              medium_x86->fields.store == store_none && medium_store->fields.filter == filter_x86 &&
+              medium_store->fields.store == store_kindprobe_r2 &&
               encode_seed(*medium_x86) == encode_seed(*medium) + recipe_count_r4 &&
-              mapping_revision(*medium) == 4 && mapping_revision(*medium_x86) == 5,
-          "Seed of the medium tier with the x86 filter");
+              encode_seed(*medium_store) == encode_seed(*medium_x86) + recipe_count_r5 &&
+              mapping_revision(*medium) == 4 && mapping_revision(*medium_x86) == 5 &&
+              mapping_revision(*medium_store) == 6,
+          "Seed of the medium tier with x86 filter and store routing");
     const auto zstd9_x86 = parse_recipe("solid/zstd-9/g1-r0/frame-whole/x86");
     check(zstd9_x86 && encode_seed(*zstd9_x86) == 2784 + 74'472 &&
               decode_seed(2784 + 74'472) == zstd9_x86,
           "Seed of zstd-9 whole with the x86 filter");
+    const auto zstd9_store = parse_recipe("solid/zstd-9/g1-r0/frame-whole/store");
+    check(zstd9_store && zstd9_store->fields.filter == filter_none &&
+              zstd9_store->fields.store == store_kindprobe_r2 &&
+              encode_seed(*zstd9_store) == 2784 + recipe_count_r5 &&
+              decode_seed(2784 + recipe_count_r5) == zstd9_store &&
+              mapping_revision(*zstd9_store) == 6,
+          "Seed of zstd-9 whole with store routing only");
     static_assert(
         canonical_record(4, 0) && canonical_record(4, recipe_count_r4 - 1) &&
             !canonical_record(4, recipe_count_r4) && canonical_record(5, recipe_count_r4) &&
-            canonical_record(5, recipe_count - 1) && !canonical_record(5, recipe_count_r4 - 1) &&
-            !canonical_record(5, recipe_count) && !canonical_record(3, 0) &&
-            !canonical_record(6, recipe_count_r4),
+            canonical_record(5, recipe_count_r5 - 1) && !canonical_record(5, recipe_count_r4 - 1) &&
+            !canonical_record(5, recipe_count_r5) && canonical_record(6, recipe_count_r5) &&
+            canonical_record(6, recipe_count - 1) && !canonical_record(6, recipe_count_r5 - 1) &&
+            !canonical_record(6, recipe_count) && !canonical_record(3, 0) &&
+            !canonical_record(7, recipe_count_r5),
         "a record holds its revision's canonical numbers only");
     // Every number below recipe_count is a valid recipe and its own canonical Seed.
     bool dense = true;
@@ -76,6 +92,9 @@ void recipe_tests() {
                         auto bad_filter = r; // only filter_none and filter_x86 exist
                         bad_filter.fields.filter = 2;
                         valid += valid_recipe(bad_filter) ? 1000U : 0U;
+                        auto bad_store = r; // only store_none and store_kindprobe_r2 exist
+                        bad_store.fields.store = 2;
+                        valid += valid_recipe(bad_store) ? 1000U : 0U;
                     }
                 }
             }
@@ -129,7 +148,12 @@ void recipe_tests() {
                             "solid/zstd-9/g1-r0/frame-whole/x86/x86",
                             "solid/zstd-9/g1-r0/frame-whole/x64",
                             "solid/zstd-9/g1-r0/frame-whole/dedupx86",
-                            "solid/zstd-9/g1-r0/frame-whole//x86"}) {
+                            "solid/zstd-9/g1-r0/frame-whole//x86",
+                            "solid/zstd-9/g1-r0/frame-whole/STORE",
+                            "solid/zstd-9/g1-r0/frame-whole/store/x86",
+                            "solid/zstd-9/g1-r0/frame-whole/store/dedup",
+                            "solid/zstd-9/g1-r0/frame-whole/store/store",
+                            "solid/zstd-9/g1-r0/frame-whole//store"}) {
         check(!parse_recipe(bad), std::string{"recipe refused: "} + bad);
     }
 }
@@ -137,10 +161,10 @@ void recipe_tests() {
 void tier_tests() {
     const std::vector<std::pair<std::string_view, std::string_view>> want{
         {"smallest", "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86"},
-        {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86"},
-        {"medium", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86"},
-        {"faster", "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86"},
-        {"fastest", "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86"}};
+        {"smaller", "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store"},
+        {"medium", "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store"},
+        {"faster", "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store"},
+        {"fastest", "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store"}};
     const auto table = tiers();
     check(table.size() == want.size(), "five tiers");
     for (std::size_t i = 0; i < std::min(table.size(), want.size()); ++i) {
@@ -185,7 +209,8 @@ void tier_tests() {
 
 // resolve_recipe: what packing would record, for the GUI's tier / Seed fields.
 void resolve_tests() {
-    constexpr std::uint32_t medium_seed = 0x23f95; // ((209 x 6 + 2) x 2 + 1) x 29 + 74 472 (x86)
+    constexpr std::uint32_t medium_seed =
+        0x48565; // ((209 x 6 + 2) x 2 + 1) x 29 + 74 472 + 148 944
     const auto medium = find_tier("medium");
     check(medium.has_value(), "the medium tier exists");
     if (!medium) {
@@ -195,7 +220,7 @@ void resolve_tests() {
     check(by_tier && by_tier->recipe == medium->recipe && by_tier->recipe_seed == medium_seed &&
               !by_tier->given_seed,
           "resolve a tier's recipe");
-    const auto by_seed = resolve_recipe("0x23f95");
+    const auto by_seed = resolve_recipe("0x48565");
     check(by_seed && by_seed->recipe == medium->recipe && by_seed->recipe_seed == medium_seed &&
               by_seed->given_seed == medium_seed,
           "resolve its canonical Seed");
@@ -263,7 +288,7 @@ void constraint_tests() {
     Constraints fast;
     fast.fast_decode = true;
     const auto medium = run("medium", fast);
-    check(medium && medium->recipe == "solid/zstd-19/g1-r0/frame-128MiB/dedup/x86" &&
+    check(medium && medium->recipe == "solid/zstd-19/g1-r0/frame-128MiB/dedup/x86/store" &&
               medium->changes.size() == 1 && medium->changes[0].constraint == "fast-decode" &&
               medium->changes[0].field == "codec",
           "fast-decode turns medium into zstd-19 with 128 MiB frames");
@@ -291,7 +316,8 @@ void constraint_tests() {
     extract.max_extract_bytes = mib(200);
     const auto smaller200 = run("smaller", extract);
     check(smaller200 &&
-              smaller200->recipe == "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup/x86" &&
+              smaller200->recipe ==
+                  "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-128MiB/dedup/x86/store" &&
               smaller200->changes.size() == 1,
           "max-extract 200 MiB: smaller gets 128 MiB frames, the 128 MiB dictionary fits");
     extract.max_extract_bytes = mib(1024);
@@ -309,7 +335,7 @@ void constraint_tests() {
     Constraints both = fast;
     both.max_extract_bytes = mib(64);
     const auto medium64 = run("medium", both);
-    check(medium64 && medium64->recipe == "solid/zstd-19/g1-r0/frame-64MiB/dedup/x86" &&
+    check(medium64 && medium64->recipe == "solid/zstd-19/g1-r0/frame-64MiB/dedup/x86/store" &&
               medium64->changes.size() == 2,
           "fast-decode then max-extract");
 
@@ -497,6 +523,7 @@ int main(int argc, char **argv) {
             } else {
                 archive_tests(work);
                 filter_tests(&work);
+                store_tests(work);
                 dedup_tests(work);
                 deep_tests(work);
                 split_tests(work);

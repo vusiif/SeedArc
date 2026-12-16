@@ -72,9 +72,10 @@ std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body, std::u
     if (!len || *self != offset || *index != generation || *first != first_file) {
         return std::unexpected(malformed("bad generation record"));
     }
-    if ((*rev != mapping_revision_4 && *rev != mapping_revision_5) || *len != 4) {
+    if ((*rev != mapping_revision_4 && *rev != mapping_revision_5 && *rev != mapping_revision_6) ||
+        *len != 4) {
         return std::unexpected(
-            unsupported("the generation is not a seed mapping revision 4 or 5 recipe"));
+            unsupported("the generation is not a seed mapping revision 4, 5 or 6 recipe"));
     }
     // Writers store only canonical Seeds (ADR-0015 decision 8), and a recipe's record carries the
     // one revision mapping_revision gives (ADR-0019), so one recipe has one archive.
@@ -128,8 +129,16 @@ std::expected<void, Error> check_recipe_frames(const Index &m, const Generation 
         return std::unexpected(malformed("solid frames do not follow the recipe"));
     };
     const auto files = std::span{m.entries}.subspan(gen.first_file, gen.end_file - gen.first_file);
+    std::vector<std::uint8_t> groups_order;
+    groups_order.reserve(gen.grouping.groups() + (gen.recipe.fields.store != store_none ? 1 : 0));
+    for (std::size_t g = 0; g < gen.grouping.groups(); ++g) {
+        groups_order.push_back(static_cast<std::uint8_t>(g));
+    }
+    if (gen.recipe.fields.store != store_none) {
+        groups_order.push_back(store_group);
+    }
     std::size_t next = gen.first_frame;
-    for (std::size_t grp = 0; grp < gen.grouping.groups(); ++grp) {
+    for (const std::uint8_t grp : groups_order) {
         std::uint64_t joined = 0, budget = 0;
         bool any = false;
         std::map<std::pair<std::uint32_t, std::uint64_t>, const Entry *> placed;
@@ -159,6 +168,9 @@ std::expected<void, Error> check_recipe_frames(const Index &m, const Generation 
         for (const auto &e : files) {
             if (e.group != grp) {
                 continue;
+            }
+            if (grp == store_group && e.size == 0) {
+                return mismatch();
             }
             if (e.size > limit) {
                 if (!flush() || e.frame_offset != 0 || e.frames != frames_for(e.size, limit)) {
@@ -285,7 +297,7 @@ std::vector<std::byte> gen_body(const Recipe &recipe, const Grouping &grouping,
     put(b, record_offset, 8); // the record's own offset
     put(b, generation, 4);
     put(b, first_file, 4);
-    put(b, mapping_revision(recipe), 2); // 4 without the x86 filter, 5 with it (ADR-0019)
+    put(b, mapping_revision(recipe), 2); // 4 base, 5 x86 filter (ADR-0019), 6 store (ADR-0022)
     put(b, 4, 2);
     put(b, encode_seed(recipe), 4);
     put(b, grouping.keys.size(), 4);
@@ -634,10 +646,16 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
         const auto foff = t.get(8), stored = t.get(8), raw = t.get(8), fgen = t.get(4),
                    group = t.get(1);
         if (!group || *fgen < current || *fgen >= *ngens ||
-            !move_to(static_cast<std::uint32_t>(*fgen)) ||
-            *group >= m.generations[current].grouping.groups() || *stored == 0 || *raw == 0 ||
-            *raw > max_frame_raw || *stored > max_frame_stored(*raw) || *foff != next_offset ||
-            next_offset > m.trailer_offset || m.trailer_offset - next_offset < *stored) {
+            !move_to(static_cast<std::uint32_t>(*fgen))) {
+            return std::unexpected(malformed("bad frame"));
+        }
+        const auto &cur_gen = m.generations[current];
+        const bool is_store = *group == store_group && cur_gen.recipe.fields.store != store_none;
+        const bool group_ok = is_store || *group < cur_gen.grouping.groups();
+        const bool size_ok = is_store ? (*stored == *raw) : (*stored <= max_frame_stored(*raw));
+        if (!group_ok || *stored == 0 || *raw == 0 || *raw > max_frame_raw || !size_ok ||
+            *foff != next_offset || next_offset > m.trailer_offset ||
+            m.trailer_offset - next_offset < *stored) {
             return std::unexpected(malformed("bad frame"));
         }
         next_offset += *stored;
@@ -681,7 +699,11 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
                 return std::unexpected(malformed("solid entry outside its frame"));
             }
             e.group = m.frames[e.frame].group;
-            if (e.group != g.grouping.of(g.recipe.plan.rule, e.path, e.size)) {
+            if (e.group == store_group) {
+                if (g.recipe.fields.store == store_none || e.size == 0) {
+                    return std::unexpected(malformed("solid strategy and frame group disagree"));
+                }
+            } else if (e.group != g.grouping.of(g.recipe.plan.rule, e.path, e.size)) {
                 return std::unexpected(malformed("solid strategy and frame group disagree"));
             }
         }

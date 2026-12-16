@@ -1,6 +1,6 @@
 # ADR-0022：映射修订 6，KindProbe 识别已压缩文件直接存储
 
-- 状态：**已接受（2026-12-16），待实施（DEV-074）**。用户确认 D1–D8 全部按推荐方案执行（D2 明确选 A 全跳 `compressed && !limited`："看这个比例，其实全跳更赚啊" / "都可以，开始吧"）。属 **C 级**（新增映射修订与新存储组读端规则；AGENTS §3、ADR-0017 第 3 项）。
+- 状态：**已接受并已实施（2026-12-16，未提交，DEV-074）**。用户确认 D1–D8 全部按推荐方案执行（D2 明确选 A 全跳 `compressed && !limited`："看这个比例，其实全跳更赚啊" / "都可以，开始吧"）。属 **C 级**（新增映射修订与新存储组读端规则；AGENTS §3、ADR-0017 第 3 项）。
 - 日期：2026-12-16
 - 起草：主 Agent（Gemini 4 Neon），结合 `adr22-auditor` 格式源码审计、`remove-planner` 交互核对与 DEV-073 实测数据
 - 决定人：用户
@@ -100,3 +100,25 @@ DEV-073 在本机 309.93 GiB 真实数据上测得：
   - **D2**：方案 A（完全按 KindProbe 契约 `payload == compressed && !limited` 分流，无硬编码格式表）；
   - **D3**：方案 A（`smaller`、`medium`、`medium --fast-decode`、`faster`、`fastest` 启用修订 6；`smallest` 保持修订 5 全量试压）；
   - **D4–D8**：均按推荐实施（贪心至 `frame_limit`、禁叠 x86 BCJ、绑定 `seedarc-r2` 到修订 6、`/store` 后缀 + `recipe_count = 297,888`、单次打开 `TreeFiles` 探测与有界小文件缓存、金样本与坏包迁移）。
+
+---
+
+## 实施与验证记录（DEV-074，2026-12-16，未提交）
+
+### 改动摘要
+- **配方、档位与约束**：`core/solid/recipe.{hpp,cpp}` 新增 `mapping_revision_6 = 6`、`store_none = 0`、`store_kindprobe_r2 = 1`、`RecipeFields::store`、`recipe_count_r5 = 148,944`、`recipe_count = 297,888`、`/store` 文本后缀（位于 `/x86` 后）及 `trailer_level` 剥离 `store`；`core/solid/tiers.cpp` 保持 `smallest` 修订 5，其余四档启用 `/store`（修订 6）；`core/solid/constraints.cpp` 将 `medium --fast-decode` 更新为 `solid/zstd-19/g1-r0/frame-128MiB/dedup/x86/store`；`cli/main.cpp` 更新帮助说明。
+- **单次打开探测与小文件缓存**：`core/filesystem/input_tree.{hpp,cpp}` 与 `input_tree_posix.cpp` 新增 `InputFile::read_at`（Windows `SetFilePointerEx` + `ReadFile`，Linux `pread`）；`core/solid/input_source.{hpp,cpp}` 新增 `TreeFiles::probe_store`（并行探测、0 字节免打开、`<= 128 KiB` 整读 + `confirm_unchanged` + `cached_crc_` + `<= 64 MiB` 有界小文件缓存消费即释、`> 128 KiB` 头尾 `read_at` + `io_error` 显式截获防静默降级为 `limited` + `cached_head_crc_` TOCTOU 复核）。
+- **容器、布局、编解码与管线**：`core/solid/container.{hpp,cpp}` 新增 `store_group = 0xff`，仅在修订 6 允许，强校验 `stored == raw`、禁止 0 字节文件进 `store_group`、对 `store_group` 豁免 `grouping.of()`、`check_recipe_frames` 校验存储组排在 `0..groups()-1` 之后；`core/solid/layout.cpp` 在压缩组后打包 `store_group`；`core/solid/encode.cpp` / `decode.cpp` 存储帧跳过 x86 过滤与编解码器（非 `keep_stored` 零拷贝交付，照常校验每文件 CRC32C，工作内存与解码状态单独计费）；`core/solid/solid_archive.cpp` 在路径检查后、写头前统一执行单次探测，并在 `k > 1` 时将存储文件排除出 `grouping_by_bytes`。
+- **测试、样本与工具适配**：新增 `tests/solid_store_tests.cpp`；更新 `tests/solid_*`、`tests/check_cli.cmake`（补充 `execute_process(... ENCODING UTF-8)` 修复 CP936 控制台误解码）、`fuzz/recipe_fuzz.cpp`、`fuzz/make_recipe_seeds.py` 与 `research/tools/`（`recipe_commands.hpp`、`compare_frames.py`、`check_core_identity.cmake`、`check_preference_tier.cmake`）。新增 3 个修订 6 金样本（`store-zstd`、`store-lzma2-sdk`、`store-generations`）、1 个 fuzz 种子（`fuzz/corpus/solid/core-v1-store.sarc`，422 B），并将坏包 `revision-6` 迁至 `revision-7` 同时新增 `revision-6-unstore`、`revision-6-past-count`、`rev4-store-group`（原有 20 个金样本与 28 个旧坏包逐字节不动）。
+
+### 实测验证
+- **本机 MSVC（VS 2026）Release**：0 警告，全量 CTest **52/52 通过**（425.5 s，含 `research.core_identity`、`research.solid_recipe`、`solid.many_files`、`solid.archive`、`golden.v1.*`、`cli.*`、`fuzz.replay.*`、`kind.vectors`）；修复 GCC 2 条 `-Wredundant-move` 警告后增量重编 0 警告、核心 12/12 复核通过。
+- **WSL GCC 15.2 Release**：修复后重编 **0 警告**；CTest **41/41** + 复核 **12/12** 全过，`golden.v1.reproduce` 与 `golden.v1.bad_reproduce` 证实 MSVC 写出的 3 个修订 6 金样本与 32 个坏包在 Linux GCC 15.2 上**逐字节完全一致**。
+- **WSL Clang ASan + UBSan**：0 警告，**15/15 通过**（含 `solid.archive`、`kind.vectors`、`filesystem.safe_output`、`golden.v1.decode/bad`、5 项 `fuzz.replay.*`、5 项 `cli.*`），0 Sanitizer 报告。
+- **WSL Clang TSan**：0 警告，**2/2 通过**（`kind.vectors` + `solid.archive`，173.6 s），并发探测与有界小文件缓存 **0 数据竞争**。
+- **本机代表性混合树端到端对照（`mix_40`：14,963 文件，429.14 MiB，40% 已压缩 + 14,888 个小 cargo 源码文件，均经 `seedarc verify` 通过）**：
+  - `fastest`：打包 `1.75 s → 1.65 s`（`1.06×`，证实单次打开与小文件缓存彻底消除了 Windows 万级小文件二次打开开销），校验 `0.24 s → 0.23 s`，归档体积 `+1.75%`；
+  - `faster`：打包 `8.78 s → 7.25 s`（`1.21×`），校验 `0.23 s → 0.22 s`，体积 `+2.08%`；
+  - `medium`：打包 `17.01 s → 14.01 s`（`1.21×`），校验 `0.79 s → 0.34 s`（`2.32×`），体积 `+2.47%`；
+  - `smaller`：打包 `54.71 s → 66.70 s`（`0.82×`），校验 `1.61 s → 0.85 s`（`1.89×`），体积 `+2.55%`（注：`mix_40` 剥离 175 MiB 已压缩文件后，剩余 254 MiB 源码恰好落进单帧 256 MiB 阈值内、从修订 5 的 2 帧并行缩为 1 帧单核压缩；此为特定总大小踩在 256 MiB 边界时的并行度现象，大压缩文件场景如 6 GiB `lz4` / 893 MiB `mov` 仍直接省去分钟级压缩耗时）。
+- **未运行项**：CLion MCP 阶段诊断（需前台焦点，尚未执行）；远端服务器（us2/hk1）长时间 libFuzzer。
