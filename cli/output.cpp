@@ -4,8 +4,8 @@
 #include "output.hpp"
 
 #include <chrono>
+#include <cstddef>
 #include <cstdio>
-#include <format>
 #include <iostream>
 #include <optional>
 #include <utility>
@@ -173,9 +173,19 @@ std::string utc_text(std::int64_t ns) {
     }
     const year_month_day ymd{sys_days{days{days_since}}};
     const auto seconds = in_day / 1'000'000'000;
-    // One formatting call (review 2026-12-14 R24: about 15 strings per line before).
-    return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:09}Z", static_cast<int>(ymd.year()),
-                       static_cast<unsigned>(ymd.month()), static_cast<unsigned>(ymd.day()),
-                       seconds / 3600, seconds / 60 % 60, seconds % 60, in_day % 1'000'000'000);
+    // One formatting call (review 2026-12-14 R24: about 15 strings per line before); snprintf
+    // instead of std::format keeps <format> out of the CLI (SLIM-005, same text). int64
+    // nanoseconds span the years 1677-2262, so the text is always 30 characters.
+    char text[40];
+    const int length = std::snprintf(
+        text, sizeof text, "%04d-%02u-%02uT%02lld:%02lld:%02lld.%09lldZ",
+        static_cast<int>(ymd.year()), static_cast<unsigned>(ymd.month()),
+        static_cast<unsigned>(ymd.day()), static_cast<long long>(seconds / 3600),
+        static_cast<long long>(seconds / 60 % 60), static_cast<long long>(seconds % 60),
+        static_cast<long long>(in_day % 1'000'000'000));
+    if (length < 0 || static_cast<std::size_t>(length) >= sizeof text) {
+        return {};
+    }
+    return std::string(text, static_cast<std::size_t>(length));
 }
 } // namespace seedarc::cli
