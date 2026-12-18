@@ -178,6 +178,7 @@ SplicePage::SplicePage(QWidget *parent)
     populateRuntimeCombos();
     initializeDefaults(SettingsStore::factoryDefaults());
     applyThemeColors(tokens_);
+    rebuildInputTable(-1); // empty-state framing and header visibility
     updatePreflightCard();
     updateActionStates();
 }
@@ -228,8 +229,7 @@ QWidget *SplicePage::createLeftControlPane() {
     topLayout->addLayout(headingRow);
 
     // Output archive selector
-    outputPathEdit_ = new QLineEdit(ctrlTop);
-    outputPathEdit_->setFont(monoFont());
+    outputPathEdit_ = new ElidedPathEdit(ctrlTop);
     outputPathEdit_->setPlaceholderText(QStringLiteral("新输出 .sarc 路径…"));
     configureLineEditClearIcon(outputPathEdit_, tokens_);
     outputPathEdit_->setAccessibleName(QStringLiteral("拼包输出归档路径"));
@@ -251,23 +251,28 @@ QWidget *SplicePage::createLeftControlPane() {
     outputGroup->addLayout(outputRow);
     topLayout->addLayout(outputGroup);
 
-    auto *ctaGroup = new QVBoxLayout();
-    ctaGroup->setContentsMargins(0, 0, 0, 0);
+    // The actions sit in a fixed bar at the bottom of the pane (added after the scroll area),
+    // after the settings they use, as on the pack page.
+    auto *ctrlBottom = new QWidget(pane);
+    ctrlBottom->setObjectName(QStringLiteral("CtrlBottom"));
+    ctrlBottom->setAttribute(Qt::WA_StyledBackground, true);
+    auto *ctaGroup = new QVBoxLayout(ctrlBottom);
+    ctaGroup->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                 metrics::kSpace3);
     ctaGroup->setSpacing(metrics::kSpace2);
 
-    startSpliceButton_ = new QPushButton(QStringLiteral("开始拼包"), ctrlTop);
+    startSpliceButton_ = new QPushButton(QStringLiteral("开始拼包"), ctrlBottom);
     startSpliceButton_->setProperty("variant", QStringLiteral("primary"));
     startSpliceButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
     startSpliceButton_->setIconSize(QSize(16, 16));
     startSpliceButton_->setToolTip(QStringLiteral("预检通过且与当前列表和输出路径一致后可用"));
     ctaGroup->addWidget(startSpliceButton_);
 
-    recheckButton_ = new QPushButton(QStringLiteral("重新预检"), ctrlTop);
+    recheckButton_ = new QPushButton(QStringLiteral("重新预检"), ctrlBottom);
     recheckButton_->setIconSize(QSize(14, 14));
     recheckButton_->setToolTip(QStringLiteral("仅核对各输入归档头部与索引，不写出任何文件"));
     ctaGroup->addWidget(recheckButton_);
 
-    topLayout->addLayout(ctaGroup);
     paneLayout->addWidget(ctrlTop, 0);
 
     // Scrollable cards
@@ -349,12 +354,8 @@ QWidget *SplicePage::createLeftControlPane() {
     runtimeTitleLabel_->setCursor(Qt::PointingHandCursor);
     runtimeTitleLabel_->installEventFilter(this);
 
-    auto *runtimeBadge = new QLabel(QStringLiteral("仅影响速度"), runtimeCard_);
-    runtimeBadge->setProperty("badge", QStringLiteral("ok"));
-
     runtimeHeader->addWidget(runtimeFoldButton_, 0, Qt::AlignVCenter);
     runtimeHeader->addWidget(runtimeTitleLabel_, 0, Qt::AlignVCenter);
-    runtimeHeader->addWidget(runtimeBadge, 0, Qt::AlignVCenter);
     runtimeHeader->addStretch(1);
     runtimeLayout->addLayout(runtimeHeader);
 
@@ -494,6 +495,7 @@ QWidget *SplicePage::createLeftControlPane() {
     scrollLayout->addStretch(1);
     scrollArea->setWidget(scrollContent);
     paneLayout->addWidget(scrollArea, 1);
+    paneLayout->addWidget(ctrlBottom, 0);
 
     // Wire left pane signals
     connect(browseOutputButton_, &QPushButton::clicked, this, &SplicePage::onBrowseOutputClicked);
@@ -605,6 +607,7 @@ QWidget *SplicePage::createRightCanvasPane() {
 
     // 1. Input archive order card
     auto *listCard = new QFrame(body);
+    listCard_ = listCard;
     listCard->setProperty("card", true);
     listCard->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
@@ -613,7 +616,8 @@ QWidget *SplicePage::createRightCanvasPane() {
                                        metrics::kSpace3);
     listCardLayout->setSpacing(metrics::kSpace2);
 
-    auto *listHeader = new QHBoxLayout();
+    listHeaderRow_ = new QWidget(listCard);
+    auto *listHeader = new QHBoxLayout(listHeaderRow_);
     listHeader->setContentsMargins(0, 0, 0, 0);
     listHeader->setSpacing(metrics::kSpace2);
 
@@ -627,7 +631,7 @@ QWidget *SplicePage::createRightCanvasPane() {
     listHeader->addWidget(listTitle);
     listHeader->addStretch(1);
     listHeader->addWidget(listHint);
-    listCardLayout->addLayout(listHeader);
+    listCardLayout->addWidget(listHeaderRow_);
 
     listStack_ = new QStackedWidget(listCard);
     listStack_->setMinimumHeight(170);
@@ -1186,6 +1190,15 @@ void SplicePage::rebuildInputTable(int selectRow) {
     }
 
     listStack_->setCurrentIndex(count > 0 ? 1 : 0);
+    // Empty: the drop well stands on the canvas alone (no card around it, no list header), the
+    // same as the pack page's empty state; with inputs the list sits in its card.
+    listHeaderRow_->setVisible(count > 0);
+    addArchivesButton_->setVisible(count > 0); // the empty state has its own add button
+    inputCountBadge_->setVisible(count > 0);
+    if (listCard_->property("bare").toBool() != (count == 0)) {
+        listCard_->setProperty("bare", count == 0);
+        repolish(listCard_);
+    }
 
     if (count > 0 && selectRow >= 0 && selectRow < count) {
         inputTable_->clearSelection();

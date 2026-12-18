@@ -38,10 +38,15 @@ enum class OperationKind : std::uint8_t {
 
 [[nodiscard]] QString formatBytes(std::uint64_t bytes);
 [[nodiscard]] QString formatBytesDetailed(std::uint64_t bytes);
-[[nodiscard]] QString formatTimestampNs(std::int64_t nsSinceEpoch);
+// UTC by default; pass utc = false for the system's local time zone.
+[[nodiscard]] QString formatTimestampNs(std::int64_t nsSinceEpoch, bool utc = true);
+// The share of the original size saved ("96.1%"); "反增 2.0%" when the archive is larger.
+[[nodiscard]] QString formatSavedPercent(std::uint64_t compressedBytes, std::uint64_t originalBytes,
+                                         int decimals = 1);
 [[nodiscard]] QString formatSeedHex(std::uint32_t seed);
 
 [[nodiscard]] QString tierDisplayName(std::string_view tierName);
+// Same text as tierDisplayName: one name per tier everywhere in the GUI.
 [[nodiscard]] QString tierLabel(std::string_view tierName);
 [[nodiscard]] QString formatElapsedMs(qint64 elapsedMs);
 [[nodiscard]] std::optional<std::uint64_t> parseByteSize(const QString &text);

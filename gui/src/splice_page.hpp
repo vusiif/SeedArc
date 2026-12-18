@@ -167,6 +167,8 @@ class SplicePage : public QWidget {
 
     // Right canvas input list
     QStackedWidget *listStack_ = nullptr;
+    QFrame *listCard_ = nullptr;
+    QWidget *listHeaderRow_ = nullptr;
     QFrame *dropFrame_ = nullptr;
     QLabel *emptyDropIconLabel_ = nullptr;
     QLabel *emptyDropTitle_ = nullptr;

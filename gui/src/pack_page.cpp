@@ -120,8 +120,10 @@ QWidget *PackPage::createLeftControlPane() {
     headingRow->addWidget(titleLabel);
     headingRow->addStretch(1);
 
-    overrideBadge_ = new QLabel(QStringLiteral("沿用全局默认"), ctrlTop);
-    overrideBadge_->setProperty("badge", QStringLiteral("neutral"));
+    // Shown only when this run departs from the global defaults (with the reset button).
+    overrideBadge_ = new QLabel(QStringLiteral("本次已覆盖默认"), ctrlTop);
+    overrideBadge_->setProperty("badge", QStringLiteral("warn"));
+    overrideBadge_->setVisible(false);
     headingRow->addWidget(overrideBadge_);
 
     resetJobButton_ = new QPushButton(QStringLiteral("重置"), ctrlTop);
@@ -131,8 +133,7 @@ QWidget *PackPage::createLeftControlPane() {
     headingRow->addWidget(resetJobButton_);
     topLayout->addLayout(headingRow);
 
-    outputPathEdit_ = new QLineEdit(ctrlTop);
-    outputPathEdit_->setFont(monoFont());
+    outputPathEdit_ = new ElidedPathEdit(ctrlTop);
     outputPathEdit_->setPlaceholderText(QStringLiteral("输出 .sarc 路径…"));
     configureLineEditClearIcon(outputPathEdit_, tokens_);
     outputPathEdit_->setAccessibleName(QStringLiteral("输出归档路径"));
@@ -147,18 +148,12 @@ QWidget *PackPage::createLeftControlPane() {
     outputRow->setContentsMargins(0, 0, 0, 0);
     outputRow->setSpacing(metrics::kSpace2);
 
-    browseOutputButton_ = new QPushButton(QStringLiteral("选择"), ctrlTop);
+    browseOutputButton_ = new QPushButton(QStringLiteral("浏览…"), ctrlTop);
     browseOutputButton_->setAccessibleName(QStringLiteral("选择输出归档路径"));
     outputRow->addWidget(outputPathEdit_, 1);
     outputRow->addWidget(browseOutputButton_, 0);
     outputGroup->addLayout(outputRow);
     topLayout->addLayout(outputGroup);
-
-    startPackButton_ = new QPushButton(QStringLiteral("开始压缩"), ctrlTop);
-    startPackButton_->setProperty("variant", QStringLiteral("primary"));
-    startPackButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
-    startPackButton_->setIconSize(QSize(16, 16));
-    topLayout->addWidget(startPackButton_);
 
     paneLayout->addWidget(ctrlTop, 0);
 
@@ -193,15 +188,13 @@ QWidget *PackPage::createLeftControlPane() {
     auto *card1Title = new QLabel(QStringLiteral("本次压缩方式"), strategyCard_);
     card1Title->setProperty("role", QStringLiteral("cardTitle"));
 
-    auto *seedBadge = new QLabel(QStringLiteral("决定种子"), strategyCard_);
-    seedBadge->setProperty("badge", QStringLiteral("accent"));
+    card1Title->setToolTip(QStringLiteral("决定 Seed 与归档的每一个字节"));
 
     strategyOverrideBadge_ = new QLabel(QStringLiteral("已覆盖"), strategyCard_);
     strategyOverrideBadge_->setProperty("badge", QStringLiteral("warn"));
     strategyOverrideBadge_->setVisible(false);
 
     card1Header->addWidget(card1Title);
-    card1Header->addWidget(seedBadge);
     card1Header->addWidget(strategyOverrideBadge_);
     card1Header->addStretch(1);
     card1Layout->addLayout(card1Header);
@@ -238,8 +231,7 @@ QWidget *PackPage::createLeftControlPane() {
     runtimeTitleLabel_->setCursor(Qt::PointingHandCursor);
     runtimeTitleLabel_->installEventFilter(this);
 
-    auto *runtimeBadge = new QLabel(QStringLiteral("不影响种子"), runtimeCard_);
-    runtimeBadge->setProperty("badge", QStringLiteral("ok"));
+    runtimeTitleLabel_->setToolTip(QStringLiteral("只影响速度与限额，不改变归档内容"));
 
     runtimeOverrideBadge_ = new QLabel(QStringLiteral("已覆盖"), runtimeCard_);
     runtimeOverrideBadge_->setProperty("badge", QStringLiteral("warn"));
@@ -247,7 +239,6 @@ QWidget *PackPage::createLeftControlPane() {
 
     card2Header->addWidget(runtimeFoldButton_, 0, Qt::AlignVCenter);
     card2Header->addWidget(runtimeTitleLabel_, 0, Qt::AlignVCenter);
-    card2Header->addWidget(runtimeBadge, 0, Qt::AlignVCenter);
     card2Header->addStretch(1);
     card2Header->addWidget(runtimeOverrideBadge_, 0, Qt::AlignVCenter);
     card2Layout->addLayout(card2Header);
@@ -351,8 +342,8 @@ QWidget *PackPage::createLeftControlPane() {
     auto *resultTitle = new QLabel(QStringLiteral("最近压缩结果"), resultCard_);
     resultTitle->setProperty("role", QStringLiteral("cardTitle"));
     resultRatioBadge_ = new QLabel(QStringLiteral("—"), resultCard_);
-    resultRatioBadge_->setProperty("badge", QStringLiteral("accent"));
-    resultRatioBadge_->setFont(monoFont(8.5));
+    resultRatioBadge_->setProperty("role", QStringLiteral("metric"));
+    resultRatioBadge_->setToolTip(QStringLiteral("相对输入大小节省的空间"));
     resultHeader->addWidget(resultTitle);
     resultHeader->addStretch(1);
     resultHeader->addWidget(resultRatioBadge_);
@@ -381,6 +372,21 @@ QWidget *PackPage::createLeftControlPane() {
     scrollLayout->addStretch(1);
     scrollArea->setWidget(scrollContent);
     paneLayout->addWidget(scrollArea, 1);
+
+    // Fixed bottom: the primary action comes after the settings it uses (read top to bottom:
+    // output, how to compress, then start).
+    auto *ctrlBottom = new QWidget(pane);
+    ctrlBottom->setObjectName(QStringLiteral("CtrlBottom"));
+    ctrlBottom->setAttribute(Qt::WA_StyledBackground, true);
+    auto *bottomLayout = new QVBoxLayout(ctrlBottom);
+    bottomLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                     metrics::kSpace3);
+    startPackButton_ = new QPushButton(QStringLiteral("开始压缩"), ctrlBottom);
+    startPackButton_->setProperty("variant", QStringLiteral("primary"));
+    startPackButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
+    startPackButton_->setIconSize(QSize(16, 16));
+    bottomLayout->addWidget(startPackButton_);
+    paneLayout->addWidget(ctrlBottom, 0);
 
     // Wire left pane signals
     connect(resetJobButton_, &QPushButton::clicked, this, &PackPage::resetJobToDefaults);
@@ -722,7 +728,8 @@ void PackPage::applyThemeColors(const ThemeTokens &tokens) {
 void PackPage::showPackResult(const QString &outputArchivePath,
                               const seedarc::experimental::PackSummary &summary) {
     lastPackedArchivePath_ = outputArchivePath;
-    const QString ratioText = formatRatioPercent(summary.archive_bytes, summary.input_bytes);
+    const QString ratioText = QStringLiteral("节省 %1").arg(
+        formatSavedPercent(summary.archive_bytes, summary.input_bytes));
 
     resultRatioBadge_->setText(ratioText);
     const QFileInfo fi(outputArchivePath);
@@ -929,14 +936,10 @@ void PackPage::updateOverrideVisuals() {
 
     setCardOverridden(strategyCard_, compOv);
     setCardOverridden(runtimeCard_, runOv);
-    strategyOverrideBadge_->setVisible(compOv);
-    runtimeOverrideBadge_->setVisible(runOv);
-
-    overrideBadge_->setText(anyOv ? QStringLiteral("本次已覆盖默认")
-                                  : QStringLiteral("沿用全局默认"));
-    overrideBadge_->setProperty("badge",
-                                anyOv ? QStringLiteral("warn") : QStringLiteral("neutral"));
-    repolish(overrideBadge_);
+    // One label for the page (the heading badge); each card's left edge says which one.
+    strategyOverrideBadge_->setVisible(false);
+    runtimeOverrideBadge_->setVisible(false);
+    overrideBadge_->setVisible(anyOv);
 
     resetJobButton_->setVisible(anyOv);
 }
@@ -972,6 +975,9 @@ void PackPage::updateQueueVisuals() {
     queueCountBadge_->setText(QStringLiteral("%1 项").arg(count));
     queueCountBadge_->setVisible(hasItems);
     queueActionSep_->setVisible(hasItems);
+    // While the empty state shows its own large add buttons, the bar's copies stay hidden.
+    addFilesButton_->setVisible(hasItems);
+    addFolderButton_->setVisible(hasItems);
     removeSelectedButton_->setVisible(hasItems);
     clearQueueButton_->setVisible(hasItems);
     queueSummaryBar_->setVisible(hasItems || !queueNotice_.isEmpty());

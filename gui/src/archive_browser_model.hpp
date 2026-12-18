@@ -72,6 +72,10 @@ class ArchiveBrowserModel : public QAbstractTableModel {
         return generationFilter_.has_value();
     }
 
+    // Modification times in UTC (true) or the system's local time (false, the default).
+    void setUtcTimes(bool utc);
+    [[nodiscard]] bool utcTimes() const noexcept { return utcTimes_; }
+
     [[nodiscard]] bool isParentNavAt(int row) const noexcept;
     [[nodiscard]] bool isDirectoryAt(int row) const noexcept;
     [[nodiscard]] QString archivePathAt(int row) const;
@@ -128,6 +132,7 @@ class ArchiveBrowserModel : public QAbstractTableModel {
     QString searchQuery_;
     std::optional<std::uint32_t> generationFilter_;
     bool searchTruncated_ = false;
+    bool utcTimes_ = false;
     std::vector<ViewRow> rows_;
     int currentFolderCount_ = 0;
     int currentFileCount_ = 0;

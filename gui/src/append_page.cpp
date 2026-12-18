@@ -117,8 +117,7 @@ QWidget *AppendPage::createLeftControlPane() {
     topLayout->addLayout(headingRow);
 
     // Source archive input
-    sourceArchiveEdit_ = new QLineEdit(ctrlTop_);
-    sourceArchiveEdit_->setFont(monoFont());
+    sourceArchiveEdit_ = new ElidedPathEdit(ctrlTop_);
     sourceArchiveEdit_->setPlaceholderText(QStringLiteral("选择或拖入源 .sarc 归档…"));
     configureLineEditClearIcon(sourceArchiveEdit_, tokens_);
     sourceArchiveEdit_->setAccessibleName(QStringLiteral("源归档路径"));
@@ -135,7 +134,7 @@ QWidget *AppendPage::createLeftControlPane() {
     sourceRow->setContentsMargins(0, 0, 0, 0);
     sourceRow->setSpacing(metrics::kSpace2);
 
-    browseSourceButton_ = new QPushButton(QStringLiteral("选择…"), ctrlTop_);
+    browseSourceButton_ = new QPushButton(QStringLiteral("浏览…"), ctrlTop_);
     browseSourceButton_->setAccessibleName(QStringLiteral("选择源归档文件"));
     sourceRow->addWidget(sourceArchiveEdit_, 1);
     sourceRow->addWidget(browseSourceButton_, 0);
@@ -143,8 +142,7 @@ QWidget *AppendPage::createLeftControlPane() {
     topLayout->addLayout(sourceGroup);
 
     // Output archive input
-    outputPathEdit_ = new QLineEdit(ctrlTop_);
-    outputPathEdit_->setFont(monoFont());
+    outputPathEdit_ = new ElidedPathEdit(ctrlTop_);
     outputPathEdit_->setPlaceholderText(QStringLiteral("新输出 .sarc 路径…"));
     configureLineEditClearIcon(outputPathEdit_, tokens_);
     outputPathEdit_->setAccessibleName(QStringLiteral("追加输出归档路径"));
@@ -254,11 +252,7 @@ QWidget *AppendPage::createLeftControlPane() {
     auto *card2Title = new QLabel(QStringLiteral("新代压缩策略"), strategyCard_);
     card2Title->setProperty("role", QStringLiteral("cardTitle"));
 
-    auto *seedBadge = new QLabel(QStringLiteral("决定种子"), strategyCard_);
-    seedBadge->setProperty("badge", QStringLiteral("accent"));
-
     card2Header->addWidget(card2Title);
-    card2Header->addWidget(seedBadge);
     card2Header->addStretch(1);
     card2Layout->addLayout(card2Header);
 
@@ -298,12 +292,8 @@ QWidget *AppendPage::createLeftControlPane() {
     runtimeTitleLabel_->setCursor(Qt::PointingHandCursor);
     runtimeTitleLabel_->installEventFilter(this);
 
-    auto *runtimeBadge = new QLabel(QStringLiteral("不影响种子"), runtimeCard_);
-    runtimeBadge->setProperty("badge", QStringLiteral("ok"));
-
     card3Header->addWidget(runtimeFoldButton_, 0, Qt::AlignVCenter);
     card3Header->addWidget(runtimeTitleLabel_, 0, Qt::AlignVCenter);
-    card3Header->addWidget(runtimeBadge, 0, Qt::AlignVCenter);
     card3Header->addStretch(1);
     card3Layout->addLayout(card3Header);
 

@@ -66,18 +66,32 @@ QString formatBytesDetailed(std::uint64_t bytes) {
     return QStringLiteral("%1 (%2 B)").arg(formatBytes(bytes)).arg(bytes);
 }
 
-QString formatTimestampNs(std::int64_t nsSinceEpoch) {
+QString formatTimestampNs(std::int64_t nsSinceEpoch, bool utc) {
     constexpr std::int64_t kNsPerSec = 1'000'000'000;
     std::int64_t secs = nsSinceEpoch / kNsPerSec;
     const std::int64_t rem = nsSinceEpoch % kNsPerSec;
     if (rem < 0) {
         secs -= 1;
     }
-    const QDateTime dt = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(secs), QTimeZone::utc());
+    const QDateTime dt = QDateTime::fromSecsSinceEpoch(
+        static_cast<qint64>(secs), utc ? QTimeZone::utc() : QTimeZone::systemTimeZone());
     if (!dt.isValid()) {
         return QString::number(nsSinceEpoch);
     }
     return dt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+}
+
+QString formatSavedPercent(std::uint64_t compressedBytes, std::uint64_t originalBytes,
+                           int decimals) {
+    if (originalBytes == 0) {
+        return QStringLiteral("—");
+    }
+    const double saved =
+        (1.0 - static_cast<double>(compressedBytes) / static_cast<double>(originalBytes)) * 100.0;
+    if (saved < 0.0) {
+        return QStringLiteral("反增 %1%").arg(QString::number(-saved, 'f', decimals));
+    }
+    return QStringLiteral("%1%").arg(QString::number(saved, 'f', decimals));
 }
 
 QString formatSeedHex(std::uint32_t seed) {
@@ -103,24 +117,7 @@ QString tierDisplayName(std::string_view tierName) {
     return fromArchivePath(tierName);
 }
 
-QString tierLabel(std::string_view tierName) {
-    if (tierName == "smallest") {
-        return QStringLiteral("极限压缩 (smallest)");
-    }
-    if (tierName == "smaller") {
-        return QStringLiteral("高压缩 (smaller)");
-    }
-    if (tierName == "medium") {
-        return QStringLiteral("常规均衡 (medium)");
-    }
-    if (tierName == "faster") {
-        return QStringLiteral("较快 (faster)");
-    }
-    if (tierName == "fastest") {
-        return QStringLiteral("极速 (fastest)");
-    }
-    return fromArchivePath(tierName);
-}
+QString tierLabel(std::string_view tierName) { return tierDisplayName(tierName); }
 
 QString formatElapsedMs(qint64 elapsedMs) {
     const qint64 totalSeconds = elapsedMs > 0 ? (elapsedMs / 1000) : 0;

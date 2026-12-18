@@ -51,6 +51,8 @@ struct RuntimeConfig {
 struct AppearanceConfig {
     QString paletteId = QStringLiteral("cobalt");
     bool darkMode = true;
+    // Show modification times in UTC instead of local time (display only).
+    bool utcTimes = false;
 
     [[nodiscard]] bool operator==(const AppearanceConfig &) const = default;
 };

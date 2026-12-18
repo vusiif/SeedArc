@@ -173,6 +173,7 @@ MainWindow::MainWindow(QWidget *parent)
     consolidatePage_->initializeDefaults(settings_);
     splicePage_->initializeDefaults(settings_);
     browsePage_->setRuntimeSummary(settings_.runtime);
+    browsePage_->setUtcTimes(settings_.appearance.utcTimes);
     browsePage_->setRecentArchives(settingsStore_.loadRecentArchives());
 
     selectModule(ModuleIndex::Pack);
@@ -526,7 +527,7 @@ void MainWindow::applyStartupThemeOverride(const QString &paletteKeyStr,
     }
 
     // Reflect preview appearance on SettingsPage without mutating or persisting QSettings.
-    AppearanceConfig preview;
+    AppearanceConfig preview = settings_.appearance;
     preview.paletteId = paletteKey(activePalette_);
     preview.darkMode = activeDarkMode_;
     settingsPage_->setAppearanceDisplay(preview, std::nullopt);
@@ -756,6 +757,7 @@ void MainWindow::onSettingsChanged(const AppSettings &newSettings) {
     consolidatePage_->syncDefaults(prevSettings, settings_);
     splicePage_->syncDefaults(prevSettings, settings_);
     browsePage_->setRuntimeSummary(settings_.runtime);
+    browsePage_->setUtcTimes(settings_.appearance.utcTimes);
 
     if (appearanceEdited) {
         startupPaletteOverridden_ = false;
@@ -779,6 +781,7 @@ void MainWindow::onAppearanceExplicitlySelected(const AppearanceConfig &appearan
     if (persistedChanged) {
         settingsStore_.save(settings_);
     }
+    browsePage_->setUtcTimes(appearance.utcTimes);
     settingsPage_->setAppearanceDisplay(appearance, appearance);
 
     const PaletteId newPalette = paletteFromKey(appearance.paletteId);
@@ -827,6 +830,7 @@ void MainWindow::onResetToFactoryRequested() {
     consolidatePage_->syncDefaults(prevSettings, settings_);
     splicePage_->syncDefaults(prevSettings, settings_);
     browsePage_->setRuntimeSummary(settings_.runtime);
+    browsePage_->setUtcTimes(settings_.appearance.utcTimes);
     browsePage_->setRecentArchives({});
     applyCurrentTheme();
     updateFooterIdleSummary(false);
@@ -1503,6 +1507,8 @@ void MainWindow::onPackFinished(const seedarc::experimental::PackSummary &summar
     }
 
     const QString ratioText = formatRatioPercent(summary.archive_bytes, summary.input_bytes, 2);
+    const QString savedText = QStringLiteral("节省 %1").arg(
+        formatSavedPercent(summary.archive_bytes, summary.input_bytes, 2));
     const QString seedText = formatSeedHex(summary.recipe_seed);
     const QString recipeText = fromArchivePath(summary.recipe);
 
@@ -1514,11 +1520,11 @@ void MainWindow::onPackFinished(const seedarc::experimental::PackSummary &summar
 
     const QString headline = QStringLiteral("压缩完成：%1 个文件 · 归档 %2（%3）· Seed %4")
                                  .arg(summary.files)
-                                 .arg(formatBytes(summary.archive_bytes), ratioText, seedText);
+                                 .arg(formatBytes(summary.archive_bytes), savedText, seedText);
     const QString detail =
         QStringLiteral(
             "输出归档：%1\n规范配方：%2\n规范 Seed：%3\n文件数：%4，空目录：%5，帧数：%6\n"
-            "输入大小：%7 → 归档大小：%8（压缩比 %9）\n工作线程：%10")
+            "输入大小：%7 → 归档大小：%8（为原来的 %9）\n工作线程：%10")
             .arg(outputPath, recipeText, seedText)
             .arg(summary.files)
             .arg(summary.empty_directories)

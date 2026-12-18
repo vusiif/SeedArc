@@ -156,7 +156,8 @@ QVariant ArchiveBrowserModel::data(const QModelIndex &index, int role) const {
             }
             return formatBytes(row.size);
         case ColumnModified:
-            return row.hasModified ? formatTimestampNs(row.modified) : QStringLiteral("—");
+            return row.hasModified ? formatTimestampNs(row.modified, utcTimes_)
+                                   : QStringLiteral("—");
         case ColumnGeneration:
             return row.isDirectory ? QStringLiteral("—") : QString::number(row.generation);
         case ColumnFrames:
@@ -284,7 +285,7 @@ QVariant ArchiveBrowserModel::headerData(int section, Qt::Orientation orientatio
     case ColumnSize:
         return QStringLiteral("大小");
     case ColumnModified:
-        return QStringLiteral("修改时间 (UTC)");
+        return utcTimes_ ? QStringLiteral("修改时间 (UTC)") : QStringLiteral("修改时间");
     case ColumnGeneration:
         return QStringLiteral("代");
     case ColumnFrames:
@@ -507,6 +508,19 @@ void ArchiveBrowserModel::setGenerationFilter(std::optional<std::uint32_t> gener
     generationFilter_ = generation;
     rebuildVisibleRows();
     emit navigationChanged();
+}
+
+void ArchiveBrowserModel::setUtcTimes(bool utc) {
+    if (utcTimes_ == utc) {
+        return;
+    }
+    utcTimes_ = utc;
+    emit headerDataChanged(Qt::Horizontal, ColumnModified, ColumnModified);
+    if (!rows_.empty()) {
+        emit dataChanged(index(0, ColumnModified),
+                         index(static_cast<int>(rows_.size()) - 1, ColumnModified),
+                         {Qt::DisplayRole});
+    }
 }
 
 bool ArchiveBrowserModel::isParentNavAt(int row) const noexcept {

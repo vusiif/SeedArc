@@ -72,6 +72,8 @@ class SettingsPage : public QWidget {
     QLabel *summaryAppearanceValue_ = nullptr;
 
     // Right bar & cards
+    QWidget *pageContainer_ = nullptr;
+    QFrame *appearanceCard_ = nullptr;
     QWidget *columnsContainer_ = nullptr;
     QBoxLayout *columnsLayout_ = nullptr;
     QFrame *leftSettingCard_ = nullptr;
@@ -92,6 +94,7 @@ class SettingsPage : public QWidget {
     QButtonGroup *modeGroup_ = nullptr;
     QPushButton *darkModeButton_ = nullptr;
     QPushButton *lightModeButton_ = nullptr;
+    QCheckBox *utcTimesCheck_ = nullptr;
 };
 
 } // namespace seedarc::gui

@@ -102,6 +102,8 @@ class BrowsePage : public QWidget {
     void setLoadingState(bool loading, const QString &archivePath = {});
     void setRecentArchives(const QStringList &paths);
     void setRuntimeSummary(const RuntimeConfig &runtime);
+    // Modification times in UTC or local time (Settings > 外观).
+    void setUtcTimes(bool utc);
     void applyThemeColors(const ThemeTokens &tokens);
 
     [[nodiscard]] bool hasLoadedArchive() const noexcept { return archiveLoaded_; }

@@ -132,6 +132,11 @@ QToolButton[railButton="true"]:checked:focus {
     border-bottom: 1px solid @BORDER_SUBTLE@;
 }
 
+#CtrlBottom {
+    background-color: @BG_SURFACE@;
+    border-top: 1px solid @BORDER_SUBTLE@;
+}
+
 #CtrlScroll {
     background-color: @BG_SURFACE@;
     border: none;
@@ -199,6 +204,12 @@ QFrame[card="true"][subtle="true"] {
     border: 1px solid @BORDER_SUBTLE@;
 }
 
+/* A card that is momentarily just a container (e.g. around an empty state): no fill, no edge. */
+QFrame[card="true"][bare="true"] {
+    background-color: transparent;
+    border: none;
+}
+
 QFrame[card="true"][overridden="true"] {
     border-left: 3px solid @WARN@;
 }
@@ -207,14 +218,6 @@ QFrame[settingCard="true"] {
     background-color: @BG_RAISED@;
     border: 1px solid @BORDER_SUBTLE@;
     border-radius: 6px;
-}
-
-QFrame[settingCard="true"][accentTop="accent"] {
-    border-top: 3px solid @ACCENT@;
-}
-
-QFrame[settingCard="true"][accentTop="ok"] {
-    border-top: 3px solid @OK@;
 }
 
 QFrame[dropWell="true"] {
@@ -265,9 +268,10 @@ QPushButton:focus {
     padding: 3px 11px;
 }
 
+/* Disabled: no fill and faded text, so it never reads as a darker live button. */
 QPushButton:disabled {
-    background-color: @BG_SUNKEN@;
-    color: @TEXT_MUTED@;
+    background-color: transparent;
+    color: @TEXT_DISABLED@;
     border-color: @BORDER_SUBTLE@;
 }
 
@@ -294,9 +298,25 @@ QPushButton[variant="primary"]:focus {
 }
 
 QPushButton[variant="primary"]:disabled {
-    background-color: @BG_SUNKEN@;
+    background-color: transparent;
     border-color: @BORDER_SUBTLE@;
-    color: @TEXT_MUTED@;
+    color: @TEXT_DISABLED@;
+}
+
+/* Danger: an ordinary button whose text says "this removes something"; red fill on hover. */
+QPushButton[variant="danger"] {
+    color: @ERR@;
+}
+
+QPushButton[variant="danger"]:hover {
+    background-color: @ERR_SOFT@;
+    border-color: @ERR@;
+}
+
+QPushButton[variant="danger"]:disabled {
+    background-color: transparent;
+    border-color: @BORDER_SUBTLE@;
+    color: @TEXT_DISABLED@;
 }
 
 QPushButton[variant="destructive"] {
@@ -720,6 +740,12 @@ QLabel[role="sectionTitle"] {
     color: @TEXT_SECONDARY@;
 }
 
+QLabel[role="metric"] {
+    font-size: 10.5pt;
+    font-weight: 600;
+    color: @ACCENT_FG@;
+}
+
 QLabel[role="muted"] {
     font-size: 8.5pt;
     color: @TEXT_MUTED@;
@@ -882,18 +908,18 @@ QScrollArea {
 
 QScrollBar:vertical {
     background-color: transparent;
-    width: 10px;
+    width: 8px;
     margin: 2px 2px 2px 0px;
 }
 
 QScrollBar::handle:vertical {
-    background-color: @SCROLL_HANDLE@;
-    border-radius: 4px;
+    background-color: @SCROLL_HANDLE_SOFT@;
+    border-radius: 3px;
     min-height: 28px;
 }
 
 QScrollBar::handle:vertical:hover {
-    background-color: @TEXT_MUTED@;
+    background-color: @SCROLL_HANDLE@;
 }
 
 QScrollBar::handle:vertical:disabled {
@@ -910,18 +936,18 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {
 
 QScrollBar:horizontal {
     background-color: transparent;
-    height: 10px;
+    height: 8px;
     margin: 2px;
 }
 
 QScrollBar::handle:horizontal {
-    background-color: @SCROLL_HANDLE@;
-    border-radius: 4px;
+    background-color: @SCROLL_HANDLE_SOFT@;
+    border-radius: 3px;
     min-width: 28px;
 }
 
 QScrollBar::handle:horizontal:hover {
-    background-color: @TEXT_MUTED@;
+    background-color: @SCROLL_HANDLE@;
 }
 
 QScrollBar::handle:horizontal:disabled {
@@ -997,6 +1023,20 @@ QMenu::separator {
 )QSS");
 
     const QColor progressFill = t.darkMode ? t.accentFg : t.accent;
+    // Mixes a toward b by "weight" (0..1), keeping a's alpha.
+    const auto mix = [](const QColor &a, const QColor &b, double weight) {
+        return QColor::fromRgbF(static_cast<float>(a.redF() + (b.redF() - a.redF()) * weight),
+                                static_cast<float>(a.greenF() + (b.greenF() - a.greenF()) * weight),
+                                static_cast<float>(a.blueF() + (b.blueF() - a.blueF()) * weight),
+                                a.alphaF());
+    };
+    // Disabled text sits between muted text and the pane, clearly fainter than any live label.
+    const QColor textDisabled = mix(t.textMuted, t.bgSurface, 0.45);
+    // At rest the scroll handle is half-way into the pane; on hover it takes its full colour.
+    const QColor scrollSoft = mix(t.scrollHandle, t.bgSurface, 0.5);
+
+    qss.replace(QStringLiteral("@TEXT_DISABLED@"), toCssRgba(textDisabled));
+    qss.replace(QStringLiteral("@SCROLL_HANDLE_SOFT@"), toCssRgba(scrollSoft));
 
     qss.replace(QStringLiteral("@BG_WINDOW@"), toCssRgba(t.bgWindow));
     qss.replace(QStringLiteral("@BG_RAIL@"), toCssRgba(t.bgRail));

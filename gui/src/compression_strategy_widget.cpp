@@ -145,8 +145,11 @@ void CompressionStrategyWidget::setupUi() {
     tierHeader->addWidget(makeFieldLabel(QStringLiteral("偏好档位"), this, tierCombo_));
     tierHeader->addStretch(1);
 
+    // Shown only when the strategy departs from a plain preset (custom Seed, constraints,
+    // inherited); a plain preset needs no label.
     presetBadge_ = new QLabel(QStringLiteral("匹配预设"), this);
     presetBadge_->setProperty("badge", QStringLiteral("neutral"));
+    presetBadge_->setVisible(false);
     tierHeader->addWidget(presetBadge_);
     tierGroup->addLayout(tierHeader);
     tierGroup->addWidget(tierCombo_);
@@ -177,7 +180,6 @@ void CompressionStrategyWidget::setupUi() {
     seedHeader->addWidget(clearSeedButton_);
     seedGroup->addLayout(seedHeader);
     seedGroup->addWidget(seedEdit_);
-    root->addLayout(seedGroup);
 
     // 3. Read-only canonical Seed field (shows normalized 0xSeed recorded by archive)
     const QString canonicalTip =
@@ -207,7 +209,6 @@ void CompressionStrategyWidget::setupUi() {
     canonicalHeader->addWidget(canonicalChangedBadge_);
     canonicalGroup->addLayout(canonicalHeader);
     canonicalGroup->addWidget(canonicalSeedEdit_);
-    root->addLayout(canonicalGroup);
 
     // 4. Live effective recipe line + memory/constraint hint
     auto *previewGroup = new QVBoxLayout();
@@ -215,15 +216,26 @@ void CompressionStrategyWidget::setupUi() {
     previewGroup->setSpacing(metrics::kSpace1);
 
     recipeLineLabel_ = makeRecipeLineLabel(this);
-    previewGroup->addWidget(recipeLineLabel_);
 
     statusHintLabel_ = new QLabel(this);
     statusHintLabel_->setTextFormat(Qt::PlainText);
     statusHintLabel_->setProperty("role", QStringLiteral("muted"));
     statusHintLabel_->setWordWrap(true);
     statusHintLabel_->setMinimumWidth(0);
-    previewGroup->addWidget(statusHintLabel_);
-    root->addLayout(previewGroup);
+
+    // Where the Seed fields go: in the always-open form (Settings) they follow the tier in
+    // full; in the collapsible form (task pages) only the tier and a one-line summary stay
+    // above the fold, and the Seed, canonical Seed and recipe move into 「高级」.
+    if (collapsible_) {
+        previewGroup->addWidget(statusHintLabel_);
+        root->addLayout(previewGroup);
+    } else {
+        root->addLayout(seedGroup);
+        root->addLayout(canonicalGroup);
+        previewGroup->addWidget(recipeLineLabel_);
+        previewGroup->addWidget(statusHintLabel_);
+        root->addLayout(previewGroup);
+    }
 
     // 4. Optional collapsible toggle bar
     QVBoxLayout *foldGroup = nullptr;
@@ -236,12 +248,12 @@ void CompressionStrategyWidget::setupUi() {
         foldRow->setContentsMargins(0, 0, 0, 0);
         foldRow->setSpacing(metrics::kSpace2);
 
-        foldButton_ = new QPushButton(QStringLiteral("约束与时间精度"), this);
+        foldButton_ = new QPushButton(QStringLiteral("高级：Seed、约束与时间精度"), this);
         foldButton_->setProperty("variant", QStringLiteral("ghost"));
         foldButton_->setProperty("size", QStringLiteral("sm"));
         foldButton_->setIconSize(QSize(12, 12));
         foldButton_->setCursor(Qt::PointingHandCursor);
-        foldButton_->setAccessibleName(QStringLiteral("展开或收起约束与时间精度"));
+        foldButton_->setAccessibleName(QStringLiteral("展开或收起高级选项"));
 
         foldSummaryLabel_ = new QLabel(this);
         foldSummaryLabel_->setTextFormat(Qt::PlainText);
@@ -269,6 +281,11 @@ void CompressionStrategyWidget::setupUi() {
     auto *detailsLayout = new QVBoxLayout(detailsContainer_);
     detailsLayout->setContentsMargins(0, collapsible_ ? metrics::kSpace3 : 0, 0, 0);
     detailsLayout->setSpacing(metrics::kSpace3);
+    if (collapsible_) {
+        detailsLayout->addLayout(seedGroup);
+        detailsLayout->addLayout(canonicalGroup);
+        detailsLayout->addWidget(recipeLineLabel_);
+    }
 
     fastDecodeCheck_ =
         makeCheckBox(QStringLiteral("快速解压优先 (fast-decode)"), detailsContainer_);
@@ -361,8 +378,14 @@ void CompressionStrategyWidget::setupUi() {
         }
         const QString selectedKey = tierCombo_->itemData(index, Qt::UserRole).toString();
         if (selectedKey == kCustomTierKey) {
-            // Keep the currently displayed canonical Seed ready for editing.
+            // Keep the currently displayed canonical Seed ready for editing; the Seed field
+            // lives in 「高级」 on task pages, so open it.
             savedCustomSeed_ = seedEdit_->text();
+            if (detailsSection_ != nullptr && !detailsExpanded_) {
+                detailsExpanded_ = true;
+                detailsSection_->setExpanded(true);
+                updateDetailsToggleVisual();
+            }
             onUserEdited();
             seedEdit_->setFocus(Qt::OtherFocusReason);
             seedEdit_->selectAll();
@@ -589,11 +612,11 @@ void CompressionStrategyWidget::setExactTimesVisible(bool visible) {
     }
     if (foldButton_ != nullptr) {
         if (visible) {
-            foldButton_->setText(QStringLiteral("约束与时间精度"));
-            foldButton_->setAccessibleName(QStringLiteral("展开或收起约束与时间精度"));
+            foldButton_->setText(QStringLiteral("高级：Seed、约束与时间精度"));
+            foldButton_->setAccessibleName(QStringLiteral("展开或收起高级选项"));
         } else {
-            foldButton_->setText(QStringLiteral("档位约束"));
-            foldButton_->setAccessibleName(QStringLiteral("展开或收起档位约束"));
+            foldButton_->setText(QStringLiteral("高级：Seed 与档位约束"));
+            foldButton_->setAccessibleName(QStringLiteral("展开或收起高级选项"));
         }
     }
     updateDetailsToggleVisual();
@@ -644,6 +667,7 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
 
         updateConstraintEnablement();
         setBadge(presetBadge_, inheritBadgeText_, "neutral");
+        presetBadge_->setVisible(true);
         canonicalChangedBadge_->setVisible(false);
         seedEdit_->setProperty("invalid", false);
         repolish(seedEdit_);
@@ -738,10 +762,13 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
 
     if (customMode) {
         setBadge(presetBadge_, QStringLiteral("自定义种子"), "accent");
+        presetBadge_->setVisible(true);
     } else if (cfg.hasConstraints()) {
-        setBadge(presetBadge_, QStringLiteral("带约束预设"), "accent");
+        setBadge(presetBadge_, QStringLiteral("带约束"), "accent");
+        presetBadge_->setVisible(true);
     } else {
         setBadge(presetBadge_, QStringLiteral("匹配预设"), "neutral");
+        presetBadge_->setVisible(false);
     }
 
     if (!lastResolution_.valid) {

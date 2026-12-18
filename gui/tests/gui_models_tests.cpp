@@ -60,6 +60,7 @@ using seedarc::gui::formatBytes;
 using seedarc::gui::formatBytesDetailed;
 using seedarc::gui::formatCompactByteLimit;
 using seedarc::gui::formatElapsedMs;
+using seedarc::gui::formatSavedPercent;
 using seedarc::gui::formatSeedHex;
 using seedarc::gui::formatTimestampNs;
 using seedarc::gui::fromArchivePath;
@@ -148,7 +149,15 @@ void GuiModelsTests::pathUtilsAndFormatters() {
     for (const auto &tier : tiers()) {
         QVERIFY(tierDisplayName(tier.name).contains(fromArchivePath(tier.name)));
         QVERIFY(tierLabel(tier.name).contains(fromArchivePath(tier.name)));
+        // One name per tier everywhere (the pack combo and the summaries used to differ).
+        QCOMPARE(tierLabel(tier.name), tierDisplayName(tier.name));
     }
+    // Space saved, not the remaining fraction; growth is called out.
+    QCOMPARE(formatSavedPercent(25, 100), QStringLiteral("75.0%"));
+    QCOMPARE(formatSavedPercent(110, 100), QStringLiteral("反增 10.0%"));
+    QCOMPARE(formatSavedPercent(0, 0), QStringLiteral("—"));
+    // UTC stays the default for formatTimestampNs; local time is opt-in.
+    QCOMPARE(formatTimestampNs(0LL, true), formatTimestampNs(0LL));
     const QString chinesePath = QStringLiteral("C:/测试目录/子文件夹/你好世界_Grüße_種.sarc");
     QCOMPARE(fromFsPath(toFsPath(chinesePath)), chinesePath);
     QVERIFY(defaultParallelJobs() >= 1 && defaultParallelJobs() <= 8);
@@ -313,6 +322,7 @@ void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
     AppSettings custom;
     custom.appearance.paletteId = QStringLiteral("pine");
     custom.appearance.darkMode = false;
+    custom.appearance.utcTimes = true; // round-trips with the rest (AppSettings ==)
     custom.compression.tierName = QStringLiteral("faster");
     custom.compression.exactTimes = true;
     custom.compression.fastDecode = true;

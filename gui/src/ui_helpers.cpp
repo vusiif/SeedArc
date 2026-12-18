@@ -14,7 +14,9 @@
 #include <QList>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
 #include <QStyle>
+#include <QStyleOptionFrame>
 #include <QTextDocument>
 #include <QToolButton>
 #include <QUrl>
@@ -22,6 +24,7 @@
 #include <QVariant>
 #include <QWidget>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <system_error>
@@ -73,6 +76,56 @@ QVBoxLayout *makeFieldGroup(const QString &labelText, QWidget *control, QWidget 
         group->addWidget(control);
     }
     return group;
+}
+
+QVBoxLayout *makeCardHeading(const QString &title, const QString &subtitle, QWidget *parent) {
+    auto *heading = new QVBoxLayout();
+    heading->setContentsMargins(0, 0, 0, 0);
+    heading->setSpacing(2);
+    auto *titleLabel = new QLabel(title, parent);
+    titleLabel->setProperty("role", QStringLiteral("cardTitle"));
+    heading->addWidget(titleLabel);
+    if (!subtitle.isEmpty()) {
+        auto *subLabel = new QLabel(subtitle, parent);
+        subLabel->setTextFormat(Qt::PlainText);
+        subLabel->setProperty("role", QStringLiteral("muted"));
+        subLabel->setWordWrap(true);
+        heading->addWidget(subLabel);
+    }
+    return heading;
+}
+
+ElidedPathEdit::ElidedPathEdit(QWidget *parent) : QLineEdit(parent) {}
+
+void ElidedPathEdit::paintEvent(QPaintEvent *event) {
+    // While editing (focus) or with nothing to shorten, the stock line edit draws itself.
+    const QString full = text();
+    if (hasFocus() || full.isEmpty()) {
+        QLineEdit::paintEvent(event);
+        return;
+    }
+    QStyleOptionFrame opt;
+    initStyleOption(&opt);
+    QRect textRect = style()->subElementRect(QStyle::SE_LineEditContents, &opt, this);
+    const QMargins margins = textMargins();
+    textRect = textRect.marginsRemoved(margins).adjusted(2, 0, -2, 0); // Qt's horizontal margin
+    // Side widgets (the clear button) sit over the right end of the contents rectangle.
+    for (const auto *child : findChildren<QWidget *>(Qt::FindDirectChildrenOnly)) {
+        if (child->isVisible() && child->geometry().left() > textRect.center().x()) {
+            textRect.setRight(std::min(textRect.right(), child->geometry().left() - 2));
+        }
+    }
+    const QFontMetrics fm(font());
+    if (fm.horizontalAdvance(full) <= textRect.width()) {
+        QLineEdit::paintEvent(event);
+        return;
+    }
+    QPainter painter(this);
+    style()->drawPrimitive(QStyle::PE_PanelLineEdit, &opt, &painter, this);
+    painter.setPen(
+        palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::Text));
+    painter.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
+                     fm.elidedText(full, Qt::ElideMiddle, textRect.width()));
 }
 
 void setProseText(QLabel *label, const QString &plainText) {

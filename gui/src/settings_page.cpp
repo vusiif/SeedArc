@@ -133,12 +133,8 @@ QWidget *SettingsPage::createLeftControlPane() {
     auto *titleLabel = new QLabel(QStringLiteral("全局默认设置"), ctrlTop);
     titleLabel->setProperty("role", QStringLiteral("pageTitle"));
 
-    auto *persistBadge = new QLabel(QStringLiteral("持久化"), ctrlTop);
-    persistBadge->setProperty("badge", QStringLiteral("neutral"));
-
     headingRow->addWidget(titleLabel);
     headingRow->addStretch(1);
-    headingRow->addWidget(persistBadge);
     topLayout->addLayout(headingRow);
 
     backToPackButton_ = new QPushButton(QStringLiteral("返回「压缩打包」"), ctrlTop);
@@ -237,24 +233,12 @@ QWidget *SettingsPage::createRightCanvasPane() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
-    // Top action bar (reset left-aligned; middle-right stays open for window dragging)
+    // Top bar: empty, kept for window dragging and the caption controls. The rarely used,
+    // destructive "restore factory defaults" lives at the bottom of the page instead.
     auto *bar = new QWidget(canvas);
     bar->setObjectName(QStringLiteral("CanvasBar"));
     bar->setAttribute(Qt::WA_StyledBackground, true);
     bar->setFixedHeight(metrics::kTopBarMinHeight);
-
-    auto *barLayout = new QHBoxLayout(bar);
-    barLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace1,
-                                  metrics::kSpace3 + metrics::kCaptionControlsWidth,
-                                  metrics::kSpace1);
-    barLayout->setSpacing(metrics::kSpace2);
-
-    resetFactoryButton_ = new QPushButton(QStringLiteral("恢复出厂默认"), bar);
-    resetFactoryButton_->setProperty("size", QStringLiteral("sm"));
-    resetFactoryButton_->setAccessibleName(QStringLiteral("恢复全部全局默认设置为出厂值"));
-
-    barLayout->addWidget(resetFactoryButton_, 0, Qt::AlignVCenter);
-    barLayout->addStretch(1);
     layout->addWidget(bar, 0);
 
     // Scrollable responsive 2-column / 1-column settings grid
@@ -271,7 +255,15 @@ QWidget *SettingsPage::createRightCanvasPane() {
                                     metrics::kSpace4);
     outerLayout->setSpacing(metrics::kSpace4);
 
-    columnsContainer_ = new QWidget(scrollContent);
+    // One column of content whose width is managed responsively: the two setting cards, the
+    // appearance card below them, and the restore-defaults row at the very bottom.
+    pageContainer_ = new QWidget(scrollContent);
+    pageContainer_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    auto *pageLayout = new QVBoxLayout(pageContainer_);
+    pageLayout->setContentsMargins(0, 0, 0, 0);
+    pageLayout->setSpacing(metrics::kSpace4);
+
+    columnsContainer_ = new QWidget(pageContainer_);
     columnsContainer_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     columnsLayout_ = new QBoxLayout(QBoxLayout::LeftToRight, columnsContainer_);
     columnsLayout_->setContentsMargins(0, 0, 0, 0);
@@ -281,22 +273,12 @@ QWidget *SettingsPage::createRightCanvasPane() {
     leftSettingCard_ = new QFrame(columnsContainer_);
     auto *leftCard = leftSettingCard_;
     leftCard->setProperty("settingCard", true);
-    leftCard->setProperty("accentTop", QStringLiteral("accent"));
     auto *leftLayout = new QVBoxLayout(leftCard);
     leftLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace4, metrics::kSpace4,
                                    metrics::kSpace4);
     leftLayout->setSpacing(metrics::kSpace3);
-
-    auto *leftHeader = new QHBoxLayout();
-    leftHeader->setContentsMargins(0, 0, 0, 0);
-    auto *leftTitle = new QLabel(QStringLiteral("默认压缩方式"), leftCard);
-    leftTitle->setProperty("role", QStringLiteral("cardTitle"));
-    auto *seedBadge = new QLabel(QStringLiteral("决定种子"), leftCard);
-    seedBadge->setProperty("badge", QStringLiteral("accent"));
-    leftHeader->addWidget(leftTitle);
-    leftHeader->addStretch(1);
-    leftHeader->addWidget(seedBadge);
-    leftLayout->addLayout(leftHeader);
+    leftLayout->addLayout(makeCardHeading(
+        QStringLiteral("默认压缩方式"), QStringLiteral("决定 Seed 与归档的每一个字节"), leftCard));
 
     strategyWidget_ = new CompressionStrategyWidget(false, leftCard);
     leftLayout->addWidget(strategyWidget_);
@@ -305,22 +287,13 @@ QWidget *SettingsPage::createRightCanvasPane() {
     rightSettingCard_ = new QFrame(columnsContainer_);
     auto *rightCard = rightSettingCard_;
     rightCard->setProperty("settingCard", true);
-    rightCard->setProperty("accentTop", QStringLiteral("ok"));
     auto *rightLayout = new QVBoxLayout(rightCard);
     rightLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace4, metrics::kSpace4,
                                     metrics::kSpace4);
     rightLayout->setSpacing(metrics::kSpace3);
-
-    auto *rightHeader = new QHBoxLayout();
-    rightHeader->setContentsMargins(0, 0, 0, 0);
-    auto *rightTitle = new QLabel(QStringLiteral("默认运行方式与限额"), rightCard);
-    rightTitle->setProperty("role", QStringLiteral("cardTitle"));
-    auto *runtimeBadge = new QLabel(QStringLiteral("不影响种子"), rightCard);
-    runtimeBadge->setProperty("badge", QStringLiteral("ok"));
-    rightHeader->addWidget(rightTitle);
-    rightHeader->addStretch(1);
-    rightHeader->addWidget(runtimeBadge);
-    rightLayout->addLayout(rightHeader);
+    rightLayout->addLayout(makeCardHeading(QStringLiteral("默认运行方式与限额"),
+                                           QStringLiteral("只影响速度与限额，不改变归档内容"),
+                                           rightCard));
 
     auto *threadsGrid = new QGridLayout();
     threadsGrid->setContentsMargins(0, 0, 0, 0);
@@ -389,31 +362,26 @@ QWidget *SettingsPage::createRightCanvasPane() {
     runtimeValidationHint_->setVisible(false);
     rightLayout->addWidget(runtimeValidationHint_);
 
-    // Appearance & Palette section (16px outer break from runtime limits)
-    auto *appearanceSection = new QVBoxLayout();
-    appearanceSection->setContentsMargins(0, metrics::kSpace1, 0, 0);
-    appearanceSection->setSpacing(metrics::kSpace3);
-
-    auto *sep = new QFrame(rightCard);
-    sep->setFrameShape(QFrame::HLine);
-    sep->setObjectName(QStringLiteral("RailSeparator"));
-    appearanceSection->addWidget(sep);
-
-    auto *appearanceTitle = new QLabel(QStringLiteral("外观与配色"), rightCard);
-    appearanceTitle->setProperty("role", QStringLiteral("sectionTitle"));
-    appearanceSection->addWidget(appearanceTitle);
+    // Appearance card (display only: never touches archives), full width below the two cards.
+    appearanceCard_ = new QFrame(pageContainer_);
+    appearanceCard_->setProperty("settingCard", true);
+    auto *appearanceLayout = new QVBoxLayout(appearanceCard_);
+    appearanceLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace4, metrics::kSpace4,
+                                         metrics::kSpace4);
+    appearanceLayout->setSpacing(metrics::kSpace3);
+    appearanceLayout->addLayout(makeCardHeading(
+        QStringLiteral("外观与显示"), QStringLiteral("只改变界面的样子"), appearanceCard_));
+    auto *appearanceSection = appearanceLayout;
 
     auto *paletteFieldGroup = new QVBoxLayout();
     paletteFieldGroup->setContentsMargins(0, 0, 0, 0);
     paletteFieldGroup->setSpacing(metrics::kSpace1);
-    paletteFieldGroup->addWidget(makeFieldLabel(QStringLiteral("配色方案（5 套）"), rightCard));
+    paletteFieldGroup->addWidget(makeFieldLabel(QStringLiteral("配色方案"), appearanceCard_));
 
-    auto *paletteGrid = new QGridLayout();
+    // All palettes in one row, equal widths: no lone tile on a half-empty last row.
+    auto *paletteGrid = new QHBoxLayout();
     paletteGrid->setContentsMargins(0, 0, 0, 0);
-    paletteGrid->setHorizontalSpacing(metrics::kSpace2);
-    paletteGrid->setVerticalSpacing(metrics::kSpace2);
-    paletteGrid->setColumnStretch(0, 1);
-    paletteGrid->setColumnStretch(1, 1);
+    paletteGrid->setSpacing(metrics::kSpace2);
 
     paletteGroup_ = new QButtonGroup(this);
     paletteGroup_->setExclusive(true);
@@ -423,7 +391,7 @@ QWidget *SettingsPage::createRightCanvasPane() {
     paletteButtons_.reserve(palettes.size());
     for (std::size_t i = 0; i < palettes.size(); ++i) {
         const PaletteMeta &meta = palettes[i];
-        auto *btn = new QPushButton(meta.displayName, rightCard);
+        auto *btn = new QPushButton(meta.displayName, appearanceCard_);
         btn->setProperty("paletteCard", true);
         btn->setCheckable(true);
         btn->setIcon(makePalettePreviewIcon(meta, tokens_.darkMode));
@@ -435,14 +403,15 @@ QWidget *SettingsPage::createRightCanvasPane() {
         paletteGroup_->addButton(btn, static_cast<int>(i));
         paletteButtons_.push_back(btn);
 
-        const int row = static_cast<int>(i / 2);
-        const int col = static_cast<int>(i % 2);
-        paletteGrid->addWidget(btn, row, col);
+        btn->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        btn->setMinimumWidth(0);
+        paletteGrid->addWidget(btn, 1);
     }
     paletteFieldGroup->addLayout(paletteGrid);
     appearanceSection->addLayout(paletteFieldGroup);
 
-    auto *modeBox = new QFrame(rightCard);
+    auto *modeBox = new QFrame(appearanceCard_);
+    modeBox->setMaximumWidth(320);
     modeBox->setProperty("segContainer", true);
     auto *modeLayout = new QHBoxLayout(modeBox);
     modeLayout->setContentsMargins(3, 3, 3, 3);
@@ -467,15 +436,33 @@ QWidget *SettingsPage::createRightCanvasPane() {
     modeFieldGroup->setContentsMargins(0, 0, 0, 0);
     modeFieldGroup->setSpacing(metrics::kSpace1);
     modeFieldGroup->addWidget(
-        makeFieldLabel(QStringLiteral("界面深浅主题"), rightCard, darkModeButton_));
+        makeFieldLabel(QStringLiteral("界面深浅主题"), appearanceCard_, darkModeButton_));
     modeFieldGroup->addWidget(modeBox);
     appearanceSection->addLayout(modeFieldGroup);
 
-    rightLayout->addLayout(appearanceSection);
+    utcTimesCheck_ = makeCheckBox(QStringLiteral("以 UTC 显示包内文件的修改时间"), appearanceCard_);
+    utcTimesCheck_->setToolTip(
+        QStringLiteral("默认按本机时区显示；勾选后按 UTC 显示。只影响显示，不改变归档。"));
+    appearanceSection->addWidget(utcTimesCheck_);
 
     columnsLayout_->addWidget(leftSettingCard_, 1, Qt::AlignTop);
     columnsLayout_->addWidget(rightSettingCard_, 1, Qt::AlignTop);
-    outerLayout->addWidget(columnsContainer_);
+    pageLayout->addWidget(columnsContainer_);
+    pageLayout->addWidget(appearanceCard_);
+
+    // Restore factory defaults: last thing on the page, quiet until hovered, and confirmed in a
+    // dialog (MainWindow::onResetToFactoryRequested).
+    auto *resetRow = new QHBoxLayout();
+    resetRow->setContentsMargins(0, 0, 0, 0);
+    resetRow->addStretch(1);
+    resetFactoryButton_ = new QPushButton(QStringLiteral("恢复出厂默认…"), pageContainer_);
+    resetFactoryButton_->setProperty("variant", QStringLiteral("danger"));
+    resetFactoryButton_->setProperty("size", QStringLiteral("sm"));
+    resetFactoryButton_->setAccessibleName(QStringLiteral("恢复全部全局默认设置为出厂值"));
+    resetRow->addWidget(resetFactoryButton_);
+    pageLayout->addLayout(resetRow);
+
+    outerLayout->addWidget(pageContainer_);
     outerLayout->addStretch(1);
 
     scrollArea->setWidget(scrollContent);
@@ -533,6 +520,11 @@ QWidget *SettingsPage::createRightCanvasPane() {
             onUserEdited(true);
         }
     });
+    connect(utcTimesCheck_, &QCheckBox::toggled, this, [this](bool) {
+        if (!updatingUi_) {
+            onUserEdited(true);
+        }
+    });
 
     return canvas;
 }
@@ -543,7 +535,7 @@ void SettingsPage::resizeEvent(QResizeEvent *event) {
 }
 
 void SettingsPage::updateResponsiveColumns() {
-    if (columnsContainer_ == nullptr || columnsLayout_ == nullptr || leftSettingCard_ == nullptr ||
+    if (pageContainer_ == nullptr || columnsLayout_ == nullptr || leftSettingCard_ == nullptr ||
         rightSettingCard_ == nullptr) {
         return;
     }
@@ -554,7 +546,7 @@ void SettingsPage::updateResponsiveColumns() {
     }
     twoColumnMode_ = sideBySide;
 
-    columnsContainer_->setMaximumWidth(sideBySide ? kTwoColumnMaxWidth : kOneColumnMaxWidth);
+    pageContainer_->setMaximumWidth(sideBySide ? kTwoColumnMaxWidth : kOneColumnMaxWidth);
     columnsLayout_->setDirection(sideBySide ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
     if (sideBySide) {
         columnsLayout_->setAlignment(leftSettingCard_, Qt::AlignTop);
@@ -620,6 +612,7 @@ void SettingsPage::applyAppearanceToWidgets(const AppearanceConfig &appearance) 
     } else {
         lightModeButton_->setChecked(true);
     }
+    utcTimesCheck_->setChecked(appearance.utcTimes);
 }
 
 void SettingsPage::applySettingsToWidgets(const AppSettings &s) {
@@ -666,6 +659,7 @@ void SettingsPage::setControlsEnabled(bool enabled) {
     }
     darkModeButton_->setEnabled(enabled);
     lightModeButton_->setEnabled(enabled);
+    utcTimesCheck_->setEnabled(enabled);
 }
 
 void SettingsPage::applyThemeColors(const ThemeTokens &tokens) {
@@ -689,6 +683,7 @@ void SettingsPage::onUserEdited(bool fromAppearance) {
             chosen.paletteId = checkedPalette->property("paletteKey").toString();
         }
         chosen.darkMode = darkModeButton_->isChecked();
+        chosen.utcTimes = utcTimesCheck_->isChecked();
         const bool appearanceChanged = (chosen != displayedAppearance_);
         displayedAppearance_ = chosen;
         next.appearance = chosen;

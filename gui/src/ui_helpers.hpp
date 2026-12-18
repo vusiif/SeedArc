@@ -3,6 +3,7 @@
 
 #include "theme.hpp"
 
+#include <QLineEdit>
 #include <QString>
 
 #include <cstdint>
@@ -29,6 +30,21 @@ void repolish(QWidget *widget);
 [[nodiscard]] QVBoxLayout *makeFieldGroup(const QString &labelText, QWidget *control,
                                           QWidget *parent, const QString &tooltip = QString(),
                                           int innerSpacing = metrics::kSpace1);
+// A card's heading: its title, and under it one muted line saying what the card is about
+// (in place of a coloured badge).
+[[nodiscard]] QVBoxLayout *makeCardHeading(const QString &title, const QString &subtitle,
+                                           QWidget *parent);
+
+// A path field that, when not being edited, shortens a long path in the middle so the file name
+// stays readable. text() is always the full path; only the painting changes.
+class ElidedPathEdit : public QLineEdit {
+  public:
+    explicit ElidedPathEdit(QWidget *parent = nullptr);
+
+  protected:
+    void paintEvent(QPaintEvent *event) override;
+};
+
 // Renders plain multi-line text with comfortable 150% line-height (§4.5).
 void setProseText(QLabel *label, const QString &plainText);
 // Escapes untrusted plain text for QToolTip so Qt never interprets embedded HTML tags.

@@ -438,8 +438,7 @@ QWidget *BrowsePage::createLeftControlPane() {
     headingRow->addWidget(versionBadge_);
     topLayout->addLayout(headingRow);
 
-    archivePathEdit_ = new QLineEdit(ctrlTop);
-    archivePathEdit_->setFont(monoFont());
+    archivePathEdit_ = new ElidedPathEdit(ctrlTop);
     archivePathEdit_->setPlaceholderText(QStringLiteral("选择或拖放 .sarc 归档文件…"));
     archivePathEdit_->setClearButtonEnabled(true);
     archivePathEdit_->setAccessibleName(QStringLiteral("归档文件路径"));
@@ -454,7 +453,7 @@ QWidget *BrowsePage::createLeftControlPane() {
     pathRow->setContentsMargins(0, 0, 0, 0);
     pathRow->setSpacing(metrics::kSpace2);
 
-    browseButton_ = new QPushButton(QStringLiteral("浏览"), ctrlTop);
+    browseButton_ = new QPushButton(QStringLiteral("浏览…"), ctrlTop);
     browseButton_->setProperty("size", QStringLiteral("sm"));
     browseButton_->setAccessibleName(QStringLiteral("选择归档文件"));
 
@@ -497,6 +496,7 @@ QWidget *BrowsePage::createLeftControlPane() {
 
     removeSelectedButton_ = new QPushButton(QStringLiteral("删除所选…"), actionButtonsWidget_);
     removeSelectedButton_->setProperty("size", QStringLiteral("sm"));
+    removeSelectedButton_->setProperty("variant", QStringLiteral("danger"));
     removeSelectedButton_->setIconSize(QSize(14, 14));
     removeSelectedButton_->setMinimumHeight(30);
     removeSelectedButton_->setToolTip(
@@ -552,13 +552,12 @@ QWidget *BrowsePage::createLeftControlPane() {
     auto *ratioHeader = new QHBoxLayout();
     ratioHeader->setContentsMargins(0, 0, 0, 0);
     ratioHeader->setSpacing(metrics::kSpace2);
-    auto *ratioTitle = new QLabel(QStringLiteral("压缩效率"), ratioCard_);
+    auto *ratioTitle = new QLabel(QStringLiteral("节省空间"), ratioCard_);
     ratioTitle->setProperty("role", QStringLiteral("cardTitle"));
 
     ratioBadge_ = new QLabel(QStringLiteral("—"), ratioCard_);
     ratioBadge_->setTextFormat(Qt::PlainText);
-    ratioBadge_->setProperty("badge", QStringLiteral("accent"));
-    ratioBadge_->setFont(monoFont(8.5));
+    ratioBadge_->setProperty("role", QStringLiteral("metric"));
 
     ratioHeader->addWidget(ratioTitle);
     ratioHeader->addStretch(1);
@@ -1174,15 +1173,15 @@ void BrowsePage::setArchiveData(const QString &archivePath,
 
     versionBadge_->setText(QStringLiteral("v%1").arg(description.format_version));
 
-    const QString ratioText =
-        formatRatioPercent(description.archive_bytes, description.expanded_bytes);
-    ratioBadge_->setText(ratioText);
+    ratioBadge_->setText(formatSavedPercent(description.archive_bytes, description.expanded_bytes));
     sizeRatioValue_->setText(QStringLiteral("%1 / %2").arg(
         formatBytes(description.archive_bytes), formatBytes(description.expanded_bytes)));
     int ratioBarTarget = 0;
     if (description.expanded_bytes > 0) {
-        const double ratio = static_cast<double>(description.archive_bytes) /
-                             static_cast<double>(description.expanded_bytes);
+        // The bar shows the share saved, so a fuller bar means a better result.
+        const double ratio =
+            1.0 - std::min(1.0, static_cast<double>(description.archive_bytes) /
+                                    static_cast<double>(description.expanded_bytes));
         ratioBarTarget =
             std::clamp(static_cast<int>(std::lround(ratio * static_cast<double>(kRatioScale))), 0,
                        kRatioScale);
@@ -1322,6 +1321,8 @@ void BrowsePage::setRecentArchives(const QStringList &paths) {
     recentArchivePaths_ = paths;
     rebuildRecentList();
 }
+
+void BrowsePage::setUtcTimes(bool utc) { browserModel_->setUtcTimes(utc); }
 
 void BrowsePage::setRuntimeSummary(const RuntimeConfig &runtime) {
     if (runtimeJobsValue_ != nullptr) {
