@@ -4,7 +4,6 @@
 #include "seedarc/solid_archive.hpp"
 
 #include "filesystem/input_tree.hpp"
-#include "seedarc/archive_path.hpp"
 #include "seedarc/crc32c.hpp"
 #include "seedarc/kind_probe.hpp"
 #include "seedarc/safe_output.hpp"

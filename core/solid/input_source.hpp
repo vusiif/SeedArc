@@ -4,6 +4,7 @@
 // 2026-12-14 batch 4): list_input opens and walks the inputs; TreeFiles reads the listed files
 // for the layout and the encoder. Internal to libseedarc.
 #include "filesystem/input_tree.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/kind_probe.hpp"
 #include "seedarc/safe_output.hpp"
@@ -171,12 +172,20 @@ class TreeFiles final : public solid::FileSource {
         if (!unchanged) {
             return std::unexpected(unchanged.error());
         }
+        // The head checked against the probe's CRC is hashed once: the same running CRC goes on
+        // over the rest of the piece.
+        Crc32c running;
         if (!cached_head_crc_.empty() && offset == 0 && cached_head_crc_[i] &&
-            target.size() >= cached_head_len_ &&
-            crc32c(target.first(cached_head_len_)) != *cached_head_crc_[i]) {
-            return std::unexpected(input_changed(f.path));
+            target.size() >= cached_head_len_) {
+            running.update(target.first(cached_head_len_));
+            if (running.value() != *cached_head_crc_[i]) {
+                return std::unexpected(input_changed(f.path));
+            }
+            running.update(target.subspan(cached_head_len_));
+        } else {
+            running.update(target);
         }
-        const auto crc = crc32c(target);
+        const auto crc = running.value();
         if (!cached_crc_.empty() && offset == 0 && length == f.size && cached_crc_[i] &&
             crc != *cached_crc_[i]) {
             return std::unexpected(input_changed(f.path));

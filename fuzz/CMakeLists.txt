@@ -18,8 +18,10 @@
 # core-v1-x86-filter.sarc (ADR-0019, 2026-12-13): seed mapping revision 5, a zstd-1 frame of
 # x86 images the filter changed (PE x64 with an alias, ELF i386, a 4097-byte PE), so the reader's
 # inverse filter is reached; tests/golden/v1-bad adds GEN records of revisions 3, 5 and 6.
-# core-v1-spliced.sarc (ADR-0020, 2026-12-13): the golden sample spliced.sarc, four generations
-# of revisions 4, 4, 5 and 4 joined by seedarc splice. The solid target also splits every accepted
+# tests/golden/v1/spliced.sarc (ADR-0020, 2026-12-13): four generations of revisions 4, 4, 5 and
+# 4 joined by seedarc splice, read from the golden directory (its copy corpus/solid/
+# core-v1-spliced.sarc, byte for byte the same, was removed 2026-12-18, SLIM-002). The solid
+# target also splits every accepted
 # archive in memory (generations chosen by the input's bytes) and requires the reader to accept
 # the result with exactly the index planned.
 # core-v1-store.sarc (ADR-0022, 2026-12-16): seed mapping revision 6, a zstd-1/x86/store archive
@@ -45,8 +47,10 @@ if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
         seedarc_target_defaults(seedarc_fuzz_replay_${target})
         set(extra_seeds)
         if(target STREQUAL "solid")
-            # The bad-archive samples of version 1 (ADR-0017) are seeds of this target too.
-            set(extra_seeds "${PROJECT_SOURCE_DIR}/tests/golden/v1-bad")
+            # The bad-archive samples of version 1 (ADR-0017) and the spliced golden sample are
+            # seeds of this target too.
+            set(extra_seeds "${PROJECT_SOURCE_DIR}/tests/golden/v1-bad"
+                "${PROJECT_SOURCE_DIR}/tests/golden/v1/spliced.sarc")
         endif()
         add_test(NAME fuzz.replay.${target}
             COMMAND seedarc_fuzz_replay_${target} "${CMAKE_CURRENT_SOURCE_DIR}/corpus/${target}" ${extra_seeds})

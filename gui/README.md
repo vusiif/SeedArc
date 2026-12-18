@@ -87,9 +87,17 @@ Qt 采用动态链接，仓库内不保存任何 Qt DLL、插件或安装包。�
 
 ```powershell
 # Release 示例（仅部署到 build/ 目录下）
-& "$env:SEEDARC_QT_ROOT\bin\windeployqt.exe" --release build\msvc-vs2026-gui-release\gui\Release\seedarc_gui.exe
+& "$env:SEEDARC_QT_ROOT\bin\windeployqt.exe" --release `
+  --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler `
+  --no-translations --no-network --no-svg `
+  --skip-plugin-types generic,networkinformation,tls,iconengines,imageformats,styles `
+  build\msvc-vs2026-gui-release\gui\Release\seedarc_gui.exe
 .\build\msvc-vs2026-gui-release\gui\Release\seedarc_gui.exe
 ```
+
+只部署 `Qt6Core`、`Qt6Gui`、`Qt6Widgets` 与 `platforms/qwindows.dll`。其余默认部署项都用不上：界面是纯 Widgets 光栅绘制（不需要 `opengl32sw` / D3D 编译器），图标由 `theme_icons.cpp` 代码绘制、应用图标在 `.rc` 里（不需要 SVG 与图片插件），样式固定为内置于 Qt6Widgets 的 Fusion（不需要 `styles` 插件），也不联网（触摸插件会连带拖入 Network / TLS）。以后若用到这些功能，要同时放开对应参数。
+
+`dist/`（不入库）是给人试用的目录：把上面部署好的 `seedarc_gui.exe` 及其 Qt 文件，连同 `build\msvc-vs2026-gui-release\cli\Release\seedarc.exe` 一起复制进去，共 6 个文件，约 32.5 MB（2026-12-18，Qt 6.12.0）。换了部署参数后要实际启动 `dist\seedarc_gui.exe` 走一遍各页面。
 
 Debug 构建可替换为 `--debug` 与 `build\msvc-vs2026-gui-debug\gui\Debug\seedarc_gui.exe`。
 

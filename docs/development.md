@@ -235,8 +235,10 @@ libFuzzer 短跑（新输入写到临时语料目录，仓库语料只读）：
 
 ```bash
 cmake --preset clang-linux-fuzz && cmake --build --preset clang-linux-fuzz
-mkdir -p /tmp/fz/solid && build/clang-linux-fuzz/fuzz/seedarc_fuzz_solid /tmp/fz/solid fuzz/corpus/solid tests/golden/v1-bad -max_total_time=180
+mkdir -p /tmp/fz/solid && cp tests/golden/v1/spliced.sarc /tmp/fz/solid/ && build/clang-linux-fuzz/fuzz/seedarc_fuzz_solid /tmp/fz/solid fuzz/corpus/solid tests/golden/v1-bad -max_total_time=180
 ```
+
+`spliced.sarc` 种子不再在 `fuzz/corpus/solid/` 里另存一份（2026-12-18 SLIM-002），短跑前复制进临时语料目录；`fuzz.replay.solid` 直接读金样本。
 
 ### 7.4 Linux 上的功能边界
 

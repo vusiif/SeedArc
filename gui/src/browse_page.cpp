@@ -1166,7 +1166,7 @@ void BrowsePage::setArchiveData(const QString &archivePath,
     loading_ = false;
     archiveLoaded_ = true;
     loadedArchivePath_ = archivePath;
-    archivePathEdit_->setToolTip(archivePath);
+    archivePathEdit_->setToolTip(plainToolTip(archivePath));
     loadedFileCount_ = description.files;
     loadedSeedHex_ = formatSeedHex(description.recipe_seed);
 

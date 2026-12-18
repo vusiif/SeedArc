@@ -1971,6 +1971,9 @@ void MainWindow::onOperationCancelled(OperationKind kind) {
     } else if (kind == OperationKind::Split) {
         activeSplitSourcePath_.clear();
         activeSplitOutputPath_.clear();
+    } else if (kind == OperationKind::Remove) {
+        activeRemoveSourcePath_.clear();
+        activeRemoveOutputPath_.clear();
     }
 
     const QString opName = operationDisplayName(kind);
@@ -2001,6 +2004,9 @@ void MainWindow::onOperationFailed(OperationKind kind, seedarc::ErrorCode code,
     } else if (kind == OperationKind::Split) {
         activeSplitSourcePath_.clear();
         activeSplitOutputPath_.clear();
+    } else if (kind == OperationKind::Remove) {
+        activeRemoveSourcePath_.clear();
+        activeRemoveOutputPath_.clear();
     }
 
     const QString opName = operationDisplayName(kind);

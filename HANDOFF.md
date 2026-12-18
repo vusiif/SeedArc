@@ -1,17 +1,15 @@
 # SeedArc 交接快照
 
-更新：2026-12-16，主 Agent（Claude）因额度不足交接。基线 `main` = `origin/main` = `0016c81`（本次交接文档的改动另行提交，见第 7 节）。新会话的 Agent 从这里开始读。
+更新：2026-12-18，完成全项目代码量与软件体积精简只读审查（SLIM-001），并由主 Agent 核对、更正了报告中的错误（见 3.1）。基线 `main` = `origin/main` = `6fdc98c`（本次新增审查报告与交接更新未提交，见第 7 节）。新会话的 Agent 从这里开始读。
 
-**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照：`git show 9264728:HANDOFF.md`（2026-12-15）。
-
-用户原话："把交接文档还有其他的文档都写详细一点，我们额度不够了，我要用其他agent接着开发"。
+**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照：`git show a958ca9:HANDOFF.md`（2026-12-16）。
 
 ---
 
 ## 0. 五分钟上手
 
 1. 读 [AGENTS.md](AGENTS.md)（权限分级 A / B / C、工程底线、研究归档）和本文件。
-2. `git status`、`git log --oneline -5`，确认在 `main`、基线是 `0016c81` 或之后。
+2. `git status`、`git log --oneline -5`，确认在 `main`、基线是 `6fdc98c` 或之后。
 3. 看 `docs/users_idea/` 两份原稿哈希是否还是 `368ad5b9…`、`550dd2ba…`（PowerShell：`Get-FileHash docs/users_idea/* -Algorithm SHA256`）。变了就先读新内容、评估影响，写进 STATUS。
 4. 从第 3 节的待办里挑任务，在 STATUS 任务表登记（任务 ID、负责人、写入范围、状态）后再动手。
 5. 构建：本机 MSVC 用 `cmake --preset msvc-vs2026-release`、`cmake --build --preset msvc-vs2026-release`，测试 `ctest --test-dir build/msvc-vs2026-release -C Release -R <名字>`。全量 CTest 要几个小时（`solid.archive` 超时 2700 s），不要在本机随手跑全量。WSL 见第 6 节。
@@ -20,76 +18,46 @@
 
 ## 1. 项目现在在哪里
 
-- 格式 v1 已冻结（ADR-0017），映射修订 4 / 5（修订 5 = 逐文件 x86 BCJ，ADR-0019）。五档 `smallest / smaller / medium / faster / fastest` 的配方在 [core/solid/tiers.cpp](core/solid/tiers.cpp)。
-- CLI `seedarc`：compress / append / consolidate / splice / split / describe / list / verify / extract（`seedarc --help` 有完整用法）。GUI（Qt，仅 Windows）已有追加、整理、历史、拼包、拆包（GUI-002，`3a6af08`）。
+- 格式 v1 已冻结（ADR-0017），映射修订 4 / 5 / 6（修订 5 = 逐文件 x86 BCJ，ADR-0019；修订 6 = KindProbe 已压缩文件存储组 `/store`，ADR-0022）。五档 `smallest / smaller / medium / faster / fastest` 的配方在 [core/solid/tiers.cpp](core/solid/tiers.cpp)。
+- CLI `seedarc`：compress / append / consolidate / splice / split / remove / describe / list / verify / extract（`seedarc --help` 有完整用法）。GUI（Qt，仅 Windows）已覆盖浏览、打包、追加、整理、拼包、拆包、删文件、设置与 `gui.widgets` 控件自动测试（GUI-001～005、V1-001）。
 - **没有真实用户、没有真实归档**（记忆 alpha-no-users）：被取代的格式和实验可以早删，但冻结格式的兼容承诺照常遵守。
 
-## 2. 本会话做完的事（2026-12-15 至 12-16，全部已提交并推送）
+## 2. 自 `0016c81` 以来已合入 `main` 的工作（到 `6fdc98c`）
 
 | 提交 | 内容 |
 | --- | --- |
-| `994bbb6` | 离线参数搜索列入计划（[开发计划 M6](docs/development-plan.md)），分给搜索 Agent（DEV-071，交接 [HANDOFF-param-search.md](HANDOFF-param-search.md)）；右键集成计划 [shell-integration-plan](docs/shell-integration-plan.md) |
-| `9264728` | [ADR-0021](docs/decisions/0021-remove-files.md) 从包里删除文件（**已接受，未实现**，见第 3.2 节）；`archive-format.md` §5 记下格式 v2 候选"允许空包"；本机文件夹清理记录 |
-| `0016c81` | **DEV-072 KindProbe 只读匹配器**（见第 3.1 节） |
+| `fc86488` | DEV-071 离线参数搜索合并收尾（不改现行五档，未消耗 `holdout-r4`） |
+| `f9876fe` / `d4dd20e` | DEV-073 按格式测量 + [ADR-0022](docs/decisions/0022-mapping-revision-6-kindprobe-store.md) + DEV-074 映射修订 6（KindProbe `/store`）落地 |
+| `1ea3bc5` | DEV-075 [ADR-0021](docs/decisions/0021-remove-files.md) 从包里删除文件（`remove`）落地 |
+| `512bb5a` / `c9db8ef` | GUI-003（接入 `remove`、rev 6 能力摘要等）+ DEV-076（路径冲突报错带上两条路径） |
+| `f681520` / `b49b630` | GUI-004 / GUI-005（界面布局、文案、字号尺度与隐藏代历史等审美修整） |
+| `87e03f9` / `6fdc98c` | V1-001 收尾（拆 `seedarc_gui_widgets`、新增 `gui.widgets` 测试、补 clang-format 与 R30 精确错误码） |
 
-另外：文档已同步到用户的私有文档仓库（`vusiif/project-docs` 的 `SeedArc/` 目录，提交 `95cab6d`），以后要不要再同步，等用户说。
-
-本机清理（用户"只清第一类"，2026-12-15）：R29 / R30 worktree 与分支、旧 `build/*` 目录、`.sandbox-test`、各处 `__pycache__`、WSL 上一批一次性目录和旧 worktree。**没删的**（等用户另行决定）：`research/local/` 里的留出集 r1、r2、r2-build1、r3（约 56 GB），旧实验中间产物（约 4.2 GB），WSL 的 `bench`、`corpora`、`SeedArc-tune`，WSL `SeedArc-append`（有 9 个未提交修改，保留）。远端分支 `gui-ui1`、`gui-ui1b` 删不删先问用户。
-
----
+另：全项目代码量与软件体积精简审查（SLIM-001）已完成，报告见 [SeedArc_代码与体积精简审查报告_2026-12-18.md](docs/review_results/SeedArc_代码与体积精简审查报告_2026-12-18.md)（只读审查，未改产品代码）。
 
 ## 3. 待办（按建议顺序）
 
-### 3.1 KindProbe 接入打包：先测量（DEV-073），再 ADR，再实现 ← 建议下一个做
+### 3.1 代码量与体积精简（SLIM-001 后续，待用户确认批次）
 
-**背景**：用户 2026-12-16 发现早就为 SeedArc 做好的格式识别器 [KindProbe](https://github.com/vusiif/KindProbe)（`seedarc` 分支，标签 `seedarc-r2`）一直没接进来，"还一直在傻啦吧唧地压缩视频和图片"。
+[审查报告](docs/review_results/SeedArc_代码与体积精简审查报告_2026-12-18.md) 由主 Agent 2026-12-18 对照仓库和构建产物逐条核对过，核对结果写在报告末尾"十、核对与更正"。要点：
 
-**已完成（DEV-072，`0016c81`）**：
-- `third_party/kindprobe/`：seedarc-r2 原样 7 个文件 + [UPSTREAM.md](third_party/kindprobe/UPSTREAM.md)（来源、SHA256、许可、Apache Tika 署名、更新方法）。`.gitattributes` 对它设 `-text`。
-- `core/include/seedarc/kind_probe.hpp`（命名空间 `seedarc::experimental::kind`）：`Ruleset::parse`、`Ruleset::probe(Input{head, tail, size, read_at})` → `Result{format, container, payload, limited, facts}`；`builtin_ruleset()` 是编进库的规则（CMake 配置时校验 `rules.json` 的 SHA256，不符即失败）。
-- `core/kind/json_reader.{hpp,cpp}`（严格 JSON：只 ASCII、只非负整数、拒绝重复键）、`core/kind/kind_probe.cpp`（按 `third_party/kindprobe/seedarc/CHECKS.md` 独立实现的 20 个检查，只接受版本完全一致的检查）、`core/kind/builtin_rules.cpp`。
-- 测试 `tests/kind_probe_tests.cpp`，CTest 名 `kind.vectors`：1386 条向量、确定性、读取预算、20 种坏规则集拒绝、JSON 边界。MSVC Release、WSL GCC 15.2 Release、WSL Clang ASan+UBSan 全部 1386/1386、0 警告。**未跑**：全量 CTest、fuzz、CLion 诊断。
-- 实现时的一个坑：rules.json 有两条规则（`pdf-header-scan`、`text-utf8`）没有任何匹配条件，只靠检查判断，解析器必须允许；但"既无条件又无检查"的规则要拒绝。
+- **2026-12-18 已做完下面三项及"其余可小步做的"两项（SLIM-002，未提交，详见 STATUS 任务表）**：`dist/` 降到 6 个文件 32,516,320 B；全量 CTest 42/42。
+- **属实、可先做**（收益确定，风险很低）：
+  1. 收紧 `windeployqt`：`dist/` 20 个文件共 61,298,296 B；`seedarc_gui.exe` 只导入 Qt6Core / Gui / Widgets 和 dwmapi，图标为代码绘制、无 qrc、强制 Fusion，软件 OpenGL、D3D 编译器、Network / TLS、触摸、SVG 和图片插件都用不上，约省 28.5 MB。同步更新 `gui/README.md` 的部署命令。改完必须实际启动 `dist/` 里的 GUI 并走一遍主要页面。
+  2. 删除重复语料 `fuzz/corpus/solid/core-v1-spliced.sarc`：与 `tests/golden/v1/spliced.sarc` 逐字节相同（SHA256 `DB6F5A4B…`），`fuzz.replay.solid` 改为直接用金样本。
+  3. 小修：`solid_archive.cpp:7` 未使用的 `archive_path.hpp` include；`browse_page.cpp:1169` tooltip 改用 `plainToolTip()`（写法统一；Windows 文件名不能含 `<` `>`，实际风险几乎为零，不算安全问题）。
+- **报告有误，已更正**：MSVC Release 并非"未启用函数级链接与 COMDAT 折叠"。`/O2` 已含 `/Gy`，链接命令无 `/DEBUG`，MSVC 默认 `/OPT:REF,ICF` 已开，只缺 `/Gw`。因此 Windows 上"`/Gy` + `/OPT` 回收 50–150 KB""`MtDec.c` 整个链进 exe""`codec.cpp` 移出核心库省体积"基本不成立。函数级段与 `--gc-sections` 只对 Linux GCC / Clang（仅 CLI）有意义，要先实测。
+- **只是估算、未实测**：LTO、冷路径 `/O1`、GUI / `core/solid` 重构的行数收益、`core/kind` 预编规则表的 ~180 KB。`/O1`、LTO、zstd overlay port（关 `ZSTD_LEGACY_SUPPORT`）属 B 级，先测再定。`zstd.lib` 里确有 v01–v07 旧格式对象，是否真链进 exe 未确认（需要 map 文件）。
+- **大块重构先别动**：报告第 3、4 批（GUI 抽组件、`OperationRunner` 去模板、合并 `splice` / `remove` / `extract` 管线、`safe_output` / `input_tree` 跨平台抽公共）牵动面大。用户路线是"先把 v1 优化到好用"，做不做、做多少由用户决定，不要自行开工。
+- 其余可小步做的：`TreeFiles::append` 对开头 64 KiB 算了两次 CRC（`input_source.hpp:174-179`）；删除操作失败 / 取消后 `activeRemove*` 未清空（下次开始时被覆盖，无可见影响）。
 
-**用户已定的接入规则（2026-12-16，详见 [kindprobe-store-r0](research/ideas/kindprobe-store-r0.md) §3）**：
-- smallest 档照样全部试压（"最小档自然都要尝试压"）。
-- 其余四档只对 `payload = compressed` 且 `limited = false` 的文件跳过压缩。
-- `unknown`、`mixed`、`limited` 一律照旧压缩（"这些你说的对"）。
-- 用户想按格式实测压了是变大还是变小。
+### 3.2 v1 剩余收尾项与未排期事项
 
-**关键发现（接手者须核对）**：格式 v1 每代只有一个配方、一个编解码器，帧表没有逐帧编解码器字段，配方空间里也没有 Store。所以"跳过压缩"**不能只改 `tiers.cpp` / `pack_tree`**，要新映射修订（例如修订 6 的"存储组"）或格式 v2，属 **C 级**，需用户批准。三个候选写法见想法稿 §4。
-
-**下一步**：
-1. DEV-073：按想法稿 §5 在本机做按格式测量（先写 `research/tools/kind_scan`，再跑 E1–E4）。本机数据只在本机用，不上传。
-2. 带着数据起草接入 ADR（ADR-0022），问用户选写法和阈值。
-3. 用户批准后实现，含往返、跨工具链确定性、负面测试、fuzz 语料。
-4. 搜索 Agent 的接入草案（分支 `param-search` 上的 `research/ideas/offline-param-search-r2-core-integration.md`）§5–6 有可用的实测：只看前 4 KiB 熵会漏判 FLAC、ISO、PE 安装包；Windows 冷缓存下几万个文件光打开就要几秒。设计时参考，但合并前它只在分支上。
-
-### 3.2 ADR-0021：从包里删除文件（已接受，未实现）
-
-[ADR-0021](docs/decisions/0021-remove-files.md) 用户逐项定了：
-- D1 按代重建：不涉及的代原样复制帧字节，涉及的代用本代配方重打剩下的文件，全删光的代去掉；
-- D2 删空的上级目录**记成空目录**（只记最深一层，规则在 ADR 里写明；这项不是我推荐的，是用户选的，不要改）；
-- D3 命令名 `remove`，带只读预检；
-- D4 删完为空 → 拒绝（v1 读取端拒绝空包；"允许空包"记为格式 v2 候选）；
-- D5 重建的代只用该代自己的配方。
-
-不改格式、不改映射，B 级。实现参照拼包 / 拆包（ADR-0020，`core/solid/splice.cpp`）的按代搬运；ADR 里有验收条件。和 3.1 的接入互相影响：如果先做 3.1 的新修订，删除的重建逻辑要认识新修订。
-
-### 3.3 DEV-071 收尾（离线参数搜索，搜索 Agent 的线）
-
-- 搜索 Agent（Gemini 4 Neon）在分支 **`param-search`**（只在本机，独立 worktree `..\SeedArc-param-search`，**未推送**）上完成了三轮：第一轮 ops-headroom（`bfa75d6`）、路线 B（`eea7a99`）、路线 A（`57c2785`）。结论：**不改现行五档，不消耗 holdout-r4**；路线 A 证明不可压内容一混入，低级别 LZMA2 就比 zstd-15 慢很多，这正是 3.1 要解决的。
-- 三台服务器（印度 vps-in1、美国 vps-us2、香港 vps-hk1）**都已释放、空闲**。用户在长任务期间会停服务器的 `apt-daily-upgrade.timer`，如果还停着，提醒用户重新启动。
-- `main` 上 STATUS 的 DEV-071 行还停在"第一轮运行中"，最新状态在分支的 STATUS 里。**要用户决定**：是否把 `param-search` 合并回 `main`（合并由协调者审核，推送 / 合并须用户同意）、是否结束这条线。合并时 STATUS 的 DEV-071 行会冲突，用分支上的版本。
-
-### 3.4 其余（未排期）
-
-1. 用户试用 GUI（2026-12-18 未人工点过的界面交互已改由 `gui.widgets` 自动检查，见 STATUS V1-001）；~~核心库小事：追加时大小写冲突的报错不带路径~~（2026-12-18 已修，见 STATUS DEV-076）。
-2. 安装包与右键集成按 [shell-integration-plan](docs/shell-integration-plan.md)；在用户机器上跑安装程序、改注册表属 C 级，先确认；签名方案待用户选。
-3. M4 验收与 M5 / 发布门槛的选择。
-4. WSL fuzz 最小化语料 `~/fuzz-review-followup/min-*` 是否并入 `fuzz/corpus/`，待用户定。
-5. `in-long-task`、`remote-servers` 两个 skill 仍写"香港只作备用"，用户已说香港也可以用（记忆已记，skill 未改）。
-6. 第 2 节"没删的"本机 / WSL 数据，等用户决定。
+1. **V1-001 剩余**：MSVC `/guard:cf` 是否默认开启（留到正式发布 Windows 版）；打 `v1.0` 标签（推送前先问用户）。
+2. **DEV-074 / DEV-075 / V1-001 远端补测**：若后续修改代码，按需在 WSL / 服务器补跑全量与长时间 fuzz。
+3. **安装包与右键集成**：按 [shell-integration-plan](docs/shell-integration-plan.md)；改系统注册表属 C 级，先确认；签名方案待用户选。
+4. **M4 / M5 与发布门槛**：M4 正式验收记录、M5 预算搜索（待评估是否结合 KindProbe 对纯可压流做轻量选种）及 M6 发布门槛。
+5. **遗留杂项**：WSL fuzz 最小化语料 `~/fuzz-review-followup/min-*` 是否并入 `fuzz/corpus/`；`in-long-task`、`remote-servers` skill 更新香港服务器说明；第 2 节历史数据（`research/local/` 留出集 r1–r3、旧产物、WSL 旧目录等）与远端旧分支 `gui-ui1`/`gui-ui1b` 清理等用户决定；服务器 `apt-daily-upgrade.timer` 若仍停着提醒用户重启。
 
 ---
 
@@ -120,9 +88,8 @@
 
 ## 7. 未提交的改动
 
-写这份交接时新增 / 修改了：`HANDOFF.md`（本文件）、`STATUS.md`（交接说明、DEV-072 行状态、新 DEV-073 行）、`docs/development-plan.md`（M6 加 KindProbe 接入）、新文件 [research/ideas/kindprobe-store-r0.md](research/ideas/kindprobe-store-r0.md)。是否提交以用户的指示为准。
+写这份交接时新增 / 修改了：[SeedArc_代码与体积精简审查报告_2026-12-18.md](docs/review_results/SeedArc_代码与体积精简审查报告_2026-12-18.md)、`STATUS.md`（更新顶部交接日期、新增 SLIM-001 交接与任务行）、`HANDOFF.md`（本文件同步至 `6fdc98c` + SLIM-001）；报告末尾追加了"十、核对与更正"，第 2、3.2 节的错误处加了更正标注。未修改任何产品代码；是否提交以用户指示为准。之后 SLIM-002（精简第 1 批）又改了产品代码、`gui/README.md`、`fuzz/` 与 `docs/development.md`，同样未提交，文件清单见 STATUS 的 SLIM-002 行。
 
 ## 8. 交接给谁
 
-- 主线（3.1、3.2、3.4）：新的主 Agent。
-- DEV-071：搜索 Agent 的线已收尾，等用户决定合并与否（3.3），合并审核由主 Agent 做。
+- 主 Agent：按用户指示先做 3.1"属实、可先做"三项并跑对应构建与验证（GUI 改动须实际启动 `dist/` 检查）；报告第 3、4 批大重构须用户先拍板；或推进 V1-001 剩余发布收尾项。
