@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Widget-level checks for layout behaviour that unit tests of the models cannot see: what is
+// folded away, what shows only when it says something, and what the empty states hide.
+#include "archive_browser_model.hpp"
+#include "browse_page.hpp"
+#include "compression_strategy_widget.hpp"
+#include "operation_runner.hpp"
+#include "pack_page.hpp"
+#include "path_utils.hpp"
+#include "seedarc/solid_archive.hpp"
+#include "settings_page.hpp"
+#include "splice_page.hpp"
+#include "test_support.hpp"
+
+#include <QAbstractItemModel>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QFrame>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QString>
+#include <QTableView>
+#include <QWidget>
+#include <QtTest/QtTest>
+
+#include <cstddef>
+
+using namespace seedarc::gui;
+using namespace seedarc::gui::test_support;
+using seedarc::experimental::describe_archive;
+using seedarc::experimental::list_archive;
+
+namespace {
+
+template <typename T> T *findByAccessibleName(QWidget &root, const QString &name) {
+    const auto all = root.findChildren<T *>();
+    for (T *w : all) {
+        if (w->accessibleName() == name) {
+            return w;
+        }
+    }
+    return nullptr;
+}
+
+template <typename T> QList<T *> findByText(QWidget &root, const QString &text) {
+    QList<T *> out;
+    const auto all = root.findChildren<T *>();
+    for (T *w : all) {
+        if (w->text() == text) {
+            out.append(w);
+        }
+    }
+    return out;
+}
+
+template <typename T> int countVisible(const QList<T *> &widgets) {
+    int n = 0;
+    for (const T *w : widgets) {
+        n += w->isVisible() ? 1 : 0;
+    }
+    return n;
+}
+
+void showAndWait(QWidget &w) {
+    w.resize(1400, 900);
+    w.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&w));
+}
+
+} // namespace
+
+class GuiWidgetsTests final : public QObject {
+    Q_OBJECT
+
+  private slots:
+    void strategySeedFieldsFoldOnTaskPages();
+    void strategySeedFieldsStayOpenInSettings();
+    void packEmptyStateHidesDuplicates();
+    void spliceEmptyStateHasSingleFrame();
+    void settingsUtcSwitchReachesSettings();
+    void browseHistoryAndFormatRow();
+};
+
+void GuiWidgetsTests::strategySeedFieldsFoldOnTaskPages() {
+    CompressionStrategyWidget w(true);
+    showAndWait(w);
+
+    auto *seedEdit = findByAccessibleName<QLineEdit>(w, QStringLiteral("压缩种子 (Seed / 配方)"));
+    auto *tierCombo = findByAccessibleName<QComboBox>(w, QStringLiteral("偏好档位"));
+    QVERIFY(seedEdit != nullptr);
+    QVERIFY(tierCombo != nullptr);
+
+    // A plain preset: Seed details folded away, no preset label.
+    QVERIFY(tierCombo->isVisible());
+    QVERIFY(!seedEdit->isVisible());
+    QCOMPARE(countVisible(findByText<QLabel>(w, QStringLiteral("匹配预设"))), 0);
+
+    // Choosing the custom tier opens 「高级」 so the Seed field can be typed into, and the
+    // label now says something.
+    const int customIdx = tierCombo->findData(QStringLiteral("__custom__"), Qt::UserRole);
+    QVERIFY(customIdx >= 0);
+    tierCombo->setCurrentIndex(customIdx);
+    emit tierCombo->activated(customIdx);
+    QTRY_VERIFY(seedEdit->isVisible());
+    QCOMPARE(countVisible(findByText<QLabel>(w, QStringLiteral("自定义种子"))), 1);
+}
+
+void GuiWidgetsTests::strategySeedFieldsStayOpenInSettings() {
+    CompressionStrategyWidget w(false);
+    showAndWait(w);
+    auto *seedEdit = findByAccessibleName<QLineEdit>(w, QStringLiteral("压缩种子 (Seed / 配方)"));
+    QVERIFY(seedEdit != nullptr);
+    QVERIFY(seedEdit->isVisible());
+}
+
+void GuiWidgetsTests::packEmptyStateHidesDuplicates() {
+    PackPage page;
+    showAndWait(page);
+
+    // The empty state carries its own add buttons; the top bar's copies stay hidden.
+    QCOMPARE(countVisible(findByText<QPushButton>(page, QStringLiteral("添加文件…"))), 1);
+    QCOMPARE(countVisible(findByText<QPushButton>(page, QStringLiteral("添加文件夹…"))), 1);
+
+    // The primary action sits in the pinned bottom bar, and no override label shows on a
+    // fresh job.
+    const auto starts = findByText<QPushButton>(page, QStringLiteral("开始压缩"));
+    QCOMPARE(starts.size(), qsizetype{1});
+    QVERIFY(starts.front()->parentWidget() != nullptr);
+    QCOMPARE(starts.front()->parentWidget()->objectName(), QStringLiteral("CtrlBottom"));
+    QCOMPARE(countVisible(findByText<QLabel>(page, QStringLiteral("本次已覆盖默认"))), 0);
+}
+
+void GuiWidgetsTests::spliceEmptyStateHasSingleFrame() {
+    SplicePage page;
+    showAndWait(page);
+
+    int bareCards = 0;
+    for (const QFrame *f : page.findChildren<QFrame *>()) {
+        if (f->property("card").toBool() && f->property("bare").toBool()) {
+            ++bareCards;
+        }
+    }
+    QCOMPARE(bareCards, 1); // the list card around the empty drop well
+    QCOMPARE(countVisible(findByText<QPushButton>(page, QStringLiteral("添加归档…"))), 1);
+    QCOMPARE(countVisible(findByText<QLabel>(page, QStringLiteral("0 个输入归档"))), 0);
+}
+
+void GuiWidgetsTests::settingsUtcSwitchReachesSettings() {
+    SettingsPage page;
+    page.setSettings(SettingsStore::factoryDefaults());
+    showAndWait(page);
+
+    const auto boxes = findByText<QCheckBox>(page, QStringLiteral("以 UTC 显示包内文件的修改时间"));
+    QCOMPARE(boxes.size(), qsizetype{1});
+    QVERIFY(!boxes.front()->isChecked());
+    QVERIFY(!page.settings().appearance.utcTimes);
+
+    boxes.front()->setChecked(true);
+    QVERIFY(page.settings().appearance.utcTimes);
+}
+
+void GuiWidgetsTests::browseHistoryAndFormatRow() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString g0Dir = temp.filePath(QStringLiteral("g0"));
+    QVERIFY(writeUtf8Text(toFsPath(g0Dir) / "a.txt", "generation zero\n"));
+    const QString g1Dir = temp.filePath(QStringLiteral("g1"));
+    QVERIFY(writeUtf8Text(toFsPath(g1Dir) / "b.txt", "generation one\n"));
+
+    OperationRunner runner;
+    const QString oneGen = temp.filePath(QStringLiteral("one.sarc"));
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(makePackReq(g0Dir, oneGen, QStringLiteral("fastest"))));
+        QVERIFY(waiter.wait());
+    }
+    const QString twoGen = temp.filePath(QStringLiteral("two.sarc"));
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startAppend(
+            makeAppendReq(oneGen, QStringList{g1Dir}, twoGen, false, QStringLiteral("fastest"))));
+        QVERIFY(waiter.wait());
+    }
+
+    BrowsePage page;
+    showAndWait(page);
+    const auto load = [&page](const QString &path) {
+        const auto desc = describe_archive(toFsPath(path));
+        const auto listing = list_archive(toFsPath(path));
+        QVERIFY(desc.has_value());
+        QVERIFY(listing.has_value());
+        page.setArchiveData(path, *desc, *listing);
+    };
+    auto *historyButton =
+        findByAccessibleName<QPushButton>(page, QStringLiteral("展开或收起代历史面板"));
+    auto *genTable = findByAccessibleName<QTableView>(page, QStringLiteral("归档代历史列表"));
+    QVERIFY(historyButton != nullptr);
+    QVERIFY(genTable != nullptr);
+
+    // One generation: nothing to show, so no history button.
+    load(oneGen);
+    QVERIFY(!historyButton->isVisible());
+    QVERIFY(!genTable->isVisible());
+
+    // Two generations: the button offers the history, which starts collapsed.
+    load(twoGen);
+    QVERIFY(historyButton->isVisible());
+    QVERIFY(!historyButton->isChecked());
+    QVERIFY(!genTable->isVisible());
+
+    // The format version is a summary row, not a badge beside the title.
+    QCOMPARE(countVisible(findByText<QLabel>(page, QStringLiteral("v1"))), 1);
+    QCOMPARE(countVisible(findByText<QLabel>(page, QStringLiteral("归档格式"))), 1);
+
+    // Times: local by default, UTC when the setting asks for it.
+    auto *fileTable = findByAccessibleName<QTableView>(page, QStringLiteral("归档文件列表"));
+    QVERIFY(fileTable != nullptr);
+    const auto header = [fileTable]() {
+        return fileTable->model()
+            ->headerData(ArchiveBrowserModel::ColumnModified, Qt::Horizontal, Qt::DisplayRole)
+            .toString();
+    };
+    QCOMPARE(header(), QStringLiteral("修改时间"));
+    page.setUtcTimes(true);
+    QCOMPARE(header(), QStringLiteral("修改时间 (UTC)"));
+}
+
+QTEST_MAIN(GuiWidgetsTests)
+#include "gui_widgets_tests.moc"

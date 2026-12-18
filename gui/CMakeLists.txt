@@ -20,7 +20,9 @@ target_include_directories(seedarc_gui_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/
 target_link_libraries(seedarc_gui_core PUBLIC SeedArc::core Qt6::Core)
 seedarc_target_defaults(seedarc_gui_core)
 
-add_executable(seedarc_gui WIN32
+# Pages, dialogs and theme (Qt Widgets). A library so the widget tests can link it; the
+# executable adds only main.cpp and the Windows resource file.
+add_library(seedarc_gui_widgets STATIC
     src/theme.hpp
     src/theme_palettes.cpp
     src/theme_icons.cpp
@@ -53,14 +55,21 @@ add_executable(seedarc_gui WIN32
     src/settings_page.cpp
     src/main_window.hpp
     src/main_window.cpp
+)
+set_target_properties(seedarc_gui_widgets PROPERTIES AUTOMOC ON)
+target_link_libraries(seedarc_gui_widgets PUBLIC seedarc_gui_core Qt6::Gui Qt6::Widgets)
+if(WIN32)
+    target_link_libraries(seedarc_gui_widgets PUBLIC dwmapi)
+endif()
+seedarc_target_defaults(seedarc_gui_widgets)
+
+add_executable(seedarc_gui WIN32
     src/main.cpp
 )
 if(WIN32)
     target_sources(seedarc_gui PRIVATE resources/seedarc.rc)
-    target_link_libraries(seedarc_gui PRIVATE dwmapi)
 endif()
-set_target_properties(seedarc_gui PROPERTIES AUTOMOC ON)
-target_link_libraries(seedarc_gui PRIVATE seedarc_gui_core Qt6::Gui Qt6::Widgets)
+target_link_libraries(seedarc_gui PRIVATE seedarc_gui_widgets)
 seedarc_target_defaults(seedarc_gui)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)

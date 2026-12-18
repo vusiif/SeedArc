@@ -26,3 +26,5 @@ endfunction()
 
 seedarc_add_gui_test(seedarc_gui_tests gui.controller gui_controller_tests.cpp)
 seedarc_add_gui_test(seedarc_gui_models_tests gui.models gui_models_tests.cpp)
+seedarc_add_gui_test(seedarc_gui_widgets_tests gui.widgets gui_widgets_tests.cpp)
+target_link_libraries(seedarc_gui_widgets_tests PRIVATE seedarc_gui_widgets)
