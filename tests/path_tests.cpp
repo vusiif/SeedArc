@@ -5,6 +5,7 @@
 #include <array>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -239,6 +240,21 @@ int main() {
                                              {"a/b", true},
                                              {"a/bz/q", false}}};
         check(validate_manifest_paths(same).has_value(), "one spelling of each ancestor accepted");
+        // The message names the two spellings that clash, in archive order whatever the input
+        // order: the paths themselves, or the shared directory spelled two ways.
+        const auto message = [](std::span<const PathEntry> entries) {
+            const auto r = validate_manifest_paths(entries);
+            return r ? std::string{} : r.error().message;
+        };
+        const std::array<PathEntry, 2> reversed{{{"a.txt", false}, {"A.txt", false}}};
+        check(message(repeated) ==
+                      "duplicate or case-colliding archive path: \"A.txt\" and \"a.txt\"" &&
+                  message(reversed) == message(repeated),
+              "case collision names both paths, in a fixed order");
+        check(message(implied) == "duplicate or case-colliding archive path: \"Dir\" and \"dir\"",
+              "implied ancestor collision names the two directory spellings");
+        check(message(prefix) == "file is also used as an archive directory: \"A\" and \"a/b/c\"",
+              "file used as a directory names the file and the path below it");
         const std::array<PathEntry, 3> file_dir{
             {{"x/f", false}, {"x/f-1", false}, {"X/F/g", false}}};
         check(failed_with(validate_manifest_paths(file_dir), ErrorCode::unsafe_path),

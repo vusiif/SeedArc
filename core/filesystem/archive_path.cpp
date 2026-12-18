@@ -7,7 +7,9 @@
 #include <functional>
 #include <map>
 #include <ranges>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace seedarc::experimental {
 namespace {
@@ -245,11 +247,22 @@ std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> en
     // every duplicate, every file used as a directory and every ancestor spelled two ways.
     std::ranges::sort(items,
                       [](const Item &a, const Item &b) { return archive_path_less(a.key, b.key); });
+    // The two spellings that clash, named in the message. Both passed the profile, which forbids
+    // '"', so quoting them is unambiguous. They are put in archive order themselves: equal keys
+    // leave the sort free to place them either way, and the message must not depend on that.
+    const auto clash = [](std::string_view what, std::string_view x, std::string_view y) {
+        if (archive_path_less(y, x)) {
+            std::swap(x, y);
+        }
+        return unsafe(std::string{what} + ": \"" + std::string{x} + "\" and \"" + std::string{y} +
+                      "\"");
+    };
     for (std::size_t i = 1; i < items.size(); ++i) {
         const auto &a = items[i - 1];
         const auto &b = items[i];
         if (a.key == b.key) {
-            return std::unexpected(unsafe("duplicate or case-colliding archive path"));
+            return std::unexpected(
+                clash("duplicate or case-colliding archive path", a.path, b.path));
         }
         // The leading components the two share: whole components equal under folding, a's last
         // one included when a is an ancestor of b.
@@ -263,7 +276,8 @@ std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> en
         }
         if (same == a.key.size() && same < b.key.size() && b.key[same] == '/') {
             if (!a.directory) {
-                return std::unexpected(unsafe("file is also used as an archive directory"));
+                return std::unexpected(
+                    clash("file is also used as an archive directory", a.path, b.path));
             }
             ++shared;
         }
@@ -281,8 +295,9 @@ std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> en
             }
             return path;
         };
-        if (prefix(a.path) != prefix(b.path)) {
-            return std::unexpected(unsafe("duplicate or case-colliding archive path"));
+        // Named by the two spellings of the shared directory, the part that actually clashes.
+        if (const auto pa = prefix(a.path), pb = prefix(b.path); pa != pb) {
+            return std::unexpected(clash("duplicate or case-colliding archive path", pa, pb));
         }
     }
     return {};

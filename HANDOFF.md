@@ -84,7 +84,7 @@
 
 ### 3.4 其余（未排期）
 
-1. 用户试用 GUI；核心库小事：追加时大小写冲突的报错不带路径（改 `core/`，B 级评估）。
+1. 用户试用 GUI；~~核心库小事：追加时大小写冲突的报错不带路径~~（2026-12-18 已修，见 STATUS DEV-076）。
 2. 安装包与右键集成按 [shell-integration-plan](docs/shell-integration-plan.md)；在用户机器上跑安装程序、改注册表属 C 级，先确认；签名方案待用户选。
 3. M4 验收与 M5 / 发布门槛的选择。
 4. WSL fuzz 最小化语料 `~/fuzz-review-followup/min-*` 是否并入 `fuzz/corpus/`，待用户定。
