@@ -38,6 +38,15 @@ inline constexpr int kCaptionControlsWidth = 0;
 #endif
 } // namespace metrics
 
+// Type scale: three tiers for text (page title, group title, body) and one for monospace
+// data. Captions and hints differ from body text by colour only, never by size.
+namespace typescale {
+inline constexpr qreal kPageTitle = 13.0;
+inline constexpr qreal kGroupTitle = 10.5;
+inline constexpr qreal kBody = 9.5;
+inline constexpr qreal kData = 9.0; // monospace values, tables of hashes and recipes
+} // namespace typescale
+
 enum class PaletteId : std::uint8_t {
     Cobalt,
     Pine,
@@ -141,8 +150,8 @@ void applyTheme(QApplication &app, PaletteId id, bool darkMode);
 [[nodiscard]] const ThemeTokens &activeThemeTokens() noexcept;
 void setActiveThemeTokens(const ThemeTokens &tokens) noexcept;
 
-[[nodiscard]] QFont uiFont(qreal pointSize = 9.5);
-[[nodiscard]] QFont monoFont(qreal pointSize = 9.0);
+[[nodiscard]] QFont uiFont(qreal pointSize = typescale::kBody);
+[[nodiscard]] QFont monoFont(qreal pointSize = typescale::kData);
 void configureStableVerticalScrollBar(QScrollArea *area);
 void installFullRowHover(QTableView *view);
 [[nodiscard]] QComboBox *makeComboBox(QWidget *parent = nullptr);

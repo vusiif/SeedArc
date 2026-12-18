@@ -262,7 +262,7 @@ FooterBar::FooterBar(QWidget *parent)
     statusDot_ = new StatusDotWidget(barWidget);
     statusGroup->addWidget(statusDot_, 0, Qt::AlignVCenter);
 
-    const QFont kStatusBodyFont = uiFont(9.0);
+    const QFont kStatusBodyFont = uiFont();
     statusLabel_ = new QLabel(QStringLiteral("就绪"), barWidget);
     statusLabel_->setTextFormat(Qt::PlainText);
     QFont statusFont = kStatusBodyFont;
@@ -287,7 +287,7 @@ FooterBar::FooterBar(QWidget *parent)
     progressBar_->setAccessibleName(QStringLiteral("当前任务进度"));
     barLayout->addWidget(progressBar_, 0, Qt::AlignVCenter);
 
-    const QFont kMono = monoFont(8.5);
+    const QFont kMono = monoFont();
 
     metricsLabel_ = new QLabel(barWidget);
     metricsLabel_->setTextFormat(Qt::PlainText);
@@ -306,7 +306,7 @@ FooterBar::FooterBar(QWidget *parent)
 
     metaLabel_ = new QLabel(barWidget);
     metaLabel_->setTextFormat(Qt::PlainText);
-    metaLabel_->setFont(uiFont(8.5));
+    metaLabel_->setFont(uiFont());
     metaLabel_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     metaLabel_->setProperty("role", QStringLiteral("muted"));
     metaLabel_->setVisible(false);

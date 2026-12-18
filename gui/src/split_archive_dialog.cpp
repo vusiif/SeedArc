@@ -236,7 +236,7 @@ void SplitArchiveDialog::setupUi() {
         selectionBadge->setText(QStringLiteral("已选 %1 代").arg(generations_.size()));
         selectionBadge->setProperty("badge", QStringLiteral("accent"));
     }
-    selectionBadge->setFont(uiFont(8.5));
+    selectionBadge->setFont(uiFont());
 
     sourceHeader->addWidget(sourceIcon, 0, Qt::AlignVCenter);
     sourceHeader->addWidget(sourceTitle, 0, Qt::AlignVCenter);
@@ -259,7 +259,7 @@ void SplitArchiveDialog::setupUi() {
 
     auto *genSummaryLabel = new QLabel(sourceCard);
     genSummaryLabel->setTextFormat(Qt::PlainText);
-    genSummaryLabel->setFont(uiFont(9.0));
+    genSummaryLabel->setFont(uiFont());
     genSummaryLabel->setWordWrap(true);
     genSummaryLabel->setMinimumWidth(0);
     genSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -344,7 +344,7 @@ void SplitArchiveDialog::setupUi() {
 
     auto *ruleBadge = new QLabel(QStringLiteral("ADR-0020 第 5 条"), ruleNoticeCard);
     ruleBadge->setProperty("badge", QStringLiteral("warn"));
-    ruleBadge->setFont(uiFont(8.5));
+    ruleBadge->setFont(uiFont());
 
     ruleHeader->addWidget(ruleIcon, 0, Qt::AlignVCenter);
     ruleHeader->addWidget(ruleTitle, 0, Qt::AlignVCenter);
@@ -383,7 +383,7 @@ void SplitArchiveDialog::setupUi() {
 
     preflightStatusBadge_ = new QLabel(QStringLiteral("待预检"), preflightCard);
     preflightStatusBadge_->setProperty("badge", QStringLiteral("neutral"));
-    preflightStatusBadge_->setFont(uiFont(8.5));
+    preflightStatusBadge_->setFont(uiFont());
 
     recheckButton_ = new QPushButton(QStringLiteral("重新预检"), preflightCard);
     recheckButton_->setProperty("variant", QStringLiteral("ghost"));
@@ -456,7 +456,7 @@ void SplitArchiveDialog::setupUi() {
 
     issuesTextEdit_ = new QPlainTextEdit(preflightIssuesWidget_);
     issuesTextEdit_->setReadOnly(true);
-    issuesTextEdit_->setFont(uiFont(8.5));
+    issuesTextEdit_->setFont(uiFont());
     issuesTextEdit_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     issuesTextEdit_->setMinimumHeight(96);
     issuesTextEdit_->setMaximumHeight(168);

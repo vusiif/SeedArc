@@ -197,7 +197,7 @@ class FullRowHoverDelegate final : public QStyledItemDelegate {
         // Format PackQueueModel size column in tabular mono font and highlight collision rows.
         if (qobject_cast<const PackQueueModel *>(index.model()) != nullptr) {
             if (index.column() == PackQueueModel::ColumnSize) {
-                opt.font = monoFont(9.0);
+                opt.font = monoFont();
             }
             if (index.data(PackQueueModel::RoleHasCollision).toBool()) {
                 opt.palette.setColor(QPalette::Text, t.err);

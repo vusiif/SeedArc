@@ -492,7 +492,7 @@ QWidget *PackPage::createRightCanvasPane() {
 
     queueCountBadge_ = new QLabel(QStringLiteral("0 项"), bar);
     queueCountBadge_->setProperty("badge", QStringLiteral("neutral"));
-    queueCountBadge_->setFont(uiFont(8.5));
+    queueCountBadge_->setFont(uiFont());
 
     barLayout->addWidget(addFilesButton_, 0, Qt::AlignVCenter);
     barLayout->addWidget(addFolderButton_, 0, Qt::AlignVCenter);
@@ -608,7 +608,7 @@ QWidget *PackPage::createRightCanvasPane() {
 
     queueTotalLabel_ = new QLabel(QStringLiteral("合计 0 B"), queueSummaryBar_);
     queueTotalLabel_->setTextFormat(Qt::PlainText);
-    queueTotalLabel_->setFont(uiFont(8.5));
+    queueTotalLabel_->setFont(uiFont());
     queueTotalLabel_->setProperty("role", QStringLiteral("secondary"));
 
     summaryLayout->addWidget(queueRuleLabel_, 1);

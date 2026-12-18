@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 
@@ -202,7 +203,7 @@ class BrowsePage : public QWidget {
     std::uint64_t loadedFileCount_ = 0;
 
     // Left fixed header
-    QLabel *versionBadge_ = nullptr;
+    QLabel *formatVersionValue_ = nullptr;
     QLineEdit *archivePathEdit_ = nullptr;
     QPushButton *browseButton_ = nullptr;
     QPushButton *refreshButton_ = nullptr;
@@ -248,6 +249,7 @@ class BrowsePage : public QWidget {
     QPushButton *genHistoryToggleBtn_ = nullptr;
     QLabel *selectionCountLabel_ = nullptr;
     CollapsibleSection *genHistorySection_ = nullptr;
+    std::size_t loadedGenerationCount_ = 0;
     QLabel *genCountBadge_ = nullptr;
     QPushButton *allGenerationsBtn_ = nullptr;
     QPushButton *selectAllGensBtn_ = nullptr;

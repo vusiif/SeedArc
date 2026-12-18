@@ -120,11 +120,11 @@ QWidget *makeStatChip(const QString &caption, QLabel *&valueOut, QWidget *parent
 
     auto *cap = new QLabel(caption, chip);
     cap->setProperty("role", QStringLiteral("muted"));
-    cap->setFont(uiFont(8.0));
+    cap->setFont(uiFont());
 
     valueOut = new QLabel(QStringLiteral("—"), chip);
     valueOut->setTextFormat(Qt::PlainText);
-    valueOut->setFont(mono ? monoFont(9.0) : uiFont(9.0));
+    valueOut->setFont(mono ? monoFont() : uiFont());
     valueOut->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     lay->addWidget(cap);
@@ -317,7 +317,7 @@ QWidget *SplicePage::createLeftControlPane() {
 
     auto *rulesBody = new QLabel(rulesCard_);
     rulesBody->setProperty("role", QStringLiteral("secondary"));
-    rulesBody->setFont(uiFont(8.5));
+    rulesBody->setFont(uiFont());
     rulesBody->setWordWrap(true);
     rulesBody->setMinimumWidth(0);
     setProseText(rulesBody,
@@ -469,7 +469,7 @@ QWidget *SplicePage::createLeftControlPane() {
 
     auto *sourcesLabel = new QLabel(QStringLiteral("各代来源映射"), resultCard_);
     sourcesLabel->setProperty("role", QStringLiteral("sectionTitle"));
-    sourcesLabel->setFont(uiFont(8.5));
+    sourcesLabel->setFont(uiFont());
     resultLayout->addWidget(sourcesLabel);
 
     resultSourcesTable_ = new QTableWidget(0, 2, resultCard_);
@@ -752,7 +752,7 @@ QWidget *SplicePage::createRightCanvasPane() {
     preflightHintLabel_ = new QLabel(pfIdlePage);
     preflightHintLabel_->setTextFormat(Qt::PlainText);
     preflightHintLabel_->setProperty("role", QStringLiteral("secondary"));
-    preflightHintLabel_->setFont(uiFont(9.0));
+    preflightHintLabel_->setFont(uiFont());
     preflightHintLabel_->setWordWrap(true);
     preflightHintLabel_->setMinimumWidth(0);
     pfIdleLayout->addWidget(preflightHintLabel_);
@@ -779,7 +779,7 @@ QWidget *SplicePage::createRightCanvasPane() {
 
     conflictCountLabel_ = new QLabel(conflictBanner_);
     conflictCountLabel_->setTextFormat(Qt::PlainText);
-    QFont conflictFont = uiFont(9.0);
+    QFont conflictFont = uiFont();
     conflictFont.setWeight(QFont::DemiBold);
     conflictCountLabel_->setFont(conflictFont);
     conflictCountLabel_->setProperty("role", QStringLiteral("warnHint"));
@@ -793,7 +793,7 @@ QWidget *SplicePage::createRightCanvasPane() {
 
     issuesTextEdit_ = new QPlainTextEdit(pfErrorPage);
     issuesTextEdit_->setReadOnly(true);
-    issuesTextEdit_->setFont(uiFont(8.5));
+    issuesTextEdit_->setFont(uiFont());
     issuesTextEdit_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     issuesTextEdit_->setAccessibleName(QStringLiteral("拼包预检问题列表"));
     pfErrorLayout->addWidget(issuesTextEdit_, 1);
@@ -820,7 +820,7 @@ QWidget *SplicePage::createRightCanvasPane() {
     preflightSizeDetailLabel_ = new QLabel(pfOkPage);
     preflightSizeDetailLabel_->setTextFormat(Qt::PlainText);
     preflightSizeDetailLabel_->setProperty("role", QStringLiteral("secondary"));
-    preflightSizeDetailLabel_->setFont(uiFont(8.5));
+    preflightSizeDetailLabel_->setFont(uiFont());
     preflightSizeDetailLabel_->setWordWrap(true);
     preflightSizeDetailLabel_->setMinimumWidth(0);
     preflightSizeDetailLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -843,7 +843,7 @@ QWidget *SplicePage::createRightCanvasPane() {
             "注意：预检仅核对头部与索引，不解码帧内容；帧内损坏将在正式拼包时校验并报告。"),
         preflightDisclaimerBanner_);
     preflightDisclaimerLabel_->setTextFormat(Qt::PlainText);
-    preflightDisclaimerLabel_->setFont(uiFont(8.5));
+    preflightDisclaimerLabel_->setFont(uiFont());
     preflightDisclaimerLabel_->setWordWrap(true);
     preflightDisclaimerLabel_->setMinimumWidth(0);
 
@@ -1040,7 +1040,7 @@ void SplicePage::showSpliceResult(const QStringList &inputArchives,
         const auto &src = summary.generations[static_cast<std::size_t>(i)];
 
         auto *genItem = new QTableWidgetItem(QStringLiteral("#%1").arg(i));
-        genItem->setFont(monoFont(8.5));
+        genItem->setFont(monoFont());
         genItem->setTextAlignment(Qt::AlignCenter);
 
         QString srcDisplay;
@@ -1063,7 +1063,7 @@ void SplicePage::showSpliceResult(const QStringList &inputArchives,
 
         const QString escapedTip = plainToolTip(srcTooltip);
         auto *srcItem = new QTableWidgetItem(srcDisplay);
-        srcItem->setFont(uiFont(8.5));
+        srcItem->setFont(uiFont());
         srcItem->setToolTip(escapedTip);
         genItem->setToolTip(escapedTip);
 
@@ -1164,23 +1164,23 @@ void SplicePage::rebuildInputTable(int selectRow) {
         const QString pathTip = plainToolTip(entry.path);
 
         auto *orderItem = new QTableWidgetItem(QStringLiteral("#%1").arg(i + 1));
-        orderItem->setFont(monoFont(9.0));
+        orderItem->setFont(monoFont());
         orderItem->setTextAlignment(Qt::AlignCenter);
 
         auto *nameItem = new QTableWidgetItem(entry.fileName);
-        nameItem->setFont(uiFont(9.0));
+        nameItem->setFont(uiFont());
         nameItem->setToolTip(pathTip);
 
         auto *sizeItem = new QTableWidgetItem(
             entry.fileSize.has_value() ? formatBytes(*entry.fileSize) : QStringLiteral("—"));
-        sizeItem->setFont(monoFont(9.0));
+        sizeItem->setFont(monoFont());
         sizeItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
         if (entry.fileSize.has_value()) {
             sizeItem->setToolTip(plainToolTip(formatBytesDetailed(*entry.fileSize)));
         }
 
         auto *pathItem = new QTableWidgetItem(entry.path);
-        pathItem->setFont(monoFont(8.5));
+        pathItem->setFont(monoFont());
         pathItem->setToolTip(pathTip);
 
         inputTable_->setItem(i, kInputColOrder, orderItem);

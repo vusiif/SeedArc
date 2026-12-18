@@ -53,7 +53,7 @@ void repolish(QWidget *widget) {
 QLabel *makeFieldLabel(const QString &text, QWidget *parent, QWidget *buddy) {
     auto *label = new QLabel(text, parent);
     label->setProperty("role", QStringLiteral("sectionTitle"));
-    label->setFont(uiFont(8.5));
+    label->setFont(uiFont());
     if (buddy != nullptr) {
         label->setBuddy(buddy);
     }
@@ -194,7 +194,7 @@ QLabel *makeKvValue(QWidget *parent, bool mono) {
     label->setWordWrap(true);
     label->setMinimumWidth(0);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    label->setFont(mono ? monoFont(9.0) : uiFont(9.0));
+    label->setFont(mono ? monoFont() : uiFont());
     return label;
 }
 
@@ -204,7 +204,7 @@ QHBoxLayout *makeKvRow(const QString &keyText, QLabel *valueLabel, QWidget *pare
     row->setSpacing(metrics::kSpace2);
     auto *k = new QLabel(keyText, parent);
     k->setProperty("role", QStringLiteral("muted"));
-    k->setFont(uiFont(8.5));
+    k->setFont(uiFont());
     k->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     row->addWidget(k, 0, Qt::AlignVCenter);
     row->addWidget(valueLabel, 1, Qt::AlignVCenter);
@@ -215,7 +215,7 @@ QLabel *makeRecipeLineLabel(QWidget *parent) {
     auto *label = new QLabel(QStringLiteral("—"), parent);
     label->setTextFormat(Qt::PlainText);
     label->setProperty("role", QStringLiteral("recipeLine"));
-    label->setFont(monoFont(8.5));
+    label->setFont(monoFont());
     label->setWordWrap(true);
     label->setMinimumWidth(0);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);

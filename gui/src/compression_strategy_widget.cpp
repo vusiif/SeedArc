@@ -48,6 +48,11 @@ constexpr std::array<std::uint64_t, 5> kMaxPackMemPresets{
     512ULL * kMiB, 1ULL * kGiB, 2ULL * kGiB, 4ULL * kGiB, 8ULL * kGiB,
 };
 
+// A byte count whose number and unit never wrap apart ("97.06 MiB" stays on one line).
+QString unbrokenBytes(std::uint64_t bytes) {
+    return formatBytes(bytes).replace(QLatin1Char(' '), QChar(0x00A0));
+}
+
 void setBadge(QLabel *label, const QString &text, const char *badgeKind) {
     if (label == nullptr) {
         return;
@@ -122,7 +127,7 @@ void CompressionStrategyWidget::setupUi() {
 
     // 0. Optional inherit-last-generation checkbox (hidden by default for Pack/Settings)
     inheritCheck_ = makeCheckBox(QStringLiteral("沿用上一代压缩策略"), this);
-    QFont inheritFont = uiFont(9.0);
+    QFont inheritFont = uiFont();
     inheritFont.setWeight(QFont::DemiBold);
     inheritCheck_->setFont(inheritFont);
     inheritCheck_->setAccessibleName(QStringLiteral("沿用上一代压缩策略"));
@@ -221,6 +226,8 @@ void CompressionStrategyWidget::setupUi() {
     statusHintLabel_->setTextFormat(Qt::PlainText);
     statusHintLabel_->setProperty("role", QStringLiteral("muted"));
     statusHintLabel_->setWordWrap(true);
+    statusHintLabel_->setToolTip(
+        QStringLiteral("内存为按档位配方估算的压缩与解压峰值，实际随输入变化"));
     statusHintLabel_->setMinimumWidth(0);
 
     // Where the Seed fields go: in the always-open form (Settings) they follow the tier in
@@ -258,7 +265,7 @@ void CompressionStrategyWidget::setupUi() {
         foldSummaryLabel_ = new QLabel(this);
         foldSummaryLabel_->setTextFormat(Qt::PlainText);
         foldSummaryLabel_->setProperty("role", QStringLiteral("muted"));
-        foldSummaryLabel_->setFont(uiFont(8.5));
+        foldSummaryLabel_->setFont(uiFont());
         foldSummaryLabel_->setVisible(false);
 
         foldRow->addWidget(foldButton_, 0, Qt::AlignLeft);
@@ -726,9 +733,9 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
             if (!hint.isEmpty()) {
                 hint.append(QLatin1Char('\n'));
             }
-            hint.append(QStringLiteral("预估压缩内存 %1 · 解压内存 %2")
-                            .arg(formatBytes(*lastResolution_.packMemoryBytes),
-                                 formatBytes(*lastResolution_.decodeMemoryBytes)));
+            hint.append(QStringLiteral("内存：压缩 %1 · 解压 %2")
+                            .arg(unbrokenBytes(*lastResolution_.packMemoryBytes),
+                                 unbrokenBytes(*lastResolution_.decodeMemoryBytes)));
         }
 
         statusHintLabel_->setProperty("role", QStringLiteral("muted"));
@@ -824,9 +831,9 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
         if (!hint.isEmpty()) {
             hint.append(QLatin1Char('\n'));
         }
-        hint.append(QStringLiteral("预估压缩内存 %1 · 解压内存 %2")
-                        .arg(formatBytes(*lastResolution_.packMemoryBytes),
-                             formatBytes(*lastResolution_.decodeMemoryBytes)));
+        hint.append(QStringLiteral("内存：压缩 %1 · 解压 %2")
+                        .arg(unbrokenBytes(*lastResolution_.packMemoryBytes),
+                             unbrokenBytes(*lastResolution_.decodeMemoryBytes)));
     }
 
     if (!lastResolution_.constraintChanges.empty()) {

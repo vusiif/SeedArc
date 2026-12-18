@@ -59,7 +59,7 @@ QToolTip {
     border-bottom: 2px solid @BORDER@;
     border-radius: 4px;
     padding: 4px 8px;
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
 }
 
 /* 3-Zone Shell */
@@ -91,7 +91,7 @@ QToolButton[railButton="true"] {
     border-radius: 6px;
     background-color: transparent;
     color: @TEXT_MUTED@;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
     padding: 3px 2px;
 }
 
@@ -252,7 +252,7 @@ QPushButton {
     border-radius: 4px;
     padding: 4px 12px;
     min-height: 22px;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
 }
 
 QPushButton:hover {
@@ -415,7 +415,7 @@ QPushButton[captionClose="true"]:pressed {
 QPushButton[size="sm"] {
     padding: 3px 8px;
     min-height: 18px;
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
 }
 
 QPushButton[size="sm"]:focus {
@@ -434,7 +434,7 @@ QPushButton[recentItem="true"] {
     text-align: left;
     padding: 5px 8px;
     min-height: 22px;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
 }
 
 QPushButton[recentItem="true"]:hover {
@@ -462,7 +462,7 @@ QPushButton[segButton="true"] {
     color: @TEXT_SECONDARY@;
     padding: 4px 10px;
     min-height: 20px;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
 }
 
 QPushButton[segButton="true"]:hover {
@@ -506,7 +506,7 @@ QPushButton[paletteCard="true"] {
     text-align: left;
     padding: 8px 10px;
     min-height: 36px;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
 }
 
 QPushButton[paletteCard="true"]:hover {
@@ -559,7 +559,7 @@ QLineEdit, QComboBox {
     border-radius: 4px;
     padding: 4px 8px;
     min-height: 20px;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
     selection-background-color: @BG_SELECTED@;
     selection-color: @TEXT@;
 }
@@ -666,7 +666,7 @@ QLabel[badge="neutral"] {
     border: 1px solid transparent;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
     font-weight: 600;
 }
 
@@ -676,7 +676,7 @@ QLabel[badge="accent"] {
     border: 1px solid transparent;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
     font-weight: 600;
 }
 
@@ -686,7 +686,7 @@ QLabel[badge="ok"] {
     border: 1px solid transparent;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
     font-weight: 600;
 }
 
@@ -696,7 +696,7 @@ QLabel[badge="warn"] {
     border: 1px solid transparent;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
     font-weight: 600;
 }
 
@@ -712,42 +712,42 @@ QLabel[badge="err"] {
     border: 1px solid transparent;
     border-radius: 4px;
     padding: 1px 6px;
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
     font-weight: 600;
 }
 
 QLabel[role="pageTitle"] {
-    font-size: 11pt;
+    font-size: @FS_PAGE@;
     font-weight: 600;
     color: @TEXT@;
 }
 
 QLabel[role="title"] {
-    font-size: 10.5pt;
+    font-size: @FS_GROUP@;
     font-weight: 600;
     color: @TEXT@;
 }
 
 QLabel[role="cardTitle"] {
-    font-size: 9.5pt;
+    font-size: @FS_GROUP@;
     font-weight: 600;
     color: @TEXT@;
 }
 
 QLabel[role="sectionTitle"] {
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
     font-weight: 600;
     color: @TEXT_SECONDARY@;
 }
 
 QLabel[role="metric"] {
-    font-size: 10.5pt;
+    font-size: @FS_GROUP@;
     font-weight: 600;
     color: @ACCENT_FG@;
 }
 
 QLabel[role="muted"] {
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
     color: @TEXT_MUTED@;
 }
 
@@ -756,7 +756,7 @@ QLabel[role="secondary"] {
 }
 
 QLabel[role="recipeLine"] {
-    font-size: 8.5pt;
+    font-size: @FS_DATA@;
     color: @TEXT_SECONDARY@;
     background-color: @BG_SUNKEN@;
     border: 1px solid @BORDER_SUBTLE@;
@@ -766,12 +766,12 @@ QLabel[role="recipeLine"] {
 
 QLabel[role="errorHint"] {
     color: @ERR@;
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
 }
 
 QLabel[role="warnHint"] {
     color: @WARN@;
-    font-size: 8.5pt;
+    font-size: @FS_BODY@;
 }
 
 /* Tables */
@@ -783,7 +783,7 @@ QTableView {
     border: 1px solid transparent;
     selection-background-color: @BG_SELECTED@;
     selection-color: @TEXT@;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
 }
 
 QTableView:focus {
@@ -832,7 +832,7 @@ QHeaderView::section {
     border-bottom: 1px solid @BORDER_SUBTLE@;
     padding: 6px 8px;
     font-weight: 600;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
 }
 
 QTableCornerButton::section {
@@ -866,7 +866,7 @@ QCheckBox {
     border-radius: 4px;
     outline: none;
     padding: 2px 4px;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
 }
 
 QCheckBox:focus {
@@ -964,12 +964,12 @@ QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {
 
 /* Text Edit */
 QPlainTextEdit {
+    font-size: @FS_DATA@;
     background-color: @BG_INPUT@;
     color: @TEXT_SECONDARY@;
     border: 1px solid @BORDER@;
     border-radius: 4px;
     padding: 4px 8px;
-    font-size: 8.5pt;
     selection-background-color: @BG_SELECTED@;
     selection-color: @TEXT@;
 }
@@ -1002,7 +1002,7 @@ QMenu {
 QMenu::item {
     padding: 6px 24px 6px 10px;
     border-radius: 4px;
-    font-size: 9pt;
+    font-size: @FS_BODY@;
 }
 
 QMenu::item:selected {
@@ -1035,6 +1035,10 @@ QMenu::separator {
     // At rest the scroll handle is half-way into the pane; on hover it takes its full colour.
     const QColor scrollSoft = mix(t.scrollHandle, t.bgSurface, 0.5);
 
+    qss.replace(QStringLiteral("@FS_PAGE@"), QStringLiteral("%1pt").arg(typescale::kPageTitle));
+    qss.replace(QStringLiteral("@FS_GROUP@"), QStringLiteral("%1pt").arg(typescale::kGroupTitle));
+    qss.replace(QStringLiteral("@FS_BODY@"), QStringLiteral("%1pt").arg(typescale::kBody));
+    qss.replace(QStringLiteral("@FS_DATA@"), QStringLiteral("%1pt").arg(typescale::kData));
     qss.replace(QStringLiteral("@TEXT_DISABLED@"), toCssRgba(textDisabled));
     qss.replace(QStringLiteral("@SCROLL_HANDLE_SOFT@"), toCssRgba(scrollSoft));
 

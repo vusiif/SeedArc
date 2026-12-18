@@ -78,7 +78,7 @@ class ConsolidateGenProxyModel final : public QIdentityProxyModel {
         }
         if (role == Qt::FontRole && (index.column() == ArchiveGenerationsModel::ColumnSeed ||
                                      index.column() == ArchiveGenerationsModel::ColumnRecipe)) {
-            return monoFont(8.5);
+            return monoFont();
         }
         return QIdentityProxyModel::data(index, role);
     }
@@ -107,11 +107,11 @@ QWidget *makeStatChip(const QString &caption, QLabel *&valueOut, QWidget *parent
 
     auto *cap = new QLabel(caption, chip);
     cap->setProperty("role", QStringLiteral("muted"));
-    cap->setFont(uiFont(8.0));
+    cap->setFont(uiFont());
 
     valueOut = new QLabel(QStringLiteral("—"), chip);
     valueOut->setTextFormat(Qt::PlainText);
-    valueOut->setFont(mono ? monoFont(9.0) : uiFont(9.0));
+    valueOut->setFont(mono ? monoFont() : uiFont());
     valueOut->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     lay->addWidget(cap);
@@ -786,7 +786,7 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
 
     auto *leftoverTitle =
         new QLabel(QStringLiteral("新归档已完整写出，但暂存目录未完全删除"), leftoverBanner_);
-    QFont leftoverTitleFont = uiFont(9.0);
+    QFont leftoverTitleFont = uiFont();
     leftoverTitleFont.setWeight(QFont::DemiBold);
     leftoverTitle->setFont(leftoverTitleFont);
     leftoverTitle->setProperty("role", QStringLiteral("warnHint"));
@@ -798,7 +798,7 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
 
     leftoverTextLabel_ = new QLabel(leftoverBanner_);
     leftoverTextLabel_->setTextFormat(Qt::PlainText);
-    leftoverTextLabel_->setFont(monoFont(8.5));
+    leftoverTextLabel_->setFont(monoFont());
     leftoverTextLabel_->setWordWrap(true);
     leftoverTextLabel_->setMinimumWidth(0);
     leftoverTextLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);

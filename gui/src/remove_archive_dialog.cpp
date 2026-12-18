@@ -185,7 +185,7 @@ void RemoveArchiveDialog::setupUi() {
 
     auto *pathsLabel = new QLabel(formatSelectedPathsPreview(selectedPaths_), srcCard);
     pathsLabel->setTextFormat(Qt::PlainText);
-    pathsLabel->setFont(monoFont(8.5));
+    pathsLabel->setFont(monoFont());
     pathsLabel->setProperty("role", QStringLiteral("secondary"));
     pathsLabel->setWordWrap(true);
     pathsLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -198,7 +198,7 @@ void RemoveArchiveDialog::setupUi() {
         srcCard);
     d2Note->setTextFormat(Qt::PlainText);
     d2Note->setProperty("role", QStringLiteral("muted"));
-    d2Note->setFont(uiFont(8.5));
+    d2Note->setFont(uiFont());
     d2Note->setWordWrap(true);
     srcLayout->addWidget(d2Note);
     root->addWidget(srcCard);
@@ -292,7 +292,7 @@ void RemoveArchiveDialog::setupUi() {
         auto *k = new QLabel(key, preflightOkWidget_);
         k->setProperty("role", QStringLiteral("muted"));
         val->setTextFormat(Qt::PlainText);
-        val->setFont(monoFont(8.5));
+        val->setFont(monoFont());
         val->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         row->addWidget(k);
         row->addStretch(1);
@@ -310,7 +310,7 @@ void RemoveArchiveDialog::setupUi() {
         preflightOkWidget_);
     preflightScopeNote_->setTextFormat(Qt::PlainText);
     preflightScopeNote_->setProperty("role", QStringLiteral("muted"));
-    preflightScopeNote_->setFont(uiFont(8.2));
+    preflightScopeNote_->setFont(uiFont());
     preflightScopeNote_->setWordWrap(true);
     okLayout->addWidget(preflightScopeNote_);
     preflightOkWidget_->setVisible(false);
@@ -324,7 +324,7 @@ void RemoveArchiveDialog::setupUi() {
 
     issuesTextEdit_ = new QPlainTextEdit(preflightIssuesWidget_);
     issuesTextEdit_->setReadOnly(true);
-    issuesTextEdit_->setFont(monoFont(8.5));
+    issuesTextEdit_->setFont(monoFont());
     issuesTextEdit_->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     issuesTextEdit_->setFixedHeight(110);
     issLayout->addWidget(issuesTextEdit_);

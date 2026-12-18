@@ -153,13 +153,13 @@ class ExplorerSortProxyModel final : public ArchiveSortProxyModel {
             case ArchiveBrowserModel::ColumnSize:
             case ArchiveBrowserModel::ColumnModified:
                 if (!isParent) {
-                    return monoFont(9.0);
+                    return monoFont();
                 }
                 break;
             case ArchiveBrowserModel::ColumnGeneration:
             case ArchiveBrowserModel::ColumnFrames:
                 if (!isParent && !isDir) {
-                    return monoFont(9.0);
+                    return monoFont();
                 }
                 break;
             default:
@@ -293,7 +293,7 @@ QVariant GenerationDisplayProxyModel::data(const QModelIndex &proxyIndex, int ro
         case ArchiveGenerationsModel::ColumnRawBytes:
         case ArchiveGenerationsModel::ColumnSeed:
         case ArchiveGenerationsModel::ColumnRecipe:
-            return monoFont(9.0);
+            return monoFont();
         default:
             break;
         }
@@ -428,14 +428,8 @@ QWidget *BrowsePage::createLeftControlPane() {
     auto *titleLabel = new QLabel(QStringLiteral("浏览 / 解压 / 校验"), ctrlTop);
     titleLabel->setProperty("role", QStringLiteral("pageTitle"));
 
-    versionBadge_ = new QLabel(QStringLiteral("未加载"), ctrlTop);
-    versionBadge_->setTextFormat(Qt::PlainText);
-    versionBadge_->setProperty("badge", QStringLiteral("neutral"));
-    versionBadge_->setFont(monoFont(8.5));
-
     headingRow->addWidget(titleLabel);
     headingRow->addStretch(1);
-    headingRow->addWidget(versionBadge_);
     topLayout->addLayout(headingRow);
 
     archivePathEdit_ = new ElidedPathEdit(ctrlTop);
@@ -594,7 +588,7 @@ QWidget *BrowsePage::createLeftControlPane() {
     seedBadge_ = new QLabel(QStringLiteral("—"), seedCard_);
     seedBadge_->setTextFormat(Qt::PlainText);
     seedBadge_->setProperty("badge", QStringLiteral("neutral"));
-    seedBadge_->setFont(monoFont(8.5));
+    seedBadge_->setFont(monoFont());
     seedBadge_->setTextInteractionFlags(Qt::TextSelectableByMouse);
 
     copySeedButton_ = new QPushButton(QStringLiteral("复制 Seed"), seedCard_);
@@ -618,6 +612,11 @@ QWidget *BrowsePage::createLeftControlPane() {
     seedLayout->addLayout(makeKvRow(QStringLiteral("归档内容"), countsValue_, seedCard_));
     seedLayout->addLayout(makeKvRow(QStringLiteral("固实结构"), genFramesValue_, seedCard_));
     seedLayout->addLayout(makeKvRow(QStringLiteral("解包内存预估"), decodeMemValue_, seedCard_));
+    // The archive format version (not the app version), so it sits with the other facts
+    // about the archive rather than beside the page title.
+    formatVersionValue_ = makeKvValue(seedCard_, true);
+    formatVersionValue_->setText(QStringLiteral("—"));
+    seedLayout->addLayout(makeKvRow(QStringLiteral("归档格式"), formatVersionValue_, seedCard_));
 
     recipeLineLabel_ = makeRecipeLineLabel(seedCard_);
     seedLayout->addWidget(recipeLineLabel_);
@@ -625,7 +624,7 @@ QWidget *BrowsePage::createLeftControlPane() {
     strategyFeaturesLabel_ = new QLabel(seedCard_);
     strategyFeaturesLabel_->setTextFormat(Qt::PlainText);
     strategyFeaturesLabel_->setProperty("role", QStringLiteral("muted"));
-    strategyFeaturesLabel_->setFont(uiFont(8.5));
+    strategyFeaturesLabel_->setFont(uiFont());
     strategyFeaturesLabel_->setWordWrap(true);
     seedLayout->addWidget(strategyFeaturesLabel_);
     scrollLayout->addWidget(seedCard_);
@@ -806,7 +805,7 @@ QWidget *BrowsePage::createRightCanvasPane() {
     genCountBadge_ = new QLabel(QStringLiteral("共 0 代"), genHistoryCard);
     genCountBadge_->setTextFormat(Qt::PlainText);
     genCountBadge_->setProperty("badge", QStringLiteral("neutral"));
-    genCountBadge_->setFont(uiFont(8.5));
+    genCountBadge_->setFont(uiFont());
 
     allGenerationsBtn_ = new QPushButton(QStringLiteral("全部代"), genHistoryCard);
     allGenerationsBtn_->setProperty("variant", QStringLiteral("ghost"));
@@ -1171,7 +1170,7 @@ void BrowsePage::setArchiveData(const QString &archivePath,
     loadedFileCount_ = description.files;
     loadedSeedHex_ = formatSeedHex(description.recipe_seed);
 
-    versionBadge_->setText(QStringLiteral("v%1").arg(description.format_version));
+    formatVersionValue_->setText(QStringLiteral("v%1").arg(description.format_version));
 
     ratioBadge_->setText(formatSavedPercent(description.archive_bytes, description.expanded_bytes));
     sizeRatioValue_->setText(QStringLiteral("%1 / %2").arg(
@@ -1217,14 +1216,17 @@ void BrowsePage::setArchiveData(const QString &archivePath,
     updateGenerationTableHeight();
     syncGenerationSplitUi();
 
-    const bool autoExpandHistory = description.generations.size() > 1;
+    // The history panel starts collapsed: the file list is what most people open an archive
+    // for. With several generations the top-bar button (「代历史 (N)」) offers it; a
+    // single-generation archive has no history to show, so the button stays hidden.
+    loadedGenerationCount_ = description.generations.size();
     if (genHistoryToggleBtn_ != nullptr) {
         const QSignalBlocker blocker(genHistoryToggleBtn_);
-        genHistoryToggleBtn_->setChecked(autoExpandHistory);
+        genHistoryToggleBtn_->setChecked(false);
     }
     if (genHistorySection_ != nullptr) {
         genHistorySection_->setVisible(true);
-        genHistorySection_->setExpandedImmediate(autoExpandHistory);
+        genHistorySection_->setExpandedImmediate(false);
     }
 
     if (filterEdit_ != nullptr) {
@@ -1247,7 +1249,7 @@ void BrowsePage::clearArchiveView() {
     loadedSeedHex_.clear();
     loadedFileCount_ = 0;
 
-    versionBadge_->setText(QStringLiteral("未加载"));
+    formatVersionValue_->setText(QStringLiteral("—"));
     ratioBadge_->setText(QStringLiteral("—"));
     sizeRatioValue_->setText(QStringLiteral("—"));
     ratioBar_->setRange(0, kRatioScale);
@@ -1927,7 +1929,7 @@ void BrowsePage::rebuildBreadcrumbs() {
         const std::uint32_t genIdx = *browserModel_->generationFilter();
         auto *genBadge = new QLabel(QStringLiteral("第 #%1 代").arg(genIdx), breadcrumbContainer_);
         genBadge->setProperty("badge", QStringLiteral("accent"));
-        genBadge->setFont(uiFont(8.5));
+        genBadge->setFont(uiFont());
         breadcrumbLayout_->addWidget(genBadge);
 
         auto *genInfoLabel = new QLabel(
@@ -2174,7 +2176,7 @@ void BrowsePage::syncArchiveChromeVisibility() {
         filterEdit_->setVisible(archiveLoaded_);
     }
     if (genHistoryToggleBtn_ != nullptr) {
-        genHistoryToggleBtn_->setVisible(archiveLoaded_);
+        genHistoryToggleBtn_->setVisible(archiveLoaded_ && loadedGenerationCount_ > 1);
     }
     if (genHistorySection_ != nullptr && !archiveLoaded_) {
         genHistorySection_->setVisible(false);
