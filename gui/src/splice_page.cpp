@@ -1394,10 +1394,16 @@ void SplicePage::updateActionStates() {
     const bool hasAnySelection = !inputTable_->selectionModel()->selectedRows().isEmpty();
     const bool checking = (preflightState_ == PreflightState::Checking);
 
+    const bool hasItems = count > 0;
+    moveUpButton_->setVisible(hasItems);
+    moveDownButton_->setVisible(hasItems);
+    removeSelectedButton_->setVisible(hasItems);
+    clearListButton_->setVisible(hasItems);
+
     moveUpButton_->setEnabled(!running_ && singleRow > 0);
     moveDownButton_->setEnabled(!running_ && singleRow >= 0 && singleRow + 1 < count);
     removeSelectedButton_->setEnabled(!running_ && hasAnySelection);
-    clearListButton_->setEnabled(!running_ && count > 0);
+    clearListButton_->setEnabled(!running_ && hasItems);
 
     const QString outPath = outputArchivePath();
     recheckButton_->setEnabled(!running_ && !checking && !outPath.isEmpty() && count >= 1);

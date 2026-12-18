@@ -7,6 +7,7 @@
 
 #include <QBoxLayout>
 #include <QButtonGroup>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QFrame>
 #include <QGridLayout>
@@ -374,6 +375,13 @@ QWidget *SettingsPage::createRightCanvasPane() {
         0, 1);
     rightLayout->addLayout(limitsGrid);
 
+    recheckContentsCheck_ =
+        makeCheckBox(QStringLiteral("解压落盘后重读校验 CRC32C（推荐开启）"), rightCard);
+    recheckContentsCheck_->setToolTip(
+        QStringLiteral("关闭后对应 CLI --no-recheck：写出前仍会校验全部解码字节的 "
+                       "CRC32C，仅跳过写盘后的二次读回校验。"));
+    rightLayout->addWidget(recheckContentsCheck_);
+
     runtimeValidationHint_ = new QLabel(rightCard);
     runtimeValidationHint_->setTextFormat(Qt::PlainText);
     runtimeValidationHint_->setProperty("role", QStringLiteral("errorHint"));
@@ -509,6 +517,11 @@ QWidget *SettingsPage::createRightCanvasPane() {
             onUserEdited(false);
         }
     });
+    connect(recheckContentsCheck_, &QCheckBox::toggled, this, [this](bool) {
+        if (!updatingUi_) {
+            onUserEdited(false);
+        }
+    });
 
     connect(paletteGroup_, &QButtonGroup::idClicked, this, [this](int) {
         if (!updatingUi_) {
@@ -631,6 +644,7 @@ void SettingsPage::applySettingsToWidgets(const AppSettings &s) {
     }
     maxOutputEdit_->setProperty("invalid", false);
     repolish(maxOutputEdit_);
+    recheckContentsCheck_->setChecked(s.runtime.recheckContents);
     runtimeValidationHint_->setVisible(false);
 
     applyAppearanceToWidgets(s.appearance);
@@ -646,6 +660,7 @@ void SettingsPage::setControlsEnabled(bool enabled) {
     memBudgetCombo_->setEnabled(enabled);
     maxFilesEdit_->setEnabled(enabled);
     maxOutputEdit_->setEnabled(enabled);
+    recheckContentsCheck_->setEnabled(enabled);
     for (QPushButton *btn : paletteButtons_) {
         btn->setEnabled(enabled);
     }
@@ -747,6 +762,7 @@ void SettingsPage::onUserEdited(bool fromAppearance) {
             QStringLiteral("解压输出上限格式无效（例如：512 MiB、4 GiB；未保存）"));
     }
     repolish(maxOutputEdit_);
+    next.runtime.recheckContents = recheckContentsCheck_->isChecked();
 
     if (validationErrors.isEmpty()) {
         runtimeValidationHint_->setVisible(false);

@@ -732,6 +732,25 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         p.drawPath(bottomHead);
         break;
     }
+    case IconKind::Remove: {
+        // Clean geometric trash bin: lid, handle, body, two inner ribs.
+        p.drawLine(QPointF(2.6, 4.4), QPointF(13.4, 4.4));
+        QPainterPath handle;
+        handle.moveTo(6.0, 4.4);
+        handle.lineTo(6.0, 2.8);
+        handle.lineTo(10.0, 2.8);
+        handle.lineTo(10.0, 4.4);
+        p.drawPath(handle);
+        QPainterPath bin;
+        bin.moveTo(4.0, 4.4);
+        bin.lineTo(4.8, 13.4);
+        bin.lineTo(11.2, 13.4);
+        bin.lineTo(12.0, 4.4);
+        p.drawPath(bin);
+        p.drawLine(QPointF(6.7, 6.8), QPointF(6.9, 11.2));
+        p.drawLine(QPointF(9.3, 6.8), QPointF(9.1, 11.2));
+        break;
+    }
     }
 
     p.restore();

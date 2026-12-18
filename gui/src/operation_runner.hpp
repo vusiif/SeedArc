@@ -81,6 +81,19 @@ struct SplitRequest {
     RuntimeConfig runtime;
 };
 
+struct RemoveCheckRequest {
+    QString archivePath;
+    QStringList archivePaths;
+    QString outputArchive;
+};
+
+struct RemoveRequest {
+    QString archivePath;
+    QStringList archivePaths;
+    QString outputArchive;
+    RuntimeConfig runtime;
+};
+
 class OperationRunner : public QObject {
     Q_OBJECT
 
@@ -111,6 +124,8 @@ class OperationRunner : public QObject {
     bool startSplice(const SpliceRequest &request);
     bool startCheckSplit(const SplitCheckRequest &request);
     bool startSplit(const SplitRequest &request);
+    bool startCheckRemove(const RemoveCheckRequest &request);
+    bool startRemove(const RemoveRequest &request);
 
     void respondToExpansionPrompt(quint64 promptId, bool allow);
     void cancel();
@@ -136,6 +151,10 @@ class OperationRunner : public QObject {
                             const QString &outputArchive,
                             const seedarc::experimental::GenerationsCheck &check);
     void splitFinished(const seedarc::experimental::SplitSummary &summary);
+    void removeCheckFinished(const QString &archivePath, const QStringList &archivePaths,
+                             const QString &outputArchive,
+                             const seedarc::experimental::RemovePlan &plan);
+    void removeFinished(const seedarc::experimental::RemoveSummary &summary);
 
     void operationCancelled(seedarc::gui::OperationKind kind);
     void operationFailed(seedarc::gui::OperationKind kind, seedarc::ErrorCode code,
@@ -181,6 +200,8 @@ Q_DECLARE_METATYPE(seedarc::experimental::AppendSummary)
 Q_DECLARE_METATYPE(seedarc::experimental::ConsolidateSummary)
 Q_DECLARE_METATYPE(seedarc::experimental::GenerationsCheck)
 Q_DECLARE_METATYPE(seedarc::experimental::GenerationsSummary)
+Q_DECLARE_METATYPE(seedarc::experimental::RemovePlan)
+Q_DECLARE_METATYPE(seedarc::experimental::RemoveSummary)
 Q_DECLARE_METATYPE(QList<std::uint32_t>)
 Q_DECLARE_METATYPE(seedarc::gui::PackRequest)
 Q_DECLARE_METATYPE(seedarc::gui::ExtractRequest)
@@ -191,3 +212,5 @@ Q_DECLARE_METATYPE(seedarc::gui::SpliceCheckRequest)
 Q_DECLARE_METATYPE(seedarc::gui::SpliceRequest)
 Q_DECLARE_METATYPE(seedarc::gui::SplitCheckRequest)
 Q_DECLARE_METATYPE(seedarc::gui::SplitRequest)
+Q_DECLARE_METATYPE(seedarc::gui::RemoveCheckRequest)
+Q_DECLARE_METATYPE(seedarc::gui::RemoveRequest)

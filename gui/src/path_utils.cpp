@@ -3,6 +3,9 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QStringList>
 #include <QTimeZone>
 
 #include <algorithm>
@@ -310,6 +313,9 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
     if (kind == OperationKind::CheckSplit) {
         return QStringLiteral("预检拆包…");
     }
+    if (kind == OperationKind::CheckRemove) {
+        return QStringLiteral("预检删除…");
+    }
     switch (phase) {
     case seedarc::experimental::ProgressPhase::preparing:
         if (kind == OperationKind::Append) {
@@ -317,6 +323,9 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
         }
         if (kind == OperationKind::Consolidate) {
             return QStringLiteral("准备重压…");
+        }
+        if (kind == OperationKind::Remove) {
+            return QStringLiteral("准备重建受影响代…");
         }
         return QStringLiteral("准备中…");
     case seedarc::experimental::ProgressPhase::encoding:
@@ -326,6 +335,9 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
         if (kind == OperationKind::Consolidate) {
             return QStringLiteral("重压中…");
         }
+        if (kind == OperationKind::Remove) {
+            return QStringLiteral("重建受影响代…");
+        }
         return QStringLiteral("压缩中…");
     case seedarc::experimental::ProgressPhase::decoding:
         if (kind == OperationKind::Verify) {
@@ -333,6 +345,9 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
         }
         if (kind == OperationKind::Splice || kind == OperationKind::Split) {
             return QStringLiteral("校验并复制帧…");
+        }
+        if (kind == OperationKind::Remove) {
+            return QStringLiteral("校验并提取保留帧…");
         }
         return QStringLiteral("解压中…");
     case seedarc::experimental::ProgressPhase::checking:
@@ -348,9 +363,47 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
         if (kind == OperationKind::Split) {
             return QStringLiteral("检查拆包归档…");
         }
+        if (kind == OperationKind::Remove) {
+            return QStringLiteral("检查删除后归档…");
+        }
         return QStringLiteral("检查中…");
     }
     return QStringLiteral("处理中…");
+}
+
+QString formatRecipeFeatures(std::string_view canonicalRecipe) {
+    if (canonicalRecipe.empty()) {
+        return {};
+    }
+    QStringList tags;
+    const bool hasStore = canonicalRecipe.ends_with("/store");
+    const std::string_view withoutStore =
+        hasStore ? canonicalRecipe.substr(0, canonicalRecipe.size() - 6) : canonicalRecipe;
+    const bool hasX86 = withoutStore.ends_with("/x86");
+    if (hasStore) {
+        tags.append(QStringLiteral("已压缩直存 (rev 6)"));
+    } else if (hasX86) {
+        tags.append(QStringLiteral("全量试压 (rev 5)"));
+    } else {
+        tags.append(QStringLiteral("标准固实 (rev 4)"));
+    }
+    if (hasX86) {
+        tags.append(QStringLiteral("x86 过滤"));
+    }
+    if (canonicalRecipe.find("/dedup") != std::string_view::npos) {
+        tags.append(QStringLiteral("整文件去重"));
+    }
+    return tags.join(QStringLiteral(" · "));
+}
+
+QString suggestedRemoveOutputPath(const QString &archivePath) {
+    const QFileInfo fi(archivePath);
+    const QString dir = fi.absolutePath();
+    const QString stem =
+        fi.completeBaseName().isEmpty() ? QStringLiteral("archive") : fi.completeBaseName();
+    const QString suffix = fi.suffix().isEmpty() ? QStringLiteral("sarc") : fi.suffix();
+    return QDir::toNativeSeparators(
+        QDir(dir).filePath(QStringLiteral("%1-removed.%2").arg(stem, suffix)));
 }
 
 std::size_t defaultParallelJobs() noexcept {

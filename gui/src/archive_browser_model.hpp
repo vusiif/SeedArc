@@ -109,6 +109,7 @@ class ArchiveBrowserModel : public QAbstractTableModel {
         std::int64_t modified = 0;
         std::uint32_t generation = 0;
         std::uint32_t frames = 0;
+        std::uint64_t decodeBytes = 0;
         std::uint64_t directItems = 0;
         std::uint64_t recursiveFiles = 0;
         std::uint64_t recursiveDirs = 0;

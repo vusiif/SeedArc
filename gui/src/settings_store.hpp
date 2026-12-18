@@ -42,6 +42,7 @@ struct RuntimeConfig {
     std::optional<std::uint64_t> memoryBudgetBytes;
     std::uint64_t maxFiles = seedarc::experimental::default_max_files;
     std::optional<std::uint64_t> maxOutputBytes;
+    bool recheckContents = true;
 
     [[nodiscard]] bool packRuntimeEquals(const RuntimeConfig &other) const noexcept;
     [[nodiscard]] bool operator==(const RuntimeConfig &) const = default;

@@ -89,6 +89,7 @@ class GuiModelsTests : public QObject {
     void settingsStorePersistenceAndBadIniSanitization();
     void archiveBrowserModelNavigationSortingAndBoundedSearch();
     void generationHistoryMatchesDescribeAndList();
+    void removeFormattersSettingsAndDecodeBytesTooltip();
 };
 
 void GuiModelsTests::pathUtilsAndFormatters() {
@@ -867,6 +868,56 @@ void GuiModelsTests::generationHistoryMatchesDescribeAndList() {
 
     genModel.clear();
     QCOMPARE(genModel.rowCount(), 0);
+}
+
+void GuiModelsTests::removeFormattersSettingsAndDecodeBytesTooltip() {
+    // Strategy capability tags (pure canonical text display, no Seed bitfield assumptions)
+    QVERIFY(seedarc::gui::formatRecipeFeatures("solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store")
+                .contains(QStringLiteral("已压缩直存")));
+    QVERIFY(seedarc::gui::formatRecipeFeatures(
+                "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86")
+                .contains(QStringLiteral("全量试压")));
+    QVERIFY(seedarc::gui::formatRecipeFeatures("solid/zstd-1/g1-r0/frame-16MiB")
+                .contains(QStringLiteral("标准固实")));
+
+    // Suggested remove output path appends -removed
+    const QString suggested =
+        seedarc::gui::suggestedRemoveOutputPath(QStringLiteral("C:/tmp/demo.sarc"));
+    QVERIFY(suggested.endsWith(QStringLiteral("demo-removed.sarc")));
+
+    // recheckContents persistence and sanitization
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString ini = temp.filePath(QStringLiteral("recheck.ini"));
+    seedarc::gui::SettingsStore store(ini);
+    AppSettings s = store.load();
+    QVERIFY(s.runtime.recheckContents);
+    s.runtime.recheckContents = false;
+    store.save(s);
+    const AppSettings reloaded = store.load();
+    QVERIFY(!reloaded.runtime.recheckContents);
+
+    // ArchiveBrowserModel tooltip surfaces decode_bytes
+    ArchiveListing listing;
+    ListedFile lf;
+    lf.path = "dir/sample.bin";
+    lf.size = 4096;
+    lf.modified = 1577934245000000000LL;
+    lf.generation = 0;
+    lf.first_frame = 0;
+    lf.frames = 1;
+    lf.decode_bytes = 32ULL * 1024ULL * 1024ULL;
+    lf.alias = false;
+    listing.files.push_back(lf);
+
+    ArchiveBrowserModel model;
+    model.setListing(listing);
+    QVERIFY(model.enterDirectory(QStringLiteral("dir")));
+    QCOMPARE(model.rowCount(), 2); // ".." + sample.bin
+    const QString tip =
+        model.index(1, ArchiveBrowserModel::ColumnName).data(Qt::ToolTipRole).toString();
+    QVERIFY(tip.contains(QStringLiteral("单独提取需解码")));
+    QVERIFY(tip.contains(QStringLiteral("32.00 MiB")));
 }
 
 QTEST_GUILESS_MAIN(GuiModelsTests)

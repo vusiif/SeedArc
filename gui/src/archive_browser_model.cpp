@@ -215,8 +215,15 @@ QVariant ArchiveBrowserModel::data(const QModelIndex &index, int role) const {
         }
         switch (index.column()) {
         case ColumnName:
-            return escapePlainToolTip(row.isDirectory ? QStringLiteral("%1/").arg(row.archivePath)
-                                                      : row.archivePath);
+            if (row.isDirectory) {
+                return escapePlainToolTip(QStringLiteral("%1/").arg(row.archivePath));
+            }
+            return escapePlainToolTip(
+                QStringLiteral("%1\n大小：%2 · 第 #%3 代 · %4 帧\n单独提取需解码：%5")
+                    .arg(row.archivePath, formatBytesDetailed(row.size))
+                    .arg(row.generation)
+                    .arg(row.frames)
+                    .arg(formatBytesDetailed(row.decodeBytes)));
         case ColumnSize:
             if (row.isDirectory) {
                 return QStringLiteral("共 %1 个文件，%2 个子文件夹（%3）")
@@ -225,6 +232,13 @@ QVariant ArchiveBrowserModel::data(const QModelIndex &index, int role) const {
                     .arg(formatBytesDetailed(row.size));
             }
             return formatBytesDetailed(row.size);
+        case ColumnFrames:
+            if (!row.isDirectory) {
+                return QStringLiteral("跨越 %1 帧 · 单独提取需解码 %2")
+                    .arg(row.frames)
+                    .arg(formatBytesDetailed(row.decodeBytes));
+            }
+            return {};
         case ColumnAlias:
             if (row.isDirectory) {
                 return QStringLiteral("归档内文件夹");
@@ -626,6 +640,7 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
             vr.modified = file.modified;
             vr.generation = file.generation;
             vr.frames = file.frames;
+            vr.decodeBytes = file.decode_bytes;
             vr.alias = file.alias;
             rows_.push_back(std::move(vr));
             ++currentFileCount_;
@@ -676,6 +691,7 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
             vr.modified = file.modified;
             vr.generation = file.generation;
             vr.frames = file.frames;
+            vr.decodeBytes = file.decode_bytes;
             vr.alias = file.alias;
             rows_.push_back(std::move(vr));
             ++currentFileCount_;

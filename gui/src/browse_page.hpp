@@ -112,6 +112,7 @@ class BrowsePage : public QWidget {
     void inspectRequested(const QString &archivePath);
     void verifyRequested(const QString &archivePath);
     void extractRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
+    void removePathsRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
     void appendToArchiveRequested(const QString &archivePath);
     void consolidateArchiveRequested(const QString &archivePath);
     void splitGenerationsRequested(const QString &archivePath,
@@ -139,6 +140,9 @@ class BrowsePage : public QWidget {
     void onVerifyClicked();
     void onExtractAllClicked();
     void onExtractSelectedClicked();
+    void onRemoveSelectedClicked();
+    void onCopySelectedPathsClicked();
+    void onFileTableContextMenu(const QPoint &viewportPos);
     void onAppendJumpClicked();
     void onConsolidateJumpClicked();
     void onCopySeedClicked();
@@ -203,6 +207,7 @@ class BrowsePage : public QWidget {
     QWidget *actionButtonsWidget_ = nullptr;
     QPushButton *extractAllButton_ = nullptr;
     QPushButton *extractSelectedButton_ = nullptr;
+    QPushButton *removeSelectedButton_ = nullptr;
     QPushButton *verifyButton_ = nullptr;
     QPushButton *appendJumpButton_ = nullptr;
     QPushButton *consolidateJumpButton_ = nullptr;
@@ -221,6 +226,7 @@ class BrowsePage : public QWidget {
     QLabel *genFramesValue_ = nullptr;
     QLabel *decodeMemValue_ = nullptr;
     QLabel *recipeLineLabel_ = nullptr;
+    QLabel *strategyFeaturesLabel_ = nullptr;
 
     QFrame *recentCard_ = nullptr;
     QPushButton *clearRecentButton_ = nullptr;

@@ -33,6 +33,8 @@ add_executable(seedarc_gui WIN32
     src/extract_target_dialog.cpp
     src/split_archive_dialog.hpp
     src/split_archive_dialog.cpp
+    src/remove_archive_dialog.hpp
+    src/remove_archive_dialog.cpp
     src/footer_bar.hpp
     src/footer_bar.cpp
     src/compression_strategy_widget.hpp

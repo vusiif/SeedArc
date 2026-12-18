@@ -29,6 +29,7 @@
 #include <QLabel>
 #include <QLayoutItem>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QModelIndex>
@@ -84,10 +85,10 @@ constexpr int kGenRowHeight = 28;
 constexpr int kGenTableMinHeight = 64;
 constexpr int kGenTableMaxHeight = 176;
 constexpr int kGenColIndexWidth = 80;
-constexpr int kGenColFilesWidth = 64;
+constexpr int kGenColFilesWidth = 72;
 constexpr int kGenColFramesWidth = 56;
-constexpr int kGenColRawBytesWidth = 86;
-constexpr int kGenColSeedWidth = 104;
+constexpr int kGenColRawBytesWidth = 112;
+constexpr int kGenColSeedWidth = 112;
 
 QString tierLabelFromRecipe(std::string_view canonicalRecipe) {
     for (const auto &tier : seedarc::experimental::tiers()) {
@@ -454,6 +455,7 @@ QWidget *BrowsePage::createLeftControlPane() {
     pathRow->setSpacing(metrics::kSpace2);
 
     browseButton_ = new QPushButton(QStringLiteral("浏览"), ctrlTop);
+    browseButton_->setProperty("size", QStringLiteral("sm"));
     browseButton_->setAccessibleName(QStringLiteral("选择归档文件"));
 
     refreshButton_ = new QPushButton(ctrlTop);
@@ -488,9 +490,18 @@ QWidget *BrowsePage::createLeftControlPane() {
     extractSelectedButton_ = new QPushButton(QStringLiteral("解压所选"), actionButtonsWidget_);
     extractSelectedButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
 
-    verifyButton_ = new QPushButton(QStringLiteral("校验归档完整性"), actionButtonsWidget_);
-    verifyButton_->setProperty("variant", QStringLiteral("ghost"));
-    verifyButton_->setMinimumHeight(32);
+    verifyButton_ = new QPushButton(QStringLiteral("校验完整性"), actionButtonsWidget_);
+    verifyButton_->setProperty("size", QStringLiteral("sm"));
+    verifyButton_->setMinimumHeight(30);
+    verifyButton_->setToolTip(QStringLiteral("完整解码归档并逐文件核对 CRC32C"));
+
+    removeSelectedButton_ = new QPushButton(QStringLiteral("删除所选…"), actionButtonsWidget_);
+    removeSelectedButton_->setProperty("size", QStringLiteral("sm"));
+    removeSelectedButton_->setIconSize(QSize(14, 14));
+    removeSelectedButton_->setMinimumHeight(30);
+    removeSelectedButton_->setToolTip(
+        QStringLiteral("从归档中删除选中的文件或目录并写出新包（Delete，原包不变）"));
+    removeSelectedButton_->setAccessibleName(QStringLiteral("从归档中删除所选路径"));
 
     appendJumpButton_ = new QPushButton(QStringLiteral("追加…"), actionButtonsWidget_);
     appendJumpButton_->setProperty("size", QStringLiteral("sm"));
@@ -508,7 +519,8 @@ QWidget *BrowsePage::createLeftControlPane() {
 
     btnGrid->addWidget(extractAllButton_, 0, 0);
     btnGrid->addWidget(extractSelectedButton_, 0, 1);
-    btnGrid->addWidget(verifyButton_, 1, 0, 1, 2);
+    btnGrid->addWidget(verifyButton_, 1, 0);
+    btnGrid->addWidget(removeSelectedButton_, 1, 1);
     btnGrid->addWidget(appendJumpButton_, 2, 0);
     btnGrid->addWidget(consolidateJumpButton_, 2, 1);
     topLayout->addWidget(actionButtonsWidget_);
@@ -610,6 +622,13 @@ QWidget *BrowsePage::createLeftControlPane() {
 
     recipeLineLabel_ = makeRecipeLineLabel(seedCard_);
     seedLayout->addWidget(recipeLineLabel_);
+
+    strategyFeaturesLabel_ = new QLabel(seedCard_);
+    strategyFeaturesLabel_->setTextFormat(Qt::PlainText);
+    strategyFeaturesLabel_->setProperty("role", QStringLiteral("muted"));
+    strategyFeaturesLabel_->setFont(uiFont(8.5));
+    strategyFeaturesLabel_->setWordWrap(true);
+    seedLayout->addWidget(strategyFeaturesLabel_);
     scrollLayout->addWidget(seedCard_);
 
     // Card 3: Recent Archives (shown when no archive is loaded)
@@ -701,6 +720,8 @@ QWidget *BrowsePage::createLeftControlPane() {
     connect(extractAllButton_, &QPushButton::clicked, this, &BrowsePage::onExtractAllClicked);
     connect(extractSelectedButton_, &QPushButton::clicked, this,
             &BrowsePage::onExtractSelectedClicked);
+    connect(removeSelectedButton_, &QPushButton::clicked, this,
+            &BrowsePage::onRemoveSelectedClicked);
     connect(verifyButton_, &QPushButton::clicked, this, &BrowsePage::onVerifyClicked);
     connect(appendJumpButton_, &QPushButton::clicked, this, &BrowsePage::onAppendJumpClicked);
     connect(consolidateJumpButton_, &QPushButton::clicked, this,
@@ -975,6 +996,9 @@ QWidget *BrowsePage::createRightCanvasPane() {
     fileTableView_->verticalHeader()->setVisible(false);
     fileTableView_->verticalHeader()->setDefaultSectionSize(32);
     fileTableView_->setAccessibleName(QStringLiteral("归档文件列表"));
+    fileTableView_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(fileTableView_, &QWidget::customContextMenuRequested, this,
+            &BrowsePage::onFileTableContextMenu);
     fileTableView_->installEventFilter(this);
     installFullRowHover(fileTableView_);
 
@@ -1144,6 +1168,7 @@ void BrowsePage::setArchiveData(const QString &archivePath,
     loading_ = false;
     archiveLoaded_ = true;
     loadedArchivePath_ = archivePath;
+    archivePathEdit_->setToolTip(archivePath);
     loadedFileCount_ = description.files;
     loadedSeedHex_ = formatSeedHex(description.recipe_seed);
 
@@ -1178,6 +1203,9 @@ void BrowsePage::setArchiveData(const QString &archivePath,
     decodeMemValue_->setText(decodeMem ? formatBytes(*decodeMem) : QStringLiteral("—"));
 
     recipeLineLabel_->setText(fromArchivePath(description.recipe));
+    if (strategyFeaturesLabel_ != nullptr) {
+        strategyFeaturesLabel_->setText(formatRecipeFeatures(description.recipe));
+    }
 
     genModel_->setGenerations(description.generations);
     if (genProxyModel_ != nullptr) {
@@ -1232,6 +1260,9 @@ void BrowsePage::clearArchiveView() {
     genFramesValue_->setText(QStringLiteral("—"));
     decodeMemValue_->setText(QStringLiteral("—"));
     recipeLineLabel_->setText(QStringLiteral("—"));
+    if (strategyFeaturesLabel_ != nullptr) {
+        strategyFeaturesLabel_->clear();
+    }
 
     genModel_->clear();
     if (genProxyModel_ != nullptr) {
@@ -1309,6 +1340,11 @@ void BrowsePage::setRuntimeSummary(const RuntimeConfig &runtime) {
                                          ? formatCompactByteLimit(*runtime.maxOutputBytes)
                                          : QStringLiteral("不限"));
     }
+    if (runtimeRecheckValue_ != nullptr) {
+        runtimeRecheckValue_->setText(runtime.recheckContents
+                                          ? QStringLiteral("开启 (CRC32C)")
+                                          : QStringLiteral("仅解码校验 (--no-recheck)"));
+    }
 }
 
 void BrowsePage::setLoadingState(bool loading, const QString &archivePath) {
@@ -1332,6 +1368,9 @@ void BrowsePage::applyThemeColors(const ThemeTokens &tokens) {
     }
     if (consolidateJumpButton_ != nullptr) {
         consolidateJumpButton_->setIcon(makeIcon(IconKind::Consolidate, tokens_.iconMuted, 14));
+    }
+    if (removeSelectedButton_ != nullptr) {
+        removeSelectedButton_->setIcon(makeIcon(IconKind::Remove, tokens_.iconMuted, 14));
     }
     updateUpButtonVisual();
 
@@ -1407,11 +1446,31 @@ void BrowsePage::dropEvent(QDropEvent *event) {
 }
 
 void BrowsePage::keyPressEvent(QKeyEvent *event) {
-    if (event != nullptr && event->key() == Qt::Key_Backspace && archiveLoaded_) {
-        if (qobject_cast<QLineEdit *>(QApplication::focusWidget()) == nullptr &&
+    if (event != nullptr && archiveLoaded_) {
+        if (event->key() == Qt::Key_F && (event->modifiers() & Qt::ControlModifier)) {
+            if (filterEdit_ != nullptr) {
+                filterEdit_->setFocus(Qt::ShortcutFocusReason);
+                filterEdit_->selectAll();
+            }
+            event->accept();
+            return;
+        }
+        const bool inLineEdit = qobject_cast<QLineEdit *>(QApplication::focusWidget()) != nullptr;
+        if (!inLineEdit && event->key() == Qt::Key_Backspace &&
             (browserModel_->canGoUp() || browserModel_->isSearching() ||
              browserModel_->isGenerationFiltered() || filterDebounceTimer_->isActive())) {
             onUpClicked();
+            event->accept();
+            return;
+        }
+        if (!inLineEdit && event->key() == Qt::Key_Delete && !running_ && selectedRowCount() > 0) {
+            onRemoveSelectedClicked();
+            event->accept();
+            return;
+        }
+        if (!inLineEdit && event->key() == Qt::Key_C &&
+            (event->modifiers() & Qt::ControlModifier) && selectedRowCount() > 0) {
+            onCopySelectedPathsClicked();
             event->accept();
             return;
         }
@@ -1422,6 +1481,16 @@ void BrowsePage::keyPressEvent(QKeyEvent *event) {
 bool BrowsePage::eventFilter(QObject *watched, QEvent *event) {
     if (watched == fileTableView_ && event != nullptr && event->type() == QEvent::KeyPress) {
         const auto *keyEvent = static_cast<QKeyEvent *>(event);
+        if (keyEvent->key() == Qt::Key_Delete && archiveLoaded_ && !running_ &&
+            selectedRowCount() > 0) {
+            onRemoveSelectedClicked();
+            return true;
+        }
+        if (keyEvent->key() == Qt::Key_C && (keyEvent->modifiers() & Qt::ControlModifier) &&
+            archiveLoaded_ && selectedRowCount() > 0) {
+            onCopySelectedPathsClicked();
+            return true;
+        }
         if (keyEvent->key() == Qt::Key_Backspace) {
             if (browserModel_->canGoUp() || browserModel_->isSearching() ||
                 browserModel_->isGenerationFiltered() || filterDebounceTimer_->isActive()) {
@@ -1569,6 +1638,65 @@ void BrowsePage::onExtractSelectedClicked() {
         return;
     }
     emit extractRequested(path, selected);
+}
+
+void BrowsePage::onRemoveSelectedClicked() {
+    if (running_ || !archiveLoaded_ || loadedArchivePath_.isEmpty()) {
+        return;
+    }
+    const QStringList selected = selectedArchivePaths();
+    if (selected.isEmpty()) {
+        showThemedDialog(this, QMessageBox::Information, QStringLiteral("未选择项目"),
+                         QStringLiteral("请先在文件列表中选择至少一个要删除的文件或目录。"));
+        return;
+    }
+    emit removePathsRequested(loadedArchivePath_, selected);
+}
+
+void BrowsePage::onCopySelectedPathsClicked() {
+    const QStringList selected = selectedArchivePaths();
+    if (selected.isEmpty()) {
+        return;
+    }
+    if (QClipboard *cb = QApplication::clipboard(); cb != nullptr) {
+        cb->setText(selected.join(QLatin1Char('\n')));
+    }
+}
+
+void BrowsePage::onFileTableContextMenu(const QPoint &viewportPos) {
+    if (!archiveLoaded_ || fileTableView_ == nullptr) {
+        return;
+    }
+    const QModelIndex hit = fileTableView_->indexAt(viewportPos);
+    if (hit.isValid() && fileTableView_->selectionModel() != nullptr &&
+        !fileTableView_->selectionModel()->isRowSelected(hit.row(), hit.parent())) {
+        fileTableView_->selectRow(hit.row());
+    }
+    const QStringList selected = selectedArchivePaths();
+    if (selected.isEmpty()) {
+        return;
+    }
+
+    QMenu menu(fileTableView_);
+    auto *actExtract = menu.addAction(makeIcon(IconKind::Archive, tokens_.accentFg, 14),
+                                      QStringLiteral("解压所选 (%1)…").arg(selected.size()));
+    actExtract->setEnabled(!running_);
+    auto *actRemove =
+        menu.addAction(makeIcon(IconKind::Remove, tokens_.err, 14),
+                       QStringLiteral("从归档中删除所选 (%1)…\tDelete").arg(selected.size()));
+    actRemove->setEnabled(!running_);
+    menu.addSeparator();
+    auto *actCopyPath = menu.addAction(makeIcon(IconKind::Copy, tokens_.iconMuted, 14),
+                                       QStringLiteral("复制归档路径\tCtrl+C"));
+
+    QAction *chosen = menu.exec(fileTableView_->viewport()->mapToGlobal(viewportPos));
+    if (chosen == actExtract) {
+        onExtractSelectedClicked();
+    } else if (chosen == actRemove) {
+        onRemoveSelectedClicked();
+    } else if (chosen == actCopyPath) {
+        onCopySelectedPathsClicked();
+    }
 }
 
 void BrowsePage::onAppendJumpClicked() {
@@ -2271,6 +2399,9 @@ void BrowsePage::updateActionStates() {
     verifyButton_->setEnabled(!running_ && archiveLoaded_ && hasPath);
     extractAllButton_->setEnabled(!running_ && archiveLoaded_ && hasPath);
     extractSelectedButton_->setEnabled(!running_ && archiveLoaded_ && selectedCount > 0);
+    if (removeSelectedButton_ != nullptr) {
+        removeSelectedButton_->setEnabled(!running_ && archiveLoaded_ && selectedCount > 0);
+    }
     copySeedButton_->setEnabled(archiveLoaded_ && !loadedSeedHex_.isEmpty());
     const bool canJumpArchive = !running_ && archiveLoaded_ && !loadedArchivePath_.isEmpty();
     if (appendJumpButton_ != nullptr) {
@@ -2282,8 +2413,14 @@ void BrowsePage::updateActionStates() {
 
     if (selectedCount > 0) {
         extractSelectedButton_->setText(QStringLiteral("解压所选 (%1)").arg(selectedCount));
+        if (removeSelectedButton_ != nullptr) {
+            removeSelectedButton_->setText(QStringLiteral("删除所选 (%1)…").arg(selectedCount));
+        }
     } else {
         extractSelectedButton_->setText(QStringLiteral("解压所选"));
+        if (removeSelectedButton_ != nullptr) {
+            removeSelectedButton_->setText(QStringLiteral("删除所选…"));
+        }
     }
     syncGenerationSplitUi();
 }

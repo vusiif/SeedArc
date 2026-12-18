@@ -100,6 +100,9 @@ void OperationRunner::registerMetaTypes() {
             "seedarc::experimental::SpliceSummary");
         qRegisterMetaType<seedarc::experimental::SplitSummary>(
             "seedarc::experimental::SplitSummary");
+        qRegisterMetaType<seedarc::experimental::RemovePlan>("seedarc::experimental::RemovePlan");
+        qRegisterMetaType<seedarc::experimental::RemoveSummary>(
+            "seedarc::experimental::RemoveSummary");
         qRegisterMetaType<QList<std::uint32_t>>("QList<std::uint32_t>");
         qRegisterMetaType<seedarc::gui::PackRequest>("seedarc::gui::PackRequest");
         qRegisterMetaType<seedarc::gui::ExtractRequest>("seedarc::gui::ExtractRequest");
@@ -110,6 +113,8 @@ void OperationRunner::registerMetaTypes() {
         qRegisterMetaType<seedarc::gui::SpliceRequest>("seedarc::gui::SpliceRequest");
         qRegisterMetaType<seedarc::gui::SplitCheckRequest>("seedarc::gui::SplitCheckRequest");
         qRegisterMetaType<seedarc::gui::SplitRequest>("seedarc::gui::SplitRequest");
+        qRegisterMetaType<seedarc::gui::RemoveCheckRequest>("seedarc::gui::RemoveCheckRequest");
+        qRegisterMetaType<seedarc::gui::RemoveRequest>("seedarc::gui::RemoveRequest");
         return true;
     }();
     (void)kRegistered;
@@ -307,7 +312,7 @@ bool OperationRunner::startExtract(const ExtractRequest &request) {
             options.write_jobs = jobs;
             options.memory_budget = runtime.memoryBudgetBytes;
             options.max_output_bytes = runtime.maxOutputBytes;
-            options.recheck_contents = true;
+            options.recheck_contents = runtime.recheckContents;
             options.on_progress = makeProgressCallback(opId);
             options.on_plan = [this, opId, maxOut = runtime.maxOutputBytes,
                                planStopSource = opStopSource,
@@ -848,6 +853,115 @@ bool OperationRunner::startSplit(const SplitRequest &request) {
             finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
                 if (result) {
                     emit splitFinished(*result);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
+        });
+}
+
+bool OperationRunner::startCheckRemove(const RemoveCheckRequest &request) {
+    if (running_) {
+        return false;
+    }
+
+    QString archivePath = request.archivePath;
+    QStringList archivePaths = request.archivePaths;
+    QString outputArchive = request.outputArchive;
+    auto archiveFs = toFsPath(archivePath);
+    std::vector<std::string> paths;
+    paths.reserve(static_cast<std::size_t>(archivePaths.size()));
+    for (const QString &p : archivePaths) {
+        paths.push_back(p.toUtf8().toStdString());
+    }
+    auto outputPath = toFsPath(outputArchive);
+
+    return launchOperation(
+        OperationKind::CheckRemove,
+        [this, archivePath = std::move(archivePath), archivePaths = std::move(archivePaths),
+         outputArchive = std::move(outputArchive), archiveFs = std::move(archiveFs),
+         paths = std::move(paths), outputPath = std::move(outputPath)](
+            std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::RemovePlan, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                const std::stop_token token = opStopSource.get_token();
+                if (token.stop_requested()) {
+                    result =
+                        std::unexpected(seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"});
+                } else {
+                    auto plan = seedarc::experimental::check_remove(
+                        archiveFs, std::span<const std::string>{paths}, outputPath, token);
+                    const bool issueCancelled = std::ranges::any_of(
+                        plan.issues, [](const seedarc::experimental::PlanIssue &issue) {
+                            return issue.code == seedarc::ErrorCode::cancelled;
+                        });
+                    if (token.stop_requested() || issueCancelled) {
+                        result = std::unexpected(
+                            seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"});
+                    } else {
+                        result = std::move(plan);
+                    }
+                }
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(
+                opId, true,
+                [this, archivePath = std::move(archivePath), archivePaths = std::move(archivePaths),
+                 outputArchive = std::move(outputArchive),
+                 result = std::move(result)](OperationKind kind) {
+                    if (result) {
+                        emit removeCheckFinished(archivePath, archivePaths, outputArchive, *result);
+                    } else {
+                        emitErrorOrCancel(kind, result.error());
+                    }
+                });
+        });
+}
+
+bool OperationRunner::startRemove(const RemoveRequest &request) {
+    if (running_) {
+        return false;
+    }
+
+    auto archiveFs = toFsPath(request.archivePath);
+    std::vector<std::string> paths;
+    paths.reserve(static_cast<std::size_t>(request.archivePaths.size()));
+    for (const QString &p : request.archivePaths) {
+        paths.push_back(p.toUtf8().toStdString());
+    }
+    auto outputPath = toFsPath(request.outputArchive);
+    RuntimeConfig runtime = request.runtime;
+
+    return launchOperation(
+        OperationKind::Remove, [this, archiveFs = std::move(archiveFs), paths = std::move(paths),
+                                outputPath = std::move(outputPath), runtime = std::move(runtime)](
+                                   std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::RemoveSummary, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                seedarc::experimental::RemoveOptions options;
+                options.jobs = runtime.packJobs;
+                options.memory_budget = runtime.memoryBudgetBytes;
+                options.on_progress = makeProgressCallback(opId);
+                result = seedarc::experimental::remove_from_archive(
+                    archiveFs, std::span<const std::string>{paths}, outputPath, options,
+                    opStopSource.get_token());
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
+                if (result) {
+                    emit removeFinished(*result);
                 } else {
                     emitErrorOrCancel(kind, result.error());
                 }

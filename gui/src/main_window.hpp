@@ -42,6 +42,7 @@ class PackPage;
 class SettingsPage;
 class SplicePage;
 class SplitArchiveDialog;
+class RemoveArchiveDialog;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -88,6 +89,9 @@ class MainWindow : public QMainWindow {
                                      const QList<std::uint32_t> &generations,
                                      std::uint32_t totalGenerations);
     void onCheckSplitRequested(const seedarc::gui::SplitCheckRequest &request);
+    void onRemovePathsRequested(const QString &archivePath,
+                                const QStringList &selectedArchivePaths);
+    void onCheckRemoveRequested(const seedarc::gui::RemoveCheckRequest &request);
     void onOpenArchiveRequested(const QString &archivePath);
     void onAppendToArchiveRequested(const QString &archivePath);
     void onConsolidateArchiveRequested(const QString &archivePath);
@@ -113,6 +117,10 @@ class MainWindow : public QMainWindow {
                               const QString &outputArchive,
                               const seedarc::experimental::GenerationsCheck &check);
     void onSplitFinished(const seedarc::experimental::SplitSummary &summary);
+    void onRemoveCheckFinished(const QString &archivePath, const QStringList &selectedArchivePaths,
+                               const QString &outputArchive,
+                               const seedarc::experimental::RemovePlan &plan);
+    void onRemoveFinished(const seedarc::experimental::RemoveSummary &summary);
     void onExtractFinished(const seedarc::experimental::ExtractSummary &summary);
     void onVerifyFinished(const seedarc::experimental::VerifySummary &summary);
     void onInspectFinished(const seedarc::experimental::ArchiveDescription &description,
@@ -138,11 +146,13 @@ class MainWindow : public QMainWindow {
         DescribeTarget target = DescribeTarget::None;
     };
     using PendingPreflightRequest =
-        std::variant<std::monostate, PendingDescribeRequest, SpliceCheckRequest, SplitCheckRequest>;
+        std::variant<std::monostate, PendingDescribeRequest, SpliceCheckRequest, SplitCheckRequest,
+                     RemoveCheckRequest>;
 
     void requestArchiveDescribe(const QString &archivePath, DescribeTarget target);
     void cancelSplicePreflight();
     void cancelSplitPreflight();
+    void cancelRemovePreflight();
     bool drainPendingPreflight();
     void setupUi();
     QWidget *createModuleRail();
@@ -176,6 +186,7 @@ class MainWindow : public QMainWindow {
     QPointer<QMessageBox> activeExpansionDialog_;
     QPointer<QMessageBox> activeErrorDialog_;
     QPointer<SplitArchiveDialog> activeSplitDialog_;
+    QPointer<RemoveArchiveDialog> activeRemoveDialog_;
 
     OperationRunner *runner_ = nullptr;
     OperationRunner *preflightRunner_ = nullptr;
@@ -217,6 +228,8 @@ class MainWindow : public QMainWindow {
     QString activeSpliceOutputPath_;
     QString activeSplitSourcePath_;
     QString activeSplitOutputPath_;
+    QString activeRemoveSourcePath_;
+    QString activeRemoveOutputPath_;
     QString activeDescribePath_;
     DescribeTarget activeDescribeTarget_ = DescribeTarget::None;
     PendingPreflightRequest pendingPreflight_;

@@ -836,7 +836,16 @@ QCheckBox {
     min-height: 24px;
     color: @TEXT@;
     background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    outline: none;
+    padding: 2px 4px;
     font-size: 9pt;
+}
+
+QCheckBox:focus {
+    border: 1px solid @ACCENT_FG@;
+    outline: none;
 }
 
 QCheckBox::indicator {
@@ -854,14 +863,6 @@ QCheckBox::indicator:hover {
 QCheckBox::indicator:checked {
     background-color: @ACCENT@;
     border: 1px solid @ACCENT@;
-}
-
-QCheckBox:focus::indicator {
-    border: 2px solid @ACCENT_FG@;
-}
-
-QCheckBox:focus::indicator:checked {
-    border: 2px solid @PRIMARY_FOCUS@;
 }
 
 QCheckBox::indicator:disabled {
@@ -961,6 +962,37 @@ QPlainTextEdit:read-only {
 QPlainTextEdit:read-only:focus {
     border: 1px solid @BORDER@;
     padding: 4px 8px;
+}
+
+/* Context Menus */
+QMenu {
+    background-color: @BG_OVERLAY@;
+    color: @TEXT@;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 24px 6px 10px;
+    border-radius: 4px;
+    font-size: 9pt;
+}
+
+QMenu::item:selected {
+    background-color: @BG_HOVER@;
+    color: @TEXT@;
+}
+
+QMenu::item:disabled {
+    color: @TEXT_MUTED@;
+    background-color: transparent;
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: @BORDER_SUBTLE@;
+    margin: 4px 6px;
 }
 )QSS");
 

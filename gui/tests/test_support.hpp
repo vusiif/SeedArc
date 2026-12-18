@@ -185,6 +185,22 @@ class OperationWaiter {
                                  splitSummary = summary;
                                  markDone();
                              }));
+        conns_.push_back(QObject::connect(
+            &runner, &OperationRunner::removeCheckFinished,
+            [this](const QString &archivePath, const QStringList &archivePaths,
+                   const QString &outputArchive, const seedarc::experimental::RemovePlan &plan) {
+                checkedRemoveArchive = archivePath;
+                checkedRemovePaths = archivePaths;
+                checkedRemoveOutput = outputArchive;
+                removePlan = plan;
+                markDone();
+            }));
+        conns_.push_back(
+            QObject::connect(&runner, &OperationRunner::removeFinished,
+                             [this](const seedarc::experimental::RemoveSummary &summary) {
+                                 removeSummary = summary;
+                                 markDone();
+                             }));
         conns_.push_back(QObject::connect(&runner, &OperationRunner::operationCancelled,
                                           [this](OperationKind kind) {
                                               cancelledKind = kind;
@@ -247,6 +263,11 @@ class OperationWaiter {
     std::optional<QString> checkedSplitOutput;
     std::optional<seedarc::experimental::GenerationsCheck> splitCheck;
     std::optional<seedarc::experimental::SplitSummary> splitSummary;
+    std::optional<QString> checkedRemoveArchive;
+    std::optional<QStringList> checkedRemovePaths;
+    std::optional<QString> checkedRemoveOutput;
+    std::optional<seedarc::experimental::RemovePlan> removePlan;
+    std::optional<seedarc::experimental::RemoveSummary> removeSummary;
     std::optional<OperationKind> cancelledKind;
     std::optional<FailureEvent> failure;
 

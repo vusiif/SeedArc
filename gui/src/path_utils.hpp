@@ -28,6 +28,8 @@ enum class OperationKind : std::uint8_t {
     Splice,
     CheckSplit,
     Split,
+    CheckRemove,
+    Remove,
 };
 
 [[nodiscard]] std::filesystem::path toFsPath(const QString &path);
@@ -47,6 +49,8 @@ enum class OperationKind : std::uint8_t {
 [[nodiscard]] QString errorTitle(seedarc::ErrorCode code);
 [[nodiscard]] QString progressPhaseText(seedarc::experimental::ProgressPhase phase,
                                         OperationKind kind);
+[[nodiscard]] QString formatRecipeFeatures(std::string_view canonicalRecipe);
+[[nodiscard]] QString suggestedRemoveOutputPath(const QString &archivePath);
 
 [[nodiscard]] std::size_t defaultParallelJobs() noexcept;
 

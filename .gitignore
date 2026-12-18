@@ -1,5 +1,6 @@
 # Build outputs and machine-local configuration
 /build/
+/dist/
 /cmake-build-*/
 /.idea/
 /.vs/

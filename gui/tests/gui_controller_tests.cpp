@@ -64,6 +64,8 @@ using seedarc::gui::fromFsPath;
 using seedarc::gui::OperationKind;
 using seedarc::gui::OperationRunner;
 using seedarc::gui::PackRequest;
+using seedarc::gui::RemoveCheckRequest;
+using seedarc::gui::RemoveRequest;
 using seedarc::gui::SpliceCheckRequest;
 using seedarc::gui::SpliceRequest;
 using seedarc::gui::SplitCheckRequest;
@@ -120,6 +122,7 @@ class GuiControllerTests : public QObject {
     void cancelSpliceAndSplitCleanup();
     void spliceAndSplitOutputConflict();
     void preflightCheckCancellationWins();
+    void removeCheckAndExecutionRoundTrip();
 };
 
 void GuiControllerTests::roundTripChineseTreeAndSelectiveExtract() {
@@ -2863,6 +2866,122 @@ void GuiControllerTests::preflightCheckCancellationWins() {
         QVERIFY(!waiter.failure.has_value());
         QVERIFY(!runner.isRunning());
         QVERIFY(isDirEmpty(toFsPath(outDir)));
+    }
+}
+
+void GuiControllerTests::removeCheckAndExecutionRoundTrip() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    OperationRunner runner;
+
+    const QString src0 = temp.filePath(QStringLiteral("rm_src0"));
+    const QString src1 = temp.filePath(QStringLiteral("rm_src1"));
+    QVERIFY(writeUtf8Text(toFsPath(src0) / "g0" / "keep0.txt", "Gen 0 kept content.\n"));
+    QVERIFY(writeUtf8Text(toFsPath(src1) / "sub" / "drop1.txt", "Gen 1 dropped content.\n"));
+    QVERIFY(writeUtf8Text(toFsPath(src1) / "g1" / "keep1.txt", "Gen 1 kept content.\n"));
+
+    const QString arc0 = temp.filePath(QStringLiteral("rm_g0.sarc"));
+    const QString arc2 = temp.filePath(QStringLiteral("rm_g2.sarc"));
+    {
+        OperationWaiter w(runner);
+        QVERIFY(runner.startPack(makePackReq(src0, arc0)));
+        QVERIFY(w.wait() && w.packSummary.has_value());
+    }
+    {
+        OperationWaiter w(runner);
+        AppendRequest req;
+        req.archivePath = arc0;
+        req.inputPaths = QStringList{src1};
+        req.outputArchive = arc2;
+        req.inheritLastRecipe = true;
+        QVERIFY(runner.startAppend(req));
+        QVERIFY(w.wait() && w.appendSummary.has_value());
+    }
+
+    const QString outArc = temp.filePath(QStringLiteral("rm_out.sarc"));
+
+    // 1. Read-only check_remove: copies gen 0, rebuilds gen 1, D2 adds empty dir "sub", writes
+    // nothing.
+    {
+        OperationWaiter w(runner);
+        RemoveCheckRequest req;
+        req.archivePath = arc2;
+        req.archivePaths = QStringList{QStringLiteral("sub/drop1.txt")};
+        req.outputArchive = outArc;
+        QVERIFY(runner.startCheckRemove(req));
+        QVERIFY(w.wait() && w.removePlan.has_value());
+        QVERIFY(w.removePlan->ok());
+        QCOMPARE(w.removePlan->removed_files, std::uint64_t{1});
+        QCOMPARE(w.removePlan->kept_files, std::uint64_t{2});
+        QCOMPARE(w.removePlan->added_empty_directories, std::uint64_t{1});
+        QCOMPARE(w.removePlan->generations.size(), std::size_t{2});
+        QCOMPARE(w.removePlan->generations[0].action, seedarc::experimental::RemoveAction::copy);
+        QCOMPARE(w.removePlan->generations[1].action, seedarc::experimental::RemoveAction::rebuild);
+        QVERIFY(!fs::exists(toFsPath(outArc)));
+    }
+
+    // 2. Execute remove_from_archive and verify result + extract with recheckContents = false.
+    {
+        OperationWaiter w(runner);
+        RemoveRequest req;
+        req.archivePath = arc2;
+        req.archivePaths = QStringList{QStringLiteral("sub/drop1.txt")};
+        req.outputArchive = outArc;
+        QVERIFY(runner.startRemove(req));
+        QVERIFY(w.wait() && w.removeSummary.has_value());
+        QCOMPARE(w.removeSummary->removed_files, std::uint64_t{1});
+        QCOMPARE(w.removeSummary->files, std::uint64_t{2});
+        QCOMPARE(w.removeSummary->added_empty_directories, std::uint64_t{1});
+        QVERIFY(verify_archive(toFsPath(outArc)).has_value());
+
+        const auto listed = seedarc::experimental::list_archive(toFsPath(outArc));
+        QVERIFY(listed.has_value());
+        QCOMPARE(listed->files.size(), std::size_t{2});
+        QCOMPARE(listed->empty_directories.size(), std::size_t{1});
+        QCOMPARE(fromArchivePath(listed->empty_directories[0]), QStringLiteral("sub"));
+    }
+
+    // Extract with recheckContents = false works cleanly.
+    {
+        const QString extDir = temp.filePath(QStringLiteral("rm_ext_norecheck"));
+        OperationWaiter w(runner);
+        ExtractRequest req;
+        req.archivePath = outArc;
+        req.targetDir = extDir;
+        req.runtime.recheckContents = false;
+        QVERIFY(runner.startExtract(req));
+        QVERIFY(w.wait() && w.extractSummary.has_value());
+        QCOMPARE(w.extractSummary->files, std::uint64_t{2});
+        QVERIFY(fs::is_directory(toFsPath(extDir) / "sub"));
+    }
+
+    // 3. Refusal: unknown path & existing output reported in check_remove.
+    {
+        OperationWaiter w(runner);
+        RemoveCheckRequest req;
+        req.archivePath = arc2;
+        req.archivePaths = QStringList{QStringLiteral("missing/file.txt")};
+        req.outputArchive = outArc; // already exists
+        QVERIFY(runner.startCheckRemove(req));
+        QVERIFY(w.wait() && w.removePlan.has_value());
+        QVERIFY(!w.removePlan->ok());
+        QVERIFY(w.removePlan->issues.size() >= 2);
+    }
+
+    // 4. Immediate cancellation of CheckRemove -> cancelWinsOnFinish.
+    {
+        const QString outCancel = temp.filePath(QStringLiteral("rm_cancel.sarc"));
+        OperationWaiter w(runner);
+        RemoveCheckRequest req;
+        req.archivePath = arc2;
+        req.archivePaths = QStringList{QStringLiteral("sub/drop1.txt")};
+        req.outputArchive = outCancel;
+        QVERIFY(runner.startCheckRemove(req));
+        runner.cancel();
+        QVERIFY(w.wait(30000));
+        QVERIFY(w.cancelledKind.has_value());
+        QCOMPARE(*w.cancelledKind, OperationKind::CheckRemove);
+        QVERIFY(!w.removePlan.has_value());
     }
 }
 

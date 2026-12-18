@@ -696,12 +696,15 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
         canonicalSeedEdit_->setText(inheritedHex);
         recipeLineLabel_->setText(inheritedRecipe_);
 
-        QString hint;
+        QString hint = formatRecipeFeatures(recipeUtf8);
         if (lastResolution_.packMemoryBytes.has_value() &&
             lastResolution_.decodeMemoryBytes.has_value()) {
-            hint = QStringLiteral("预估压缩内存 %1 · 解压内存 %2")
-                       .arg(formatBytes(*lastResolution_.packMemoryBytes),
-                            formatBytes(*lastResolution_.decodeMemoryBytes));
+            if (!hint.isEmpty()) {
+                hint.append(QLatin1Char('\n'));
+            }
+            hint.append(QStringLiteral("预估压缩内存 %1 · 解压内存 %2")
+                            .arg(formatBytes(*lastResolution_.packMemoryBytes),
+                                 formatBytes(*lastResolution_.decodeMemoryBytes)));
         }
 
         statusHintLabel_->setProperty("role", QStringLiteral("muted"));
@@ -788,12 +791,15 @@ void CompressionStrategyWidget::updateResolutionDisplay() {
 
     recipeLineLabel_->setText(lastResolution_.effectiveRecipe);
 
-    QString hint;
+    QString hint = formatRecipeFeatures(lastResolution_.effectiveRecipe.toUtf8().toStdString());
     if (lastResolution_.packMemoryBytes.has_value() &&
         lastResolution_.decodeMemoryBytes.has_value()) {
-        hint = QStringLiteral("预估压缩内存 %1 · 解压内存 %2")
-                   .arg(formatBytes(*lastResolution_.packMemoryBytes),
-                        formatBytes(*lastResolution_.decodeMemoryBytes));
+        if (!hint.isEmpty()) {
+            hint.append(QLatin1Char('\n'));
+        }
+        hint.append(QStringLiteral("预估压缩内存 %1 · 解压内存 %2")
+                        .arg(formatBytes(*lastResolution_.packMemoryBytes),
+                             formatBytes(*lastResolution_.decodeMemoryBytes)));
     }
 
     if (!lastResolution_.constraintChanges.empty()) {

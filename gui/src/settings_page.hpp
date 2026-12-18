@@ -11,6 +11,7 @@
 
 class QBoxLayout;
 class QButtonGroup;
+class QCheckBox;
 class QComboBox;
 class QFrame;
 class QLabel;
@@ -83,6 +84,7 @@ class SettingsPage : public QWidget {
     QComboBox *memBudgetCombo_ = nullptr;
     QLineEdit *maxFilesEdit_ = nullptr;
     QLineEdit *maxOutputEdit_ = nullptr;
+    QCheckBox *recheckContentsCheck_ = nullptr;
     QLabel *runtimeValidationHint_ = nullptr;
 
     QButtonGroup *paletteGroup_ = nullptr;

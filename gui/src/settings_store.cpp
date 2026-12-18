@@ -35,6 +35,7 @@ constexpr auto kKeyExtractJobs = "runtime/extractJobs";
 constexpr auto kKeyMemoryBudgetBytes = "runtime/memoryBudgetBytes";
 constexpr auto kKeyMaxFiles = "runtime/maxFiles";
 constexpr auto kKeyMaxOutputBytes = "runtime/maxOutputBytes";
+constexpr auto kKeyRecheckContents = "runtime/recheckContents";
 
 constexpr auto kKeyPaletteId = "appearance/paletteId";
 constexpr auto kKeyDarkMode = "appearance/darkMode";
@@ -373,6 +374,8 @@ AppSettings SettingsStore::load() const {
     out.runtime.memoryBudgetBytes = readOptionalU64(*settings, kKeyMemoryBudgetBytes);
     out.runtime.maxFiles = readMaxFiles(*settings, kKeyMaxFiles, out.runtime.maxFiles);
     out.runtime.maxOutputBytes = readOptionalU64(*settings, kKeyMaxOutputBytes);
+    out.runtime.recheckContents =
+        readStrictBool(*settings, kKeyRecheckContents, out.runtime.recheckContents);
 
     out.appearance.paletteId = sanitizePaletteId(
         settings->value(QLatin1StringView(kKeyPaletteId), out.appearance.paletteId).toString());
@@ -412,6 +415,7 @@ void SettingsStore::save(const AppSettings &settings) const {
         QLatin1StringView(kKeyMaxFiles),
         QVariant::fromValue(static_cast<qulonglong>(sanitizeMaxFiles(settings.runtime.maxFiles))));
     writeOptionalU64(*store, kKeyMaxOutputBytes, settings.runtime.maxOutputBytes);
+    store->setValue(QLatin1StringView(kKeyRecheckContents), settings.runtime.recheckContents);
 
     store->setValue(QLatin1StringView(kKeyPaletteId),
                     sanitizePaletteId(settings.appearance.paletteId));

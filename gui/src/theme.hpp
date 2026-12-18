@@ -124,6 +124,7 @@ enum class IconKind : std::uint8_t {
     History,
     Splice,
     Split,
+    Remove,
 };
 
 [[nodiscard]] const std::vector<PaletteMeta> &allPalettes();

@@ -7,6 +7,7 @@
 #include "extract_target_dialog.hpp"
 #include "motion.hpp"
 #include "pack_page.hpp"
+#include "remove_archive_dialog.hpp"
 #include "settings_page.hpp"
 #include "splice_page.hpp"
 #include "split_archive_dialog.hpp"
@@ -96,6 +97,10 @@ QString operationDisplayName(OperationKind kind) {
         return QStringLiteral("预检拆包");
     case OperationKind::Split:
         return QStringLiteral("拆包另存");
+    case OperationKind::CheckRemove:
+        return QStringLiteral("预检删除");
+    case OperationKind::Remove:
+        return QStringLiteral("删除归档内容");
     case OperationKind::None:
         break;
     }
@@ -452,6 +457,8 @@ void MainWindow::connectSignals() {
             &MainWindow::onConsolidateArchiveRequested);
     connect(browsePage_, &BrowsePage::splitGenerationsRequested, this,
             &MainWindow::onSplitGenerationsRequested);
+    connect(browsePage_, &BrowsePage::removePathsRequested, this,
+            &MainWindow::onRemovePathsRequested);
     connect(browsePage_, &BrowsePage::archiveStateChanged, this,
             [this]() { updateFooterIdleSummary(); });
     connect(browsePage_, &BrowsePage::clearRecentArchivesRequested, this, [this]() {
@@ -476,6 +483,7 @@ void MainWindow::connectSignals() {
             &MainWindow::onConsolidateFinished);
     connect(runner_, &OperationRunner::spliceFinished, this, &MainWindow::onSpliceFinished);
     connect(runner_, &OperationRunner::splitFinished, this, &MainWindow::onSplitFinished);
+    connect(runner_, &OperationRunner::removeFinished, this, &MainWindow::onRemoveFinished);
     connect(runner_, &OperationRunner::extractFinished, this, &MainWindow::onExtractFinished);
     connect(runner_, &OperationRunner::verifyFinished, this, &MainWindow::onVerifyFinished);
     connect(runner_, &OperationRunner::inspectFinished, this, &MainWindow::onInspectFinished);
@@ -489,6 +497,8 @@ void MainWindow::connectSignals() {
             &MainWindow::onSpliceCheckFinished);
     connect(preflightRunner_, &OperationRunner::splitCheckFinished, this,
             &MainWindow::onSplitCheckFinished);
+    connect(preflightRunner_, &OperationRunner::removeCheckFinished, this,
+            &MainWindow::onRemoveCheckFinished);
     connect(preflightRunner_, &OperationRunner::operationCancelled, this,
             &MainWindow::onPreflightCancelled);
     connect(preflightRunner_, &OperationRunner::operationFailed, this,
@@ -1126,6 +1136,77 @@ void MainWindow::onCheckSplitRequested(const SplitCheckRequest &request) {
     }
 }
 
+void MainWindow::onRemovePathsRequested(const QString &archivePath,
+                                        const QStringList &selectedArchivePaths) {
+    if (closing_ || runner_->isRunning() || archivePath.trimmed().isEmpty() ||
+        selectedArchivePaths.isEmpty()) {
+        return;
+    }
+    if (activeRemoveDialog_ != nullptr) {
+        activeRemoveDialog_->raise();
+        activeRemoveDialog_->activateWindow();
+        return;
+    }
+
+    splicePage_->cancelPendingPreflight();
+    cancelSplicePreflight();
+    cancelSplitPreflight();
+
+    auto *dialog = new RemoveArchiveDialog(archivePath, selectedArchivePaths,
+                                           themeTokens(activePalette_, activeDarkMode_), this);
+    dialog->setWindowModality(Qt::WindowModal);
+    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
+    activeRemoveDialog_ = dialog;
+
+    connect(dialog, &RemoveArchiveDialog::checkRemoveRequested, this,
+            &MainWindow::onCheckRemoveRequested);
+    connect(dialog, &QDialog::finished, this,
+            [this, dialog, archivePath, selectedArchivePaths](int result) {
+                const QString outputArchive = dialog->outputArchivePath();
+                if (activeRemoveDialog_ == dialog) {
+                    activeRemoveDialog_.clear();
+                }
+                cancelRemovePreflight();
+
+                if (result != QDialog::Accepted || closing_ || outputArchive.trimmed().isEmpty()) {
+                    return;
+                }
+                if (runner_->isRunning()) {
+                    return;
+                }
+
+                activeRemoveSourcePath_ = archivePath;
+                activeRemoveOutputPath_ = outputArchive;
+                RemoveRequest request;
+                request.archivePath = archivePath;
+                request.archivePaths = selectedArchivePaths;
+                request.outputArchive = outputArchive;
+                request.runtime = settings_.runtime;
+                if (!runner_->startRemove(request)) {
+                    activeRemoveSourcePath_.clear();
+                    activeRemoveOutputPath_.clear();
+                }
+            });
+
+    dialog->open();
+}
+
+void MainWindow::onCheckRemoveRequested(const RemoveCheckRequest &request) {
+    if (closing_ || activeRemoveDialog_ == nullptr) {
+        return;
+    }
+    if (preflightRunner_->isRunning()) {
+        pendingPreflight_ = request;
+        activeRemoveDialog_->setCheckBusy(true);
+        preflightRunner_->cancel();
+        return;
+    }
+    activeRemoveDialog_->setCheckBusy(true);
+    if (!preflightRunner_->startCheckRemove(request)) {
+        activeRemoveDialog_->setCheckBusy(false);
+    }
+}
+
 void MainWindow::requestArchiveDescribe(const QString &archivePath, DescribeTarget target) {
     if (closing_ || archivePath.trimmed().isEmpty()) {
         return;
@@ -1163,6 +1244,16 @@ void MainWindow::cancelSplitPreflight() {
     }
 }
 
+void MainWindow::cancelRemovePreflight() {
+    if (std::holds_alternative<RemoveCheckRequest>(pendingPreflight_)) {
+        pendingPreflight_ = std::monostate{};
+    }
+    if (preflightRunner_->isRunning() &&
+        preflightRunner_->currentOperation() == OperationKind::CheckRemove) {
+        preflightRunner_->cancel();
+    }
+}
+
 bool MainWindow::drainPendingPreflight() {
     if (closing_) {
         pendingPreflight_ = std::monostate{};
@@ -1184,6 +1275,10 @@ bool MainWindow::drainPendingPreflight() {
     }
     if (auto *splitReq = std::get_if<SplitCheckRequest>(&next); splitReq != nullptr) {
         onCheckSplitRequested(*splitReq);
+        return true;
+    }
+    if (auto *removeReq = std::get_if<RemoveCheckRequest>(&next); removeReq != nullptr) {
+        onCheckRemoveRequested(*removeReq);
         return true;
     }
     return false;
@@ -1647,6 +1742,91 @@ void MainWindow::onSplitFinished(const seedarc::experimental::SplitSummary &summ
     footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, true);
 }
 
+void MainWindow::onRemoveCheckFinished(const QString &archivePath,
+                                       const QStringList &selectedArchivePaths,
+                                       const QString &outputArchive,
+                                       const seedarc::experimental::RemovePlan &plan) {
+    if (drainPendingPreflight()) {
+        return;
+    }
+    if (activeRemoveDialog_ != nullptr) {
+        activeRemoveDialog_->setCheckResult(archivePath, selectedArchivePaths, outputArchive, plan);
+    }
+    updateFooterIdleSummary(false);
+}
+
+void MainWindow::onRemoveFinished(const seedarc::experimental::RemoveSummary &summary) {
+    const QString sourcePath = activeRemoveSourcePath_;
+    const QString outputPath = activeRemoveOutputPath_;
+    activeRemoveSourcePath_.clear();
+    activeRemoveOutputPath_.clear();
+
+    if (!outputPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(outputPath));
+    }
+
+    std::size_t copied = 0, rebuilt = 0, dropped = 0;
+    QStringList genLines;
+    genLines.reserve(static_cast<qsizetype>(summary.generations.size()));
+    for (const auto &g : summary.generations) {
+        QString actionStr;
+        if (g.action == seedarc::experimental::RemoveAction::copy) {
+            ++copied;
+            actionStr = QStringLiteral("原样复制 → #%1").arg(*g.new_generation);
+        } else if (g.action == seedarc::experimental::RemoveAction::rebuild) {
+            ++rebuilt;
+            actionStr = QStringLiteral("重建 → #%1（保留 %2 / 删除 %3）")
+                            .arg(*g.new_generation)
+                            .arg(g.kept_files)
+                            .arg(g.removed_files);
+        } else {
+            ++dropped;
+            actionStr = QStringLiteral("丢弃（删除 %1）").arg(g.removed_files);
+        }
+        genLines.append(QStringLiteral("  原 #%1：%2").arg(g.old_generation).arg(actionStr));
+    }
+
+    const QFileInfo outFi(outputPath);
+    const QString outName = outFi.fileName().isEmpty() ? outputPath : outFi.fileName();
+    const bool hasLeftover = !summary.leftover.empty();
+    const QString headline =
+        QStringLiteral(
+            "删除完成：%1 · 删 %2 文件 / 留 %3 文件 · 归档 %4（复制 %5 / 重建 %6 / 丢弃 %7 代）")
+            .arg(outName)
+            .arg(summary.removed_files)
+            .arg(summary.files)
+            .arg(formatBytes(summary.archive_bytes))
+            .arg(copied)
+            .arg(rebuilt)
+            .arg(dropped);
+    QString detail = QStringLiteral("源归档：%1\n输出归档：%2\n删除：%3 文件（%4），%5 空目录\n"
+                                    "新包保留：%6 文件，%7 空目录（含 D2 新增 %8），%9 帧\n"
+                                    "源归档大小：%10 → 新归档大小：%11")
+                         .arg(sourcePath, outputPath)
+                         .arg(summary.removed_files)
+                         .arg(formatBytesDetailed(summary.removed_bytes))
+                         .arg(summary.removed_empty_directories)
+                         .arg(summary.files)
+                         .arg(summary.empty_directories)
+                         .arg(summary.added_empty_directories)
+                         .arg(summary.frames)
+                         .arg(formatBytesDetailed(summary.input_archive_bytes),
+                              formatBytesDetailed(summary.archive_bytes));
+    if (!genLines.isEmpty()) {
+        detail.append(QStringLiteral("\n各代处理：\n"));
+        detail.append(genLines.join(QLatin1Char('\n')));
+    }
+    if (hasLeftover) {
+        detail.append(QStringLiteral("\n警告（新归档完整可用，但暂存清理有残留）：%1")
+                          .arg(fromArchivePath(summary.leftover)));
+    }
+
+    hasStickyFooterOutcome_ = true;
+    footerBar_->setCompletedState(hasLeftover ? FooterBar::StatusTone::Warning
+                                              : FooterBar::StatusTone::Success,
+                                  headline, detail, true);
+}
+
 void MainWindow::onExtractFinished(const seedarc::experimental::ExtractSummary &summary) {
     const QString targetDir = activeExtractTargetDir_;
     activeExtractTargetDir_.clear();
@@ -1898,6 +2078,11 @@ void MainWindow::onPreflightCancelled(OperationKind kind) {
             activeSplitDialog_->setCheckCancelled();
         }
         updateFooterIdleSummary(false);
+    } else if (kind == OperationKind::CheckRemove) {
+        if (activeRemoveDialog_ != nullptr) {
+            activeRemoveDialog_->setCheckCancelled();
+        }
+        updateFooterIdleSummary(false);
     }
 }
 
@@ -1940,6 +2125,10 @@ void MainWindow::onPreflightFailed(OperationKind kind, seedarc::ErrorCode code,
     } else if (kind == OperationKind::CheckSplit) {
         if (activeSplitDialog_ != nullptr) {
             activeSplitDialog_->setCheckFailed(errHint);
+        }
+    } else if (kind == OperationKind::CheckRemove) {
+        if (activeRemoveDialog_ != nullptr) {
+            activeRemoveDialog_->setCheckFailed(errHint);
         }
     }
 
