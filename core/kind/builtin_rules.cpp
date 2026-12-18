@@ -17,8 +17,9 @@ const std::expected<Ruleset, Error> &builtin_ruleset() {
         auto parsed = Ruleset::parse(
             std::string_view{reinterpret_cast<const char *>(rules_json), sizeof rules_json});
         if (parsed && parsed->ruleset_id() != builtin_ruleset_id) {
-            return std::unexpected(Error{ErrorCode::integrity_error,
-                                         "kindprobe: the built-in rules.json declares an unexpected ruleset_id"});
+            return std::unexpected(
+                Error{ErrorCode::integrity_error,
+                      "kindprobe: the built-in rules.json declares an unexpected ruleset_id"});
         }
         return parsed;
     }();

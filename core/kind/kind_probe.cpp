@@ -22,7 +22,7 @@ constexpr std::uint64_t max_entries = 10000; // CHECKS 1.1, fixed (not in the bu
 
 // Caps on what a ruleset may declare, so a hostile rules.json cannot make the matcher allocate
 // or loop without bound. The pinned bundle is far inside them.
-constexpr std::uint64_t max_window_bytes = 16U << 20;      // head / tail
+constexpr std::uint64_t max_window_bytes = 16U << 20; // head / tail
 constexpr std::uint64_t max_extra_reads = 16;
 constexpr std::uint64_t max_extra_read_bytes = 1U << 20;
 constexpr std::uint64_t max_zip_directory_bytes = 64U << 20;
@@ -296,7 +296,7 @@ template <class F> void for_each_code_point(Bytes s, F &&f) {
 
 // ---- reading beyond the window (CHECKS 1.2) ---------------------------------------------------
 class Env {
-public:
+  public:
     Env(Bytes head, Bytes tail, std::uint64_t size, const ReadAt *read_at, const Budget &budget)
         : head{head}, tail{tail}, size{size}, read_at_{read_at}, budget_{budget} {}
 
@@ -322,10 +322,12 @@ public:
         const std::uint64_t ts = tail_start();
         std::vector<std::byte> out;
         if (end <= hlen) {
-            const auto h = head.subspan(static_cast<std::size_t>(offset), static_cast<std::size_t>(len));
+            const auto h =
+                head.subspan(static_cast<std::size_t>(offset), static_cast<std::size_t>(len));
             out.assign(h.begin(), h.end());
         } else if (offset >= ts) {
-            const auto t = tail.subspan(static_cast<std::size_t>(offset - ts), static_cast<std::size_t>(len));
+            const auto t =
+                tail.subspan(static_cast<std::size_t>(offset - ts), static_cast<std::size_t>(len));
             out.assign(t.begin(), t.end());
         } else if (offset < hlen && hlen >= ts) {
             const auto h = head.subspan(static_cast<std::size_t>(offset));
@@ -365,7 +367,7 @@ public:
         return fetch(offset, len);
     }
 
-private:
+  private:
     const ReadAt *read_at_;
     const Budget &budget_;
     std::uint64_t extra_reads_used_ = 0;
@@ -584,7 +586,8 @@ bool safetensors_header(Bytes head) noexcept { // 3.13
     if (meta_len < 2 || meta_len > 100000000) {
         return false;
     }
-    const auto check_end = static_cast<std::size_t>(std::min<std::uint64_t>(head.size(), 8 + meta_len));
+    const auto check_end =
+        static_cast<std::size_t>(std::min<std::uint64_t>(head.size(), 8 + meta_len));
     const auto json = head.subspan(8, check_end - 8);
     return contains(json, "\"dtype\"") || contains(json, "\"__metadata__\"") ||
            contains(json, "\"shape\"");
@@ -613,8 +616,8 @@ bool sfnt_table_count(Bytes head) noexcept { // 3.14
 bool tar_header_checksum(Bytes head) noexcept { // 3.15
     // Steps 2-3 of CHECKS 3.15 compute the header checksum, but step 4 passes whenever step 1
     // holds: the checksum never changes the result, so it is not computed here.
-    return head.size() >= 512 && (equals(head, 257, bytes_text("ustar\0", 6)) ||
-                                  equals(head, 257, "ustar "));
+    return head.size() >= 512 &&
+           (equals(head, 257, bytes_text("ustar\0", 6)) || equals(head, 257, "ustar "));
 }
 
 bool tar_ova_ovf(Bytes head) noexcept { // 3.16
@@ -714,7 +717,9 @@ bool text_utf16_path_b(Bytes head) noexcept { // 3.17 Path B
     if (even_len == 0) {
         return false;
     }
-    const auto unit_at = [&](std::size_t i) { return is_le ? u16_le(payload, i) : u16_be(payload, i); };
+    const auto unit_at = [&](std::size_t i) {
+        return is_le ? u16_le(payload, i) : u16_be(payload, i);
+    };
     if (even_len >= 4) {
         const auto last = unit_at(even_len - 2);
         if (last >= 0xD800 && last <= 0xDBFF) {
@@ -788,26 +793,44 @@ bool tiff_raw_subtype(std::string_view format, Bytes head) noexcept { // 3.19
 
 bool recognition_check(Check check, std::string_view format, std::uint64_t match_end, Bytes head) {
     switch (check) {
-    case Check::binary_not_ascii: return binary_not_ascii(match_end, head);
-    case Check::der_nonzero_len: return der_nonzero_len(head);
-    case Check::ebml_doctype_webm: return ebml_doctype_webm(head);
-    case Check::ico_header: return ico_header(head);
-    case Check::isobmff_ftyp_brand: return isobmff_ftyp_brand(format, head);
-    case Check::java_class_version: return java_class_version(head);
-    case Check::mp3_frame_sync: return mp3_frame_sync(head);
-    case Check::onnx_protobuf: return onnx_protobuf(head);
-    case Check::pdf_header_scan: return pdf_header_scan(head);
-    case Check::pfx_asn1: return pfx_asn1(head);
-    case Check::safetensors_header: return safetensors_header(head);
-    case Check::sfnt_table_count: return sfnt_table_count(head);
-    case Check::tar_header_checksum: return tar_header_checksum(head);
-    case Check::tar_ova_ovf: return tar_ova_ovf(head);
-    case Check::text_utf8: return text_utf8_path_a(head) || text_utf16_path_b(head);
-    case Check::tiff_ifd_offset: return tiff_ifd_offset(head);
-    case Check::tiff_raw_subtype: return tiff_raw_subtype(format, head);
+    case Check::binary_not_ascii:
+        return binary_not_ascii(match_end, head);
+    case Check::der_nonzero_len:
+        return der_nonzero_len(head);
+    case Check::ebml_doctype_webm:
+        return ebml_doctype_webm(head);
+    case Check::ico_header:
+        return ico_header(head);
+    case Check::isobmff_ftyp_brand:
+        return isobmff_ftyp_brand(format, head);
+    case Check::java_class_version:
+        return java_class_version(head);
+    case Check::mp3_frame_sync:
+        return mp3_frame_sync(head);
+    case Check::onnx_protobuf:
+        return onnx_protobuf(head);
+    case Check::pdf_header_scan:
+        return pdf_header_scan(head);
+    case Check::pfx_asn1:
+        return pfx_asn1(head);
+    case Check::safetensors_header:
+        return safetensors_header(head);
+    case Check::sfnt_table_count:
+        return sfnt_table_count(head);
+    case Check::tar_header_checksum:
+        return tar_header_checksum(head);
+    case Check::tar_ova_ovf:
+        return tar_ova_ovf(head);
+    case Check::text_utf8:
+        return text_utf8_path_a(head) || text_utf16_path_b(head);
+    case Check::tiff_ifd_offset:
+        return tiff_ifd_offset(head);
+    case Check::tiff_raw_subtype:
+        return tiff_raw_subtype(format, head);
     case Check::cfb_cab_streams:
     case Check::pe_overlay:
-    case Check::zip_central_directory: break; // container fact checks, never called here
+    case Check::zip_central_directory:
+        break; // container fact checks, never called here
     }
     return false;
 }
@@ -824,8 +847,8 @@ FactOutcome cfb_cab_streams(Env &env) { // 3.2
     constexpr std::uint32_t end_of_chain = 0xFFFFFFFE;
     constexpr std::uint32_t no_stream = 0xFFFFFFFF;
     const auto facts = [](std::uint64_t bytes, std::uint64_t streams, std::uint64_t unprobed) {
-        return std::vector<Fact>{{"cab_bytes", bytes}, {"cab_streams", streams},
-                                 {"unprobed_candidates", unprobed}};
+        return std::vector<Fact>{
+            {"cab_bytes", bytes}, {"cab_streams", streams}, {"unprobed_candidates", unprobed}};
     };
     const auto refused = [&] { return FactOutcome{true, std::nullopt, facts(0, 0, 0)}; };
 
@@ -840,9 +863,16 @@ FactOutcome cfb_cab_streams(Env &env) { // 3.2
     std::uint64_t sector_size = 0;
     std::uint64_t entries_per_sector = 0;
     switch (u16_le(head, 30)) {
-    case 9: sector_size = 512; entries_per_sector = 4; break;
-    case 12: sector_size = 4096; entries_per_sector = 32; break;
-    default: return refused();
+    case 9:
+        sector_size = 512;
+        entries_per_sector = 4;
+        break;
+    case 12:
+        sector_size = 4096;
+        entries_per_sector = 32;
+        break;
+    default:
+        return refused();
     }
     const auto first_dir_sector = u32_le(head, 48);
     if (first_dir_sector > max_reg_sector) {
@@ -852,7 +882,8 @@ FactOutcome cfb_cab_streams(Env &env) { // 3.2
     const auto sector_in_head = [&](std::uint32_t sector_id) -> std::optional<Bytes> {
         std::uint64_t start = 0;
         std::uint64_t end = 0;
-        if (sector_id > max_reg_sector || !mul_ok(std::uint64_t{sector_id} + 1, sector_size, start) ||
+        if (sector_id > max_reg_sector ||
+            !mul_ok(std::uint64_t{sector_id} + 1, sector_size, start) ||
             !add_ok(start, sector_size, end) || end > head.size()) {
             return std::nullopt;
         }
@@ -900,8 +931,8 @@ FactOutcome cfb_cab_streams(Env &env) { // 3.2
     };
 
     // Directory chain (CHECKS 3.2 step 4): entries stay views into head.
-    const std::uint64_t max_dir_sectors =
-        std::max<std::uint64_t>(((max_entries + entries_per_sector - 1) / entries_per_sector) * 4, 4);
+    const std::uint64_t max_dir_sectors = std::max<std::uint64_t>(
+        ((max_entries + entries_per_sector - 1) / entries_per_sector) * 4, 4);
     std::set<std::uint32_t> visited_dir;
     std::vector<Bytes> dir_entries;
     std::uint32_t cur = first_dir_sector;
@@ -963,7 +994,8 @@ FactOutcome cfb_cab_streams(Env &env) { // 3.2
                 continue;
             }
             ++steps;
-            if (steps > max_entries || sid >= dir_entries.size() || visited[static_cast<std::size_t>(sid)]) {
+            if (steps > max_entries || sid >= dir_entries.size() ||
+                visited[static_cast<std::size_t>(sid)]) {
                 bst_limited = true;
                 break;
             }
@@ -982,7 +1014,8 @@ FactOutcome cfb_cab_streams(Env &env) { // 3.2
                 const std::uint64_t stream_size =
                     major_version == 3 ? std::uint64_t{u32_le(entry, 120)} : u64_le(entry, 120);
                 if (stream_size >= 4096 && start_sector <= max_reg_sector) {
-                    candidates.push_back({static_cast<std::size_t>(sid), start_sector, stream_size});
+                    candidates.push_back(
+                        {static_cast<std::size_t>(sid), start_sector, stream_size});
                 }
             }
         }
@@ -1039,7 +1072,8 @@ FactOutcome pe_overlay(const Data &data, Env &env) { // 3.11
     }
     const std::uint64_t coff_start = pe_offset + 4; // pe_offset < 2^32: no overflow
     const std::uint64_t opt_start = pe_offset + 24;
-    if (opt_start > head.size() || !equals(head, static_cast<std::size_t>(pe_offset), bytes_text("PE\0\0", 4))) {
+    if (opt_start > head.size() ||
+        !equals(head, static_cast<std::size_t>(pe_offset), bytes_text("PE\0\0", 4))) {
         return unknown;
     }
     const std::uint64_t num_sections = u16_le(head, static_cast<std::size_t>(coff_start + 2));
@@ -1088,8 +1122,10 @@ FactOutcome pe_overlay(const Data &data, Env &env) { // 3.11
     if (overlay_format) {
         format_value = std::move(*overlay_format);
     }
-    return {limited, Payload::mixed,
-            {{"overlay_format", std::move(format_value)}, {"overlay_offset", overlay_offset},
+    return {limited,
+            Payload::mixed,
+            {{"overlay_format", std::move(format_value)},
+             {"overlay_offset", overlay_offset},
              {"overlay_size", overlay_size}}};
 }
 
@@ -1300,8 +1336,8 @@ std::optional<std::string> probe_overlay(const Data &data, Bytes probe) {
         if (!rule.head_only) {
             continue;
         }
-        if (!std::ranges::all_of(rule.clauses,
-                                 [&](const Data::Clause &c) { return clause_holds(c, probe, {}); })) {
+        if (!std::ranges::all_of(
+                rule.clauses, [&](const Data::Clause &c) { return clause_holds(c, probe, {}); })) {
             continue;
         }
         const auto &format = data.formats[rule.format];
@@ -1365,7 +1401,8 @@ std::optional<Payload> payload_from_name(std::string_view name) noexcept {
 }
 
 std::expected<Budget, Error> parse_budget(const Value &v) {
-    if (!has_exact_keys(v, {"extra_read_bytes", "extra_reads", "head", "tail", "zip_directory_bytes"})) {
+    if (!has_exact_keys(
+            v, {"extra_read_bytes", "extra_reads", "head", "tail", "zip_directory_bytes"})) {
         return std::unexpected(refuse("budget must have exactly its five members"));
     }
     for (const auto &item : v.items) {
@@ -1404,10 +1441,9 @@ std::expected<std::vector<const CheckSpec *>, Error> parse_checks(const Value &v
             return std::unexpected(refuse("unknown check '" + name + "'"));
         }
         if (spec->version != c.find("version")->integer) {
-            return std::unexpected(refuse("check '" + name + "' version " +
-                                          std::to_string(c.find("version")->integer) +
-                                          " is not the implemented version " +
-                                          std::to_string(spec->version)));
+            return std::unexpected(refuse(
+                "check '" + name + "' version " + std::to_string(c.find("version")->integer) +
+                " is not the implemented version " + std::to_string(spec->version)));
         }
         listed.push_back(spec);
     }
@@ -1415,8 +1451,10 @@ std::expected<std::vector<const CheckSpec *>, Error> parse_checks(const Value &v
 }
 
 std::expected<Data, Error> build(const Value &root) {
-    if (!has_exact_keys(root, {"budget", "checks", "formats", "rules", "ruleset_id", "schema", "source"})) {
-        return std::unexpected(refuse("the top-level object must have exactly the schema's seven members"));
+    if (!has_exact_keys(
+            root, {"budget", "checks", "formats", "rules", "ruleset_id", "schema", "source"})) {
+        return std::unexpected(
+            refuse("the top-level object must have exactly the schema's seven members"));
     }
     const auto *schema = root.find("schema");
     if (!schema->is(Value::Kind::string) || schema->string != schema_name) {
@@ -1427,10 +1465,13 @@ std::expected<Data, Error> build(const Value &root) {
     }
     Data data;
     const auto *id = root.find("ruleset_id");
-    if (!id->is(Value::Kind::string) || id->string.size() != 71 || !id->string.starts_with("sha256:") ||
-        !std::ranges::all_of(id->string.substr(7),
-                             [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); })) {
-        return std::unexpected(refuse("ruleset_id must be \"sha256:\" and 64 lower-case hex digits"));
+    if (!id->is(Value::Kind::string) || id->string.size() != 71 ||
+        !id->string.starts_with("sha256:") ||
+        !std::ranges::all_of(id->string.substr(7), [](char c) {
+            return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        })) {
+        return std::unexpected(
+            refuse("ruleset_id must be \"sha256:\" and 64 lower-case hex digits"));
     }
     data.ruleset_id = id->string;
     auto budget = parse_budget(*root.find("budget"));
@@ -1464,7 +1505,8 @@ std::expected<Data, Error> build(const Value &root) {
     }
     for (const auto &f : formats->items) {
         if (!has_exact_keys(f, {"container", "id", "payload", "payload_from"})) {
-            return std::unexpected(refuse("a format must be {container, id, payload, payload_from}"));
+            return std::unexpected(
+                refuse("a format must be {container, id, payload, payload_from}"));
         }
         const auto *fid = f.find("id");
         const auto *container = f.find("container");
@@ -1516,8 +1558,9 @@ std::expected<Data, Error> build(const Value &root) {
         const auto *rid = r.find("id");
         const auto *rformat = r.find("format");
         const auto *match = r.find("match");
-        if (!order->is(Value::Kind::integer) || !rid->is(Value::Kind::string) || rid->string.empty() ||
-            !rformat->is(Value::Kind::string) || !match->is(Value::Kind::array)) {
+        if (!order->is(Value::Kind::integer) || !rid->is(Value::Kind::string) ||
+            rid->string.empty() || !rformat->is(Value::Kind::string) ||
+            !match->is(Value::Kind::array)) {
             return std::unexpected(refuse("a rule has members of the wrong type"));
         }
         if (!data.rules.empty() && order->integer <= data.rules.back().order) {
@@ -1537,8 +1580,9 @@ std::expected<Data, Error> build(const Value &root) {
         // A rule may have no clauses (pdf-header-scan, text-utf8 scan for themselves), but then a
         // check must decide it: a rule with neither would match every file.
         if (match->items.size() > max_clauses || (match->items.empty() && !*check)) {
-            return std::unexpected(refuse("rule '" + rid->string +
-                                          "' needs at most 64 match clauses, and a check when it has none"));
+            return std::unexpected(
+                refuse("rule '" + rid->string +
+                       "' needs at most 64 match clauses, and a check when it has none"));
         }
         Data::Rule rule{order->integer, rid->string, *findex, {}, *check, 0, true};
         bool any_head = false;
@@ -1546,8 +1590,10 @@ std::expected<Data, Error> build(const Value &root) {
             if (!has_exact_keys(m, {"at", "hex", "mask", "offset"}) ||
                 !m.find("at")->is(Value::Kind::string) || !m.find("hex")->is(Value::Kind::string) ||
                 !m.find("offset")->is(Value::Kind::integer) ||
-                !(m.find("mask")->is(Value::Kind::null) || m.find("mask")->is(Value::Kind::string))) {
-                return std::unexpected(refuse("rule '" + rid->string + "' has a malformed match clause"));
+                !(m.find("mask")->is(Value::Kind::null) ||
+                  m.find("mask")->is(Value::Kind::string))) {
+                return std::unexpected(
+                    refuse("rule '" + rid->string + "' has a malformed match clause"));
             }
             const auto &where = m.find("at")->string;
             if (where != "head" && where != "tail") {
@@ -1575,14 +1621,16 @@ std::expected<Data, Error> build(const Value &root) {
             }
             if (clause.at_head) {
                 any_head = true;
-                rule.match_end = std::max<std::uint64_t>(rule.match_end, clause.offset + clause.pattern.size());
+                rule.match_end =
+                    std::max<std::uint64_t>(rule.match_end, clause.offset + clause.pattern.size());
             } else {
                 rule.head_only = false;
             }
             rule.clauses.push_back(std::move(clause));
         }
         if (rule.check == Check::binary_not_ascii && !any_head) {
-            return std::unexpected(refuse("binary_not_ascii rule '" + rid->string + "' has no head clause"));
+            return std::unexpected(
+                refuse("binary_not_ascii rule '" + rid->string + "' has no head clause"));
         }
         data.rules.push_back(std::move(rule));
     }
@@ -1593,10 +1641,14 @@ std::expected<Data, Error> build(const Value &root) {
 
 std::string_view payload_name(Payload payload) noexcept {
     switch (payload) {
-    case Payload::compressed: return "compressed";
-    case Payload::none: return "none";
-    case Payload::mixed: return "mixed";
-    case Payload::unknown: break;
+    case Payload::compressed:
+        return "compressed";
+    case Payload::none:
+        return "none";
+    case Payload::mixed:
+        return "mixed";
+    case Payload::unknown:
+        break;
     }
     return "unknown";
 }
@@ -1629,7 +1681,8 @@ std::expected<Result, Error> Ruleset::probe(const Input &input) const {
         input.tail.size() != std::min(input.size, data.budget.tail)) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "kindprobe: head and tail must be the first min(size, " +
-                                         std::to_string(data.budget.head) + ") and last min(size, " +
+                                         std::to_string(data.budget.head) +
+                                         ") and last min(size, " +
                                          std::to_string(data.budget.tail) + ") bytes"});
     }
     Env env{input.head, input.tail, input.size, &input.read_at, data.budget};
@@ -1646,9 +1699,15 @@ std::expected<Result, Error> Ruleset::probe(const Input &input) const {
             if (spec.container_fact) {
                 FactOutcome outcome;
                 switch (*rule.check) {
-                case Check::cfb_cab_streams: outcome = cfb_cab_streams(env); break;
-                case Check::pe_overlay: outcome = pe_overlay(data, env); break;
-                default: outcome = zip_central_directory(env); break;
+                case Check::cfb_cab_streams:
+                    outcome = cfb_cab_streams(env);
+                    break;
+                case Check::pe_overlay:
+                    outcome = pe_overlay(data, env);
+                    break;
+                default:
+                    outcome = zip_central_directory(env);
+                    break;
                 }
                 if (format.payload_from == rule.check && outcome.payload) {
                     result.payload = *outcome.payload;

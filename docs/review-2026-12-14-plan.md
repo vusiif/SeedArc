@@ -118,7 +118,7 @@ CLI 与构建：
 | R22 | 属实 | `main` 无论返回什么退出码都检查 flush；写不出时报错，原来是 0 的改为 5 | Linux 上 `/dev/full`：旧代码静默退出 5，新代码给出 "cannot write the output" |
 | R23 | 属实 | 有控制台时临时切到 UTF-8 输出，结束后恢复原代码页；命令行转换移进 `try`，并用 `unique_ptr` 管理；无法转成 UTF-8 的路径报用法错误 2 | 控制台显示没有自动化测试 |
 | R24 | 属实 | `sync_with_stdio(false)`；`utc_text` 改为一次 `std::format`；输出失败（断管）就停止 | 没有量测 |
-| R25 | 一半属实：README 漏了 `splice` / `split`，已补。preset 的 PATH 说法不对：build 和 test preset 默认继承 configure preset 的环境 | 加固选项延后：实际用的工具链大多已默认开启（Ubuntu 的 GCC 默认 PIE、RELRO、stack-protector-strong、`_FORTIFY_SOURCE`；MSVC 链接器默认 DYNAMICBASE、NXCOMPAT、HIGHENTROPYVA）。剩下的 `/guard:cf`、`-z now` 会改变计时基线，需要先在 in1 上量测，再请公子决定 | — |
+| R25 | 一半属实：README 漏了 `splice` / `split`，已补。preset 的 PATH 说法不对：build 和 test preset 默认继承 configure preset 的环境 | 加固选项延后：实际用的工具链大多已默认开启（Ubuntu 的 GCC 默认 PIE、RELRO、stack-protector-strong、`_FORTIFY_SOURCE`；MSVC 链接器默认 DYNAMICBASE、NXCOMPAT、HIGHENTROPYVA）。剩下的 `/guard:cf`、`-z now` 会改变计时基线，需要先在 in1 上量测，再请公子决定。**结果**（[记录](../research/experiments/20261214-review-followup-main-001/record.md)）：Linux 部分用户 2026-12-14 定为维持现状；MSVC `/guard:cf` 本机打包慢约 1–2%，是否默认开启留到正式发布 Windows 版时再定，README 写了自行开启的方法 | — |
 
 测试与 fuzz（都是补覆盖面；这些路径的行为本来就是对的，没有植入缺陷可核对）：
 
@@ -131,12 +131,12 @@ CLI 与构建：
 - **R29**：
   - `solid_fuzz` 对每个输入同时跑单线程和双线程解码做差分检查，成败、错误码、消息和交付的字节必须一致；`listing_of` 改为必须成功。
   - `replay_main` 读不了输入时返回失败。
-  - 未做：新的 x86 / recipe fuzzer、把 `frame_fuzz` 扩到多块。
+  - ~~未做：新的 x86 / recipe fuzzer、把 `frame_fuzz` 扩到多块。~~ 2026-12-14 已做（`6388ebf`，合并 `2b1ce2a`）：`x86_fuzz`、`recipe_fuzz` 与多块帧种子；回放测试 `fuzz.replay.x86` / `.recipe`。
 - **R30**：
   - 补了 `archive_path_less` 的顺序测试。
   - `codec_dictionary_tests` 中两处可能被静默跳过的断言，改为先断言前提成立。
   - CLI 的 `expect_same_tree` 现在连目录也比对。
-  - 未做：把 80 多处裸 `!result` 换成精确的 ErrorCode、`splice` 的真实 x86 样本等，工作量大、收益分散，留作单独的整理。
+  - ~~未做：把 80 多处裸 `!result` 换成精确的 ErrorCode、`splice` 的真实 x86 样本等~~ 2026-12-14 已做（`12c2ab2`，新增 `tests/expect_error.hpp`）。2026-12-18 复查只剩 `kind_probe_tests` 一处（畸形 JSON），已改为断言 `invalid_argument`。
 
 第三批验证：
 - MSVC Release：0 警告，全量 CTest 35/35。

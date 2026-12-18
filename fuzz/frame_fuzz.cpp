@@ -47,8 +47,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     // three quarters and one byte short land inside later blocks / chunks of a several-block
     // frame (review 2026-12-14 R29).
     if (full && frame.size() > 1) {
-        for (const auto at : {frame.size() / 4, frame.size() / 2, frame.size() * 3 / 4,
-                              frame.size() - 1}) {
+        for (const auto at :
+             {frame.size() / 4, frame.size() / 2, frame.size() * 3 / 4, frame.size() - 1}) {
             std::vector<std::byte> cut(output_size);
             const auto got = codec::decompress_solid_prefix_codec(codec, frame.first(at), cut);
             if (!got) {

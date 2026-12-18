@@ -40,8 +40,8 @@ struct Result {
     std::optional<std::string> format;    // null: not recognised
     std::optional<std::string> container; // from the ruleset's format table
     Payload payload = Payload::unknown;
-    bool limited = false;     // a container check ran out of budget or met inconsistent data
-    std::vector<Fact> facts;  // sorted by name
+    bool limited = false;    // a container check ran out of budget or met inconsistent data
+    std::vector<Fact> facts; // sorted by name
     friend bool operator==(const Result &, const Result &) = default;
 };
 
@@ -70,7 +70,7 @@ struct Input {
 };
 
 class Ruleset {
-public:
+  public:
     // Parses and validates a rules.json of schema "kindprobe-seedarc-rules/1". Refused
     // (invalid_argument): malformed JSON, a structure or value outside the schema, rules out of
     // order, unknown formats, and any check that is not one of the 20 this matcher implements at
@@ -94,7 +94,7 @@ public:
 
     struct Data;
 
-private:
+  private:
     explicit Ruleset(std::unique_ptr<const Data> data) noexcept;
     std::unique_ptr<const Data> data_;
 };

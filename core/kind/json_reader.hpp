@@ -24,8 +24,8 @@ struct Value {
     bool boolean = false;
     std::uint64_t integer = 0;
     std::string string;
-    std::vector<Value> items;       // array elements, or object member values
-    std::vector<std::string> keys;  // object member names, parallel to `items`, in input order
+    std::vector<Value> items;      // array elements, or object member values
+    std::vector<std::string> keys; // object member names, parallel to `items`, in input order
 
     [[nodiscard]] bool is(Kind k) const noexcept { return kind == k; }
     // The member named `key` of an object, or nullptr (also for non-objects).
@@ -35,6 +35,6 @@ struct Value {
 inline constexpr std::size_t default_max_depth = 32;
 
 [[nodiscard]] std::expected<Value, Error> parse(std::string_view text,
-                                               std::size_t max_depth = default_max_depth);
+                                                std::size_t max_depth = default_max_depth);
 
 } // namespace seedarc::json

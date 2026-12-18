@@ -13,7 +13,7 @@ Error invalid(std::string_view what, std::size_t at) {
 }
 
 class Reader {
-public:
+  public:
     Reader(std::string_view text, std::size_t max_depth) : text_{text}, max_depth_{max_depth} {}
 
     std::expected<Value, Error> document() {
@@ -29,7 +29,7 @@ public:
         return value;
     }
 
-private:
+  private:
     std::string_view text_;
     std::size_t max_depth_;
     std::size_t pos_ = 0;
@@ -163,14 +163,30 @@ private:
             const char e = peek();
             ++pos_;
             switch (e) {
-            case '"': out.push_back('"'); break;
-            case '\\': out.push_back('\\'); break;
-            case '/': out.push_back('/'); break;
-            case 'b': out.push_back('\b'); break;
-            case 'f': out.push_back('\f'); break;
-            case 'n': out.push_back('\n'); break;
-            case 'r': out.push_back('\r'); break;
-            case 't': out.push_back('\t'); break;
+            case '"':
+                out.push_back('"');
+                break;
+            case '\\':
+                out.push_back('\\');
+                break;
+            case '/':
+                out.push_back('/');
+                break;
+            case 'b':
+                out.push_back('\b');
+                break;
+            case 'f':
+                out.push_back('\f');
+                break;
+            case 'n':
+                out.push_back('\n');
+                break;
+            case 'r':
+                out.push_back('\r');
+                break;
+            case 't':
+                out.push_back('\t');
+                break;
             case 'u': {
                 if (text_.size() - pos_ < 4) {
                     return std::unexpected(invalid("short \\u escape", pos_));
@@ -190,7 +206,8 @@ private:
                 pos_ += 4;
                 break;
             }
-            default: return std::unexpected(invalid("unknown escape", pos_ - 1));
+            default:
+                return std::unexpected(invalid("unknown escape", pos_ - 1));
             }
         }
     }

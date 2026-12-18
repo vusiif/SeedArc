@@ -94,8 +94,11 @@ std::optional<kind::Result> expected_result(const json::Value &e) {
         e.find("limited") == nullptr || facts == nullptr || !payload_of(payload->string)) {
         return std::nullopt;
     }
-    kind::Result r{optional_string(*e.find("format")), optional_string(*e.find("container")),
-                   *payload_of(payload->string), e.find("limited")->boolean, {}};
+    kind::Result r{optional_string(*e.find("format")),
+                   optional_string(*e.find("container")),
+                   *payload_of(payload->string),
+                   e.find("limited")->boolean,
+                   {}};
     for (std::size_t i = 0; i < facts->keys.size(); ++i) {
         const auto &v = facts->items[i];
         kind::FactValue value;
@@ -133,8 +136,8 @@ struct RecordedReads {
         for (const auto &e : *extra) {
             if (offset >= e.offset && offset - e.offset <= e.bytes.size() &&
                 out.size() <= e.bytes.size() - (offset - e.offset)) {
-                std::copy_n(e.bytes.begin() + static_cast<std::ptrdiff_t>(offset - e.offset), out.size(),
-                            out.begin());
+                std::copy_n(e.bytes.begin() + static_cast<std::ptrdiff_t>(offset - e.offset),
+                            out.size(), out.begin());
                 return true;
             }
         }
@@ -176,8 +179,9 @@ void test_vectors(const kind::Ruleset &rules, const std::string &text) {
             continue;
         }
         RecordedReads reads{&extra, &rules.budget()};
-        kind::Input input{head, tail, v->find("size")->integer,
-                          [&reads](std::uint64_t o, std::span<std::byte> out) { return reads.read(o, out); }};
+        kind::Input input{
+            head, tail, v->find("size")->integer,
+            [&reads](std::uint64_t o, std::span<std::byte> out) { return reads.read(o, out); }};
         const auto got = rules.probe(input);
         if (!got) {
             check(false, name + ": probe failed: " + got.error().message);
@@ -188,18 +192,21 @@ void test_vectors(const kind::Ruleset &rules, const std::string &text) {
             ++passed;
             ++per_format[expect->format.value_or("(none)")];
         } else {
-            check(false, name + ":\n  expected " + describe(*expect) + "\n  got      " + describe(*got));
+            check(false,
+                  name + ":\n  expected " + describe(*expect) + "\n  got      " + describe(*got));
         }
         // Deterministic: the same input gives the same result again.
         RecordedReads again{&extra, &rules.budget()};
-        kind::Input input2{head, tail, v->find("size")->integer,
-                           [&again](std::uint64_t o, std::span<std::byte> out) { return again.read(o, out); }};
+        kind::Input input2{
+            head, tail, v->find("size")->integer,
+            [&again](std::uint64_t o, std::span<std::byte> out) { return again.read(o, out); }};
         const auto second = rules.probe(input2);
         check(second && *second == *got, name + ": a second probe gives the same result");
     }
     std::cout << "vectors: " << passed << " / " << count << " match, " << per_format.size()
               << " distinct expected formats\n";
-    check(count == 1386, "the seedarc-r2 bundle has 1386 vectors (got " + std::to_string(count) + ")");
+    check(count == 1386,
+          "the seedarc-r2 bundle has 1386 vectors (got " + std::to_string(count) + ")");
     check(passed == count, "every vector matches");
 }
 
@@ -226,7 +233,8 @@ std::span<const std::byte> as_bytes(const std::string &s) {
 void test_input_checks(const kind::Ruleset &rules) {
     const std::string png = std::string{"\x89PNG\r\n\x1a\n", 8} + std::string(24, '\0');
     const auto ok = rules.probe({as_bytes(png), as_bytes(png), png.size(), {}});
-    check(ok && ok->format == "png" && ok->payload == kind::Payload::compressed, "a PNG header is png");
+    check(ok && ok->format == "png" && ok->payload == kind::Payload::compressed,
+          "a PNG header is png");
     const auto short_head = rules.probe({as_bytes(png).first(4), as_bytes(png), png.size(), {}});
     check(!short_head && short_head.error().code == ErrorCode::invalid_argument,
           "a head shorter than min(size, H) is refused");
@@ -251,9 +259,9 @@ void test_no_reader(const kind::Ruleset &rules) {
     put32(0x3C, 0x80);
     head[0x80] = std::byte{'P'};
     head[0x81] = std::byte{'E'};
-    head[0x86] = std::byte{1};          // one section
-    put32(0x98 + 16, 0x11000);           // SizeOfRawData: section table at 0x98 (no optional header)
-    put32(0x98 + 20, 0x200);             // PointerToRawData: ends at 0x11200, past head
+    head[0x86] = std::byte{1}; // one section
+    put32(0x98 + 16, 0x11000); // SizeOfRawData: section table at 0x98 (no optional header)
+    put32(0x98 + 20, 0x200);   // PointerToRawData: ends at 0x11200, past head
     const std::uint64_t size = 0x40000;
     std::vector<std::byte> tail(65536);
     const auto r = rules.probe({head, tail, size, {}});
@@ -346,17 +354,22 @@ void test_ruleset_refusals() {
         {R"("head":65536)", R"("head":0)", "a zero head budget"},
         {R"("extra_reads":2)", R"("extra_reads":2,"more":1)", "an extra budget member"},
         {R"("source":{})", R"("source":{},"x":1)", "an extra top-level member"},
-        {R"({"container":null,"id":"xyz")", R"({"container":null,"id":"aaa")", "formats out of order"},
+        {R"({"container":null,"id":"xyz")", R"({"container":null,"id":"aaa")",
+         "formats out of order"},
         {R"("match":[{"at":"head","hex":"616263","mask":null,"offset":0}])", R"("match":[])",
          "a rule with neither clauses nor a check"},
         {R"([{"at":"tail","hex":"ff","mask":"f0","offset":1},{"at":"head","hex":"00","mask":"00","offset":3}])",
-         R"([{"at":"tail","hex":"ff","mask":"f0","offset":1}])", "binary_not_ascii without a head clause"},
+         R"([{"at":"tail","hex":"ff","mask":"f0","offset":1}])",
+         "binary_not_ascii without a head clause"},
     };
     for (const auto &c : cases) {
         const auto r = kind::Ruleset::parse(tiny_ruleset(c.from, c.to));
-        check(!r && r.error().code == ErrorCode::invalid_argument, std::string{"refused: "} + c.what);
+        check(!r && r.error().code == ErrorCode::invalid_argument,
+              std::string{"refused: "} + c.what);
     }
-    check(!kind::Ruleset::parse("{").has_value(), "refused: malformed JSON");
+    const auto malformed = kind::Ruleset::parse("{");
+    check(!malformed && malformed.error().code == ErrorCode::invalid_argument,
+          "refused: malformed JSON");
 }
 
 } // namespace
