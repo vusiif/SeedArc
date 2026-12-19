@@ -32,7 +32,8 @@
         "BUILD_TESTING": false,
         "SEEDARC_BUILD_FUZZERS": true,
         "CMAKE_CXX_FLAGS": "/EHsc /Zi",
-        "CMAKE_EXE_LINKER_FLAGS": "/DEBUG /INCREMENTAL:NO"
+        "CMAKE_EXE_LINKER_FLAGS": "/DEBUG /INCREMENTAL:NO",
+        "SEEDARC_MSVC_GUARD_CF": false
       },
       "condition": {
         "type": "equals",

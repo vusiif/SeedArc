@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.28)
-project(SeedArc VERSION 0.1.0 LANGUAGES CXX)
+project(SeedArc VERSION 1.0.0 LANGUAGES CXX)
 
 include(CTest)
 
@@ -23,6 +23,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
         message(WARNING "Link-time optimization is not available with this toolchain; Release "
             "builds go without it and the CLI is about 11% larger: ${seedarc_ipo_output}")
     endif()
+endif()
+
+# MSVC builds use Control Flow Guard by default (user 2026-12-19, for v1.0). It adds a check before
+# every indirect call, so a corrupted function pointer cannot jump to arbitrary code. The cost
+# measured on the desktop was about 1-2% on packing, none on extract or verify
+# (research/experiments/20261214-review-followup-main-001). It is applied directory-wide so the
+# in-repo C sources (LZMA SDK) get it too; vcpkg's zstd and liblzma are not rebuilt with it. The
+# msvc-fuzz preset turns it off so the libFuzzer build stays as it was.
+option(SEEDARC_MSVC_GUARD_CF "Build with /guard:cf (Control Flow Guard) under MSVC" ON)
+if(MSVC AND SEEDARC_MSVC_GUARD_CF)
+    add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/guard:cf>)
+    add_link_options(/guard:cf)
 endif()
 
 function(seedarc_target_defaults target)

@@ -6,7 +6,7 @@ Seed-Driven Adaptive Compression：使用 C++23 开发的实验性文件与目�
 
 ## 状态与文档
 
-**当前进度以 [STATUS.md](STATUS.md) 为准**，本节只做简述。项目处于 Alpha。早期的分块归档容器（M1–M3）已于 2026-12-02 删除；种子驱动的固实配方格式已按[搬进 core 的计划](docs/core-port-plan.md)移入 `libseedarc`（P2），CLI 的 `compress`、`describe`、`verify`、`extract` 在这个格式上可用（P3）。格式版本 1 已于 2026-12-10 冻结（[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)）：v1 包承诺永远能解，以后改格式只出新版本。项目仍是 Alpha，没有对外发布，C++ 接口和 CLI 输出还会变，**重要数据请另留备份**。
+**当前进度以 [STATUS.md](STATUS.md) 为准**，本节只做简述。项目处于 Alpha。早期的分块归档容器（M1–M3）已于 2026-12-02 删除；种子驱动的固实配方格式已按[搬进 core 的计划](docs/core-port-plan.md)移入 `libseedarc`（P2），CLI 的 `compress`、`describe`、`verify`、`extract` 在这个格式上可用（P3）。格式版本 1 已于 2026-12-10 冻结（[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)）：v1 包承诺永远能解，以后改格式只出新版本。2026-12-19 标记版本 **v1.0.0**（[发布说明](docs/release-notes/v1.0.0.md)）：格式 v1 与五档配方定型，软件本身仍是 Alpha，C++ 接口和 CLI 输出还会变，**重要数据请另留备份**。
 
 在项目根目录使用 MSVC / VS 2026 构建：
 
@@ -24,6 +24,7 @@ seedarc append out.sarc <输入>... -o new.sarc [同上的 --tier / --recipe 与
 seedarc consolidate out.sarc -o new.sarc [--tier ... | --recipe ...] [--jobs N|auto] [--memory-budget <字节>] [--max-files N]
 seedarc splice a.sarc b.sarc... -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
 seedarc split out.sarc --generations <i,j,...> -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
+seedarc remove out.sarc <路径>... -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
 seedarc describe out.sarc
 seedarc list out.sarc
 seedarc verify out.sarc [--jobs N|auto] [--memory-budget <字节>]
@@ -38,14 +39,14 @@ seedarc extract out.sarc -o <新目录> [--max-output <字节>] [--no-recheck] [
 - `extract` 默认在新目录启用前把写出的每个文件重新读一遍、和归档的校验和比对；`--no-recheck` 跳过这次重读（印度 Linux 上重读占解压时间的 22–36%；Windows 本机写文件本身更慢，三轮粗测看不出差别）。解码出的数据在写出前照样校验，写出的文件名、大小、链接数照样检查。
 - `--max-files` 限制打包的文件与空目录数（默认 200 万，最多 400 万）。
 - 修改时间默认取整到 100 ns，这样 Windows 和 Linux 打出的字节相同；`--exact-times` 保留文件系统给出的全部纳秒。
-- `append` 写出新包：旧包原样保留，再加一代新文件，路径重复会被拒绝。`consolidate` 把所有代重新打成一代。`splice` 把几个包的代按顺序原样拼进一个新包，`split` 把选中的代原样拆进一个新包；两者都不重新压缩，`--check` 只检查、不写出。
+- `append` 写出新包：旧包原样保留，再加一代新文件，路径重复会被拒绝。`consolidate` 把所有代重新打成一代。`splice` 把几个包的代按顺序原样拼进一个新包，`split` 把选中的代原样拆进一个新包；两者都不重新压缩。`remove` 写出去掉给定路径的新包。这三个命令的 `--check` 只检查、不写出。
 - `list` 只读索引，列出每个文件的大小、修改时间、所在的代和帧，以及单独取出它要解压多少字节。`extract` 后面给出路径时只取这些文件或目录。
 - 输出不覆盖已有文件或目录，失败不留半成品；空目录会记录，符号链接 / 重解析点拒绝。
 - 完整说明见 `seedarc --help`。
 
 Release 将上述 preset 名替换为 `msvc-vs2026-release`，可执行文件位于对应目录的 `cli/Release/`。GCC / Clang 用法及检查命令见[开发环境](docs/development.md)，各里程碑验证记录由 STATUS 链接。
 
-**加固编译选项（自己编译、尤其要解压来路不明的归档时建议确认）**：这些选项不修正 bug，而是让潜在的内存错误更难被利用（多半变成程序直接退出）。项目的 CMake 不显式添加它们，因为常见工具链大多已默认开启。
+**加固编译选项（自己编译、尤其要解压来路不明的归档时建议确认）**：这些选项不修正 bug，而是让潜在的内存错误更难被利用（多半变成程序直接退出）。Linux 上项目的 CMake 不显式添加它们，因为常见工具链大多已默认开启；MSVC 的 `/guard:cf` 从 v1.0 起由 CMake 默认加上（见下）。
 - Ubuntu 的 GCC（实测 24.04 的 GCC 14）：默认已开 `_FORTIFY_SOURCE=3`、`-fstack-protector-strong`、`-fstack-clash-protection`、`-fcf-protection`、PIE、`-z relro -z now`。显式写出后编出的程序逐字节相同，无需再加。
 - 其他发行版的 GCC 或自己安装的 Clang 未必默认开启，可以在配置时补上：
 
@@ -57,7 +58,7 @@ Release 将上述 preset 名替换为 `msvc-vs2026-release`，可执行文件位
   ```
 
   用 `readelf -h -l -d` 可以核对：类型应为 `DYN`，并有 `GNU_RELRO` 和 `BIND_NOW`。
-- MSVC 默认已开 ASLR（`/DYNAMICBASE`）、DEP（`/NXCOMPAT`）和 `/GS` 栈保护；控制流防护 `/guard:cf` 需要另外加（编译和链接都要加，例如配置时给 `CMAKE_CXX_FLAGS`、`CMAKE_C_FLAGS`、`CMAKE_EXE_LINKER_FLAGS` 各补一个 `/guard:cf`；命令行给的值会替换 CMake 的默认值，所以要连同默认的 `/DWIN32 /D_WINDOWS /EHsc` 一起写），本机粗测打包慢约 1–2%，解压和 verify 无差别。
+- MSVC 默认已开 ASLR（`/DYNAMICBASE`）、DEP（`/NXCOMPAT`）和 `/GS` 栈保护。从 v1.0 起，本项目在 MSVC 下默认开启控制流防护 `/guard:cf`（选项 `SEEDARC_MSVC_GUARD_CF`，默认 `ON`；`msvc-fuzz` 预设关闭）：本机粗测打包慢约 1–2%，解压和 verify 无差别。vcpkg 的 zstd、liblzma 没有用它重编。用 `dumpbin /headers /loadconfig seedarc.exe` 核对：DLL characteristics 里应有 `Control Flow Guard`，load config 的 Guard Flags 里有 `CF instrumented`。
 - 依据：[review-followup 实验记录](research/experiments/20261214-review-followup-main-001/record.md)。
 
 - [开发计划](docs/development-plan.md)
