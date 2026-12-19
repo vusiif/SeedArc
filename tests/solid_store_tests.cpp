@@ -5,6 +5,8 @@
 // store frames, append/splice/split/consolidate across revisions 4/5/6, InputFile::read_at
 // boundaries, determinism across thread counts, and malformed rev-6 archive refusals.
 #include "filesystem/input_tree.hpp"
+#include "seedarc/kind_probe.hpp"
+#include "solid/input_source.hpp"
 #include "solid_test_support.hpp"
 
 namespace solid_test {
@@ -135,6 +137,70 @@ void read_at_tests(const fs::path &work) {
     check_code(file->read_at(data.size() + 1, {}), ErrorCode::invalid_argument,
                "read_at: offset past size refused");
     check(file->confirm_same_metadata().has_value(), "read_at: metadata unchanged");
+}
+
+// TreeFiles::append compares what it reads with the CRCs probe_store took (ADR-0022): the probed
+// head of a large file, and the whole of a small one. A file rewritten in place after the probe,
+// with the same size and modification time (all the open and confirm checks look at), must be
+// refused rather than packed under a routing decision made on other bytes. Before SLIM-007 no
+// test covered the head check: turning it off left every test passing.
+void changed_after_probe_tests(const fs::path &work) {
+    const auto dir = work / "changed-after-probe";
+    constexpr std::size_t big_size = 300'000;  // more than head + tail: only the head CRC is kept
+    constexpr std::size_t small_size = 50'000; // read whole by the probe: its CRC is kept
+    write_all(dir / "big.bin", noise(big_size, 911));
+    write_all(dir / "small.bin", noise(small_size, 912));
+    auto tree = internal::InputTree::open(dir);
+    check(tree.has_value(), "changed after probe: open tree");
+    if (!tree) {
+        return;
+    }
+    internal::InputLimits lim;
+    auto listed = tree->enumerate(lim, nullptr, {});
+    check(listed && listed->size() == 2, "changed after probe: enumerate 2 files");
+    const auto &rules = kind::builtin_ruleset();
+    check(rules.has_value(), "changed after probe: built-in ruleset");
+    if (!listed || listed->size() != 2 || !rules) {
+        return;
+    }
+    const std::vector<std::uint32_t> owner(listed->size(), 0);
+    solid::TreeFiles source{std::span{&*tree, 1}, *listed, owner};
+    // A cache budget of 0 keeps the small file's bytes out of memory, so append reopens it.
+    check(source.probe_store(*rules, 1, 0, {}).has_value(), "changed after probe: probe");
+
+    for (std::size_t i = 0; i < listed->size(); ++i) {
+        const auto size = (*listed)[i].size;
+        const bool big = size == big_size;
+        const std::string name = big ? "big (head CRC)" : "small (whole CRC)";
+        const auto path = dir / (big ? "big.bin" : "small.bin");
+        check(size == big_size || size == small_size, "changed after probe: listed size");
+
+        std::vector<std::byte> joined;
+        check(source.append(i, 0, size, std::nullopt, joined).has_value(),
+              "changed after probe: " + name + " unchanged reads");
+
+        std::error_code ec;
+        const auto when = fs::last_write_time(path, ec);
+        check(!ec, "changed after probe: " + name + " read time");
+        {
+            std::fstream f(path, std::ios::in | std::ios::out | std::ios::binary);
+            f.seekg(100);
+            char c = 0;
+            f.get(c);
+            f.seekp(100);
+            f.put(static_cast<char>(c ^ 0x5a));
+            check(static_cast<bool>(f), "changed after probe: " + name + " rewrite one byte");
+        }
+        fs::last_write_time(path, when, ec);
+        check(!ec && fs::file_size(path) == size,
+              "changed after probe: " + name + " same metadata");
+
+        joined.clear();
+        const auto got = source.append(i, 0, size, std::nullopt, joined);
+        check_code(got, ErrorCode::io_error, "changed after probe: " + name + " refused");
+        check(!got && got.error().message.starts_with("input changed while packing"),
+              "changed after probe: " + name + " says the input changed");
+    }
 }
 
 void routing_and_format_tests(const fs::path &work) {
@@ -431,6 +497,7 @@ void routing_and_format_tests(const fs::path &work) {
 void store_tests([[maybe_unused]] const fs::path &work) {
 #if defined(_WIN32) || defined(__linux__)
     read_at_tests(work);
+    changed_after_probe_tests(work);
     routing_and_format_tests(work);
 #endif
 }
