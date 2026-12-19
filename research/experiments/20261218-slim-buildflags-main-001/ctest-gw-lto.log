@@ -1,0 +1,89 @@
+Test project <repo>/build/slim-gw-lto
+      Start  1: gui.controller
+      Start  2: gui.models
+      Start  3: gui.widgets
+      Start  4: core.boundaries
+      Start  5: codec.dictionary_research
+      Start  6: unicode.conformance
+      Start  7: kind.vectors
+      Start  8: unicode.tables_current
+ 1/42 Test  #4: core.boundaries ..................   Passed    0.39 sec
+ 2/42 Test  #3: gui.widgets ......................   Passed    0.44 sec
+      Start  9: crc32c.boundaries
+      Start 10: path.boundaries
+ 3/42 Test  #5: codec.dictionary_research ........   Passed    0.76 sec
+ 4/42 Test  #9: crc32c.boundaries ................   Passed    0.40 sec
+ 5/42 Test  #6: unicode.conformance ..............   Passed    0.52 sec
+ 6/42 Test  #2: gui.models .......................   Passed    0.89 sec
+      Start 11: codec.boundary
+      Start 12: solid.archive
+      Start 13: solid.many_files
+      Start 14: filesystem.safe_output
+ 7/42 Test  #8: unicode.tables_current ...........   Passed    0.99 sec
+ 8/42 Test  #7: kind.vectors .....................   Passed    1.04 sec
+ 9/42 Test #10: path.boundaries ..................   Passed    0.84 sec
+      Start 15: cli.help
+      Start 16: cli.short_help
+      Start 17: cli.help_command
+10/42 Test #16: cli.short_help ...................   Passed    0.11 sec
+      Start 18: cli.version
+11/42 Test #17: cli.help_command .................   Passed    0.12 sec
+      Start 19: cli.missing
+12/42 Test #15: cli.help .........................   Passed    0.15 sec
+      Start 20: cli.unknown
+13/42 Test #14: filesystem.safe_output ...........   Passed    0.21 sec
+      Start 21: cli.extra
+14/42 Test #18: cli.version ......................   Passed    0.08 sec
+      Start 22: cli.search
+15/42 Test #19: cli.missing ......................   Passed    0.08 sec
+      Start 23: cli.benchmark
+16/42 Test #20: cli.unknown ......................   Passed    0.07 sec
+      Start 24: cli.usage
+17/42 Test #21: cli.extra ........................   Passed    0.06 sec
+      Start 25: cli.missing_archive
+18/42 Test #22: cli.search .......................   Passed    0.05 sec
+      Start 26: cli.round_trip
+19/42 Test #23: cli.benchmark ....................   Passed    0.05 sec
+      Start 27: cli.tiers
+20/42 Test #25: cli.missing_archive ..............   Passed    0.18 sec
+      Start 28: cli.old_tiers
+21/42 Test #28: cli.old_tiers ....................   Passed    0.33 sec
+      Start 29: cli.generations
+22/42 Test #11: codec.boundary ...................   Passed    2.53 sec
+      Start 30: cli.splice
+23/42 Test #30: cli.splice .......................   Passed   11.33 sec
+      Start 31: cli.remove
+24/42 Test #29: cli.generations ..................   Passed   16.93 sec
+      Start 32: cli.constraints
+25/42 Test #32: cli.constraints ..................   Passed    0.48 sec
+      Start 33: cli.times_frames
+26/42 Test #24: cli.usage ........................   Passed   18.26 sec
+      Start 34: golden.v1.decode
+27/42 Test #31: cli.remove .......................   Passed    5.48 sec
+      Start 35: golden.v1.reproduce
+28/42 Test #26: cli.round_trip ...................   Passed   18.54 sec
+      Start 36: golden.v1.bad
+29/42 Test #36: golden.v1.bad ....................   Passed    0.18 sec
+      Start 37: golden.v1.bad_reproduce
+30/42 Test #37: golden.v1.bad_reproduce ..........   Passed    0.20 sec
+      Start 38: fuzz.replay.path
+31/42 Test #38: fuzz.replay.path .................   Passed    0.17 sec
+      Start 39: fuzz.replay.solid
+32/42 Test #33: cli.times_frames .................   Passed    1.24 sec
+      Start 40: fuzz.replay.frame
+33/42 Test #40: fuzz.replay.frame ................   Passed    0.09 sec
+      Start 41: fuzz.replay.x86
+34/42 Test #41: fuzz.replay.x86 ..................   Passed    0.08 sec
+      Start 42: fuzz.replay.recipe
+35/42 Test #42: fuzz.replay.recipe ...............   Passed    0.09 sec
+36/42 Test #39: fuzz.replay.solid ................   Passed    1.07 sec
+37/42 Test #27: cli.tiers ........................   Passed   20.75 sec
+38/42 Test #35: golden.v1.reproduce ..............   Passed    4.07 sec
+39/42 Test #34: golden.v1.decode .................   Passed    5.01 sec
+40/42 Test  #1: gui.controller ...................   Passed   27.21 sec
+41/42 Test #12: solid.archive ....................   Passed   40.10 sec
+42/42 Test #13: solid.many_files .................   Passed   81.13 sec
+
+100% tests passed out of 42
+
+Total Test time (real) =  82.60 sec

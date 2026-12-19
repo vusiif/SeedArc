@@ -1,0 +1,292 @@
+适用于 .NET Framework MSBuild 版本 18.6.3+84d3e95b4
+
+  1>Checking Build System
+  Building Custom Rule <repo>/core/CMakeLists.txt
+  Alloc.c
+  CpuArch.c
+  LzFind.c
+  LzFindMt.c
+  LzFindOpt.c
+  LzmaEnc.c
+  Lzma2Enc.c
+  MtCoder.c
+  MtDec.c
+  7zStream.c
+  Threads.c
+  正在生成代码...
+  seedarc_lzma_sdk_c.vcxproj -> <repo>\build\slim-base\core\Release\seedarc_lzma_sdk_c.lib
+  Building Custom Rule <repo>/core/CMakeLists.txt
+  正在扫描源以查找模块依赖项...
+  archive_path.cpp
+  unicode_profile.cpp
+  version.cpp
+  codec.cpp
+  solid.cpp
+  checked_arithmetic.cpp
+  safe_output.cpp
+  input_tree.cpp
+  crc32c.cpp
+  lzma_sdk.cpp
+  x86_filter.cpp
+  recipe.cpp
+  constraints.cpp
+  tiers.cpp
+  container.cpp
+  layout.cpp
+  decode.cpp
+  encode.cpp
+  solid_archive.cpp
+  extract.cpp
+  input_source.cpp
+  inspect.cpp
+  splice.cpp
+  kind_probe.cpp
+  json_reader.cpp
+  builtin_rules.cpp
+  remove.cpp
+  正在编译...
+  checked_arithmetic.cpp
+  archive_path.cpp
+  version.cpp
+  input_tree.cpp
+  safe_output.cpp
+  constraints.cpp
+  codec.cpp
+  x86_filter.cpp
+  lzma_sdk.cpp
+  unicode_profile.cpp
+  layout.cpp
+  crc32c.cpp
+  solid.cpp
+  recipe.cpp
+  container.cpp
+  tiers.cpp
+  encode.cpp
+  decode.cpp
+  input_source.cpp
+  inspect.cpp
+  splice.cpp
+  solid_archive.cpp
+  extract.cpp
+  kind_probe.cpp
+  remove.cpp
+  builtin_rules.cpp
+  json_reader.cpp
+  libseedarc.vcxproj -> <repo>\build\slim-base\core\Release\libseedarc.lib
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  Building Custom Rule <repo>/fuzz/CMakeLists.txt
+  Building Custom Rule <repo>/fuzz/CMakeLists.txt
+  Building Custom Rule <repo>/core/CMakeLists.txt
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  Building Custom Rule <repo>/fuzz/CMakeLists.txt
+  Building Custom Rule <repo>/cli/CMakeLists.txt
+  1>Automatic MOC for target seedarc_gui_core
+  Building Custom Rule <repo>/fuzz/CMakeLists.txt
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  Building Custom Rule <repo>/fuzz/CMakeLists.txt
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  x86_fuzz.cpp
+  replay_main.cpp
+  replay_main.cpp
+  codec_tests.cpp
+  bad_samples.cpp
+  path_tests.cpp
+  replay_main.cpp
+  core_tests.cpp
+  replay_main.cpp
+  filter_probe.cpp
+  unicode_tests.cpp
+  output.cpp
+  replay_main.cpp
+  path_fuzz.cpp
+  solid_fuzz.cpp
+  recipe_fuzz.cpp
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  frame_fuzz.cpp
+  args.cpp
+  dictionary.cpp
+  正在编译...
+  正在编译...
+  safe_output_tests.cpp
+  main.cpp
+  正在编译...
+  正在扫描源以查找模块依赖项...
+  crc32c_tests.cpp
+  正在扫描源以查找模块依赖项...
+  path_tests.cpp
+  正在编译...
+  正在编译...
+  正在编译...
+  正在编译...
+  core_tests.cpp
+  正在编译...
+  正在编译...
+  正在编译...
+  unicode_tests.cpp
+  正在编译...
+  正在编译...
+  solid_archive_tests.cpp
+  solid_format_tests.cpp
+  kind_probe_tests.cpp
+  recipe_fuzz.cpp
+  solid_tests.cpp
+  solid_filter_tests.cpp
+  codec_tests.cpp
+  x86_fuzz.cpp
+  replay_main.cpp
+  solid_store_tests.cpp
+  replay_main.cpp
+  frame_fuzz.cpp
+  filter_probe.cpp
+  solid_fuzz.cpp
+  bad_samples.cpp
+  path_fuzz.cpp
+  crc32c_tests.cpp
+  replay_main.cpp
+  replay_main.cpp
+  solid_splice_tests.cpp
+  dictionary.cpp
+  solid_remove_tests.cpp
+  replay_main.cpp
+  seedarc_core_tests.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_core_tests.exe
+  正在编译...
+  正在编译...
+  正在编译...
+  kind_probe_tests.cpp
+  safe_output_tests.cpp
+  main.cpp
+  output.cpp
+  args.cpp
+  seedarc_crc32c_tests.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_crc32c_tests.exe
+  seedarc_codec_dictionary.vcxproj -> <repo>\build\slim-base\core\Release\seedarc_codec_dictionary.lib
+  Building Custom Rule <repo>/tests/CMakeLists.txt
+  正在扫描源以查找模块依赖项...
+  Building Custom Rule <repo>/gui/CMakeLists.txt
+  正在扫描源以查找模块依赖项...
+  codec_dictionary_tests.cpp
+  正在编译...
+  pack_queue_model.cpp
+  settings_store.cpp
+  path_utils.cpp
+  archive_browser_model.cpp
+  operation_runner.cpp
+  codec_dictionary_tests.cpp
+  正在编译...
+  archive_browser_model.cpp
+  path_utils.cpp
+  settings_store.cpp
+  operation_runner.cpp
+  pack_queue_model.cpp
+  seedarc_fuzz_replay_recipe.vcxproj -> <repo>\build\slim-base\fuzz\Release\seedarc_fuzz_replay_recipe.exe
+  正在编译...
+  solid_filter_tests.cpp
+  solid_format_tests.cpp
+  solid_splice_tests.cpp
+  solid_tests.cpp
+  solid_remove_tests.cpp
+  solid_archive_tests.cpp
+  solid_store_tests.cpp
+  seedarc_fuzz_replay_solid.vcxproj -> <repo>\build\slim-base\fuzz\Release\seedarc_fuzz_replay_solid.exe
+  seedarc_fuzz_replay_path.vcxproj -> <repo>\build\slim-base\fuzz\Release\seedarc_fuzz_replay_path.exe
+  seedarc_unicode_tests.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_unicode_tests.exe
+  seedarc_fuzz_replay_x86.vcxproj -> <repo>\build\slim-base\fuzz\Release\seedarc_fuzz_replay_x86.exe
+  seedarc_fuzz_replay_frame.vcxproj -> <repo>\build\slim-base\fuzz\Release\seedarc_fuzz_replay_frame.exe
+  seedarc_kind_probe_tests.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_kind_probe_tests.exe
+  seedarc_path_tests.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_path_tests.exe
+  seedarc_bad_samples.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_bad_samples.exe
+  seedarc_cli.vcxproj -> <repo>\build\slim-base\cli\Release\seedarc.exe
+  seedarc_codec_tests.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_codec_tests.exe
+  seedarc_codec_dictionary_tests.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_codec_dictionary_tests.exe
+  seedarc_safe_output_tests.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_safe_output_tests.exe
+  mocs_compilation_Release.cpp
+  seedarc_solid_tests.vcxproj -> <repo>\build\slim-base\tests\Release\seedarc_solid_tests.exe
+  seedarc_gui_core.vcxproj -> <repo>\build\slim-base\gui\Release\seedarc_gui_core.lib
+  1>Automatic MOC for target seedarc_gui_models_tests
+  1>Automatic MOC for target seedarc_gui_tests
+  1>Automatic MOC for target seedarc_gui_widgets
+  Building Custom Rule <repo>/gui/CMakeLists.txt
+  正在扫描源以查找模块依赖项...
+  ui_helpers.cpp
+  settings_page.cpp
+  split_archive_dialog.cpp
+  extract_target_dialog.cpp
+  theme_qss.cpp
+  theme_icons.cpp
+  motion.cpp
+  footer_bar.cpp
+  pack_page.cpp
+  browse_page.cpp
+  theme_palettes.cpp
+  consolidate_page.cpp
+  remove_archive_dialog.cpp
+  append_page.cpp
+  splice_page.cpp
+  compression_strategy_widget.cpp
+  Building Custom Rule <repo>/gui/tests/CMakeLists.txt
+  main_window.cpp
+  Building Custom Rule <repo>/gui/tests/CMakeLists.txt
+  正在扫描源以查找模块依赖项...
+  正在扫描源以查找模块依赖项...
+  gui_controller_tests.cpp
+  gui_models_tests.cpp
+  正在编译...
+  正在编译...
+  正在编译...
+  gui_models_tests.cpp
+  gui_controller_tests.cpp
+  theme_palettes.cpp
+  footer_bar.cpp
+  remove_archive_dialog.cpp
+  theme_icons.cpp
+  motion.cpp
+  compression_strategy_widget.cpp
+  splice_page.cpp
+  browse_page.cpp
+  consolidate_page.cpp
+  extract_target_dialog.cpp
+  ui_helpers.cpp
+  append_page.cpp
+  pack_page.cpp
+  settings_page.cpp
+  split_archive_dialog.cpp
+  theme_qss.cpp
+  main_window.cpp
+  mocs_compilation_Release.cpp
+  seedarc_gui_models_tests.vcxproj -> <repo>\build\slim-base\gui\tests\Release\seedarc_gui_models_tests.exe
+  mocs_compilation_Release.cpp
+  seedarc_gui_tests.vcxproj -> <repo>\build\slim-base\gui\tests\Release\seedarc_gui_tests.exe
+  mocs_compilation_Release.cpp
+  seedarc_gui_widgets.vcxproj -> <repo>\build\slim-base\gui\Release\seedarc_gui_widgets.lib
+  1>Automatic MOC for target seedarc_gui_widgets_tests
+  Building Custom Rule <repo>/gui/CMakeLists.txt
+  正在扫描源以查找模块依赖项...
+  main.cpp
+  正在编译...
+  main.cpp
+  Building Custom Rule <repo>/gui/tests/CMakeLists.txt
+  正在扫描源以查找模块依赖项...
+  gui_widgets_tests.cpp
+  正在编译...
+  gui_widgets_tests.cpp
+  seedarc_gui.vcxproj -> <repo>\build\slim-base\gui\Release\seedarc_gui.exe
+  mocs_compilation_Release.cpp
+  seedarc_gui_widgets_tests.vcxproj -> <repo>\build\slim-base\gui\tests\Release\seedarc_gui_widgets_tests.exe
+  Building Custom Rule <repo>/CMakeLists.txt

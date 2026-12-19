@@ -1,0 +1,478 @@
+{"kind": "inputs", "lto_task.py": "822c642da921e5584ccb5574b60711a30263d83d1fbfc93afe8f1c37e475e56f", "lto_task.sh": "e5a756dc85f591ecc7c8061bcc6b4cfa88a2114a66dc3bb2b2e8268a47486b36", "reps": 3, "source.zip": "30faba01c864d2d19bf1d4291e2d41a0f91df05bb9b3f7c955b2d5f35d119c28"}
+{"exit": 0, "kind": "build", "lto_serial_notes": 0, "name": "old", "warnings": 0}
+{"bytes": 4739520, "flags": "CMAKE_CXX_COMPILER_AR:FILEPATH=/home/sc/long-tasks/20261123T123105Z-d5596074/work/toolchain/usr/bin/gcc-ar-14\nCMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG\nCMAKE_CXX_COMPILER_AR-ADVANCED:INTERNAL=1\nCMAKE_CXX_FLAGS_RELEASE-ADVANCED:INTERNAL=1\n", "kind": "binary", "name": "old", "sha256": "d2a6a8ff743696639e2ae1df8153b44d3fe10d4800aecd7bb57313802319483a", "stripped_bytes": 4070656}
+{"exit": 0, "kind": "build", "lto_serial_notes": 1, "name": "new", "warnings": 0}
+{"bytes": 4276904, "flags": "CMAKE_CXX_COMPILER_AR:FILEPATH=/home/sc/long-tasks/20261123T123105Z-d5596074/work/toolchain/usr/bin/gcc-ar-14\nCMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG\nCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE:UNINITIALIZED=ON\nCMAKE_CXX_COMPILER_AR-ADVANCED:INTERNAL=1\nCMAKE_CXX_FLAGS_RELEASE-ADVANCED:INTERNAL=1\n", "kind": "binary", "name": "new", "sha256": "87cf995b1b36c39584464aed5015ff55674bd918ef460e4136cde290aae027c1", "stripped_bytes": 3636480}
+{"affinity": 4, "compiler": "g++-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0", "cpu_count": 4, "cpu_model": "AMD EPYC 7K62 48-Core Processor", "host": "india", "kind": "start", "mem_total": "MemTotal:        6067396 kB", "platform": "Linux-6.8.0-155-generic-x86_64-with-glibc2.39", "tiers": ["smallest", "smaller", "medium", "faster", "fastest"]}
+{"a_bytes": 268434309, "a_files": 14888, "b_bytes": 257342222, "b_files": 283, "kind": "pools"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2629464064, "pool": "a", "rep": 0, "step": 0, "sys_s": 5.719, "tail": "compressed: 14888 files, 268434309 bytes -> 18481258 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 192.72, "wall_s": 149.104}
+{"kind": "check", "ok": true, "what": "old smallest a compress round 0"}
+{"archive_bytes": 18481258, "binary": "old", "kind": "size", "pool": "a", "rep": 0, "step": 0, "tier": "smallest"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496967680, "pool": "a", "rep": 0, "step": 0, "sys_s": 2.416, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 1 frames\n", "tier": "smallest", "user_s": 1.897, "wall_s": 3.473}
+{"kind": "check", "ok": true, "what": "old smallest a extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493617152, "pool": "a", "rep": 0, "step": 0, "sys_s": 0.438, "tail": "verified: 14888 files, 268434309 bytes, 1 frames\n", "tier": "smallest", "user_s": 1.267, "wall_s": 1.706}
+{"kind": "check", "ok": true, "what": "old smallest a verify round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2699427840, "pool": "b", "rep": 0, "step": 0, "sys_s": 4.338, "tail": "compressed: 283 files, 257342222 bytes -> 43651815 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 184.96, "wall_s": 124.991}
+{"kind": "check", "ok": true, "what": "old smallest b compress round 0"}
+{"archive_bytes": 43651815, "binary": "old", "kind": "size", "pool": "b", "rep": 0, "step": 0, "tier": "smallest"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531365888, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.928, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smallest", "user_s": 2.796, "wall_s": 3.699}
+{"kind": "check", "ok": true, "what": "old smallest b extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 530841600, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.518, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smallest", "user_s": 2.663, "wall_s": 3.182}
+{"kind": "check", "ok": true, "what": "old smallest b verify round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1772646400, "pool": "a", "rep": 0, "step": 0, "sys_s": 4.115, "tail": "compressed: 14888 files, 268434309 bytes -> 18503107 bytes, 2 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 2\n", "tier": "smaller", "user_s": 191.304, "wall_s": 144.4}
+{"kind": "check", "ok": true, "what": "old smaller a compress round 0"}
+{"archive_bytes": 18503107, "binary": "old", "kind": "size", "pool": "a", "rep": 0, "step": 0, "tier": "smaller"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496963584, "pool": "a", "rep": 0, "step": 0, "sys_s": 2.485, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 2 frames\n", "tier": "smaller", "user_s": 1.893, "wall_s": 3.238}
+{"kind": "check", "ok": true, "what": "old smaller a extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 494010368, "pool": "a", "rep": 0, "step": 0, "sys_s": 0.442, "tail": "verified: 14888 files, 268434309 bytes, 2 frames\n", "tier": "smaller", "user_s": 1.089, "wall_s": 1.531}
+{"kind": "check", "ok": true, "what": "old smaller a verify round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1709907968, "pool": "b", "rep": 0, "step": 0, "sys_s": 3.595, "tail": "compressed: 283 files, 257342222 bytes -> 44218555 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 1\n", "tier": "smaller", "user_s": 194.144, "wall_s": 134.024}
+{"kind": "check", "ok": true, "what": "old smaller b compress round 0"}
+{"archive_bytes": 44218555, "binary": "old", "kind": "size", "pool": "b", "rep": 0, "step": 0, "tier": "smaller"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531890176, "pool": "b", "rep": 0, "step": 0, "sys_s": 1.109, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smaller", "user_s": 2.776, "wall_s": 3.268}
+{"kind": "check", "ok": true, "what": "old smaller b extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 531365888, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.475, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smaller", "user_s": 2.373, "wall_s": 2.848}
+{"kind": "check", "ok": true, "what": "old smaller b verify round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1462403072, "pool": "a", "rep": 0, "step": 0, "sys_s": 4.501, "tail": "compressed: 14888 files, 268434309 bytes -> 20952020 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 150.866, "wall_s": 44.131}
+{"kind": "check", "ok": true, "what": "old medium a compress round 0"}
+{"archive_bytes": 20952020, "binary": "old", "kind": "size", "pool": "a", "rep": 0, "step": 0, "tier": "medium"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 287223808, "pool": "a", "rep": 0, "step": 0, "sys_s": 2.169, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "medium", "user_s": 1.888, "wall_s": 1.871}
+{"kind": "check", "ok": true, "what": "old medium a extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 248172544, "pool": "a", "rep": 0, "step": 0, "sys_s": 0.53, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "medium", "user_s": 1.28, "wall_s": 0.617}
+{"kind": "check", "ok": true, "what": "old medium a verify round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1453748224, "pool": "b", "rep": 0, "step": 0, "sys_s": 3.815, "tail": "compressed: 283 files, 257342222 bytes -> 50446882 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 129.189, "wall_s": 35.417}
+{"kind": "check", "ok": true, "what": "old medium b compress round 0"}
+{"archive_bytes": 50446882, "binary": "old", "kind": "size", "pool": "b", "rep": 0, "step": 0, "tier": "medium"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 272711680, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.89, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "medium", "user_s": 2.932, "wall_s": 1.262}
+{"kind": "check", "ok": true, "what": "old medium b extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 263979008, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.468, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "medium", "user_s": 2.603, "wall_s": 0.897}
+{"kind": "check", "ok": true, "what": "old medium b verify round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 598507520, "pool": "a", "rep": 0, "step": 0, "sys_s": 1.556, "tail": "compressed: 14888 files, 268434309 bytes -> 24303810 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 47.98, "wall_s": 17.878}
+{"kind": "check", "ok": true, "what": "old faster a compress round 0"}
+{"archive_bytes": 24303810, "binary": "old", "kind": "size", "pool": "a", "rep": 0, "step": 0, "tier": "faster"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 228143104, "pool": "a", "rep": 0, "step": 0, "sys_s": 1.996, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "faster", "user_s": 1.189, "wall_s": 1.6}
+{"kind": "check", "ok": true, "what": "old faster a extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 139071488, "pool": "a", "rep": 0, "step": 0, "sys_s": 0.232, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "faster", "user_s": 0.428, "wall_s": 0.237}
+{"kind": "check", "ok": true, "what": "old faster a verify round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 577736704, "pool": "b", "rep": 0, "step": 0, "sys_s": 1.281, "tail": "compressed: 283 files, 257342222 bytes -> 62684956 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 37.934, "wall_s": 10.981}
+{"kind": "check", "ok": true, "what": "old faster b compress round 0"}
+{"archive_bytes": 62684956, "binary": "old", "kind": "size", "pool": "b", "rep": 0, "step": 0, "tier": "faster"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 221237248, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.74, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "faster", "user_s": 1.031, "wall_s": 0.617}
+{"kind": "check", "ok": true, "what": "old faster b extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 164495360, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.27, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "faster", "user_s": 0.577, "wall_s": 0.273}
+{"kind": "check", "ok": true, "what": "old faster b verify round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 332136448, "pool": "a", "rep": 0, "step": 0, "sys_s": 1.08, "tail": "compressed: 14888 files, 268434309 bytes -> 30516311 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.192, "wall_s": 1.199}
+{"kind": "check", "ok": true, "what": "old fastest a compress round 0"}
+{"archive_bytes": 30516311, "binary": "old", "kind": "size", "pool": "a", "rep": 0, "step": 0, "tier": "fastest"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 229036032, "pool": "a", "rep": 0, "step": 0, "sys_s": 1.826, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "fastest", "user_s": 1.086, "wall_s": 1.385}
+{"kind": "check", "ok": true, "what": "old fastest a extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 142344192, "pool": "a", "rep": 0, "step": 0, "sys_s": 0.253, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "fastest", "user_s": 0.449, "wall_s": 0.238}
+{"kind": "check", "ok": true, "what": "old fastest a verify round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 303697920, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.751, "tail": "compressed: 283 files, 257342222 bytes -> 72839481 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.696, "wall_s": 1.114}
+{"kind": "check", "ok": true, "what": "old fastest b compress round 0"}
+{"archive_bytes": 72839481, "binary": "old", "kind": "size", "pool": "b", "rep": 0, "step": 0, "tier": "fastest"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 238661632, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.779, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "fastest", "user_s": 0.988, "wall_s": 0.698}
+{"kind": "check", "ok": true, "what": "old fastest b extract round 0"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 170786816, "pool": "b", "rep": 0, "step": 0, "sys_s": 0.304, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "fastest", "user_s": 0.561, "wall_s": 0.282}
+{"kind": "check", "ok": true, "what": "old fastest b verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2629992448, "pool": "a", "rep": 0, "step": 1, "sys_s": 4.311, "tail": "compressed: 14888 files, 268434309 bytes -> 18481258 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 175.603, "wall_s": 131.484}
+{"kind": "check", "ok": true, "what": "new smallest a compress round 0"}
+{"archive_bytes": 18481258, "binary": "new", "kind": "size", "pool": "a", "rep": 0, "step": 1, "tier": "smallest"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496570368, "pool": "a", "rep": 0, "step": 1, "sys_s": 2.478, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 1 frames\n", "tier": "smallest", "user_s": 1.887, "wall_s": 3.136}
+{"kind": "check", "ok": true, "what": "new smallest a extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493486080, "pool": "a", "rep": 0, "step": 1, "sys_s": 0.404, "tail": "verified: 14888 files, 268434309 bytes, 1 frames\n", "tier": "smallest", "user_s": 1.089, "wall_s": 1.494}
+{"kind": "check", "ok": true, "what": "new smallest a verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2698076160, "pool": "b", "rep": 0, "step": 1, "sys_s": 4.073, "tail": "compressed: 283 files, 257342222 bytes -> 43651815 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 173.743, "wall_s": 118.027}
+{"kind": "check", "ok": true, "what": "new smallest b compress round 0"}
+{"archive_bytes": 43651815, "binary": "new", "kind": "size", "pool": "b", "rep": 0, "step": 1, "tier": "smallest"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531103744, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.969, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smallest", "user_s": 2.768, "wall_s": 3.241}
+{"kind": "check", "ok": true, "what": "new smallest b extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 530841600, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.466, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smallest", "user_s": 2.385, "wall_s": 2.852}
+{"kind": "check", "ok": true, "what": "new smallest b verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1771413504, "pool": "a", "rep": 0, "step": 1, "sys_s": 3.697, "tail": "compressed: 14888 files, 268434309 bytes -> 18503107 bytes, 2 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 2\n", "tier": "smaller", "user_s": 173.38, "wall_s": 129.404}
+{"kind": "check", "ok": true, "what": "new smaller a compress round 0"}
+{"archive_bytes": 18503107, "binary": "new", "kind": "size", "pool": "a", "rep": 0, "step": 1, "tier": "smaller"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496836608, "pool": "a", "rep": 0, "step": 1, "sys_s": 2.198, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 2 frames\n", "tier": "smaller", "user_s": 1.765, "wall_s": 2.844}
+{"kind": "check", "ok": true, "what": "new smaller a extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493879296, "pool": "a", "rep": 0, "step": 1, "sys_s": 0.374, "tail": "verified: 14888 files, 268434309 bytes, 2 frames\n", "tier": "smaller", "user_s": 1.051, "wall_s": 1.425}
+{"kind": "check", "ok": true, "what": "new smaller a verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1711845376, "pool": "b", "rep": 0, "step": 1, "sys_s": 2.909, "tail": "compressed: 283 files, 257342222 bytes -> 44218555 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 1\n", "tier": "smaller", "user_s": 167.891, "wall_s": 113.315}
+{"kind": "check", "ok": true, "what": "new smaller b compress round 0"}
+{"archive_bytes": 44218555, "binary": "new", "kind": "size", "pool": "b", "rep": 0, "step": 1, "tier": "smaller"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531628032, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.912, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smaller", "user_s": 2.745, "wall_s": 3.16}
+{"kind": "check", "ok": true, "what": "new smaller b extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 531365888, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.446, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smaller", "user_s": 2.326, "wall_s": 2.773}
+{"kind": "check", "ok": true, "what": "new smaller b verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1444315136, "pool": "a", "rep": 0, "step": 1, "sys_s": 4.217, "tail": "compressed: 14888 files, 268434309 bytes -> 20952020 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 139.425, "wall_s": 41.621}
+{"kind": "check", "ok": true, "what": "new medium a compress round 0"}
+{"archive_bytes": 20952020, "binary": "new", "kind": "size", "pool": "a", "rep": 0, "step": 1, "tier": "medium"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 285675520, "pool": "a", "rep": 0, "step": 1, "sys_s": 2.03, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "medium", "user_s": 1.802, "wall_s": 1.82}
+{"kind": "check", "ok": true, "what": "new medium a extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 248045568, "pool": "a", "rep": 0, "step": 1, "sys_s": 0.611, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "medium", "user_s": 1.492, "wall_s": 0.765}
+{"kind": "check", "ok": true, "what": "new medium a verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1488687104, "pool": "b", "rep": 0, "step": 1, "sys_s": 3.307, "tail": "compressed: 283 files, 257342222 bytes -> 50446882 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 115.836, "wall_s": 31.232}
+{"kind": "check", "ok": true, "what": "new medium b compress round 0"}
+{"archive_bytes": 50446882, "binary": "new", "kind": "size", "pool": "b", "rep": 0, "step": 1, "tier": "medium"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 266862592, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.861, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "medium", "user_s": 2.852, "wall_s": 1.251}
+{"kind": "check", "ok": true, "what": "new medium b extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 261881856, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.428, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "medium", "user_s": 2.512, "wall_s": 0.889}
+{"kind": "check", "ok": true, "what": "new medium b verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 598900736, "pool": "a", "rep": 0, "step": 1, "sys_s": 1.511, "tail": "compressed: 14888 files, 268434309 bytes -> 24303810 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 44.827, "wall_s": 15.776}
+{"kind": "check", "ok": true, "what": "new faster a compress round 0"}
+{"archive_bytes": 24303810, "binary": "new", "kind": "size", "pool": "a", "rep": 0, "step": 1, "tier": "faster"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 227520512, "pool": "a", "rep": 0, "step": 1, "sys_s": 1.799, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "faster", "user_s": 1.076, "wall_s": 1.516}
+{"kind": "check", "ok": true, "what": "new faster a extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 139067392, "pool": "a", "rep": 0, "step": 1, "sys_s": 0.261, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "faster", "user_s": 0.452, "wall_s": 0.263}
+{"kind": "check", "ok": true, "what": "new faster a verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 577564672, "pool": "b", "rep": 0, "step": 1, "sys_s": 1.145, "tail": "compressed: 283 files, 257342222 bytes -> 62684956 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 36.035, "wall_s": 10.708}
+{"kind": "check", "ok": true, "what": "new faster b compress round 0"}
+{"archive_bytes": 62684956, "binary": "new", "kind": "size", "pool": "b", "rep": 0, "step": 1, "tier": "faster"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 230653952, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.698, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "faster", "user_s": 0.963, "wall_s": 0.583}
+{"kind": "check", "ok": true, "what": "new faster b extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 164233216, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.244, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "faster", "user_s": 0.56, "wall_s": 0.295}
+{"kind": "check", "ok": true, "what": "new faster b verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 357376000, "pool": "a", "rep": 0, "step": 1, "sys_s": 1.024, "tail": "compressed: 14888 files, 268434309 bytes -> 30516311 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.134, "wall_s": 1.113}
+{"kind": "check", "ok": true, "what": "new fastest a compress round 0"}
+{"archive_bytes": 30516311, "binary": "new", "kind": "size", "pool": "a", "rep": 0, "step": 1, "tier": "fastest"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 228593664, "pool": "a", "rep": 0, "step": 1, "sys_s": 1.867, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "fastest", "user_s": 0.996, "wall_s": 1.447}
+{"kind": "check", "ok": true, "what": "new fastest a extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 141950976, "pool": "a", "rep": 0, "step": 1, "sys_s": 0.259, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "fastest", "user_s": 0.466, "wall_s": 0.272}
+{"kind": "check", "ok": true, "what": "new fastest a verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 303505408, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.666, "tail": "compressed: 283 files, 257342222 bytes -> 72839481 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.266, "wall_s": 0.977}
+{"kind": "check", "ok": true, "what": "new fastest b compress round 0"}
+{"archive_bytes": 72839481, "binary": "new", "kind": "size", "pool": "b", "rep": 0, "step": 1, "tier": "fastest"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 240541696, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.668, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "fastest", "user_s": 0.917, "wall_s": 0.605}
+{"kind": "check", "ok": true, "what": "new fastest b extract round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 170786816, "pool": "b", "rep": 0, "step": 1, "sys_s": 0.286, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "fastest", "user_s": 0.505, "wall_s": 0.261}
+{"kind": "check", "ok": true, "what": "new fastest b verify round 0"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2629337088, "pool": "a", "rep": 1, "step": 2, "sys_s": 4.42, "tail": "compressed: 14888 files, 268434309 bytes -> 18481258 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 170.786, "wall_s": 129.913}
+{"kind": "check", "ok": true, "what": "new smallest a compress round 1"}
+{"archive_bytes": 18481258, "binary": "new", "kind": "size", "pool": "a", "rep": 1, "step": 2, "tier": "smallest"}
+{"kind": "check", "ok": true, "what": "new smallest a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496701440, "pool": "a", "rep": 1, "step": 2, "sys_s": 2.177, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 1 frames\n", "tier": "smallest", "user_s": 1.875, "wall_s": 3.115}
+{"kind": "check", "ok": true, "what": "new smallest a extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493621248, "pool": "a", "rep": 1, "step": 2, "sys_s": 0.426, "tail": "verified: 14888 files, 268434309 bytes, 1 frames\n", "tier": "smallest", "user_s": 1.127, "wall_s": 1.553}
+{"kind": "check", "ok": true, "what": "new smallest a verify round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2699010048, "pool": "b", "rep": 1, "step": 2, "sys_s": 3.995, "tail": "compressed: 283 files, 257342222 bytes -> 43651815 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 166.258, "wall_s": 114.506}
+{"kind": "check", "ok": true, "what": "new smallest b compress round 1"}
+{"archive_bytes": 43651815, "binary": "new", "kind": "size", "pool": "b", "rep": 1, "step": 2, "tier": "smallest"}
+{"kind": "check", "ok": true, "what": "new smallest b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531103744, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.964, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smallest", "user_s": 2.812, "wall_s": 3.319}
+{"kind": "check", "ok": true, "what": "new smallest b extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 530841600, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.399, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smallest", "user_s": 2.249, "wall_s": 2.65}
+{"kind": "check", "ok": true, "what": "new smallest b verify round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1771335680, "pool": "a", "rep": 1, "step": 2, "sys_s": 3.462, "tail": "compressed: 14888 files, 268434309 bytes -> 18503107 bytes, 2 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 2\n", "tier": "smaller", "user_s": 169.925, "wall_s": 127.535}
+{"kind": "check", "ok": true, "what": "new smaller a compress round 1"}
+{"archive_bytes": 18503107, "binary": "new", "kind": "size", "pool": "a", "rep": 1, "step": 2, "tier": "smaller"}
+{"kind": "check", "ok": true, "what": "new smaller a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496705536, "pool": "a", "rep": 1, "step": 2, "sys_s": 1.924, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 2 frames\n", "tier": "smaller", "user_s": 1.69, "wall_s": 2.638}
+{"kind": "check", "ok": true, "what": "new smaller a extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493879296, "pool": "a", "rep": 1, "step": 2, "sys_s": 0.395, "tail": "verified: 14888 files, 268434309 bytes, 2 frames\n", "tier": "smaller", "user_s": 1.113, "wall_s": 1.509}
+{"kind": "check", "ok": true, "what": "new smaller a verify round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1709039616, "pool": "b", "rep": 1, "step": 2, "sys_s": 2.949, "tail": "compressed: 283 files, 257342222 bytes -> 44218555 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 1\n", "tier": "smaller", "user_s": 166.445, "wall_s": 114.848}
+{"kind": "check", "ok": true, "what": "new smaller b compress round 1"}
+{"archive_bytes": 44218555, "binary": "new", "kind": "size", "pool": "b", "rep": 1, "step": 2, "tier": "smaller"}
+{"kind": "check", "ok": true, "what": "new smaller b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531759104, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.964, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smaller", "user_s": 2.751, "wall_s": 3.206}
+{"kind": "check", "ok": true, "what": "new smaller b extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 531365888, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.432, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smaller", "user_s": 2.244, "wall_s": 2.676}
+{"kind": "check", "ok": true, "what": "new smaller b verify round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1483763712, "pool": "a", "rep": 1, "step": 2, "sys_s": 4.04, "tail": "compressed: 14888 files, 268434309 bytes -> 20952020 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 135.197, "wall_s": 39.804}
+{"kind": "check", "ok": true, "what": "new medium a compress round 1"}
+{"archive_bytes": 20952020, "binary": "new", "kind": "size", "pool": "a", "rep": 1, "step": 2, "tier": "medium"}
+{"kind": "check", "ok": true, "what": "new medium a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 318271488, "pool": "a", "rep": 1, "step": 2, "sys_s": 2.072, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "medium", "user_s": 1.827, "wall_s": 1.882}
+{"kind": "check", "ok": true, "what": "new medium a extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 247873536, "pool": "a", "rep": 1, "step": 2, "sys_s": 0.435, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "medium", "user_s": 1.193, "wall_s": 0.553}
+{"kind": "check", "ok": true, "what": "new medium a verify round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1512734720, "pool": "b", "rep": 1, "step": 2, "sys_s": 3.442, "tail": "compressed: 283 files, 257342222 bytes -> 50446882 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 115.824, "wall_s": 31.303}
+{"kind": "check", "ok": true, "what": "new medium b compress round 1"}
+{"archive_bytes": 50446882, "binary": "new", "kind": "size", "pool": "b", "rep": 1, "step": 2, "tier": "medium"}
+{"kind": "check", "ok": true, "what": "new medium b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 276111360, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.909, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "medium", "user_s": 2.92, "wall_s": 1.569}
+{"kind": "check", "ok": true, "what": "new medium b extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 259391488, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.531, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "medium", "user_s": 2.632, "wall_s": 0.944}
+{"kind": "check", "ok": true, "what": "new medium b verify round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 598511616, "pool": "a", "rep": 1, "step": 2, "sys_s": 1.746, "tail": "compressed: 14888 files, 268434309 bytes -> 24303810 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 46.074, "wall_s": 15.488}
+{"kind": "check", "ok": true, "what": "new faster a compress round 1"}
+{"archive_bytes": 24303810, "binary": "new", "kind": "size", "pool": "a", "rep": 1, "step": 2, "tier": "faster"}
+{"kind": "check", "ok": true, "what": "new faster a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 227594240, "pool": "a", "rep": 1, "step": 2, "sys_s": 1.859, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "faster", "user_s": 1.086, "wall_s": 1.462}
+{"kind": "check", "ok": true, "what": "new faster a extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 139071488, "pool": "a", "rep": 1, "step": 2, "sys_s": 0.224, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "faster", "user_s": 0.443, "wall_s": 0.237}
+{"kind": "check", "ok": true, "what": "new faster a verify round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 577462272, "pool": "b", "rep": 1, "step": 2, "sys_s": 1.163, "tail": "compressed: 283 files, 257342222 bytes -> 62684956 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 36.332, "wall_s": 10.75}
+{"kind": "check", "ok": true, "what": "new faster b compress round 1"}
+{"archive_bytes": 62684956, "binary": "new", "kind": "size", "pool": "b", "rep": 1, "step": 2, "tier": "faster"}
+{"kind": "check", "ok": true, "what": "new faster b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 224636928, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.696, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "faster", "user_s": 0.975, "wall_s": 0.573}
+{"kind": "check", "ok": true, "what": "new faster b extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 164233216, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.258, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "faster", "user_s": 0.572, "wall_s": 0.261}
+{"kind": "check", "ok": true, "what": "new faster b verify round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 352632832, "pool": "a", "rep": 1, "step": 2, "sys_s": 1.034, "tail": "compressed: 14888 files, 268434309 bytes -> 30516311 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.054, "wall_s": 1.096}
+{"kind": "check", "ok": true, "what": "new fastest a compress round 1"}
+{"archive_bytes": 30516311, "binary": "new", "kind": "size", "pool": "a", "rep": 1, "step": 2, "tier": "fastest"}
+{"kind": "check", "ok": true, "what": "new fastest a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 228724736, "pool": "a", "rep": 1, "step": 2, "sys_s": 1.784, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "fastest", "user_s": 1.056, "wall_s": 1.392}
+{"kind": "check", "ok": true, "what": "new fastest a extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 141819904, "pool": "a", "rep": 1, "step": 2, "sys_s": 0.27, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "fastest", "user_s": 0.426, "wall_s": 0.276}
+{"kind": "check", "ok": true, "what": "new fastest a verify round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 299159552, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.671, "tail": "compressed: 283 files, 257342222 bytes -> 72839481 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 1.969, "wall_s": 0.9}
+{"kind": "check", "ok": true, "what": "new fastest b compress round 1"}
+{"archive_bytes": 72839481, "binary": "new", "kind": "size", "pool": "b", "rep": 1, "step": 2, "tier": "fastest"}
+{"kind": "check", "ok": true, "what": "new fastest b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 230223872, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.706, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "fastest", "user_s": 0.911, "wall_s": 0.552}
+{"kind": "check", "ok": true, "what": "new fastest b extract round 1"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 170917888, "pool": "b", "rep": 1, "step": 2, "sys_s": 0.284, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "fastest", "user_s": 0.498, "wall_s": 0.312}
+{"kind": "check", "ok": true, "what": "new fastest b verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2630250496, "pool": "a", "rep": 1, "step": 3, "sys_s": 4.564, "tail": "compressed: 14888 files, 268434309 bytes -> 18481258 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 171.418, "wall_s": 130.799}
+{"kind": "check", "ok": true, "what": "old smallest a compress round 1"}
+{"archive_bytes": 18481258, "binary": "old", "kind": "size", "pool": "a", "rep": 1, "step": 3, "tier": "smallest"}
+{"kind": "check", "ok": true, "what": "old smallest a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496832512, "pool": "a", "rep": 1, "step": 3, "sys_s": 2.296, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 1 frames\n", "tier": "smallest", "user_s": 1.738, "wall_s": 3.17}
+{"kind": "check", "ok": true, "what": "old smallest a extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493752320, "pool": "a", "rep": 1, "step": 3, "sys_s": 0.423, "tail": "verified: 14888 files, 268434309 bytes, 1 frames\n", "tier": "smallest", "user_s": 1.105, "wall_s": 1.528}
+{"kind": "check", "ok": true, "what": "old smallest a verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2697457664, "pool": "b", "rep": 1, "step": 3, "sys_s": 4.007, "tail": "compressed: 283 files, 257342222 bytes -> 43651815 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 167.246, "wall_s": 114.495}
+{"kind": "check", "ok": true, "what": "old smallest b compress round 1"}
+{"archive_bytes": 43651815, "binary": "old", "kind": "size", "pool": "b", "rep": 1, "step": 3, "tier": "smallest"}
+{"kind": "check", "ok": true, "what": "old smallest b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531234816, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.948, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smallest", "user_s": 2.751, "wall_s": 3.156}
+{"kind": "check", "ok": true, "what": "old smallest b extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 530841600, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.418, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smallest", "user_s": 2.266, "wall_s": 2.684}
+{"kind": "check", "ok": true, "what": "old smallest b verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1771208704, "pool": "a", "rep": 1, "step": 3, "sys_s": 3.402, "tail": "compressed: 14888 files, 268434309 bytes -> 18503107 bytes, 2 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 2\n", "tier": "smaller", "user_s": 165.661, "wall_s": 125.43}
+{"kind": "check", "ok": true, "what": "old smaller a compress round 1"}
+{"archive_bytes": 18503107, "binary": "old", "kind": "size", "pool": "a", "rep": 1, "step": 3, "tier": "smaller"}
+{"kind": "check", "ok": true, "what": "old smaller a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 497098752, "pool": "a", "rep": 1, "step": 3, "sys_s": 2.297, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 2 frames\n", "tier": "smaller", "user_s": 1.915, "wall_s": 3.258}
+{"kind": "check", "ok": true, "what": "old smaller a extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493752320, "pool": "a", "rep": 1, "step": 3, "sys_s": 0.404, "tail": "verified: 14888 files, 268434309 bytes, 2 frames\n", "tier": "smaller", "user_s": 1.075, "wall_s": 1.479}
+{"kind": "check", "ok": true, "what": "old smaller a verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1711476736, "pool": "b", "rep": 1, "step": 3, "sys_s": 3.089, "tail": "compressed: 283 files, 257342222 bytes -> 44218555 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 1\n", "tier": "smaller", "user_s": 169.515, "wall_s": 117.016}
+{"kind": "check", "ok": true, "what": "old smaller b compress round 1"}
+{"archive_bytes": 44218555, "binary": "old", "kind": "size", "pool": "b", "rep": 1, "step": 3, "tier": "smaller"}
+{"kind": "check", "ok": true, "what": "old smaller b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531890176, "pool": "b", "rep": 1, "step": 3, "sys_s": 1.045, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smaller", "user_s": 2.833, "wall_s": 3.374}
+{"kind": "check", "ok": true, "what": "old smaller b extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 531496960, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.48, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smaller", "user_s": 2.233, "wall_s": 2.714}
+{"kind": "check", "ok": true, "what": "old smaller b verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1503948800, "pool": "a", "rep": 1, "step": 3, "sys_s": 4.136, "tail": "compressed: 14888 files, 268434309 bytes -> 20952020 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 138.972, "wall_s": 42.438}
+{"kind": "check", "ok": true, "what": "old medium a compress round 1"}
+{"archive_bytes": 20952020, "binary": "old", "kind": "size", "pool": "a", "rep": 1, "step": 3, "tier": "medium"}
+{"kind": "check", "ok": true, "what": "old medium a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 283508736, "pool": "a", "rep": 1, "step": 3, "sys_s": 2.181, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "medium", "user_s": 1.924, "wall_s": 1.797}
+{"kind": "check", "ok": true, "what": "old medium a extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 248074240, "pool": "a", "rep": 1, "step": 3, "sys_s": 0.461, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "medium", "user_s": 1.16, "wall_s": 0.552}
+{"kind": "check", "ok": true, "what": "old medium a verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1489018880, "pool": "b", "rep": 1, "step": 3, "sys_s": 3.445, "tail": "compressed: 283 files, 257342222 bytes -> 50446882 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 116.908, "wall_s": 31.771}
+{"kind": "check", "ok": true, "what": "old medium b compress round 1"}
+{"archive_bytes": 50446882, "binary": "old", "kind": "size", "pool": "b", "rep": 1, "step": 3, "tier": "medium"}
+{"kind": "check", "ok": true, "what": "old medium b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 264073216, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.942, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "medium", "user_s": 2.897, "wall_s": 1.34}
+{"kind": "check", "ok": true, "what": "old medium b extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 268566528, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.471, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "medium", "user_s": 2.405, "wall_s": 0.842}
+{"kind": "check", "ok": true, "what": "old medium b verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 598634496, "pool": "a", "rep": 1, "step": 3, "sys_s": 1.54, "tail": "compressed: 14888 files, 268434309 bytes -> 24303810 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 43.067, "wall_s": 14.552}
+{"kind": "check", "ok": true, "what": "old faster a compress round 1"}
+{"archive_bytes": 24303810, "binary": "old", "kind": "size", "pool": "a", "rep": 1, "step": 3, "tier": "faster"}
+{"kind": "check", "ok": true, "what": "old faster a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 227758080, "pool": "a", "rep": 1, "step": 3, "sys_s": 1.901, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "faster", "user_s": 1.04, "wall_s": 1.497}
+{"kind": "check", "ok": true, "what": "old faster a extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 139198464, "pool": "a", "rep": 1, "step": 3, "sys_s": 0.25, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "faster", "user_s": 0.458, "wall_s": 0.259}
+{"kind": "check", "ok": true, "what": "old faster a verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 578056192, "pool": "b", "rep": 1, "step": 3, "sys_s": 1.221, "tail": "compressed: 283 files, 257342222 bytes -> 62684956 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 36.334, "wall_s": 10.707}
+{"kind": "check", "ok": true, "what": "old faster b compress round 1"}
+{"archive_bytes": 62684956, "binary": "old", "kind": "size", "pool": "b", "rep": 1, "step": 3, "tier": "faster"}
+{"kind": "check", "ok": true, "what": "old faster b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 222830592, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.71, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "faster", "user_s": 0.989, "wall_s": 0.577}
+{"kind": "check", "ok": true, "what": "old faster b extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 164102144, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.293, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "faster", "user_s": 0.573, "wall_s": 0.279}
+{"kind": "check", "ok": true, "what": "old faster b verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 356876288, "pool": "a", "rep": 1, "step": 3, "sys_s": 1.067, "tail": "compressed: 14888 files, 268434309 bytes -> 30516311 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.143, "wall_s": 1.175}
+{"kind": "check", "ok": true, "what": "old fastest a compress round 1"}
+{"archive_bytes": 30516311, "binary": "old", "kind": "size", "pool": "a", "rep": 1, "step": 3, "tier": "fastest"}
+{"kind": "check", "ok": true, "what": "old fastest a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 228773888, "pool": "a", "rep": 1, "step": 3, "sys_s": 1.886, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "fastest", "user_s": 1.031, "wall_s": 1.437}
+{"kind": "check", "ok": true, "what": "old fastest a extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 142086144, "pool": "a", "rep": 1, "step": 3, "sys_s": 0.226, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "fastest", "user_s": 0.393, "wall_s": 0.22}
+{"kind": "check", "ok": true, "what": "old fastest a verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 303362048, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.637, "tail": "compressed: 283 files, 257342222 bytes -> 72839481 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 1.985, "wall_s": 0.85}
+{"kind": "check", "ok": true, "what": "old fastest b compress round 1"}
+{"archive_bytes": 72839481, "binary": "old", "kind": "size", "pool": "b", "rep": 1, "step": 3, "tier": "fastest"}
+{"kind": "check", "ok": true, "what": "old fastest b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 226238464, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.703, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "fastest", "user_s": 0.927, "wall_s": 0.588}
+{"kind": "check", "ok": true, "what": "old fastest b extract round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 171180032, "pool": "b", "rep": 1, "step": 3, "sys_s": 0.27, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "fastest", "user_s": 0.521, "wall_s": 0.259}
+{"kind": "check", "ok": true, "what": "old fastest b verify round 1"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2629988352, "pool": "a", "rep": 2, "step": 4, "sys_s": 4.516, "tail": "compressed: 14888 files, 268434309 bytes -> 18481258 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 173.087, "wall_s": 131.952}
+{"kind": "check", "ok": true, "what": "old smallest a compress round 2"}
+{"archive_bytes": 18481258, "binary": "old", "kind": "size", "pool": "a", "rep": 2, "step": 4, "tier": "smallest"}
+{"kind": "check", "ok": true, "what": "old smallest a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496701440, "pool": "a", "rep": 2, "step": 4, "sys_s": 2.219, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 1 frames\n", "tier": "smallest", "user_s": 1.656, "wall_s": 2.701}
+{"kind": "check", "ok": true, "what": "old smallest a extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493617152, "pool": "a", "rep": 2, "step": 4, "sys_s": 0.433, "tail": "verified: 14888 files, 268434309 bytes, 1 frames\n", "tier": "smallest", "user_s": 1.08, "wall_s": 1.514}
+{"kind": "check", "ok": true, "what": "old smallest a verify round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2700292096, "pool": "b", "rep": 2, "step": 4, "sys_s": 3.968, "tail": "compressed: 283 files, 257342222 bytes -> 43651815 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 166.031, "wall_s": 113.595}
+{"kind": "check", "ok": true, "what": "old smallest b compress round 2"}
+{"archive_bytes": 43651815, "binary": "old", "kind": "size", "pool": "b", "rep": 2, "step": 4, "tier": "smallest"}
+{"kind": "check", "ok": true, "what": "old smallest b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531365888, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.928, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smallest", "user_s": 2.66, "wall_s": 3.129}
+{"kind": "check", "ok": true, "what": "old smallest b extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 530841600, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.492, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smallest", "user_s": 2.243, "wall_s": 2.735}
+{"kind": "check", "ok": true, "what": "old smallest b verify round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1772257280, "pool": "a", "rep": 2, "step": 4, "sys_s": 3.451, "tail": "compressed: 14888 files, 268434309 bytes -> 18503107 bytes, 2 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 2\n", "tier": "smaller", "user_s": 167.041, "wall_s": 124.704}
+{"kind": "check", "ok": true, "what": "old smaller a compress round 2"}
+{"archive_bytes": 18503107, "binary": "old", "kind": "size", "pool": "a", "rep": 2, "step": 4, "tier": "smaller"}
+{"kind": "check", "ok": true, "what": "old smaller a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 497098752, "pool": "a", "rep": 2, "step": 4, "sys_s": 2.231, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 2 frames\n", "tier": "smaller", "user_s": 1.718, "wall_s": 2.756}
+{"kind": "check", "ok": true, "what": "old smaller a extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493879296, "pool": "a", "rep": 2, "step": 4, "sys_s": 0.382, "tail": "verified: 14888 files, 268434309 bytes, 2 frames\n", "tier": "smaller", "user_s": 1.033, "wall_s": 1.416}
+{"kind": "check", "ok": true, "what": "old smaller a verify round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1710776320, "pool": "b", "rep": 2, "step": 4, "sys_s": 2.812, "tail": "compressed: 283 files, 257342222 bytes -> 44218555 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 1\n", "tier": "smaller", "user_s": 166.172, "wall_s": 112.616}
+{"kind": "check", "ok": true, "what": "old smaller b compress round 2"}
+{"archive_bytes": 44218555, "binary": "old", "kind": "size", "pool": "b", "rep": 2, "step": 4, "tier": "smaller"}
+{"kind": "check", "ok": true, "what": "old smaller b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531759104, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.98, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smaller", "user_s": 2.707, "wall_s": 3.146}
+{"kind": "check", "ok": true, "what": "old smaller b extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 531234816, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.458, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smaller", "user_s": 2.234, "wall_s": 2.693}
+{"kind": "check", "ok": true, "what": "old smaller b verify round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1455063040, "pool": "a", "rep": 2, "step": 4, "sys_s": 4.072, "tail": "compressed: 14888 files, 268434309 bytes -> 20952020 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 136.127, "wall_s": 39.685}
+{"kind": "check", "ok": true, "what": "old medium a compress round 2"}
+{"archive_bytes": 20952020, "binary": "old", "kind": "size", "pool": "a", "rep": 2, "step": 4, "tier": "medium"}
+{"kind": "check", "ok": true, "what": "old medium a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 277106688, "pool": "a", "rep": 2, "step": 4, "sys_s": 2.07, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "medium", "user_s": 1.789, "wall_s": 1.761}
+{"kind": "check", "ok": true, "what": "old medium a extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 248246272, "pool": "a", "rep": 2, "step": 4, "sys_s": 0.547, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "medium", "user_s": 1.463, "wall_s": 0.686}
+{"kind": "check", "ok": true, "what": "old medium a verify round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1515118592, "pool": "b", "rep": 2, "step": 4, "sys_s": 3.554, "tail": "compressed: 283 files, 257342222 bytes -> 50446882 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 116.358, "wall_s": 31.626}
+{"kind": "check", "ok": true, "what": "old medium b compress round 2"}
+{"archive_bytes": 50446882, "binary": "old", "kind": "size", "pool": "b", "rep": 2, "step": 4, "tier": "medium"}
+{"kind": "check", "ok": true, "what": "old medium b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 270139392, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.974, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "medium", "user_s": 2.815, "wall_s": 1.196}
+{"kind": "check", "ok": true, "what": "old medium b extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 263585792, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.495, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "medium", "user_s": 2.554, "wall_s": 0.903}
+{"kind": "check", "ok": true, "what": "old medium b verify round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 597585920, "pool": "a", "rep": 2, "step": 4, "sys_s": 1.597, "tail": "compressed: 14888 files, 268434309 bytes -> 24303810 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 44.715, "wall_s": 15.863}
+{"kind": "check", "ok": true, "what": "old faster a compress round 2"}
+{"archive_bytes": 24303810, "binary": "old", "kind": "size", "pool": "a", "rep": 2, "step": 4, "tier": "faster"}
+{"kind": "check", "ok": true, "what": "old faster a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 227819520, "pool": "a", "rep": 2, "step": 4, "sys_s": 1.991, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "faster", "user_s": 1.135, "wall_s": 1.598}
+{"kind": "check", "ok": true, "what": "old faster a extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 139202560, "pool": "a", "rep": 2, "step": 4, "sys_s": 0.228, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "faster", "user_s": 0.425, "wall_s": 0.232}
+{"kind": "check", "ok": true, "what": "old faster a verify round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 579403776, "pool": "b", "rep": 2, "step": 4, "sys_s": 1.174, "tail": "compressed: 283 files, 257342222 bytes -> 62684956 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 36.132, "wall_s": 10.747}
+{"kind": "check", "ok": true, "what": "old faster b compress round 2"}
+{"archive_bytes": 62684956, "binary": "old", "kind": "size", "pool": "b", "rep": 2, "step": 4, "tier": "faster"}
+{"kind": "check", "ok": true, "what": "old faster b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 216125440, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.706, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "faster", "user_s": 1.039, "wall_s": 0.634}
+{"kind": "check", "ok": true, "what": "old faster b extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 164233216, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.279, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "faster", "user_s": 0.564, "wall_s": 0.278}
+{"kind": "check", "ok": true, "what": "old faster b verify round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 353431552, "pool": "a", "rep": 2, "step": 4, "sys_s": 1.029, "tail": "compressed: 14888 files, 268434309 bytes -> 30516311 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.278, "wall_s": 1.196}
+{"kind": "check", "ok": true, "what": "old fastest a compress round 2"}
+{"archive_bytes": 30516311, "binary": "old", "kind": "size", "pool": "a", "rep": 2, "step": 4, "tier": "fastest"}
+{"kind": "check", "ok": true, "what": "old fastest a same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 228511744, "pool": "a", "rep": 2, "step": 4, "sys_s": 1.843, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "fastest", "user_s": 1.045, "wall_s": 1.405}
+{"kind": "check", "ok": true, "what": "old fastest a extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 141819904, "pool": "a", "rep": 2, "step": 4, "sys_s": 0.274, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "fastest", "user_s": 0.441, "wall_s": 0.266}
+{"kind": "check", "ok": true, "what": "old fastest a verify round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 292749312, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.697, "tail": "compressed: 283 files, 257342222 bytes -> 72839481 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.069, "wall_s": 0.928}
+{"kind": "check", "ok": true, "what": "old fastest b compress round 2"}
+{"archive_bytes": 72839481, "binary": "old", "kind": "size", "pool": "b", "rep": 2, "step": 4, "tier": "fastest"}
+{"kind": "check", "ok": true, "what": "old fastest b same bytes every round"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 224931840, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.718, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "fastest", "user_s": 0.949, "wall_s": 0.705}
+{"kind": "check", "ok": true, "what": "old fastest b extract round 2"}
+{"binary": "old", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 170917888, "pool": "b", "rep": 2, "step": 4, "sys_s": 0.279, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "fastest", "user_s": 0.525, "wall_s": 0.259}
+{"kind": "check", "ok": true, "what": "old fastest b verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2629394432, "pool": "a", "rep": 2, "step": 5, "sys_s": 4.511, "tail": "compressed: 14888 files, 268434309 bytes -> 18481258 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 169.902, "wall_s": 129.498}
+{"kind": "check", "ok": true, "what": "new smallest a compress round 2"}
+{"archive_bytes": 18481258, "binary": "new", "kind": "size", "pool": "a", "rep": 2, "step": 5, "tier": "smallest"}
+{"kind": "check", "ok": true, "what": "new smallest a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496570368, "pool": "a", "rep": 2, "step": 5, "sys_s": 2.192, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 1 frames\n", "tier": "smallest", "user_s": 1.829, "wall_s": 2.907}
+{"kind": "check", "ok": true, "what": "new smallest a extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493617152, "pool": "a", "rep": 2, "step": 5, "sys_s": 0.397, "tail": "verified: 14888 files, 268434309 bytes, 1 frames\n", "tier": "smallest", "user_s": 1.126, "wall_s": 1.523}
+{"kind": "check", "ok": true, "what": "new smallest a verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 2699247616, "pool": "b", "rep": 2, "step": 5, "sys_s": 3.948, "tail": "compressed: 283 files, 257342222 bytes -> 43651815 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86 (tier smallest)\nseed: 0x241d9\nworkers: 1\n", "tier": "smallest", "user_s": 167.428, "wall_s": 115.352}
+{"kind": "check", "ok": true, "what": "new smallest b compress round 2"}
+{"archive_bytes": 43651815, "binary": "new", "kind": "size", "pool": "b", "rep": 2, "step": 5, "tier": "smallest"}
+{"kind": "check", "ok": true, "what": "new smallest b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 530972672, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.969, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smallest", "user_s": 2.746, "wall_s": 3.174}
+{"kind": "check", "ok": true, "what": "new smallest b extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 530710528, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.484, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smallest", "user_s": 2.342, "wall_s": 2.828}
+{"kind": "check", "ok": true, "what": "new smallest b verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1770684416, "pool": "a", "rep": 2, "step": 5, "sys_s": 3.524, "tail": "compressed: 14888 files, 268434309 bytes -> 18503107 bytes, 2 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 2\n", "tier": "smaller", "user_s": 173.814, "wall_s": 129.383}
+{"kind": "check", "ok": true, "what": "new smaller a compress round 2"}
+{"archive_bytes": 18503107, "binary": "new", "kind": "size", "pool": "a", "rep": 2, "step": 5, "tier": "smaller"}
+{"kind": "check", "ok": true, "what": "new smaller a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 496701440, "pool": "a", "rep": 2, "step": 5, "sys_s": 2.145, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 2 frames\n", "tier": "smaller", "user_s": 1.75, "wall_s": 2.804}
+{"kind": "check", "ok": true, "what": "new smaller a extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 493879296, "pool": "a", "rep": 2, "step": 5, "sys_s": 0.44, "tail": "verified: 14888 files, 268434309 bytes, 2 frames\n", "tier": "smaller", "user_s": 1.178, "wall_s": 1.618}
+{"kind": "check", "ok": true, "what": "new smaller a verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1708384256, "pool": "b", "rep": 2, "step": 5, "sys_s": 3.09, "tail": "compressed: 283 files, 257342222 bytes -> 44218555 bytes, 1 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store (tier smaller)\nseed: 0x4876f\nworkers: 1\n", "tier": "smaller", "user_s": 167.779, "wall_s": 115.972}
+{"kind": "check", "ok": true, "what": "new smaller b compress round 2"}
+{"archive_bytes": 44218555, "binary": "new", "kind": "size", "pool": "b", "rep": 2, "step": 5, "tier": "smaller"}
+{"kind": "check", "ok": true, "what": "new smaller b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 531628032, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.989, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 1 frames\n", "tier": "smaller", "user_s": 2.947, "wall_s": 3.367}
+{"kind": "check", "ok": true, "what": "new smaller b extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 531234816, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.464, "tail": "verified: 283 files, 257342222 bytes, 1 frames\n", "tier": "smaller", "user_s": 2.234, "wall_s": 2.699}
+{"kind": "check", "ok": true, "what": "new smaller b verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1450344448, "pool": "a", "rep": 2, "step": 5, "sys_s": 3.881, "tail": "compressed: 14888 files, 268434309 bytes -> 20952020 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 136.678, "wall_s": 39.523}
+{"kind": "check", "ok": true, "what": "new medium a compress round 2"}
+{"archive_bytes": 20952020, "binary": "new", "kind": "size", "pool": "a", "rep": 2, "step": 5, "tier": "medium"}
+{"kind": "check", "ok": true, "what": "new medium a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 289955840, "pool": "a", "rep": 2, "step": 5, "sys_s": 2.103, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "medium", "user_s": 1.859, "wall_s": 1.891}
+{"kind": "check", "ok": true, "what": "new medium a extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 247955456, "pool": "a", "rep": 2, "step": 5, "sys_s": 0.477, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "medium", "user_s": 1.23, "wall_s": 0.595}
+{"kind": "check", "ok": true, "what": "new medium a verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 1543065600, "pool": "b", "rep": 2, "step": 5, "sys_s": 3.496, "tail": "compressed: 283 files, 257342222 bytes -> 50446882 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store (tier medium)\nseed: 0x48565\nworkers: 4\n", "tier": "medium", "user_s": 116.795, "wall_s": 31.699}
+{"kind": "check", "ok": true, "what": "new medium b compress round 2"}
+{"archive_bytes": 50446882, "binary": "new", "kind": "size", "pool": "b", "rep": 2, "step": 5, "tier": "medium"}
+{"kind": "check", "ok": true, "what": "new medium b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 274251776, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.9, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "medium", "user_s": 2.881, "wall_s": 1.263}
+{"kind": "check", "ok": true, "what": "new medium b extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 270270464, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.501, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "medium", "user_s": 2.617, "wall_s": 0.899}
+{"kind": "check", "ok": true, "what": "new medium b verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 598507520, "pool": "a", "rep": 2, "step": 5, "sys_s": 1.687, "tail": "compressed: 14888 files, 268434309 bytes -> 24303810 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 45.542, "wall_s": 16.223}
+{"kind": "check", "ok": true, "what": "new faster a compress round 2"}
+{"archive_bytes": 24303810, "binary": "new", "kind": "size", "pool": "a", "rep": 2, "step": 5, "tier": "faster"}
+{"kind": "check", "ok": true, "what": "new faster a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 227389440, "pool": "a", "rep": 2, "step": 5, "sys_s": 2.145, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "faster", "user_s": 1.163, "wall_s": 1.61}
+{"kind": "check", "ok": true, "what": "new faster a extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 138809344, "pool": "a", "rep": 2, "step": 5, "sys_s": 0.245, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "faster", "user_s": 0.481, "wall_s": 0.279}
+{"kind": "check", "ok": true, "what": "new faster a verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 577859584, "pool": "b", "rep": 2, "step": 5, "sys_s": 1.224, "tail": "compressed: 283 files, 257342222 bytes -> 62684956 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store (tier faster)\nseed: 0x37c51\nworkers: 4\n", "tier": "faster", "user_s": 36.43, "wall_s": 10.436}
+{"kind": "check", "ok": true, "what": "new faster b compress round 2"}
+{"archive_bytes": 62684956, "binary": "new", "kind": "size", "pool": "b", "rep": 2, "step": 5, "tier": "faster"}
+{"kind": "check", "ok": true, "what": "new faster b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 226582528, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.742, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "faster", "user_s": 0.929, "wall_s": 0.621}
+{"kind": "check", "ok": true, "what": "new faster b extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 164102144, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.264, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "faster", "user_s": 0.568, "wall_s": 0.266}
+{"kind": "check", "ok": true, "what": "new faster b verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 356954112, "pool": "a", "rep": 2, "step": 5, "sys_s": 1.054, "tail": "compressed: 14888 files, 268434309 bytes -> 30516311 bytes, 10 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.077, "wall_s": 1.123}
+{"kind": "check", "ok": true, "what": "new fastest a compress round 2"}
+{"archive_bytes": 30516311, "binary": "new", "kind": "size", "pool": "a", "rep": 2, "step": 5, "tier": "fastest"}
+{"kind": "check", "ok": true, "what": "new fastest a same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 232124416, "pool": "a", "rep": 2, "step": 5, "sys_s": 1.864, "tail": "extracted: 14888 files, 268434309 bytes, 2442 directories, 10 frames\n", "tier": "fastest", "user_s": 1.018, "wall_s": 1.378}
+{"kind": "check", "ok": true, "what": "new fastest a extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 141950976, "pool": "a", "rep": 2, "step": 5, "sys_s": 0.238, "tail": "verified: 14888 files, 268434309 bytes, 10 frames\n", "tier": "fastest", "user_s": 0.439, "wall_s": 0.241}
+{"kind": "check", "ok": true, "what": "new fastest a verify round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "compress", "maxrss_bytes": 297902080, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.68, "tail": "compressed: 283 files, 257342222 bytes -> 72839481 bytes, 9 frames\nalso: 0 empty directories, 0 files split over frames\nrecipe: solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store (tier fastest)\nseed: 0x36c01\nworkers: 4\n", "tier": "fastest", "user_s": 2.271, "wall_s": 1.017}
+{"kind": "check", "ok": true, "what": "new fastest b compress round 2"}
+{"archive_bytes": 72839481, "binary": "new", "kind": "size", "pool": "b", "rep": 2, "step": 5, "tier": "fastest"}
+{"kind": "check", "ok": true, "what": "new fastest b same bytes every round"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "extract", "maxrss_bytes": 230252544, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.812, "tail": "extracted: 283 files, 257342222 bytes, 40 directories, 9 frames\n", "tier": "fastest", "user_s": 0.976, "wall_s": 0.607}
+{"kind": "check", "ok": true, "what": "new fastest b extract round 2"}
+{"binary": "new", "exit": 0, "kind": "run", "label": "verify", "maxrss_bytes": 170917888, "pool": "b", "rep": 2, "step": 5, "sys_s": 0.288, "tail": "verified: 283 files, 257342222 bytes, 9 frames\n", "tier": "fastest", "user_s": 0.525, "wall_s": 0.265}
+{"kind": "check", "ok": true, "what": "new fastest b verify round 2"}
+{"kind": "check", "ok": true, "what": "old and new faster a archives equal"}
+{"kind": "check", "ok": true, "what": "old and new faster b archives equal"}
+{"kind": "check", "ok": true, "what": "old and new fastest a archives equal"}
+{"kind": "check", "ok": true, "what": "old and new fastest b archives equal"}
+{"kind": "check", "ok": true, "what": "old and new medium a archives equal"}
+{"kind": "check", "ok": true, "what": "old and new medium b archives equal"}
+{"kind": "check", "ok": true, "what": "old and new smaller a archives equal"}
+{"kind": "check", "ok": true, "what": "old and new smaller b archives equal"}
+{"kind": "check", "ok": true, "what": "old and new smallest a archives equal"}
+{"kind": "check", "ok": true, "what": "old and new smallest b archives equal"}
+{"elapsed_s": 3996, "failures": [], "kind": "end"}

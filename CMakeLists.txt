@@ -4,6 +4,27 @@ project(SeedArc VERSION 0.1.0 LANGUAGES CXX)
 
 include(CTest)
 
+# Linux GCC Release builds use link-time optimization by default (SLIM-004, user 2026-12-18): the
+# CLI is 10.7% smaller after strip with the same archives and no measurable change in speed or
+# memory (research/experiments/20261218-slim-lto-timing-main-001). It only touches the Release
+# configuration, so the Debug sanitizer presets and the RelWithDebInfo fuzz preset are unchanged.
+# Clang is left out: its LTO saves only 1.9% and its speed was not measured. MSVC stays without
+# it (CLI -2.6%, GUI +0.2%; 20261218-slim-buildflags-main-001). Pass
+# -DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=OFF to build without it. Old CMake versions pass
+# GCC a plain -flto, and the link then prints "lto-wrapper: warning: using serial compilation";
+# that line is about how the link step runs, not about the code.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+   AND NOT DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT seedarc_ipo_supported OUTPUT seedarc_ipo_output LANGUAGES CXX)
+    if(seedarc_ipo_supported)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    else()
+        message(WARNING "Link-time optimization is not available with this toolchain; Release "
+            "builds go without it and the CLI is about 11% larger: ${seedarc_ipo_output}")
+    endif()
+endif()
+
 function(seedarc_target_defaults target)
     target_compile_features(${target} PUBLIC cxx_std_23)
     set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)

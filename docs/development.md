@@ -231,6 +231,8 @@ ctest --preset gcc-linux-debug
 
 presets：`gcc-linux-debug` / `gcc-linux-release` / `clang-linux-debug` / `clang-linux-release`、`clang-linux-asan-ubsan`（`-fsanitize=address,undefined -fno-sanitize-recover=undefined`，test preset 设置 `ASAN_OPTIONS` / `UBSAN_OPTIONS`）、`clang-linux-fuzz`（build preset 只构建三个 fuzz 目标，与 `msvc-fuzz` 相同模式）。都继承隐藏的 `vcpkg-linux`（Ninja、`build/<preset>`、仅 Linux 主机可见），Windows presets 未改。编译器名用 `g++` / `clang++`，在其他发行版上若名字不同，用不入库的 `CMakeUserPresets.json` 覆盖 `CMAKE_CXX_COMPILER`。
 
+Linux 上用 GCC 的 Release 构建默认开链接期优化（LTO，2026-12-18 SLIM-004，根 `CMakeLists.txt`）：strip 后 CLI 小约 11%，归档字节不变，印度正式计时看不出速度和内存差别（[记录](../research/experiments/20261218-slim-lto-timing-main-001/record.md)）。只影响 Release，Debug 的 sanitizer 预设和 RelWithDebInfo 的 fuzz 预设不变；Clang（只省 1.9%，速度未测）和 MSVC 不开。工具链不支持时 configure 给出警告并照常构建；要关掉就传 `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE=OFF`。较旧的 CMake 只给 GCC 传 `-flto`，链接时会打印一行 `lto-wrapper: warning: using serial compilation of N LTRANS jobs`，那是链接步骤串行执行的提示，不是代码警告。
+
 libFuzzer 短跑（新输入写到临时语料目录，仓库语料只读）：
 
 ```bash

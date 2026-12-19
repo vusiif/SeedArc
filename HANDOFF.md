@@ -47,6 +47,9 @@
   2. 删除重复语料 `fuzz/corpus/solid/core-v1-spliced.sarc`：与 `tests/golden/v1/spliced.sarc` 逐字节相同（SHA256 `DB6F5A4B…`），`fuzz.replay.solid` 改为直接用金样本。
   3. 小修：`solid_archive.cpp:7` 未使用的 `archive_path.hpp` include；`browse_page.cpp:1169` tooltip 改用 `plainToolTip()`（写法统一；Windows 文件名不能含 `<` `>`，实际风险几乎为零，不算安全问题）。
 - **报告有误，已更正**：MSVC Release 并非"未启用函数级链接与 COMDAT 折叠"。`/O2` 已含 `/Gy`，链接命令无 `/DEBUG`，MSVC 默认 `/OPT:REF,ICF` 已开，只缺 `/Gw`。因此 Windows 上"`/Gy` + `/OPT` 回收 50–150 KB""`MtDec.c` 整个链进 exe""`codec.cpp` 移出核心库省体积"基本不成立。函数级段与 `--gc-sections` 只对 Linux GCC / Clang（仅 CLI）有意义，要先实测。
+- **2026-12-18 第 2 批已实测（SLIM-003，[记录](research/experiments/20261218-slim-buildflags-main-001/record.md)）**：`/Gw` 0 字节、MSVC LTO 不值得；GCC LTO 省 Linux CLI 11.5%（待印度测吞吐）；zstd 旧格式确实链入，每个 Windows exe 约 53 KB。下面一条中相应项以此为准。
+- **2026-12-19**：印度计时显示 GCC LTO 体积 −10.7%、速度内存不变、归档不变（SLIM-004），用户同意后 Linux GCC Release 默认开 LTO（SLIM-006，Clang / MSVC 不开）。
+- **2026-12-18 用户决定**：`<format>` 已去掉（SLIM-005，CLI −204,800 B）；**`rules.json` 预编译不做**（会碰修订 6 的分组行为，收益不抵风险与维护），不要再提；zstd 旧格式暂缓。
 - **只是估算、未实测**：LTO、冷路径 `/O1`、GUI / `core/solid` 重构的行数收益、`core/kind` 预编规则表的 ~180 KB。`/O1`、LTO、zstd overlay port（关 `ZSTD_LEGACY_SUPPORT`）属 B 级，先测再定。`zstd.lib` 里确有 v01–v07 旧格式对象，是否真链进 exe 未确认（需要 map 文件）。
 - **大块重构先别动**：报告第 3、4 批（GUI 抽组件、`OperationRunner` 去模板、合并 `splice` / `remove` / `extract` 管线、`safe_output` / `input_tree` 跨平台抽公共）牵动面大。用户路线是"先把 v1 优化到好用"，做不做、做多少由用户决定，不要自行开工。
 - 其余可小步做的：`TreeFiles::append` 对开头 64 KiB 算了两次 CRC（`input_source.hpp:174-179`）；删除操作失败 / 取消后 `activeRemove*` 未清空（下次开始时被覆盖，无可见影响）。
