@@ -877,6 +877,10 @@ QFont uiFont(qreal pointSize) {
     font.setFamilies(resolvedUiFamilies());
     font.setPointSizeF(pointSize);
     font.setStyleStrategy(QFont::PreferAntialias);
+    // Without this, DirectWrite snaps every stroke to whole pixels. At fractional scaling (150 %),
+    // strokes of one width then land on 1 or 2 px, so bold CJK (e.g. the horizontals of 解) looks
+    // uneven and jagged. Unhinted outlines keep their design widths; layout is unchanged.
+    font.setHintingPreference(QFont::PreferNoHinting);
     return font;
 }
 
