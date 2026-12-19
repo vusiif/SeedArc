@@ -29,7 +29,7 @@ endif()
 # every indirect call, so a corrupted function pointer cannot jump to arbitrary code. The cost
 # measured on the desktop was about 1-2% on packing, none on extract or verify
 # (research/experiments/20261214-review-followup-main-001). It is applied directory-wide so the
-# in-repo C sources (LZMA SDK) get it too; vcpkg's zstd and liblzma are not rebuilt with it. The
+# in-repo C sources (7-Zip / LZMA SDK) get it too; vcpkg's zstd and liblzma are not rebuilt with it. The
 # msvc-fuzz preset turns it off so the libFuzzer build stays as it was.
 option(SEEDARC_MSVC_GUARD_CF "Build with /guard:cf (Control Flow Guard) under MSVC" ON)
 if(MSVC AND SEEDARC_MSVC_GUARD_CF)

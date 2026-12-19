@@ -112,7 +112,7 @@
   - 用了 2 位而不是 1 位，是给下一个编码器取值（例如新的 SDK 版本）留位置；启用它仍需另写 ADR。
   - 拒绝的情况：Zstd 配方带编码器码；预设 0 不带 extreme 时用的是 HC3，SDK 没有对应的匹配查找方式。
 - **只影响编码端**：解码仍走 `decompress_solid_codec`（liblzma）。`describe` 会写明编码器是"declared, not verified from data"。`memory-estimate` 和 `--jobs auto` 用 SDK 的估计（与 liblzma 的状态估计相同，偏保守）。
-- **SDK 源码**：收进 `third_party/lzma-sdk/`（[UPSTREAM.md](../../third_party/lzma-sdk/UPSTREAM.md)），研究目标总是从这里构建。DEV-054 / DEV-057 用过的 `SEEDARC_LZMA_SDK_DIR` 和研究旋钮 `--lzma2-encoder` 都已删除：旋钮会写出"配方说 liblzma、帧却是 SDK"的包，这与严格版的原则相冲突。
+- **SDK 源码**：收进 `third_party/lzma-sdk/`，2026-12-19 起改名 `third_party/7zip/`（[UPSTREAM.md](../../third_party/7zip/UPSTREAM.md)，ADR-0023），研究目标总是从这里构建。DEV-054 / DEV-057 用过的 `SEEDARC_LZMA_SDK_DIR` 和研究旋钮 `--lzma2-encoder` 都已删除：旋钮会写出"配方说 liblzma、帧却是 SDK"的包，这与严格版的原则相冲突。
   - `speed_matrix.py --lzma2-encoder sdk` 改为给每个配方加上 `-sdk`。
   - DEV-057 的任务脚本作为历史记录保留原样。
 - **测试**：`research.lzma_sdk` 改为按配方字段测试：

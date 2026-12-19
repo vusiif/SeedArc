@@ -54,6 +54,14 @@ endforeach()
 # ASan build: a hard limit with room for unoptimized sanitizer builds.
 set_tests_properties(path.boundaries PROPERTIES TIMEOUT 120)
 
+# ADR-0023 (FMT-001): archives of other programs, from the fixtures of tests/foreign.
+add_executable(seedarc_foreign_tests foreign_archive_tests.cpp)
+target_link_libraries(seedarc_foreign_tests PRIVATE SeedArc::core)
+seedarc_target_defaults(seedarc_foreign_tests)
+add_test(NAME foreign.archives COMMAND seedarc_foreign_tests "${CMAKE_CURRENT_SOURCE_DIR}/foreign/fixtures"
+    "${CMAKE_CURRENT_BINARY_DIR}/foreign-work-$<CONFIG>")
+set_tests_properties(foreign.archives PROPERTIES TIMEOUT 120)
+
 # The codec boundary (internal header): block encode / decode, limits and errors; in memory only.
 add_executable(seedarc_codec_tests codec_tests.cpp)
 target_link_libraries(seedarc_codec_tests PRIVATE SeedArc::core)
@@ -109,7 +117,8 @@ endif()
 # The CLI on the solid recipe format (docs/core-port-plan.md P3): usage, round trips through every
 # tier, refusals; posix_refusals (links, shared output directories) on Linux only.
 set(cli_cases help short_help help_command version missing unknown extra search benchmark usage
-    missing_archive round_trip tiers old_tiers generations splice remove constraints times_frames)
+    missing_archive round_trip tiers old_tiers generations splice remove constraints times_frames
+    foreign)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND cli_cases posix_refusals)
 endif()
@@ -120,6 +129,7 @@ foreach(case IN LISTS cli_cases)
             "-DSEEDARC_VERSION=${PROJECT_VERSION}"
             "-DCASE=${case}"
             "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-work-$<CONFIG>"
+            "-DFOREIGN_FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/foreign/fixtures"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake")
     set_tests_properties(cli.${case} PROPERTIES TIMEOUT 300)
 endforeach()

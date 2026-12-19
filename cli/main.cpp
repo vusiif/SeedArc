@@ -7,6 +7,7 @@
 #include "console.hpp"
 #include "output.hpp"
 #include "seedarc/error.hpp"
+#include "seedarc/foreign_archive.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "seedarc/version.hpp"
 
@@ -65,6 +66,12 @@ constexpr std::string_view help =
     "                  [--jobs N|auto] [--memory-budget <bytes>] [<path>...]\n"
     "  seedarc --help | --version\n"
     "Operands after -- are never taken as options (paths that begin with '-').\n"
+    "\n"
+    "list and extract also read archives of other programs: zip, 7z, tar, and gzip, bzip2, xz\n"
+    "and zstd files, also tar inside one (.tar.gz and the like). They are extracted whole (no\n"
+    "<path> selection, no --jobs or --memory-budget); names are checked as for SeedArc archives\n"
+    "and must be UTF-8 (legacy code pages are refused); links and special files are skipped and\n"
+    "listed; encrypted archives are not supported by the command line yet.\n"
     "\n"
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
     "recipe text or its 0x Seed value; a tier only names a recipe, and the archive records the\n"
@@ -587,6 +594,102 @@ int list(const fs::path &archive) {
     return std::cout ? 0 : 5;
 }
 
+// ---- archives of other programs (ADR-0023) ----
+
+std::string_view kind_name(seedarc::experimental::ForeignEntryKind kind) {
+    using enum seedarc::experimental::ForeignEntryKind;
+    switch (kind) {
+    case file:
+        return "file";
+    case directory:
+        return "directory";
+    case symlink:
+        return "symlink";
+    case hardlink:
+        return "hardlink";
+    case special:
+        return "special";
+    case alternate_stream:
+        return "stream";
+    case anti:
+        return "anti-item";
+    }
+    return "?";
+}
+
+std::string layers_name(const seedarc::experimental::ForeignLayers &layers) {
+    std::string out{seedarc::experimental::foreign_format_name(layers.outer)};
+    if (layers.inner) {
+        out = std::string{seedarc::experimental::foreign_format_name(*layers.inner)} + "." + out;
+    }
+    return out;
+}
+
+int foreign_list(const fs::path &archive) {
+    const auto l = seedarc::experimental::list_foreign_archive(archive);
+    if (!l) {
+        return report_error(l.error());
+    }
+    const bool terminal = stdout_is_terminal();
+    std::uint64_t files = 0;
+    std::uint64_t directories = 0;
+    std::uint64_t bytes = 0;
+    std::cout << "type\tsize\tmodified (UTC)\tpath\n";
+    for (const auto &e : l->entries) {
+        if (!std::cout) {
+            return 5;
+        }
+        const bool dir = e.kind == seedarc::experimental::ForeignEntryKind::directory;
+        files += e.kind == seedarc::experimental::ForeignEntryKind::file ? 1 : 0;
+        directories += dir ? 1 : 0;
+        bytes += e.kind == seedarc::experimental::ForeignEntryKind::file ? e.size.value_or(0) : 0;
+        std::cout << kind_name(e.kind) << (e.encrypted ? "*" : "") << '\t';
+        if (e.size && !dir) {
+            std::cout << *e.size;
+        } else {
+            std::cout << '-';
+        }
+        std::cout << '\t' << (e.modified ? utc_text(*e.modified) : std::string{"-"}) << '\t'
+                  << (terminal ? terminal_text(e.path) : e.path) << (dir ? "/" : "") << '\n';
+    }
+    std::cout << layers_name(l->layers) << ": " << l->entries.size() << " entries, " << files
+              << " files, " << bytes << " bytes, " << directories << " directories"
+              << " (* encrypted)\n";
+    return std::cout ? 0 : 5;
+}
+
+int foreign_extract(const Operands &operands, const fs::path &archive, std::stop_token stop) {
+    if (operands.positional.size() > 1) {
+        return usage_error("extracting selected paths applies only to SeedArc archives");
+    }
+    if (operands.jobs_given || operands.memory_budget) {
+        return usage_error("--jobs and --memory-budget apply only to SeedArc archives");
+    }
+    seedarc::experimental::ForeignExtractOptions options;
+    options.limits.max_output_bytes = operands.max_output;
+    options.recheck_contents = !operands.no_recheck;
+    const auto r =
+        seedarc::experimental::extract_foreign_archive(archive, *operands.output, options, stop);
+    if (!r) {
+        return report_error(r.error());
+    }
+    for (const auto &w : r->warnings) {
+        std::cerr << "seedarc: warning: " << terminal_text(w) << '\n';
+    }
+    constexpr std::size_t shown = 20;
+    for (std::size_t i = 0; i < r->skipped.size() && i < shown; ++i) {
+        std::cerr << "seedarc: skipped " << kind_name(r->skipped[i].kind) << ": "
+                  << terminal_text(r->skipped[i].path) << '\n';
+    }
+    if (r->skipped.size() > shown) {
+        std::cerr << "seedarc: skipped " << r->skipped.size() - shown << " more\n";
+    }
+    std::cout << "extracted (" << layers_name(r->layers) << "): " << r->files << " files, "
+              << r->bytes << " bytes, " << r->directories << " directories, " << r->skipped.size()
+              << " skipped\n";
+    return std::cout ? 0 : 5;
+}
+
 int run(const std::vector<Argument> &arguments) {
     using namespace seedarc::experimental;
     if (arguments.size() < 2) {
@@ -688,8 +791,18 @@ int run(const std::vector<Argument> &arguments) {
     if (is(command, "describe")) {
         return describe(input);
     }
+    // An archive of another program is recognised by its first bytes; a SeedArc archive is none
+    // of those formats. A recognised but unreadable file reports its own error here.
+    std::optional<ForeignLayers> foreign;
+    if (is(command, "list") || is_extract) {
+        auto d = detect_foreign_archive(input);
+        if (!d) {
+            return report_error(d.error());
+        }
+        foreign = *d;
+    }
     if (is(command, "list")) {
-        return list(input);
+        return foreign ? foreign_list(input) : list(input);
     }
 #ifdef _WIN32
     const CancelOnConsoleEvent cancel_on_console_event;
@@ -711,6 +824,9 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (is_remove) {
         return remove_cmd(*operands, stop);
+    }
+    if (is_extract && foreign) {
+        return foreign_extract(*operands, input, stop);
     }
     if (is_extract) {
         const auto chosen = archive_paths(std::span{operands->positional}.subspan(1));

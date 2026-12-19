@@ -6,10 +6,12 @@
 /third_party/unicode-ucd/** -text
 # Golden samples of the frozen format (ADR-0017): archives and manifests byte for byte.
 /tests/golden/v1/** -text
-# Pinned LZMA SDK subset: UPSTREAM.md records the SHA256 of these exact bytes (upstream CRLF).
-/third_party/lzma-sdk/** -text
+# Pinned 7-Zip / LZMA SDK 26.06 subset: UPSTREAM.md records the source archives' SHA256; bytes kept as upstream (CRLF).
+/third_party/7zip/** -text
 /tests/golden/v1-bad/** -text
 # Pinned KindProbe seedarc-r2 bundle: UPSTREAM.md and the CMake pin record these exact bytes.
 /third_party/kindprobe/** -text
 # Fuzz inputs are bytes: no line-ending conversion.
 /fuzz/corpus/** -text
+# Foreign-archive fixtures (ADR-0023): tests/foreign/README.md records their SHA256.
+/tests/foreign/fixtures/** -text

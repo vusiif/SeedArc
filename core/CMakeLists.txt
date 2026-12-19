@@ -56,28 +56,76 @@ find_package(zstd CONFIG REQUIRED)
 find_package(liblzma CONFIG REQUIRED)
 target_link_libraries(libseedarc PRIVATE zstd::libzstd liblzma::liblzma)
 
-# ADR-0012: LZMA2 encoder from the LZMA SDK 26.06 (third_party/lzma-sdk, with the two SeedArc
-# patches listed in its UPSTREAM.md), for recipes whose encoder field selects it. Only
-# codec/lzma_sdk.cpp includes its headers; the frame format and its decoder (liblzma) are
-# unchanged. Part of libseedarc since the port plan's P1.
+# 7-Zip / LZMA SDK 26.06 subset (third_party/7zip, with the SeedArc patches listed in its
+# UPSTREAM.md). Two users share one copy of the C code, because the same C functions linked
+# twice would clash:
+# - ADR-0012: the LZMA2 encoder for recipes whose encoder field selects the SDK. Only
+#   codec/lzma_sdk.cpp includes those headers; .sarc frames are still decoded by liblzma.
+# - ADR-0023: 7-Zip's archive handlers and codecs for zip, 7z, tar, gzip, bzip2, xz and zstd
+#   (foreign/). Only the foreign/ adapter includes the 7-Zip C++ headers.
+# The file list is third_party/7zip/sources.txt. Never define Z7_ST: it drops LzFindMt.c and
+# changes the SDK encoder's output (ADR-0012).
 enable_language(C)
 find_package(Threads REQUIRED)
-set(sdk_c "${PROJECT_SOURCE_DIR}/third_party/lzma-sdk/C")
-set(sdk_sources Alloc CpuArch LzFind LzFindMt LzFindOpt LzmaEnc Lzma2Enc MtCoder MtDec 7zStream Threads)
-list(TRANSFORM sdk_sources PREPEND "${sdk_c}/")
-list(TRANSFORM sdk_sources APPEND ".c")
-add_library(seedarc_lzma_sdk_c STATIC ${sdk_sources})
-target_include_directories(seedarc_lzma_sdk_c SYSTEM PUBLIC "${sdk_c}")
+set(sevenzip_root "${PROJECT_SOURCE_DIR}/third_party/7zip")
+file(STRINGS "${sevenzip_root}/sources.txt" sevenzip_sources REGEX "^[^#]")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${sevenzip_root}/sources.txt")
+list(TRANSFORM sevenzip_sources PREPEND "${sevenzip_root}/")
+set(sevenzip_c_sources ${sevenzip_sources})
+list(FILTER sevenzip_c_sources INCLUDE REGEX "/C/[^/]+\\.c$")
+set(sevenzip_cpp_sources ${sevenzip_sources})
+list(FILTER sevenzip_cpp_sources INCLUDE REGEX "/CPP/.+\\.cpp$")
+if(WIN32)
+    list(FILTER sevenzip_cpp_sources EXCLUDE REGEX "/MyWindows\\.cpp$")
+endif()
+
+add_library(seedarc_7zip_c STATIC ${sevenzip_c_sources})
+target_include_directories(seedarc_7zip_c SYSTEM PUBLIC "${sevenzip_root}/C")
 if(NOT WIN32)
-    target_compile_definitions(seedarc_lzma_sdk_c PRIVATE _REENTRANT _FILE_OFFSET_BITS=64 _LARGEFILE_SOURCE)
+    target_compile_definitions(seedarc_7zip_c PRIVATE _REENTRANT _FILE_OFFSET_BITS=64 _LARGEFILE_SOURCE)
 endif()
 if(NOT MSVC)
     # The SDK reads typed values through casted pointers in places; this makes that
     # type punning defined for GCC / Clang (MSVC has no type-based alias analysis).
-    target_compile_options(seedarc_lzma_sdk_c PRIVATE -fno-strict-aliasing)
+    target_compile_options(seedarc_7zip_c PRIVATE -fno-strict-aliasing)
 endif()
-target_link_libraries(seedarc_lzma_sdk_c PUBLIC Threads::Threads)
-target_link_libraries(libseedarc PRIVATE seedarc_lzma_sdk_c Threads::Threads)
+target_link_libraries(seedarc_7zip_c PUBLIC Threads::Threads)
+if(WIN32)
+    # 7-Zip is a UNICODE program on Windows (C/Precomp.h defines UNICODE unless _MBCS is set,
+    # and the Visual Studio generator sets _MBCS by default). Only the Win32 API names change.
+    target_compile_definitions(seedarc_7zip_c PRIVATE UNICODE _UNICODE)
+endif()
+
+# The archive formats and codecs register themselves from static constructors in files nothing
+# else references, so the library is linked whole (WHOLE_ARCHIVE) or the linker drops them.
+add_library(seedarc_7zip STATIC ${sevenzip_cpp_sources} foreign/sevenzip_guids.cpp)
+target_include_directories(seedarc_7zip SYSTEM PUBLIC "${sevenzip_root}/CPP")
+target_compile_features(seedarc_7zip PRIVATE cxx_std_17)
+target_compile_definitions(seedarc_7zip PRIVATE Z7_ZIP_LZFSE_DISABLE)
+if(NOT WIN32)
+    target_compile_definitions(seedarc_7zip PRIVATE _REENTRANT _FILE_OFFSET_BITS=64 _LARGEFILE_SOURCE)
+endif()
+if(NOT MSVC)
+    target_compile_options(seedarc_7zip PRIVATE -fno-strict-aliasing)
+endif()
+target_link_libraries(seedarc_7zip PUBLIC seedarc_7zip_c)
+if(WIN32)
+    # Kept private so the rest of libseedarc is unchanged; the foreign/ sources that include
+    # 7-Zip headers get the same definitions through their source properties.
+    target_compile_definitions(seedarc_7zip PRIVATE UNICODE _UNICODE)
+    target_link_libraries(seedarc_7zip PUBLIC oleaut32)
+endif()
+
+target_link_libraries(libseedarc PRIVATE seedarc_7zip_c "$<LINK_LIBRARY:WHOLE_ARCHIVE,seedarc_7zip>"
+    Threads::Threads)
+# ADR-0023: the foreign-archive adapter. Only these files include 7-Zip's headers, and on Windows
+# they need 7-Zip's UNICODE build (the rest of libseedarc keeps its own definitions).
+set(seedarc_foreign_sources foreign/foreign_archive.cpp foreign/sevenzip.cpp)
+target_sources(libseedarc PRIVATE ${seedarc_foreign_sources} foreign/output_tree.cpp)
+if(WIN32)
+    set_source_files_properties(${seedarc_foreign_sources} PROPERTIES
+        COMPILE_DEFINITIONS "UNICODE;_UNICODE;NOMINMAX")
+endif()
 
 # Research-only codec adapters (dictionaries, referenced frames, encoder variants).
 if((BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS) OR SEEDARC_BUILD_RESEARCH_TOOLS)

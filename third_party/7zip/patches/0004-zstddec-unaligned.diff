@@ -1,0 +1,51 @@
+--- a/C/ZstdDec.c
++++ b/C/ZstdDec.c
+@@ -1416,8 +1416,8 @@
+ 
+     #define COPY_CHUNK_4_2(dest, src) \
+     { \
+-      ((UInt32 *)(void *)dest)[0] = ((const UInt32 *)(const void *)src)[0]; \
+-      ((UInt32 *)(void *)dest)[1] = ((const UInt32 *)(const void *)src)[1]; \
++      SetUi32(dest, GetUi32(src)) \
++      SetUi32(dest + 4, GetUi32(src + 4)) \
+       src += 4 * 2; \
+       dest += 4 * 2; \
+     }
+@@ -1477,8 +1477,8 @@
+ 
+     #define COPY_CHUNK(dest, src) \
+     { \
+-      ((UInt64 *)(void *)dest)[0] = ((const UInt64 *)(const void *)src)[0]; \
+-      ((UInt64 *)(void *)dest)[1] = ((const UInt64 *)(const void *)src)[1]; \
++      SetUi64(dest, GetUi64(src)) \
++      SetUi64(dest + 8, GetUi64(src + 8)) \
+       src += 8 * 2; \
+       dest += 8 * 2; \
+     }
+@@ -1666,8 +1666,8 @@
+           Z7_PRAGMA_OPT_DISABLE_LOOP_UNROLL_VECTORIZE
+           do
+           {
+-            ((UInt64 *)(void *)dest)[0] = v64;
+-            ((UInt64 *)(void *)dest)[1] = v64;
++            SetUi64(dest, v64)
++            SetUi64(dest + 8, v64)
+             dest += 16;
+           }
+           while (len -= 16);
+@@ -1679,11 +1679,11 @@
+           v |= v << 16;
+           do
+           {
+-            ((UInt32 *)(void *)dest)[0] = v;
+-            ((UInt32 *)(void *)dest)[1] = v;
++            SetUi32(dest, v)
++            SetUi32(dest + 4, v)
+             dest += 8;
+-            ((UInt32 *)(void *)dest)[0] = v;
+-            ((UInt32 *)(void *)dest)[1] = v;
++            SetUi32(dest, v)
++            SetUi32(dest + 4, v)
+             dest += 8;
+           }
+           while (len -= 16);

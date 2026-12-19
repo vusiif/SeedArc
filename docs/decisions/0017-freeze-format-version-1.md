@@ -38,7 +38,7 @@
 
 会改变字节、却不在 Seed 里的因素有：
 
-- zstd 1.5.7、liblzma 5.8.4（vcpkg 覆盖固定版本）和 LZMA SDK 26.06（`third_party/lzma-sdk`）。其中 liblzma 只在 liblzma 型 LZMA2 配方里用，五档都用 SDK 和 zstd；
+- zstd 1.5.7、liblzma 5.8.4（vcpkg 覆盖固定版本）和 LZMA SDK 26.06（`third_party/lzma-sdk`，2026-12-19 改名 `third_party/7zip`，字节不变）。其中 liblzma 只在 liblzma 型 LZMA2 配方里用，五档都用 SDK 和 zstd；
 - 格式版本；
 - 写入端的规则（切帧、去重、排序）。
 

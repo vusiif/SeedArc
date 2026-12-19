@@ -1,0 +1,136 @@
+# ADR-0023：常规压缩格式经 7-Zip 源码子集接入
+
+- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，实施中：FMT-001 第 ② 阶段（解压）已实现，见文末“实现记录”；第 ③、④ 阶段未开始。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
+- 日期：2026-12-19
+- 起草：主 Agent（Claude）
+- 决定人：用户
+- 依据：
+  - 设计稿：[foreign-formats-r0](../../research/ideas/foreign-formats-r0.md)
+  - 方向：[gui-feature-plan §2.6](../gui-feature-plan.md)
+  - 源码审查：7-Zip 26.06 源码包，下载与核对见下文
+- 用户已决定：
+  - 2026-11-28："直接抄7z的应该就够了"；"RAR最后再考虑……解压可以支持，压缩肯定不能做"。
+  - 2026-12-19：
+    - "先做格式支持"；
+    - 接入方式选"7-Zip 源码子集"；
+    - 同意下载源码；
+    - 链接与特殊文件选"跳过并列出"。
+- 用户想法原稿复核（2026-12-19）：两份 SHA256 仍是 `368ad5b9…`、`550dd2ba…`，没有变化。
+
+## 背景
+
+用户要求 SeedArc 能解开、也能压缩常见的压缩包，闭源格式除外。
+
+7-Zip 26.06 源码包：
+- 来源：`7z2606-src.7z`，GitHub `ip7z/7zip` 的 26.06 发布页。
+- 大小 1,554,409 B，SHA256 `e0364d39e8208557d939472c9a12d02ed1c12f45ca402e3b408bcaa63b36dd93`，与发布页登记的值一致。
+- 用户 2026-12-19 同意下载。
+- 解开前用 7-Zip 26.00 逐条列出 1,292 个条目：没有绝对路径、`..` 或链接。
+- 只在 `research/local/` 里，不入库。
+
+## 决定
+
+### D1 接入方式
+
+- 把 7-Zip 26.06 的一个源码子集随仓库编译，通过它自己的 `IInArchive` / `IOutArchive` 接口接入。
+- 不调用 7z 命令行，不用 libarchive。
+- 写盘一律经过我们自己的安全输出层。
+
+### D2 编入的格式
+
+- 以 7-Zip 自带的 `Bundles/Alone`（7za，194 个目标文件）为底，去掉控制台界面（`UI/Console`，32 个）。
+- 编入：7z、zip、tar、gzip、bzip2、xz、zstd。zstd 只解压，7-Zip 不能写 zstd。
+- 去掉：
+  - CAB，连同它专用的 LZX / Quantum 解码器；
+  - Split、`.lzma`。
+- 不编入的：
+  - RAR：`CPP/7zip/Compress/Rar*` 的 11 个文件带 unRAR 附加限制，按 `DOC/License.txt` 逐文件核对过；对应 7-Zip 的 `DISABLE_RAR`。
+  - Format7zF 里的其余格式，比如 NTFS、UDF、WIM、ISO、SquashFS。近两年 CVE 最集中的就是这些处理器。
+- 准确的文件清单在实现时确定，记录到 `third_party/7zip/UPSTREAM.md`。
+
+### D3 第三方源码的存放
+
+- `third_party/7zip/` 存放选中的 `CPP/`、`Asm/`（如果用到）文件、`DOC/License.txt`、`copying.txt` 和 `readme.txt`，按 [third_party 规范](../../third_party/README.md) 登记。
+- 7-Zip 的 `C/` 目录与现有的 `third_party/lzma-sdk/C/` 是同一份上游代码：
+  - 现有的 25 个文件里，22 个逐字节相同；
+  - 其余 3 个正是本地打过补丁的 `LzFindMt.c`、`CpuArch.h`、`LzFindOpt.c`。
+- 两份同名 C 函数链进同一个程序会冲突，所以 **只保留一份 C 源码**：把 7-Zip 子集需要的其余 C 文件补进 `third_party/lzma-sdk/C/`。
+  - 版本相同，现有补丁照样适用；
+  - 补完以后，现有的 LZMA2 编码输出必须不变，由金样本测试确认。
+- 许可：
+  - 编入的部分是 LGPL-2.1 或更新版本、BSD 3-clause（`C/ZstdDec.c`）、BSD 2-clause（`C/Xxh64.c`），以及 public domain 的 SDK 文件，都与本项目的 GPL-3.0-or-later 相容。
+  - 分发的程序要附上这些许可声明。
+
+### D4 模块与接口
+
+- 新增 `core/foreign/`；7-Zip 的头文件只在这个适配层出现。
+- 公开头文件 `core/include/seedarc/foreign_archive.hpp` 提供：识别、列出、按条目解压到新目录、从文件树创建。
+- 上层拿不到 7-Zip 的类型、HRESULT 或 PROPVARIANT。
+- 与 Qt 无关，Windows 与 Linux 都能编。
+- 先用纯 C 版本的实现，不用汇编：Linux 上的汇编要用 asmc / UASM，Windows 要 ml64。要提速时另行测量、另行决定。
+
+### D5 解压的安全规则
+
+- 写盘只经 `SafeOutputDirectory`：新目录、暂存、核对后启用、失败清理、不覆盖。
+- 条目名：
+  - 拒绝绝对路径、盘符、`..`、空名；
+  - Windows 上处理保留名、结尾的点和空格、`:`；
+  - 只差大小写或 Unicode 规范化后重名的，视为冲突。
+- **链接与特殊文件**：符号链接、硬链接、设备文件、FIFO、套接字一律不创建。跳过它们，其余文件照常解压，结果里列出跳过了哪些（用户 2026-12-19 选定）。
+- 资源上限：
+  - 总输出字节、条目数、单条目大小，默认值在实现时定；
+  - 实际解出的字节超过条目声明的大小，算作错误；
+  - 包里套的包不自动解开。
+- 格式自带校验（CRC、xz 校验）的，必须核对，不一致就失败。
+- Windows 上，源压缩包带 `Zone.Identifier`（来自网络标记）时，解出的文件也加上。
+- 加密包：只在用户给了密码时尝试。密码不落盘、不进日志，用完清零。CLI 从终端读，不从参数读。
+- 旧编码文件名（zip 里非 UTF-8 的名字）：用用户 `lolicon-toolbox` 里的编码猜测逻辑，照搬时按 third_party 规范登记。GUI 允许手动选编码。
+
+### D6 压缩
+
+- zip、7z、tar、gzip、bzip2、xz 用 7-Zip 的写入接口。
+- tar.zst / .zst 用 7-Zip 写 tar，再接项目已有的 libzstd 流。
+- 输入沿用 SeedArc 现有的枚举与安全读取。
+- 各格式的压缩级别怎样对应五档，在实现第 ④ 阶段时另行提议。
+
+### D7 测试与验收
+
+- 每种格式都要有负面样本：路径穿越、链接、解压炸弹、截断、校验错、超长名、重名，以及加密包给错密码。
+- 每种格式一个 libFuzzer 目标；7-Zip 子集要在 ASan / UBSan / TSan 下跑。
+- 正面样本和官方 7-Zip、GNU tar 逐文件对比。
+- 现有的全量 CTest 和金样本保持通过，包括 D3 补进 C 文件之后。
+- 跟进上游：每次升级 7-Zip，对照上游 `history.txt` 里的安全修复，重新核对文件清单与许可。
+
+## 实现记录：第 ② 阶段（解压，2026-12-19）
+
+按上文实施，以下几处与原文不同或需要补充，都没有降低安全规则：
+
+- **D3 目录**：没有把 C 文件补进 `third_party/lzma-sdk/C/`，而是把整个目录改名为 `third_party/7zip/`（`git mv`），C 与 C++ 都放在里面，仍然只有一份 C 源码。打过补丁的 3 个文件原样保留；LZMA2 编码器的字节不变，金样本通过。清单 `sources.txt`、复制脚本 `vendor.py`、来源与哈希见 [UPSTREAM.md](../../third_party/7zip/UPSTREAM.md)。
+- **D4 接口**：`detect_foreign_archive`、`list_foreign_archive`、`extract_foreign_archive`（`core/include/seedarc/foreign_archive.hpp`）。“从文件树创建”属第 ④ 阶段，尚未提供。CLI 的 `list` / `extract` 遇到外来格式时自动走这条路径；`extract` 对外来格式不接受选定路径、`--jobs`、`--memory-budget`，也还没有密码输入（库接口已有 `password`，从不保存或记录）。
+- **D5 条目名**：
+  - 开头的 `/` 去掉并给出警告，不拒绝（GNU tar 的做法）；`./`、空分量同样去掉。`..` 拒绝。
+  - 名字只认 UTF-8：zip 与 tar 强制按 UTF-8 解读，7-Zip 用来转义非法字节的 U+EF80–U+EFFF 和 U+FFFD 都拒绝。旧代码页的 zip 名字（比如 GBK）目前拒绝，以后可接入用户的乱码修复工具。
+  - 名字先转 NFC，再走归档路径规则（ADR-0005）：保留名、尾随点和空格、单个分量超过 255 字节、超过 64 层都拒绝。
+  - 完全重名和只差大小写的名字都拒绝（`unsafe_path`），不取后一个覆盖前一个。
+- **D5 资源上限**：默认最多 1 000 000 个条目；总输出字节默认不设上限（CLI 的 `--max-output` 可设）。单条目写出超过它在包里登记的大小算 `malformed_archive`；实测 7-Zip 的处理器会先在登记的大小处停下、再报 CRC 错，所以这条检查目前只是第二道防线。
+- **D5 未做**：`Zone.Identifier` 的传递（`SafeOutputDirectory` 发布前会核对目录内容，不接受命名流，要先改安全输出层）；权限与可执行位；目录的修改时间。7z 的字典大小没有单独的内存上限（子集里没有处理器用 `IArchiveRequestMemoryUseCallback`），只受分配失败约束，已知限制。
+- **单流格式**：.gz / .bz2 / .xz / .zst 里不是 tar 时，解出一个文件，名字取压缩包文件名去掉最后一个扩展名（与 gunzip 相同），不用 gzip 头里记录的名字。
+- **D7 fuzz**：一个 libFuzzer 目标 `foreign` 覆盖全部格式（格式由输入字节识别），不是每种格式一个；语料是两个空包加 `tests/foreign/fixtures` 的全部样本。
+- **D7 对比**：样本由 `tests/foreign/make_fixtures.py`（Python 标准库，可逐字节重现）和官方 7-Zip 26.00（7z 与加密 zip / 7z，命令见 `tests/foreign/README.md`）生成；早先的手工样本由 GNU tar、gzip、bzip2、xz 生成，与 7z / zip 解出的文件逐个核对哈希和时间，一致。
+## 后果
+
+- 好处：
+  - 格式覆盖与 7-Zip 一致，7z 的全部编码与 AES 都有；
+  - 攻击面只包括选中的格式；
+  - 安全边界在我们手里。
+- 代价：
+  - 要维护一份自定义的 CMake 文件清单和本地补丁；
+  - 7-Zip 的 COM 风格接口比较繁琐；
+  - 程序体积会增大，接入后实测。
+- RAR：本 ADR 不编入。以后要做时另写 ADR，许可要单独审查，可能做成可选的单独组件。
+
+## 不在本 ADR 内
+
+- 具体的 CLI 命令名和 GUI 交互：实现第 ②、③ 阶段时提议。
+- 五档到各格式压缩级别的映射。
+- 汇编加速。

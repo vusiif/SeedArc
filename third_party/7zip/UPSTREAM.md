@@ -1,0 +1,56 @@
+# 7-Zip 26.06 源码子集（LZMA2 编码器 + 外来格式解压）
+
+本目录原名 `third_party/lzma-sdk`，2026-12-19 随 FMT-001（[ADR-0023](../../docs/decisions/0023-foreign-archive-formats.md)，用户接受）改名为 `third_party/7zip`，并扩成 7-Zip 源码的一个子集。
+
+- **用途**：
+  1. **LZMA2 编码器**：配方的编码器字段取 SDK 26.06 mf2 时，用它写 LZMA2 帧（[ADR-0012](../../docs/decisions/0012-lzma-sdk-encoder.md)）。适配层是 `core/codec/lzma_sdk.{hpp,cpp}`；smallest / smaller / medium 的配方都带 `-sdk`。这一部分的字节与改名前完全相同（见下文的哈希表），归档输出不变。
+  2. **外来格式解压**（ADR-0023）：7-Zip 的 7z、zip、tar、gzip、bzip2、xz、zstd 格式处理器和它们用到的解码器、ZipCrypto / AES 解密，适配层是 `core/foreign/`，7-Zip 的 C++ 头文件只在那里出现。只解压，不用 7-Zip 写归档。
+- **来源**：
+  - 编码器部分最早取自 `lzma2606.7z`（LZMA SDK 26.06，SHA256 `1d9da340870b12712e9068be178a4436fbad785486b62aed6e2aa88ea1e3bb65`，2026-11-29 用户同意下载）。
+  - 2026-12-19 起整个目录以 7-Zip 源码包 `7z2606-src.7z` 为准：GitHub 发布页 `ip7z/7zip` release 26.06，大小 1 554 409 B，SHA256 `e0364d39e8208557d939472c9a12d02ed1c12f45ca402e3b408bcaa63b36dd93`，用户同意下载（FMT-001）。两个包里共有的 C 文件逐字节相同。
+  - 本机解压位置 `research/local/7zip-src-2606/`（忽略，不提交）。
+- **保存的文件**：
+  - `sources.txt` 列出要编译的 186 个 `.c` / `.cpp`（另有一个只用作头文件的 `CPP/Common/MyInitGuid.h`）；
+  - `vendor.py` 按清单复制这些文件、它们经带引号的 `#include` 能到达的全部头文件（Windows 与 POSIX 两条路径都算），以及许可文件 `DOC/License.txt`、`DOC/copying.txt`、`DOC/readme.txt`；共 378 个文件。
+  - 另保留改名前的 `DOC/lzma-sdk.txt`（LZMA SDK 的说明，不在源码包里）。
+  - 字节保持上游原样，包括 CRLF；`.gitattributes` 对本目录设了 `-text`。
+  - **不收 RAR**：`CPP/7zip/Compress/Rar*` 带 unRAR 许可限制，`vendor.py` 遇到会拒绝（`FORBIDDEN`）。SeedArc 永远不实现 RAR 压缩。
+  - 也不收：基准与 `SystemInfo`、`MultiOutStream`、LZFSE（编译时定义 `Z7_ZIP_LZFSE_DISABLE`）、7-Zip 自己的 UI 和文件管理器。
+- **许可**（见 `DOC/License.txt`）：大部分文件是 GNU LGPL 2.1 或更高版本，与项目的 GPL-3.0-or-later 相容；`C/ZstdDec.c` 是 BSD 3-clause，`C/Xxh64.c` 是 BSD 2-clause；声明了公有领域的文件（如 LZMA 编码器）是公有领域。都按原许可保留，未改标为 GPL。分发二进制时要附上这些许可文本（发布打包时处理，未做）。
+- **本地修改**：按顺序应用，补丁见 `patches/`，原因和验证见 [DEV-054 收尾](../../research/experiments/20261129-lzma-sdk-spike-main-001/record.md)。
+  1. `0001-stopwriting-atomic.diff`（`C/LzFindMt.c`）：`stopWriting` 标志的读写改成原子访问。TSan 报出的数据竞争。生成脚本：`research/experiments/20261129-lzma-sdk-spike-main-001/sdk-patch/apply_stopwriting_atomic.py`。
+  2. `0002-ub-fixes.diff`（`C/CpuArch.h`、`C/LzFindOpt.c`）：`MY_CPU_LE_UNALIGN` 下的 `GetUi*` / `SetUi*` 改用 `memcpy`；负数左移改为乘 2（编译的只有第 338 行一处，第 512 行在注释掉的 `GetMatchesSpecN_3` 里）。这些是 UBSan 报出的问题。生成脚本：同目录下的 `apply_ub_fixes.py`。
+  - 两处修改都不改变输出字节；补丁 2 不改变 x86 上的机器码。上游状态：**已报告**（2026-12-10，SourceForge 7-Zip Bugs [#2748](https://sourceforge.net/p/sevenzip/bugs/2748/)，用户提交）；2026-12-18 作者把状态改为 `open-accepted`，没有留言，未给修复版本。报告前核对过上游 main（最新发布仍是 26.06，之后无提交），三处都还在。上游修好之前，本地补丁保留。
+  3. `0003-be-unaligned.diff`（`C/CpuArch.h`，打在补丁 2 之上，2026-12-19，FMT-001）：`MY_CPU_LE_UNALIGN` 下的 `GetBe16_to32` / `GetBe32` / `SetBe32` / `GetBe64` / `SetBe64` 也改走补丁 2 的 `memcpy` 函数，再做字节交换。UBSan 报出：tar 处理器 `TarIn.cpp:103`（`ParseInt64` 读 `p + 4`）在每次识别格式时都会读到未对齐的 8 字节。原先只收编码器时用不到这些宏。
+  4. `0004-zstddec-unaligned.diff`（`C/ZstdDec.c`，2026-12-19，FMT-001）：`Z7_ZSTD_DEC_USE_UNALIGNED_COPY` 下的 `COPY_CHUNK_4_2`、64 位 `COPY_CHUNK` 和 `offset < 2` 的填充循环改用 `GetUi32` / `SetUi32` / `GetUi64` / `SetUi64`（经补丁 2 已是 `memcpy`），读写顺序与原来逐字相同，所以重叠复制的结果不变。UBSan 报出（`ZstdDec.c:1633`、`1669`）。`ZstdDec.c` 里其余的强制转换（哈夫曼表填充、FSE 表）按 `num` 或结构体对齐，UBSan 没有报，未改。
+  - 补丁 3、4 未向上游报告（待用户决定是否追加到 #2748）。MSVC 下金样本不变（编码器字节不变）。
+- **构建集成**（`core/CMakeLists.txt`）：
+  - `seedarc_7zip_c`：`sources.txt` 里的 C 文件，静态库；非 Windows 定义 `_REENTRANT`、`_FILE_OFFSET_BITS=64`、`_LARGEFILE_SOURCE`，GCC / Clang 下加 `-fno-strict-aliasing`；Windows 上定义 `UNICODE`、`_UNICODE`（7-Zip 是 UNICODE 程序，VS 生成器默认的 `_MBCS` 会让 `g_IsNT` 无法解析）。
+  - `seedarc_7zip`：C++ 文件加 `core/foreign/sevenzip_guids.cpp`（在一个翻译单元里定义全部接口 GUID），C++17。
+  - 格式处理器和编解码器靠静态构造函数自行登记，所以 `libseedarc` 用 `$<LINK_LIBRARY:WHOLE_ARCHIVE,seedarc_7zip>` 链接，否则链接器会丢掉这些目标文件。
+  - **永远不要定义 `Z7_ST`**：它会去掉 `LzFindMt.c`，改变多线程编码器，也就改变 smallest 等档的输出字节。
+  - Windows 还依赖 `oleaut32`（`PROPVARIANT` / `BSTR`）。不引入新的包管理依赖和动态库。
+- **验证**（2026-12-19，FMT-001）：
+  - MSVC 2026 Release：全量构建 0 warning；完整 CTest 45/45（新加 `foreign.archives`、`cli.foreign`、`fuzz.replay.foreign`），`golden.*` 未变。
+  - WSL GCC Release：0 warning，完整 CTest 43/43。
+  - WSL Clang ASan + UBSan（7-Zip 的 C / C++ 源码同样插桩）：完整 CTest 43/43，0 报告（补丁 3、4 由此而来）；TSan：`foreign|golden` 连跑 10 次 0 报告；libFuzzer `foreign` 1 201 s 0 产物。详见 STATUS 的 FMT-001 一行。
+  - `python -I vendor.py <src> --check`：378 个文件（186 个源文件），0 处不同；文件清单 SHA256 `3824ffb979aae0177f28c5c9382e83d798ab89909cec772d3d95c554c01bb2b2`。
+- **更新方法**：
+  1. 从同一发布页取新的 `7z*-src.7z`，核对 digest，检查条目安全（无绝对路径、`..`、链接），解压到 `research/local/` 下的新目录；
+  2. `python -I vendor.py <新目录>` 复制；它不覆盖打过补丁的文件（``PATCHED``），只核对上游是否仍与补丁的基础一致，不一致时要用补丁脚本人工重放；
+  3. 看 `vendor.py` 列出的“不再需要”的文件，确认后手工删除（脚本只列出不删）；
+  4. 重跑 TSan、UBSan、完整 CTest、`foreign.archives` 和跨机器字节核对。
+  - **严格版的约束**：LZMA2 编码器的新版本即使只改一个字节的输出，也要作为新的编码器取值，不能替换 26.06 这个取值。旧取值要继续能重现原来的字节，所以 26.06 的编码器源码要一直保留（必要时新旧两份并存）。解压部分没有这个约束。
+
+## 打过补丁的文件（SHA256）
+
+改过的 4 个文件：
+
+| 文件 | 上游 26.06 | 本目录（打过补丁） |
+| --- | --- | --- |
+| C/CpuArch.h（补丁 2、3） | `207f823fe5c7c0e3b13349f27f6e53946844da1dd4bcfa3abc72bd1357b833c5` | `dba1434726db29af881ec462b471ef78f9f46b9c808cddb1a04eab3f5566cba6` |
+| C/LzFindMt.c | `3dcf0383ad5d3d35a96f33d847348c7d76ddf3e03f66232be87183eddd809318` | `951b82b6dac87c6fdafcb899a77a75755e5d22b63e3d92dcf995fb66913fe44c` |
+| C/LzFindOpt.c | `1bc3b1d789e310e0f2e8436a112245808e28f05b8c4a8813919215e9c4552ae4` | `acf32a378336203c91dc2553a0cd25a2fb010c1c32f14b48b19c23f6f7e8e28a` |
+| C/ZstdDec.c（补丁 4） | `f9a05dd5762794ac6fce79595ce4ba7faec15e39220235ff832207b43f29e022` | `ec4e4f49d30ecefdf403a2e97e520bdcd2f4f525e762cf04b7370f124de8206a` |
+
+其余文件与 `7z2606-src.7z` 中的同名文件逐字节相同，用 `vendor.py --check` 核对。

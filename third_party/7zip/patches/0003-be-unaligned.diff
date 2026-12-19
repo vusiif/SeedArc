@@ -1,0 +1,29 @@
+--- a/C/CpuArch.h
++++ b/C/CpuArch.h
+@@ -545,17 +545,17 @@
+ 
+ #if 0
+ // Z7_BSWAP16 can be slow for x86-msvc
+-#define GetBe16_to32(p)  (Z7_BSWAP16 (*(const UInt16 *)(const void *)(p)))
+-#else
+-#define GetBe16_to32(p)  (Z7_BSWAP32 (*(const UInt16 *)(const void *)(p)) >> 16)
+-#endif
+-
+-#define GetBe32(p)  Z7_BSWAP32 (*(const UInt32 *)(const void *)(p))
+-#define SetBe32(p, v) { (*(UInt32 *)(void *)(p)) = Z7_BSWAP32(v); }
++#define GetBe16_to32(p)  (Z7_BSWAP16 (Z7_SeedArc_GetUi16(p)))
++#else
++#define GetBe16_to32(p)  (Z7_BSWAP32 ((UInt32)Z7_SeedArc_GetUi16(p)) >> 16)
++#endif
++
++#define GetBe32(p)  Z7_BSWAP32 (Z7_SeedArc_GetUi32(p))
++#define SetBe32(p, v) { Z7_SeedArc_SetUi32(p, Z7_BSWAP32(v)); }
+ 
+ #if defined(MY_CPU_LE_UNALIGN_64)
+-#define GetBe64(p)  Z7_BSWAP64 (*(const UInt64 *)(const void *)(p))
+-#define SetBe64(p, v) { (*(UInt64 *)(void *)(p)) = Z7_BSWAP64(v); }
++#define GetBe64(p)  Z7_BSWAP64 (Z7_SeedArc_GetUi64(p))
++#define SetBe64(p, v) { Z7_SeedArc_SetUi64(p, Z7_BSWAP64(v)); }
+ #endif
+ 
+ #else
