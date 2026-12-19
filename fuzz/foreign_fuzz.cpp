@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Fuzz target: archives of other programs through the 7-Zip subset (ADR-0023). The input is
+// Fuzz target: archives of other programs through the 7-Zip subset (ADR-0023) and unrarun for
+// RAR 5 (ADR-0024). The input is
 // written to a scratch file (the interface reads files), then detected, listed and extracted into
 // a scratch directory with small limits and a password at hand. Properties: extraction either
 // publishes the target or leaves no target, and never leaves a temporary behind.
@@ -62,6 +63,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     ForeignLimits limits;
     limits.max_entries = 4096;
     limits.max_output_bytes = std::uint64_t{64} << 20;
+    limits.max_dictionary_bytes = std::uint64_t{64} << 20; // RAR windows are allocated whole
     (void)detect_foreign_archive(input);
     (void)list_foreign_archive(input, limits);
 

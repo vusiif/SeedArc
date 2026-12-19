@@ -282,7 +282,16 @@ elseif(CASE STREQUAL "foreign")
     expect_cli(5 "" "extraction would write more than 100 bytes"
         extract "${fx}/tree.7z" -o "${work}/o5" --max-output 100)
     expect_cli(2 "" "a password is needed" extract "${fx}/enc-aes.zip" -o "${work}/o6")
-    foreach(out IN ITEMS o2 o3 o4 o5 o6)
+    # ADR-0024: RAR 5 through unrarun, a multi-volume set from its first part; RAR 4 refused.
+    expect_cli(0 "rar: 6 entries, 3 files, 4015 bytes, 3 directories" "" list "${fx}/tree.rar")
+    expect_cli(0 "extracted (rar): 3 files, 4015 bytes, 3 directories, 0 skipped" ""
+        extract "${fx}/vol.part1.rar" -o "${work}/vol")
+    expect_cli(0 "extracted (rar): 3 files, 4015 bytes, 3 directories, 1 skipped"
+        "skipped symlink: link" extract "${fx}/store.rar" -o "${work}/store")
+    expect_cli(5 "" "RAR 4 and older archives are not supported yet"
+        extract "${fx}/old4.rar" -o "${work}/o7")
+    expect_cli(2 "" "a password is needed" extract "${fx}/enc.rar" -o "${work}/o8")
+    foreach(out IN ITEMS o2 o3 o4 o5 o6 o7 o8)
         if(EXISTS "${work}/${out}")
             message(FATAL_ERROR "${CASE}: ${out} exists after a refusal")
         endif()

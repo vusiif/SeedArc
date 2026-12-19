@@ -37,11 +37,12 @@
 # recipe (review 2026-12-14 R29): recipe texts and the seed mapping (solid/recipe.hpp): canonical
 # text and Seed round trips, value mod recipe_count, record revisions; corpus/recipe holds the
 # tier recipes' texts and Seeds and the edges of the numbering, written by make_recipe_seeds.py.
-# foreign (ADR-0023, FMT-001): archives of other programs through the 7-Zip subset, from a scratch
+# foreign (ADR-0023, ADR-0024, FMT-001): archives of other programs through the 7-Zip subset and,
+# for RAR 5, unrarun, from a scratch
 # file: detect, list, extract with small limits; corpus/foreign holds an empty zip and an empty tar,
 # zip-aes-ntfs-time-1601.zip (found by the fuzzer on 2026-12-19: a 1601 NTFS time overflowed the
 # FILETIME conversion),
-# and the fixtures of tests/foreign (make_fixtures.py, 7-Zip) are its seeds too.
+# and the fixtures of tests/foreign (make_fixtures.py, 7-Zip, WinRAR) are its seeds too.
 set(SEEDARC_FUZZ_TARGETS path solid frame x86 recipe foreign)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
@@ -79,7 +80,7 @@ if(SEEDARC_BUILD_FUZZERS AND NOT MSVC)
         -fno-omit-frame-pointer)
     # The LZMA SDK's C sources are linked into libseedarc and get the same instrumentation
     # (REV-002 3.3 item 8).
-    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip)
+    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip unrarun)
         target_compile_options(${library} PRIVATE -fsanitize=fuzzer-no-link ${seedarc_fuzz_sanitizers})
     endforeach()
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
@@ -96,7 +97,7 @@ elseif(SEEDARC_BUILD_FUZZERS)
     # Instrument the library under test for coverage feedback and ASan. Only the fuzz targets
     # link the libFuzzer runtime, so a fuzz build tree must build just these targets
     # (the msvc-fuzz build preset does).
-    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip)
+    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip unrarun)
         target_compile_options(${library} PRIVATE /fsanitize=address
             /fsanitize-coverage=inline-8bit-counters /fsanitize-coverage=edge
             /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)

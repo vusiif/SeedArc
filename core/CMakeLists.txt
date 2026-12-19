@@ -118,10 +118,21 @@ endif()
 
 target_link_libraries(libseedarc PRIVATE seedarc_7zip_c "$<LINK_LIBRARY:WHOLE_ARCHIVE,seedarc_7zip>"
     Threads::Threads)
+
+# ADR-0024: RAR 5 / RAR 7 extraction through unrarun (third_party/unrarun, the user's GPL-3.0-or-
+# later decoder, pinned; UPSTREAM.md there). Its own CMake builds the library only; its headers
+# are SYSTEM for us. The global sanitizer flags of the sanitizer presets reach it as they reach
+# everything else; fuzz/CMakeLists.txt instruments it explicitly like the 7-Zip libraries.
+set(UNRARUN_BUILD_TESTS OFF CACHE BOOL "unrarun's own tests (not built inside SeedArc)" FORCE)
+set(UNRARUN_BUILD_CLI OFF CACHE BOOL "unrarun's verification CLI (not built inside SeedArc)" FORCE)
+add_subdirectory("${PROJECT_SOURCE_DIR}/third_party/unrarun" "${CMAKE_BINARY_DIR}/third_party/unrarun"
+    EXCLUDE_FROM_ALL SYSTEM)
+target_link_libraries(libseedarc PRIVATE unrarun::unrarun)
 # ADR-0023: the foreign-archive adapter. Only these files include 7-Zip's headers, and on Windows
 # they need 7-Zip's UNICODE build (the rest of libseedarc keeps its own definitions).
 set(seedarc_foreign_sources foreign/foreign_archive.cpp foreign/sevenzip.cpp)
-target_sources(libseedarc PRIVATE ${seedarc_foreign_sources} foreign/output_tree.cpp)
+target_sources(libseedarc PRIVATE ${seedarc_foreign_sources} foreign/output_tree.cpp foreign/run.cpp
+    foreign/rar.cpp)
 if(WIN32)
     set_source_files_properties(${seedarc_foreign_sources} PROPERTIES
         COMPILE_DEFINITIONS "UNICODE;_UNICODE;NOMINMAX")

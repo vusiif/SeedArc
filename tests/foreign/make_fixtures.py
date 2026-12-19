@@ -18,6 +18,7 @@ import random
 import sys
 import tarfile
 import zipfile
+import zlib
 from pathlib import Path
 
 from compression import zstd
@@ -82,6 +83,55 @@ def zip_bytes(entries):
     return raw.getvalue()
 
 
+def vint(n):
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        out.append(b | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def rar5_block(kind, fields, extra=b"", data=b""):
+    """One RAR 5 header (CRC32, size, type, flags, ...), then the data area."""
+    flags = (1 if extra else 0) | (2 if data else 0)
+    body = vint(kind) + vint(flags)
+    if extra:
+        body += vint(len(extra))
+    if data:
+        body += vint(len(data))
+    body += fields + extra
+    sized = vint(len(body)) + body
+    return zlib.crc32(sized).to_bytes(4, "little") + sized + data
+
+
+def rar5_bytes(members):
+    """A store-only RAR 5 archive. members: (name, kind, data) with kind 'file', 'dir' or
+    'symlink' (data: the link target). Unix host, fixed times; enough for the name and structure
+    cases. Compressed, solid, encrypted and multi-volume archives come from WinRAR (README.md)."""
+    out = bytearray(b"Rar!\x1a\x07\x01\x00")
+    out += rar5_block(1, vint(0))  # main archive header, no archive flags
+    for name, kind, data in members:
+        raw = name.encode()
+        extra = b""
+        payload = data if kind == "file" else b""
+        if kind == "symlink":
+            target = data
+            record = vint(5) + vint(1) + vint(0) + vint(len(target)) + target  # Unix symlink
+            extra = vint(len(record)) + record
+        file_flags = 0x0002 | (0x0001 if kind == "dir" else 0x0004)
+        attributes = {"file": 0o100644, "dir": 0o040755, "symlink": 0o120777}[kind]
+        fields = vint(file_flags) + vint(len(payload)) + vint(attributes)
+        fields += MTIME.to_bytes(4, "little")
+        if kind != "dir":
+            fields += zlib.crc32(payload).to_bytes(4, "little")
+        fields += vint(0) + vint(1) + vint(len(raw)) + raw  # store, Unix host
+        out += rar5_block(2, fields, extra, payload)
+    out += rar5_block(5, vint(0))  # end of archive
+    return bytes(out)
+
+
 def gz(data):
     return gzip.compress(data, compresslevel=9, mtime=0)
 
@@ -129,6 +179,19 @@ def main():
     bad_gz = bytearray(gz(SINGLE))
     bad_gz[-8] ^= 0xFF  # the CRC-32 in the gzip trailer
     files["crc.txt.gz"] = bytes(bad_gz)
+    # RAR 5, store only (the compressed RAR fixtures come from WinRAR, see README.md).
+    rar_tree = [("dir", "dir", b""), ("dir/sub", "dir", b""), ("dir/sub/empty", "dir", b"")]
+    rar_tree += [(name, "file", data) for name, data in TREE.items()]
+    files["store.rar"] = rar5_bytes(rar_tree + [("link", "symlink", b"a.txt")])
+    files["dotdot.rar"] = rar5_bytes([("../evil.txt", "file", b"x\n")])
+    files["case.rar"] = rar5_bytes([("A.txt", "file", b"1\n"), ("a.txt", "file", b"2\n")])
+    files["reserved.rar"] = rar5_bytes([("con.txt", "file", b"1\n")])
+    bad_rar = bytearray(rar5_bytes([("x.txt", "file", b"checksum me\n" * 10)]))
+    bad_rar[bad_rar.index(b"checksum me")] ^= 0x20  # data only: the header CRCs still match
+    files["crc.rar"] = bytes(bad_rar)
+    # RAR 4 and RAR 1.4 signatures followed by filler: recognised, then refused before parsing.
+    files["old4.rar"] = b"Rar!\x1a\x07\x00" + bytes(57)
+    files["old14.rar"] = b"RE~^" + bytes(60)
     rng = random.Random(20261219)
     files["notarchive.bin"] = bytes(rng.randrange(256) for _ in range(4096))
 

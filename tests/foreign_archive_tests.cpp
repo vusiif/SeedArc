@@ -6,7 +6,9 @@
 #include "seedarc/foreign_archive.hpp"
 #include "test_fixture.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -16,6 +18,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -127,6 +130,10 @@ void tree_tests() {
         {"tree.tar.zst", ForeignFormat::zstd, ForeignFormat::tar, 2, true},
         {"tree.zip", ForeignFormat::zip, std::nullopt, 0, false},
         {"tree.7z", ForeignFormat::seven_zip, std::nullopt, 0, true},
+        {"tree.rar", ForeignFormat::rar, std::nullopt, 0, true},      // WinRAR, solid
+        {"vol.part1.rar", ForeignFormat::rar, std::nullopt, 0, true}, // WinRAR, five volumes
+        {"vol.part3.rar", ForeignFormat::rar, std::nullopt, 0, true}, // opened from a later part
+        {"store.rar", ForeignFormat::rar, std::nullopt, 1, true},     // make_fixtures.py
     };
     for (const auto &c : cases) {
         const std::string name{c.fixture};
@@ -254,6 +261,100 @@ void password_tests() {
               std::string{fixture} + ": extracts with the password");
     }
 }
+
+// ADR-0024: RAR 5 through unrarun. The tree cases are in tree_tests.
+void rar_tests() {
+    const auto l = list_foreign_archive(fixtures / "store.rar");
+    check(l && l->layers.outer == ForeignFormat::rar && l->entries.size() == 7, "store.rar lists");
+    if (l) {
+        std::map<std::string, ForeignEntryKind> kinds;
+        for (const auto &e : l->entries) {
+            kinds[e.path] = e.kind;
+        }
+        check(kinds["link"] == ForeignEntryKind::symlink, "rar: link listed as such");
+        check(kinds["dir/sub/empty"] == ForeignEntryKind::directory,
+              "rar: directory listed without a trailing '/'");
+    }
+
+    refused("dotdot.rar", ErrorCode::unsafe_path);
+    refused("case.rar", ErrorCode::unsafe_path);
+    refused("reserved.rar", ErrorCode::unsafe_path);
+    refused("crc.rar", ErrorCode::integrity_error);
+    refused("old4.rar", ErrorCode::unsupported_feature);
+    refused("old14.rar", ErrorCode::unsupported_feature);
+    const auto old = detect_foreign_archive(fixtures / "old4.rar");
+    check(old && *old && (*old)->outer == ForeignFormat::rar, "RAR 4 is detected as RAR");
+
+    ForeignExtractOptions few;
+    few.limits.max_entries = 2;
+    refused("tree.rar", ErrorCode::resource_limit, few);
+    ForeignExtractOptions capped;
+    capped.limits.max_output_bytes = 10;
+    refused("tree.rar", ErrorCode::resource_limit, capped);
+    ForeignExtractOptions small_window;
+    small_window.limits.max_dictionary_bytes = 1024;
+    refused("tree.rar", ErrorCode::resource_limit, small_window);
+    std::stop_source stop;
+    stop.request_stop();
+    refused("tree.rar", ErrorCode::cancelled, {}, stop.get_token());
+
+    // A set without its later volumes, and a cut archive, copied into the work directory.
+    const auto copied = [](std::string_view fixture, std::string_view as, std::size_t keep) {
+        std::ifstream in(fixtures / fixture, std::ios::binary);
+        std::string bytes{std::istreambuf_iterator<char>(in), {}};
+        bytes.resize(std::min(bytes.size(), keep));
+        const auto path = work / as;
+        std::ofstream(path, std::ios::binary)
+            .write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        return path;
+    };
+    const std::pair<fs::path, ErrorCode> broken[] = {
+        {copied("vol.part1.rar", "alone.part1.rar", SIZE_MAX), ErrorCode::io_error},
+        {copied("tree.rar", "cut.rar", 150), ErrorCode::malformed_archive},
+    };
+    for (const auto &[source, code] : broken) {
+        const auto target = fresh_target();
+        check(failed_with(extract_foreign_archive(source, target, {}), code),
+              u8(source.filename()) + ": refused with the expected code");
+        check(!fs::exists(target) && no_temporaries(), u8(source.filename()) + ": nothing left");
+        fs::remove(source);
+    }
+
+    // WinRAR -oi: the second file is stored as a reference to the first.
+    {
+        std::string text;
+        for (int i = 0; i < 300; ++i) {
+            text += "line " + std::to_string(i) + " of the copied file\n";
+        }
+        const auto target = fresh_target();
+        const auto r = extract("copy.rar", target);
+        check(r && r->files == 2 && read_tree(target) == Tree{{"one.txt", text}, {"two.txt", text}},
+              "copy.rar: a file copy is written as a regular file");
+    }
+
+    {
+        const auto target = fresh_target();
+        const auto r = extract("blake.rar", target); // BLAKE2sp instead of CRC32 (-htb)
+        check(r && read_tree(target) == Tree{{"a.txt", "hello\n"}}, "blake.rar extracts");
+    }
+
+    refused("enc.rar", ErrorCode::invalid_argument); // no password given
+    ForeignExtractOptions wrong;
+    wrong.password = "nope";
+    refused("enc.rar", ErrorCode::invalid_argument, wrong);
+    refused("enc-headers.rar", ErrorCode::invalid_argument, wrong);
+    check(failed_with(list_foreign_archive(fixtures / "enc-headers.rar"),
+                      ErrorCode::invalid_argument),
+          "encrypted RAR headers cannot be listed without the password");
+    ForeignExtractOptions right;
+    right.password = "pw";
+    for (const auto *fixture : {"enc.rar", "enc-headers.rar"}) {
+        const auto target = fresh_target();
+        const auto r = extract(fixture, target, right);
+        check(r && read_tree(target) == Tree{{"a.txt", "hello\n"}},
+              std::string{fixture} + ": extracts with the password");
+    }
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -271,6 +372,7 @@ int main(int argc, char **argv) {
         list_tests();
         refusal_tests();
         password_tests();
+        rar_tests();
     } catch (const std::exception &e) {
         std::cerr << "FAIL: exception: " << e.what() << '\n';
         ++failures;

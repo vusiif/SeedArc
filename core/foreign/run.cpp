@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What the foreign-archive readers share; see run.hpp.
+#include "foreign/run.hpp"
+#include "filesystem/unicode_profile.hpp"
+#include "seedarc/archive_path.hpp"
+
+#include <algorithm>
+#include <string_view>
+#include <utility>
+
+namespace seedarc::experimental::foreign {
+Error cancelled() { return {ErrorCode::cancelled, "extraction cancelled"}; }
+
+Error malformed(std::string message) { return {ErrorCode::malformed_archive, std::move(message)}; }
+
+std::string utf8(const std::filesystem::path &p) {
+    const auto s = p.u8string();
+    return {s.begin(), s.end()};
+}
+
+std::expected<void, Error> Run::count_entry() {
+    if (++entries > limits.max_entries) {
+        return std::unexpected(
+            Error{ErrorCode::resource_limit,
+                  "archive has more than " + std::to_string(limits.max_entries) + " entries"});
+    }
+    return {};
+}
+
+std::expected<void, Error> Run::count_bytes(std::uint64_t n) {
+    if (limits.max_output_bytes &&
+        n > *limits.max_output_bytes - std::min(written, *limits.max_output_bytes)) {
+        return std::unexpected(Error{ErrorCode::resource_limit,
+                                     "extraction would write more than " +
+                                         std::to_string(*limits.max_output_bytes) + " bytes"});
+    }
+    written += n;
+    return {};
+}
+
+std::expected<std::vector<std::string>, Error> components_for(const std::string &path, Run &run) {
+    const auto shown = [&] { return path.empty() ? std::string{"(no name)"} : path; };
+    const auto decoded = internal::unicode::decode_utf8(path);
+    if (!decoded) {
+        return std::unexpected(
+            Error{ErrorCode::unsafe_path, "file name does not decode: " + shown()});
+    }
+    for (const auto c : *decoded) {
+        // U+FFFD: a code unit that did not convert; U+EF80..U+EFFF: 7-Zip's escapes for bytes
+        // that are not UTF-8 (names in a legacy code page).
+        if (c == 0xFFFD || (c >= 0xEF80 && c <= 0xEFFF)) {
+            return std::unexpected(Error{ErrorCode::unsafe_path,
+                                         "file name is not UTF-8 (names in legacy code pages are "
+                                         "not supported yet): " +
+                                             shown()});
+        }
+    }
+    if (!path.empty() && path.front() == '/') {
+        run.stripped_root = true;
+    }
+    std::vector<std::string> out;
+    std::u32string_view rest{*decoded};
+    while (!rest.empty()) {
+        const auto slash = rest.find(U'/');
+        const auto part = rest.substr(0, slash);
+        rest = slash == std::u32string_view::npos ? std::u32string_view{} : rest.substr(slash + 1);
+        if (part.empty() || part == U".") {
+            continue;
+        }
+        if (part == U"..") {
+            return std::unexpected(
+                Error{ErrorCode::unsafe_path, "archive path leaves the target: " + shown()});
+        }
+        out.push_back(internal::unicode::encode_utf8(internal::unicode::to_nfc(part)));
+    }
+    if (out.empty()) {
+        return out;
+    }
+    std::string joined;
+    for (const auto &c : out) {
+        joined += joined.empty() ? "" : "/";
+        joined += c;
+    }
+    PathLimits limits;
+    limits.max_entries = std::max<std::size_t>(run.limits.max_entries, 1);
+    if (auto r = validate_archive_path(joined, limits); !r) {
+        return std::unexpected(Error{r.error().code, r.error().message + ": " + shown()});
+    }
+    return out;
+}
+
+std::expected<void, Error> append(Run &run, Writing &w, std::span<const std::byte> data) {
+    if (w.declared &&
+        data.size() > *w.declared - std::min(w.session.bytes_written(), *w.declared)) {
+        return std::unexpected(malformed("an entry holds more data than its recorded size"));
+    }
+    if (auto r = run.count_bytes(data.size()); !r) {
+        return r;
+    }
+    return w.session.append(data);
+}
+
+std::expected<void, Error> finish_file(Run &run, Writing &w) {
+    if (w.modified) {
+        if (auto r = w.session.set_modified_time(*w.modified); !r) {
+            return r;
+        }
+    }
+    const auto id = w.session.identity();
+    const auto size = w.session.bytes_written();
+    const auto crc = w.session.checksum();
+    if (auto r = w.session.commit(size, run.stop); !r) {
+        return r;
+    }
+    run.tree->committed(w.node, id, size, crc);
+    ++run.summary.files;
+    run.summary.bytes += size;
+    return {};
+}
+} // namespace seedarc::experimental::foreign

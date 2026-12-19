@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Reading archives of other programs (ADR-0023): zip, 7z, tar, and gzip / bzip2 / xz / zstd
-// streams, including tar inside one of those streams (.tar.gz and the like). The formats are
-// decoded by the 7-Zip subset in third_party/7zip; this interface keeps 7-Zip's headers out of
-// every caller.
+// streams, including tar inside one of those streams (.tar.gz and the like); and RAR 5 / RAR 7
+// (ADR-0024), multi-volume sets included. The formats are decoded by the 7-Zip subset in
+// third_party/7zip and, for RAR, by unrarun in third_party/unrarun; this interface keeps both
+// libraries' headers out of every caller. RAR 4 and older are recognised and refused
+// (unsupported_feature); RAR self-extractors and zip files with a prefix are not recognised.
 //
 // Extraction writes through safe output only: everything goes into a staging directory next to
 // the target, every name is checked against the archive path profile (ADR-0001, ADR-0005) after
@@ -29,9 +31,9 @@
 #include <vector>
 
 namespace seedarc::experimental {
-enum class ForeignFormat { seven_zip, zip, tar, gzip, bzip2, xz, zstd };
+enum class ForeignFormat { seven_zip, zip, tar, gzip, bzip2, xz, zstd, rar };
 
-// "7z", "zip", "tar", "gzip", "bzip2", "xz", "zstd".
+// "7z", "zip", "tar", "gzip", "bzip2", "xz", "zstd", "rar".
 [[nodiscard]] std::string_view foreign_format_name(ForeignFormat format) noexcept;
 
 // The container, and for a gzip / bzip2 / xz / zstd stream the tar archive inside it, if any.
@@ -58,6 +60,10 @@ struct ForeignLimits {
     std::size_t max_entries = 1'000'000;
     // Refuse (resource_limit) once the files written would exceed this many bytes.
     std::optional<std::uint64_t> max_output_bytes;
+    // Refuse (resource_limit) a RAR archive whose decoding window is larger than this; the
+    // window is allocated whole (ADR-0024: 1 GiB by default, RAR 7 allows up to 64 GiB). The
+    // 7-Zip formats have no such check yet (FMT-001 open item).
+    std::uint64_t max_dictionary_bytes = std::uint64_t{1} << 30;
 };
 
 struct ForeignListing {

@@ -13,6 +13,8 @@
 #include "seedarc/foreign_archive.hpp"
 #include "filesystem/unicode_profile.hpp"
 #include "foreign/output_tree.hpp"
+#include "foreign/rar.hpp"
+#include "foreign/run.hpp"
 #include "foreign/sevenzip.hpp"
 #include "seedarc/archive_path.hpp"
 #include "seedarc/safe_output.hpp"
@@ -48,6 +50,8 @@ std::string_view foreign_format_name(ForeignFormat format) noexcept {
         return "xz";
     case ForeignFormat::zstd:
         return "zstd";
+    case ForeignFormat::rar:
+        return "rar";
     }
     return "unknown";
 }
@@ -65,15 +69,6 @@ constexpr auto all_items = static_cast<UInt32>(static_cast<Int32>(-1));
 bool is_stream(ForeignFormat f) {
     return f == ForeignFormat::gzip || f == ForeignFormat::bzip2 || f == ForeignFormat::xz ||
            f == ForeignFormat::zstd;
-}
-
-Error cancelled() { return {ErrorCode::cancelled, "extraction cancelled"}; }
-
-Error malformed(std::string message) { return {ErrorCode::malformed_archive, std::move(message)}; }
-
-std::string utf8(const std::filesystem::path &p) {
-    const auto s = p.u8string();
-    return {s.begin(), s.end()};
 }
 
 Error operation_error(Int32 result, bool encrypted) {
@@ -103,137 +98,6 @@ Error operation_error(Int32 result, bool encrypted) {
     }
 }
 
-// What one run collects; shared by the callbacks of this thread.
-struct Run {
-    enum class Mode { list, extract };
-    Run(Mode m, const ForeignLimits &l, std::stop_token s)
-        : mode(m), limits(l), stop(std::move(s)) {}
-
-    Mode mode = Mode::extract;
-    const ForeignLimits &limits;
-    std::stop_token stop;
-    const std::optional<std::string> *password = nullptr;
-    OutputTree *tree = nullptr;                   // extract
-    ForeignExtractSummary summary;                // extract
-    std::vector<ForeignEntry> *listing = nullptr; // list
-    std::uint64_t entries = 0;
-    std::uint64_t written = 0;
-    std::optional<Error> error;
-    bool stripped_root = false;
-
-    void fail(Error e) {
-        if (!error) {
-            error = std::move(e);
-        }
-    }
-    bool stopped() {
-        if (stop.stop_requested()) {
-            fail(cancelled());
-            return true;
-        }
-        return false;
-    }
-    std::expected<void, Error> count_entry() {
-        if (++entries > limits.max_entries) {
-            return std::unexpected(
-                Error{ErrorCode::resource_limit,
-                      "archive has more than " + std::to_string(limits.max_entries) + " entries"});
-        }
-        return {};
-    }
-    std::expected<void, Error> count_bytes(std::uint64_t n) {
-        if (limits.max_output_bytes &&
-            n > *limits.max_output_bytes - std::min(written, *limits.max_output_bytes)) {
-            return std::unexpected(Error{ErrorCode::resource_limit,
-                                         "extraction would write more than " +
-                                             std::to_string(*limits.max_output_bytes) + " bytes"});
-        }
-        written += n;
-        return {};
-    }
-};
-
-// An entry's path as output components: the name conversions of foreign_archive.hpp, then the
-// archive path profile. Empty: the entry names the top directory itself.
-std::expected<std::vector<std::string>, Error> components_for(const std::string &path, Run &run) {
-    const auto shown = [&] { return path.empty() ? std::string{"(no name)"} : path; };
-    const auto decoded = internal::unicode::decode_utf8(path);
-    if (!decoded) {
-        return std::unexpected(
-            Error{ErrorCode::unsafe_path, "file name does not decode: " + shown()});
-    }
-    for (const auto c : *decoded) {
-        // U+FFFD: a code unit that did not convert; U+EF80..U+EFFF: 7-Zip's escapes for bytes
-        // that are not UTF-8 (names in a legacy code page).
-        if (c == 0xFFFD || (c >= 0xEF80 && c <= 0xEFFF)) {
-            return std::unexpected(Error{ErrorCode::unsafe_path,
-                                         "file name is not UTF-8 (names in legacy code pages are "
-                                         "not supported yet): " +
-                                             shown()});
-        }
-    }
-    if (!path.empty() && path.front() == '/') {
-        run.stripped_root = true;
-    }
-    std::vector<std::string> out;
-    std::u32string_view rest{*decoded};
-    while (!rest.empty()) {
-        const auto slash = rest.find(U'/');
-        const auto part = rest.substr(0, slash);
-        rest = slash == std::u32string_view::npos ? std::u32string_view{} : rest.substr(slash + 1);
-        if (part.empty() || part == U".") {
-            continue;
-        }
-        if (part == U"..") {
-            return std::unexpected(
-                Error{ErrorCode::unsafe_path, "archive path leaves the target: " + shown()});
-        }
-        out.push_back(internal::unicode::encode_utf8(internal::unicode::to_nfc(part)));
-    }
-    if (out.empty()) {
-        return out;
-    }
-    std::string joined;
-    for (const auto &c : out) {
-        joined += joined.empty() ? "" : "/";
-        joined += c;
-    }
-    PathLimits limits;
-    limits.max_entries = std::max<std::size_t>(run.limits.max_entries, 1);
-    if (auto r = validate_archive_path(joined, limits); !r) {
-        return std::unexpected(Error{r.error().code, r.error().message + ": " + shown()});
-    }
-    return out;
-}
-
-// A file being written: shared by the extract callback and the stream 7-Zip writes into.
-struct Writing {
-    SafeOutputFile session;
-    std::size_t node = 0;
-    std::optional<std::int64_t> modified;
-    // The size the archive records for the entry, if any: writing past it is an error (ADR-0023
-    // D5), whatever the handler itself checks.
-    std::optional<std::uint64_t> declared;
-};
-
-std::expected<void, Error> finish_file(Run &run, Writing &w) {
-    if (w.modified) {
-        if (auto r = w.session.set_modified_time(*w.modified); !r) {
-            return r;
-        }
-    }
-    const auto id = w.session.identity();
-    const auto size = w.session.bytes_written();
-    const auto crc = w.session.checksum();
-    if (auto r = w.session.commit(size, run.stop); !r) {
-        return r;
-    }
-    run.tree->committed(w.node, id, size, crc);
-    ++run.summary.files;
-    run.summary.bytes += size;
-    return {};
-}
-
 class FileOutStream final : public ISequentialOutStream, public CMyUnknownImp {
     Z7_COM_UNKNOWN_IMP_1(ISequentialOutStream)
     Z7_IFACE_COM7_IMP(ISequentialOutStream)
@@ -256,18 +120,8 @@ Z7_COM7F_IMF(FileOutStream::Write(const void *data, UInt32 size, UInt32 *process
         if (run_.error || run_.stopped()) {
             return E_ABORT;
         }
-        if (const auto &d = writing_->declared;
-            d && size > *d - std::min(writing_->session.bytes_written(), *d)) {
-            run_.fail(Error{ErrorCode::malformed_archive,
-                            "an entry holds more data than its recorded size"});
-            return E_ABORT;
-        }
-        if (auto r = run_.count_bytes(size); !r) {
-            run_.fail(r.error());
-            return E_ABORT;
-        }
-        if (auto r = writing_->session.append(
-                std::span{static_cast<const std::byte *>(data), std::size_t{size}});
+        if (auto r = append(run_, *writing_,
+                            std::span{static_cast<const std::byte *>(data), std::size_t{size}});
             !r) {
             run_.fail(r.error());
             return E_ABORT;
@@ -715,11 +569,23 @@ std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, 
         return std::unexpected(got.error());
     }
     head.resize(*got);
+    switch (rar_signature(head)) {
+    case RarSignature::rar5:
+        if (auto r = read_rar(path, run); !r) {
+            return std::unexpected(r.error());
+        }
+        return ForeignLayers{ForeignFormat::rar, std::nullopt};
+    case RarSignature::old:
+        return std::unexpected(Error{ErrorCode::unsupported_feature,
+                                     "RAR 4 and older archives are not supported yet"});
+    case RarSignature::none:
+        break;
+    }
     const auto format = sniff(head, all_formats);
     if (!format) {
         return std::unexpected(Error{ErrorCode::unsupported_feature,
                                      "not an archive SeedArc can read (zip, 7z, tar, gzip, bzip2, "
-                                     "xz, zstd)"});
+                                     "xz, zstd, rar)"});
     }
     ForeignLayers layers{*format, std::nullopt};
     if (!is_stream(*format)) {
@@ -823,10 +689,7 @@ std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, 
                 if (n == 0) {
                     break;
                 }
-                if (auto r = run.count_bytes(n); !r) {
-                    return r;
-                }
-                if (auto r = w.session.append(std::span{buffer.data(), std::size_t{n}}); !r) {
+                if (auto r = append(run, w, std::span{buffer.data(), std::size_t{n}}); !r) {
                     return r;
                 }
             }
@@ -857,6 +720,9 @@ detect_foreign_archive(const std::filesystem::path &archive, std::stop_token sto
             return std::unexpected(got.error());
         }
         head.resize(*got);
+        if (foreign::rar_signature(head) != foreign::RarSignature::none) {
+            return ForeignLayers{ForeignFormat::rar, std::nullopt}; // RAR 4: refused when read
+        }
         const auto format = foreign::sniff(head, foreign::all_formats);
         if (!format) {
             return std::nullopt;
