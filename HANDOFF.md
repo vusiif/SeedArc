@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新：2026-12-20，FMT-001（常规压缩格式）第 ②～⑤ 阶段全部完成：解压 zip / 7z / tar / gz / bz2 / xz / zst / RAR 5·7，GUI 浏览与整包解压，压缩成 zip / 7z / tar.* / gz 等（不写 RAR）；之后补上旧编码 zip 文件名（GBK / Big5 / Shift-JIS / EUC-KR，自动猜测、可手选）和外来格式解压 / 压缩的进度报告（`382304e`）。基线 `main` = `origin/main`。新会话的 Agent 从这里开始读。
+更新：2026-12-20，FMT-001（常规压缩格式）第 ②～⑤ 阶段全部完成：解压 zip / 7z / tar / gz / bz2 / xz / zst / RAR 5·7，GUI 浏览与整包解压，压缩成 zip / 7z / tar.* / gz 等（不写 RAR）；之后补上旧编码 zip 文件名（GBK / Big5 / Shift-JIS / EUC-KR，自动猜测、可手选）和外来格式解压 / 压缩的进度报告（`382304e`）；再补上解码内存上限、CLI 密码输入和压缩流的列表进度（`97582b7`）。基线 `main` = `origin/main` = `97582b7`，工作树干净。新会话的 Agent 从这里开始读。
 
 **当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照：`git show 6fdc98c:HANDOFF.md`（2026-12-18，SLIM-001 审查时）。
 
@@ -9,7 +9,7 @@
 ## 0. 五分钟上手
 
 1. 读 [AGENTS.md](AGENTS.md)（权限分级 A / B / C、工程底线、研究归档）和本文件。
-2. `git status`、`git log --oneline -5`，确认在 `main`、包含 `443d15d`（FMT-001 第 ③ 阶段）之后的第 ④ 阶段提交。
+2. `git status`、`git log --oneline -5`，确认在 `main`、包含 `97582b7`（外来格式缺口）。
 3. 看 `docs/users_idea/` 两份原稿哈希是否还是 `368ad5b9…`、`550dd2ba…`（PowerShell：`Get-FileHash docs/users_idea/* -Algorithm SHA256`）。变了就先读新内容、评估影响，写进 STATUS。
 4. 从第 3 节的待办里挑任务，在 STATUS 任务表登记（任务 ID、负责人、写入范围、状态）后再动手。
 5. 构建：本机 MSVC 用 `cmake --preset msvc-vs2026-gui-release`（需 `SEEDARC_QT_ROOT`、`VCPKG_ROOT`，见 docs/development.md）、`cmake --build --preset msvc-vs2026-gui-release --parallel`，测试 `ctest --test-dir build/msvc-vs2026-gui-release -C Release`（2026-12-20 全量 46 项约 3.3 分钟，`solid.many_files` 最慢）。WSL 见第 4 节。
@@ -36,6 +36,7 @@
 | `443d15d` | FMT-001 第 ③：GUI 浏览与整包解压外来归档，按需问密码 |
 | `382304e` | FMT-001：旧编码 zip 文件名（GBK / Big5 / Shift-JIS / EUC-KR，补丁 0006、`third_party/unicode-codepages/`）与外来格式解压 / 压缩进度 |
 | `b424e5b` | FMT-001 第 ④：压缩成 zip / 7z / tar.* / gz 等（核心、CLI `--format`、GUI 格式下拉框、tar 补丁 0005） |
+| `97582b7` | FMT-001 缺口：解码内存上限（补丁 0007、`core/foreign/decoder_alloc.*`）、CLI 密码（终端无回显提示、`--password-stdin`）、压缩流的列表进度；修好 `382304e` 里被截断的文档 |
 
 ### 更早（`0016c81` 到 `6fdc98c`）
 
@@ -72,7 +73,11 @@
 ### 3.2 FMT-001 的后续（都未排期，做之前问用户）
 
 - 7-Zip 补丁 3、4、5 是否追加报告上游（#2748）；补丁 6 是本项目专用的属性，不适合报上游。
-- 未做项（ADR-0023 各“实现记录”）：`Zone.Identifier` 传递、解压时的权限与目录时间、带前缀 / SFX 的 zip、压缩加密、多线程解码的总内存（上限只管单次分配）、tar / 7z 里非 UTF-8 名字（仍拒绝）、cp437 等西文代码页。
+- 为什么有缺口（2026-12-20 向用户解释过）：我们只搬了 7-Zip 的格式处理器和编解码器，写盘、属性、时间、问密码、找签名这层“外壳”是自己重写的，因为 7-Zip 的外壳达不到我们的安全规则：它会询问覆盖，我们一律不覆盖；它不拒绝只差大小写的重名；它按本机代码页解名字，各平台结果不同。剩下的缺口分三类：
+  - **7-Zip 外壳会做、我们还没补**：解压时的权限 / 可执行位与目录时间、`Zone.Identifier` 传递（要改安全输出层）、压缩加密。AES 编码器已在子集里，只是压缩接口没开放密码。
+  - **7-Zip 也不管、我们更严**：多线程解码的总内存。补丁 0007 只限单次分配，多线程 LZMA2 / xz 每个线程各分配一份。
+  - **故意不照 7-Zip 做**：带前缀 / SFX 的 zip。7-Zip 会在文件中间找签名，我们只认开头的签名。往中间找会把许多尾部恰好带 zip 的文件当归档，要先定规则，开工前核对 `detect_foreign_archive` 的实际做法。还有 tar / 7z 里非 UTF-8 的名字（仍拒绝）和 cp437 等西文代码页。
+- 终端密码提示（`cli/password.cpp`）没有自动化测试，用户尚未亲手试；`dist/` 已是 `97582b7` 的构建，可用 `tests/foreign/fixtures/enc-aes.zip`（密码 `pw`）试。
 - 压缩的级别映射是本阶段提出的，用户可改（不进归档，随时能调）。
 - 外来格式压缩没有 fuzz 目标（输入是本机文件，不是不可信数据）；第 ④ 阶段没做远端长测。
 
@@ -89,7 +94,7 @@
 ## 4. 本机、WSL 与服务器
 
 - **本机**：Windows 10，PowerShell 7 优先（用户偏好），MSVC VS 2026（构建目录 `build/msvc-vs2026-release` 等，预设见 `CMakePresets.json`）。CLion MCP 经常连不上，诊断只是辅助（记忆规则），连不上就记一句，不当阻塞。
-- **WSL**：GCC 15.2、Clang、Ninja、vcpkg 在 `~/vcpkg`。**非交互 shell 里没有 `VCPKG_ROOT`**，要先 `export VCPKG_ROOT=~/vcpkg` 再 `cmake --preset gcc-linux-release` / `clang-linux-asan-ubsan`。主克隆 `~/SeedArc`（本地分支较旧，用 `git fetch` 后基于 `origin/main` 开分离 worktree）。`~/SeedArc` 的 `main` 还停在很早的 `01cce388`，不要在它上面构建。核对改动的做法：在 Windows 侧用临时 index 把工作树快照成临时 ref，WSL 里 `git fetch` 后在分离 worktree（如 `~/rar`）里构建，用完删掉 worktree、WSL 分支和 Windows 侧的临时 ref。
+- **WSL**：GCC 15.2、Clang、Ninja、vcpkg 在 `~/vcpkg`。**非交互 shell 里没有 `VCPKG_ROOT`**，要先 `export VCPKG_ROOT=~/vcpkg` 再 `cmake --preset gcc-linux-release` / `clang-linux-asan-ubsan`。主克隆 `~/SeedArc`（本地分支较旧，用 `git fetch` 后基于 `origin/main` 开分离 worktree）。`~/SeedArc` 的 `main` 还停在很早的 `01cce388`，不要在它上面构建。核对改动的做法：在 Windows 侧用临时 index 把工作树快照成临时 ref，WSL 里 `git fetch` 后在分离 worktree（如 `~/rar`）里构建，用完删掉 worktree、WSL 分支和 Windows 侧的临时 ref。WSL 有时起不来，报 `CreateVm/HCS/0x800705aa`；请用户手动打开一个 WSL 终端并开着，之后就能用（2026-12-20 两次都这样解决）。
 - **服务器**：三台都空闲。用法看 `remote-servers`、`in-long-task`、`hk-long-task`、`rclone-transfer` 这几个 skill；正式计时只在印度；香港可以直接选用。每次上传 / 下载都要用户逐次同意，并计时、记进 `research/local/transfer-log.jsonl`；本地代理会让上传绕道美国，慢是正常的；大文件分块并行传。
 
 ## 5. 规矩速记（详见 AGENTS.md 与用户记忆）
@@ -117,8 +122,8 @@
 
 ## 7. 未提交的改动
 
-无：外来格式缺口（用户 2026-12-20 “先补外来格式缺口”）已提交并推送（用户同日“提交并推送吧”）：解码内存上限（补丁 0007、`core/foreign/decoder_alloc.*`、fixture `bigdict.xz`）、CLI 密码（`cli/password.*`、`--password-stdin`）、压缩流的列表进度，以及修好 `382304e` 里残缺的 ADR / HANDOFF 文字。Windows 46/46、WSL GCC / ASan+UBSan 44/44、TSan foreign 连跑 10 次都通过，0 warning、0 报告。细节见 ADR-0023“解码内存上限、CLI 密码与列表进度”。
+无（`97582b7` 之后只改了本文件）。外来格式缺口（用户 2026-12-20 “先补外来格式缺口”）已提交并推送（用户同日“提交并推送吧”）：解码内存上限（补丁 0007、`core/foreign/decoder_alloc.*`、fixture `bigdict.xz`）、CLI 密码（`cli/password.*`、`--password-stdin`）、压缩流的列表进度，以及修好 `382304e` 里残缺的 ADR / HANDOFF 文字。Windows 46/46、WSL GCC / ASan+UBSan 44/44、TSan foreign 连跑 10 次都通过，0 warning、0 报告。细节见 ADR-0023“解码内存上限、CLI 密码与列表进度”。
 
 ## 8. 交接给谁
 
-- 主 Agent：FMT-001 已做完，下一步由用户定。候选：3.2 的 FMT-001 后续、3.3 的安装包与右键集成（C 级，先确认）、3.1 报告第 3、4 批大重构（须用户先拍板）。
+- 主 Agent：FMT-001 已做完，缺口第一批（内存上限、CLI 密码、列表进度）也已补上，下一步由用户定。最近一次对话里，用户在问剩下的外来格式缺口，还没选做哪一项。候选：3.2 的 FMT-001 后续（权限与目录时间、`Zone.Identifier`、压缩加密、前缀 / SFX zip）、3.3 的安装包与右键集成（C 级，先确认）、3.1 报告第 3、4 批大重构（须用户先拍板）。
