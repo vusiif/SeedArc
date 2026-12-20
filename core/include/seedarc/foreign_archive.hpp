@@ -25,6 +25,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -49,6 +50,8 @@ inline constexpr std::string_view foreign_wrong_password = "wrong password";
 struct ForeignLayers {
     ForeignFormat outer = ForeignFormat::zip;
     std::optional<ForeignFormat> inner;
+
+    friend bool operator==(const ForeignLayers &, const ForeignLayers &) = default;
 };
 
 enum class ForeignEntryKind { file, directory, symlink, hardlink, special, alternate_stream, anti };
@@ -126,4 +129,60 @@ list_foreign_archive(const std::filesystem::path &archive, const ForeignLimits &
 extract_foreign_archive(const std::filesystem::path &archive,
                         const std::filesystem::path &new_directory,
                         const ForeignExtractOptions &options = {}, std::stop_token stop = {});
+
+// ---- Writing (ADR-0023 phase 4) ----
+//
+// Formats written: zip, 7z and tar; gzip, bzip2, xz and zstd around a tar (.tar.gz and the
+// like); and gzip, bzip2, xz and zstd around one file. RAR is never written. zstd comes from
+// libzstd, the rest from the 7-Zip subset.
+//
+// The input is read as compress reads it for a SeedArc archive: the same enumeration and names
+// (one directory alone as its contents, a file or each of several inputs under its own name),
+// symbolic links and junctions refused, every file checked against what was enumerated while it
+// is read. Archives hold files and directories with their modification times and fixed
+// permissions (0644 files, 0755 directories); names are UTF-8 (zip sets its UTF-8 flag). The
+// output is written as a temporary next to it and renamed without replacing anything; on any
+// failure nothing is left.
+
+// The format `output`'s name asks for, from its last extensions: .zip, .7z, .tar, .tar.gz / .tgz,
+// .tar.bz2 / .tbz2 / .tbz, .tar.xz / .txz, .tar.zst / .tzst, .gz, .bz2, .xz, .zst (any case);
+// nullopt for any other name.
+[[nodiscard]] std::optional<ForeignLayers>
+foreign_format_for_name(const std::filesystem::path &output);
+
+// "zip", "7z", "tar", "tar.gz", ..., "gz", "bz2", "xz", "zst": the names foreign_format_for_name
+// knows, without the dot; the parser takes the same names and "tgz" and the like.
+[[nodiscard]] std::string foreign_format_label(const ForeignLayers &format);
+[[nodiscard]] std::optional<ForeignLayers> parse_foreign_format(std::string_view name);
+
+// The format's own level for one of the five SeedArc tier names (smallest .. fastest): 9 7 5 3 1
+// for 7z, zip, gzip, bzip2 and xz (7-Zip's -mx), 19 15 9 6 3 for zstd; 0 for a plain tar.
+// invalid_argument for a name that is not a tier.
+[[nodiscard]] std::expected<int, Error> foreign_level(const ForeignLayers &format,
+                                                      std::string_view tier);
+
+struct ForeignCreateOptions {
+    ForeignLayers format{ForeignFormat::zip, std::nullopt};
+    std::string tier = "medium";
+    // Encoder threads (7z, zip, bzip2, xz); nullopt: 7-Zip's choice, every processor thread.
+    // 7z and xz split their data by thread, so their bytes depend on this; zip's do not.
+    std::optional<unsigned> threads;
+    // Files and directories written, at most max_archive_files (solid_archive.hpp).
+    std::uint64_t max_files = 2'000'000;
+};
+
+struct ForeignCreateSummary {
+    ForeignLayers layers;
+    int level = 0;
+    std::uint64_t files = 0;
+    std::uint64_t directories = 0;
+    std::uint64_t input_bytes = 0;
+    std::uint64_t archive_bytes = 0;
+};
+
+// Writes a new archive `output` (which must not exist; its directory must) from `inputs`.
+[[nodiscard]] std::expected<ForeignCreateSummary, Error>
+create_foreign_archive(std::span<const std::filesystem::path> inputs,
+                       const std::filesystem::path &output,
+                       const ForeignCreateOptions &options = {}, std::stop_token stop = {});
 } // namespace seedarc::experimental

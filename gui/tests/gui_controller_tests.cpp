@@ -128,6 +128,7 @@ class GuiControllerTests : public QObject {
     void removeCheckAndExecutionRoundTrip();
     void foreignArchivesBrowseAndExtract();
     void foreignPasswordsAndRefusals();
+    void foreignPackRoundTrips();
 };
 
 void GuiControllerTests::roundTripChineseTreeAndSelectiveExtract() {
@@ -3127,6 +3128,83 @@ void GuiControllerTests::foreignPasswordsAndRefusals() {
         QCOMPARE(waiter.failure->code, ErrorCode::unsafe_path);
     }
     QVERIFY(!fs::exists(toFsPath(target)));
+    QVERIFY(!hasSeedarcTempLeftovers(toFsPath(work.path())));
+}
+
+// ADR-0023 phase 4: a pack request with a foreign format writes that format; it reads back the
+// same, and a custom recipe or a directory in a single stream is refused with nothing written.
+void GuiControllerTests::foreignPackRoundTrips() {
+    using seedarc::experimental::ForeignFormat;
+    using seedarc::experimental::ForeignLayers;
+    ScopedTempDir work;
+    QVERIFY(work.isValid());
+    const fs::path src = toFsPath(work.filePath(QStringLiteral("src")));
+    const std::vector<std::uint8_t> text(5000, std::uint8_t{'x'});
+    QVERIFY(writeBytes(src / "a.txt", {'h', 'e', 'l', 'l', 'o', '\n'}));
+    QVERIFY(writeBytes(src / "dir" / "b.txt", text));
+    fs::create_directories(src / "empty");
+    OperationRunner runner;
+
+    const ForeignLayers formats[] = {{ForeignFormat::zip, {}},
+                                     {ForeignFormat::seven_zip, {}},
+                                     {ForeignFormat::gzip, ForeignFormat::tar},
+                                     {ForeignFormat::zstd, ForeignFormat::tar}};
+    int n = 0;
+    for (const auto &format : formats) {
+        const QString label =
+            QString::fromStdString(seedarc::experimental::foreign_format_label(format));
+        const QString archive = work.filePath(QStringLiteral("w.") + label);
+        PackRequest req = makePackReq(fromFsPath(src), archive, QStringLiteral("faster"));
+        req.foreignFormat = format;
+        req.runtime.packJobs = 2;
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startPack(req));
+            QVERIFY(waiter.wait());
+            QVERIFY2(!waiter.failure.has_value(), qPrintable(label));
+            QVERIFY2(waiter.foreignPackSummary.has_value(), qPrintable(label));
+            QVERIFY(!waiter.packSummary.has_value());
+            QCOMPARE(waiter.foreignPackSummary->files, std::uint64_t{2});
+            QCOMPARE(waiter.foreignPackSummary->directories, std::uint64_t{2});
+            QCOMPARE(waiter.foreignPackSummary->level, format.outer == ForeignFormat::zstd ? 6 : 3);
+            QCOMPARE(waiter.foreignPackSummary->archive_bytes,
+                     static_cast<std::uint64_t>(fs::file_size(toFsPath(archive))));
+        }
+        const QString target = work.filePath(QStringLiteral("out-%1").arg(++n));
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startExtract(foreignExtractReq(archive, target)));
+            QVERIFY(waiter.wait());
+            QVERIFY2(waiter.foreignExtractSummary.has_value(), qPrintable(label));
+            QCOMPARE(waiter.foreignExtractSummary->files, std::uint64_t{2});
+        }
+        QVERIFY(readBytes(toFsPath(target) / "dir" / "b.txt") == text);
+        QVERIFY(fs::is_directory(toFsPath(target) / "empty"));
+    }
+
+    // A custom recipe has no level for another format; a directory does not fit one .gz stream.
+    {
+        PackRequest req =
+            makePackReq(fromFsPath(src), work.filePath(QStringLiteral("r1.zip")), QString());
+        req.compression.customRecipeOrSeed = QStringLiteral("0x1");
+        req.foreignFormat = ForeignLayers{ForeignFormat::zip, {}};
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(req));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.failure.has_value());
+        QCOMPARE(waiter.failure->code, seedarc::ErrorCode::invalid_argument);
+    }
+    {
+        PackRequest req = makePackReq(fromFsPath(src), work.filePath(QStringLiteral("r2.gz")));
+        req.foreignFormat = ForeignLayers{ForeignFormat::gzip, {}};
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(req));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.failure.has_value());
+        QCOMPARE(waiter.failure->code, seedarc::ErrorCode::invalid_argument);
+    }
+    QVERIFY(!fs::exists(toFsPath(work.filePath(QStringLiteral("r1.zip")))));
+    QVERIFY(!fs::exists(toFsPath(work.filePath(QStringLiteral("r2.gz")))));
     QVERIFY(!hasSeedarcTempLeftovers(toFsPath(work.path())));
 }
 QTEST_GUILESS_MAIN(GuiControllerTests)

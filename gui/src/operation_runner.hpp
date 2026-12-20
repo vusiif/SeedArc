@@ -28,6 +28,10 @@ struct PackRequest {
     QString outputArchive;
     CompressionConfig compression;
     RuntimeConfig runtime;
+    // ADR-0023 phase 4: write an archive of another program (zip, 7z, tar.*, gz ...) instead of a
+    // SeedArc archive. Only the tier (it picks the level), the pack threads and the file limit
+    // apply; a custom recipe or Seed is refused.
+    std::optional<seedarc::experimental::ForeignLayers> foreignFormat;
 };
 
 struct ExtractRequest {
@@ -153,6 +157,7 @@ class OperationRunner : public QObject {
     void foreignInspectFinished(const seedarc::experimental::ForeignListing &listing,
                                 quint64 archiveBytes);
     void foreignExtractFinished(const seedarc::experimental::ForeignExtractSummary &summary);
+    void foreignPackFinished(const seedarc::experimental::ForeignCreateSummary &summary);
     void describeFinished(const QString &archivePath,
                           const seedarc::experimental::ArchiveDescription &description);
     void appendFinished(const seedarc::experimental::AppendSummary &summary);
@@ -176,6 +181,7 @@ class OperationRunner : public QObject {
   private:
     static void registerMetaTypes();
     bool startForeignExtract(const ExtractRequest &request);
+    bool startForeignPack(const PackRequest &request);
 
     template <typename WorkerFn> bool launchOperation(OperationKind kind, WorkerFn &&workerFn);
     void joinWorker() noexcept;
@@ -212,6 +218,7 @@ Q_DECLARE_METATYPE(seedarc::experimental::ArchiveDescription)
 Q_DECLARE_METATYPE(seedarc::experimental::ArchiveListing)
 Q_DECLARE_METATYPE(seedarc::experimental::ForeignListing)
 Q_DECLARE_METATYPE(seedarc::experimental::ForeignExtractSummary)
+Q_DECLARE_METATYPE(seedarc::experimental::ForeignCreateSummary)
 Q_DECLARE_METATYPE(seedarc::experimental::AppendSummary)
 Q_DECLARE_METATYPE(seedarc::experimental::ConsolidateSummary)
 Q_DECLARE_METATYPE(seedarc::experimental::GenerationsCheck)

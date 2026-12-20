@@ -375,6 +375,11 @@ HRESULT COutArchive::WriteHeader(const CItem &item)
       if (needPathCut)
         AddPaxLine(s, "path", item.Name);
     }
+    /* SeedArc patch 0005: a name that is not ASCII also goes in a pax "path" record, as libarchive
+       writes it, so that readers decode it as UTF-8 whatever their locale (the ustar field keeps
+       the same bytes for old readers). */
+    if (!needPathCut && !item.Name.IsAscii())
+      AddPaxLine(s, "path", item.Name);
     
     // AddPaxLine(s, "testname", AString("testval")); // for debug
     

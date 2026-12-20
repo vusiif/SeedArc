@@ -78,6 +78,7 @@ class GuiWidgetsTests final : public QObject {
     void strategySeedFieldsFoldOnTaskPages();
     void strategySeedFieldsStayOpenInSettings();
     void packEmptyStateHidesDuplicates();
+    void packFormatChoiceRenamesOutput();
     void spliceEmptyStateHasSingleFrame();
     void settingsUtcSwitchReachesSettings();
     void browseHistoryAndFormatRow();
@@ -131,6 +132,40 @@ void GuiWidgetsTests::packEmptyStateHidesDuplicates() {
     QVERIFY(starts.front()->parentWidget() != nullptr);
     QCOMPARE(starts.front()->parentWidget()->objectName(), QStringLiteral("CtrlBottom"));
     QCOMPARE(countVisible(findByText<QLabel>(page, QStringLiteral("本次已覆盖默认"))), 0);
+}
+
+// ADR-0023 phase 4: the format list renames the output, and a typed extension picks the format.
+void GuiWidgetsTests::packFormatChoiceRenamesOutput() {
+    using seedarc::experimental::ForeignFormat;
+    using seedarc::experimental::ForeignLayers;
+    const ForeignLayers tarGz{ForeignFormat::gzip, ForeignFormat::tar};
+    PackPage page;
+    showAndWait(page);
+    auto *combo = findByAccessibleName<QComboBox>(page, QStringLiteral("输出格式"));
+    auto *path = findByAccessibleName<QLineEdit>(page, QStringLiteral("输出归档路径"));
+    QVERIFY(combo != nullptr && path != nullptr);
+    QVERIFY(!page.currentForeignFormat().has_value()); // SeedArc by default
+
+    path->setText(QStringLiteral("C:/out/a.sarc"));
+    combo->setCurrentIndex(combo->findData(QStringLiteral("tar.gz")));
+    QVERIFY(page.currentForeignFormat() == tarGz);
+    QVERIFY(path->text().endsWith(QStringLiteral("a.tar.gz")));
+    combo->setCurrentIndex(combo->findData(QStringLiteral("zip")));
+    QVERIFY(path->text().endsWith(QStringLiteral("a.zip")));
+    combo->setCurrentIndex(0);
+    QVERIFY(path->text().endsWith(QStringLiteral("a.sarc")));
+
+    // Typing a name with an extension picks the format and keeps the name.
+    path->clear();
+    QTest::keyClicks(path, QStringLiteral("b.tgz"));
+    QVERIFY(page.currentForeignFormat() == tarGz);
+    QCOMPARE(path->text(), QStringLiteral("b.tgz"));
+    QCOMPARE(page.withFormatExtension(QStringLiteral("c")), QStringLiteral("c.tar.gz"));
+    QCOMPARE(page.withFormatExtension(QStringLiteral("d.7z")), QStringLiteral("d.tar.gz"));
+
+    // RAR is not offered.
+    QCOMPARE(combo->findData(QStringLiteral("rar")), -1);
+    QCOMPARE(combo->count(), 12);
 }
 
 void GuiWidgetsTests::spliceEmptyStateHasSingleFrame() {

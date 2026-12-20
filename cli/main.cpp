@@ -47,6 +47,8 @@ constexpr std::string_view help =
     "Usage:\n"
     "  seedarc compress <input>... -o <archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
+    "  seedarc compress <input>... -o <archive> --format <format> [--tier <name>] [--jobs N|auto]\n"
+    "                   [--max-files N]\n"
     "  seedarc append <archive> <input>... -o <new-archive>\n"
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
@@ -74,6 +76,15 @@ constexpr std::string_view help =
     "checked as for SeedArc archives and must be UTF-8 (legacy code pages are refused); links\n"
     "and special files are skipped and listed; encrypted archives are not supported by the\n"
     "command line yet.\n"
+    "\n"
+    "compress also writes archives of other programs: --format zip, 7z, tar, tar.gz, tar.bz2,\n"
+    "tar.xz, tar.zst, or gz, bz2, xz, zst for one file; without --format an output named .zip,\n"
+    ".7z, .tar, .tar.gz / .tgz, .tar.bz2, .tar.xz, .tar.zst, .gz, .bz2, .xz or .zst gets that\n"
+    "format (--format sarc keeps a SeedArc archive under any name). The inputs are read and\n"
+    "named as for a SeedArc archive; files and directories are stored with their modification\n"
+    "times and fixed permissions (0644, 0755), names in UTF-8. --tier picks the format's level\n"
+    "(smallest .. fastest: 7-Zip levels 9 7 5 3 1, zstd 19 15 9 6 3); --jobs sets the encoder\n"
+    "threads (7z and xz bytes depend on it). RAR is never written; nothing is encrypted.\n"
     "\n"
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
     "recipe text or its 0x Seed value; a tier only names a recipe, and the archive records the\n"
@@ -241,8 +252,60 @@ void print_recipe(const seedarc::experimental::PackSummary &packed, const PackCh
               << '\n';
 }
 
+// ADR-0023 phase 4: compress into another program's format. --tier picks the format's level;
+// --jobs its encoder threads.
+int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLayers &format,
+                     std::stop_token stop) {
+    using namespace seedarc::experimental;
+    if (o.recipe || o.constraints.any() || o.exact_times || o.memory_budget) {
+        return usage_error("--recipe, --exact-times, --memory-budget and the constraints apply "
+                           "only to SeedArc archives (--format sarc)");
+    }
+    ForeignCreateOptions options;
+    options.format = format;
+    if (o.tier) {
+        const auto name = ascii(*o.tier);
+        options.tier = name ? *name : std::string{"?"};
+    } else {
+        options.tier = std::string{default_tier};
+    }
+    if (o.jobs) {
+        options.threads = *o.jobs;
+    }
+    options.max_files = o.max_files.value_or(default_max_files);
+    const auto made = create_foreign_archive(std::span{o.positional}, *o.output, options, stop);
+    if (!made) {
+        return report_error(made.error());
+    }
+    std::cout << "compressed: " << made->files << " files, " << made->directories
+              << " directories, " << made->input_bytes << " bytes -> " << made->archive_bytes
+              << " bytes\nformat: " << foreign_format_label(made->layers);
+    if (made->layers.outer != ForeignFormat::tar) {
+        std::cout << " (level " << made->level << ", tier " << options.tier << ')';
+    }
+    std::cout << '\n';
+    return std::cout ? 0 : 5;
+}
+
 int compress(const Operands &o, std::stop_token stop) {
     using namespace seedarc::experimental;
+    // --format, or the output's name (.zip, .tar.gz, ...); anything else is a SeedArc archive.
+    std::optional<ForeignLayers> foreign;
+    if (o.format) {
+        const auto name = ascii(*o.format);
+        if (!name || *name != "sarc") {
+            foreign = name ? parse_foreign_format(*name) : std::nullopt;
+            if (!foreign) {
+                return usage_error("--format takes sarc, zip, 7z, tar, tar.gz, tar.bz2, tar.xz, "
+                                   "tar.zst, gz, bz2, xz or zst");
+            }
+        }
+    } else {
+        foreign = foreign_format_for_name(*o.output);
+    }
+    if (foreign) {
+        return compress_foreign(o, *foreign, stop);
+    }
     PackOptions options;
     PackChoice choice;
     if (const auto bad = pack_options(o, true, options, choice)) {
@@ -753,6 +816,9 @@ int run(const std::vector<Argument> &arguments) {
     if (is_split != operands->generations.has_value()) {
         return usage_error(is_split ? std::string{"split requires --generations"}
                                     : std::string{"--generations applies only to split"});
+    }
+    if (!is_compress && operands->format) {
+        return usage_error("--format applies only to compress");
     }
     if (!moves && !is_remove && (operands->check_only || operands->json)) {
         return usage_error("--check and --json apply only to splice, split and remove");

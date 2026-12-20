@@ -482,6 +482,8 @@ void MainWindow::connectSignals() {
     connect(runner_, &OperationRunner::expansionConfirmationRequired, this,
             &MainWindow::onExpansionConfirmationRequired);
     connect(runner_, &OperationRunner::packFinished, this, &MainWindow::onPackFinished);
+    connect(runner_, &OperationRunner::foreignPackFinished, this,
+            &MainWindow::onForeignPackFinished);
     connect(runner_, &OperationRunner::appendFinished, this, &MainWindow::onAppendFinished);
     connect(runner_, &OperationRunner::consolidateFinished, this,
             &MainWindow::onConsolidateFinished);
@@ -1553,6 +1555,40 @@ void MainWindow::onPackFinished(const seedarc::experimental::PackSummary &summar
             .arg(summary.frames)
             .arg(formatBytesDetailed(summary.input_bytes),
                  formatBytesDetailed(summary.archive_bytes), ratioText, workersText);
+
+    hasStickyFooterOutcome_ = true;
+    footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+}
+
+void MainWindow::onForeignPackFinished(const seedarc::experimental::ForeignCreateSummary &summary) {
+    const QString outputPath = activePackOutputPath_;
+    activePackOutputPath_.clear();
+
+    packPage_->showForeignPackResult(outputPath, summary);
+    if (!outputPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(outputPath));
+    }
+
+    const QString format =
+        QString::fromStdString(seedarc::experimental::foreign_format_label(summary.layers));
+    const QString savedText = QStringLiteral("节省 %1").arg(
+        formatSavedPercent(summary.archive_bytes, summary.input_bytes, 2));
+    const QString levelText =
+        summary.layers.outer == seedarc::experimental::ForeignFormat::tar && !summary.layers.inner
+            ? QStringLiteral("不压缩")
+            : QStringLiteral("级别 %1").arg(summary.level);
+    const QString headline = QStringLiteral("压缩完成：%1 个文件 · %2 归档 %3（%4）")
+                                 .arg(summary.files)
+                                 .arg(format, formatBytes(summary.archive_bytes), savedText);
+    const QString detail =
+        QStringLiteral("输出归档：%1\n格式：%2（%3）\n文件数：%4，目录数：%5\n"
+                       "输入大小：%6 → 归档大小：%7（为原来的 %8）")
+            .arg(outputPath, format, levelText)
+            .arg(summary.files)
+            .arg(summary.directories)
+            .arg(formatBytesDetailed(summary.input_bytes),
+                 formatBytesDetailed(summary.archive_bytes),
+                 formatRatioPercent(summary.archive_bytes, summary.input_bytes, 2));
 
     hasStickyFooterOutcome_ = true;
     footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);

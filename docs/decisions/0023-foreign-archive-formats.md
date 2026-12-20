@@ -1,6 +1,6 @@
 # ADR-0023：常规压缩格式经 7-Zip 源码子集接入
 
-- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，实施中：FMT-001 第 ② 阶段（解压）与第 ③ 阶段（GUI 浏览与整包解压）已实现，见文末两节“实现记录”；第 ④ 阶段未开始。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
+- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，已实施：FMT-001 第 ② 阶段（解压）、第 ③ 阶段（GUI 浏览与整包解压）与第 ④ 阶段（压缩）都已实现，见文末三节“实现记录”。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
 - 日期：2026-12-19
 - 起草：主 Agent（Claude）
 - 决定人：用户
@@ -91,7 +91,7 @@
 - zip、7z、tar、gzip、bzip2、xz 用 7-Zip 的写入接口。
 - tar.zst / .zst 用 7-Zip 写 tar，再接项目已有的 libzstd 流。
 - 输入沿用 SeedArc 现有的枚举与安全读取。
-- 各格式的压缩级别怎样对应五档，在实现第 ④ 阶段时另行提议。
+- 各格式的压缩级别怎样对应五档，在实现第 ④ 阶段时另行提议（已提出，见“实现记录：第 ④ 阶段”）。
 
 ### D7 测试与验收
 
@@ -130,6 +130,36 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
 - **未做**：D5 写的“GUI 允许手动选编码”未做，旧代码页名字仍整包拒绝；单个条目的选择解压、外来归档的校验命令都没有提供。
 - **测试**：`gui.controller` 新增两项（zip / 7z / tar.gz / rar 的列表与解压；头部加密、内容加密、错误密码与路径穿越），`gui.widgets` 新增一项（外来归档的只读界面，以及再打开 .sarc 后恢复）。实际窗口里核对过 7z 的列表，以及 RAR 的密码框、重试与取消。
 
+## 实现记录：第 ④ 阶段（压缩，2026-12-20）
+
+按 D6 实施。级别映射由本阶段提出（Agent 自定，B 级，记录于此；用户可改）：
+
+| 档位 | 7z / zip / gz / bz2 / xz（7-Zip 的 `-mx`） | zst（libzstd 级别） |
+| --- | --- | --- |
+| smallest | 9 | 19 |
+| smaller | 7 | 15 |
+| medium（默认） | 5 | 9 |
+| faster | 3 | 6 |
+| fastest | 1 | 3 |
+
+纯 tar 不压缩，级别记 0。映射只是“档位 → 一个整数”，不进任何归档，以后改它不影响已写出的包；对外接口是 `foreign_level`。
+
+- **接口**：`create_foreign_archive(inputs, output, ForeignCreateOptions, stop)`，另有 `foreign_format_for_name`（由输出名推断格式，取最长的匹配后缀，`.tgz` 等合写后缀也认）、`parse_foreign_format`、`foreign_format_label`、`foreign_level`。`ForeignLayers` 增加了 `operator==`。可写：zip、7z、tar，tar.gz / tar.bz2 / tar.xz / tar.zst，以及单个文件的 gz / bz2 / xz / zst。**RAR 永远不写**（`unsupported_feature`）；其余组合（如 zip 里套 tar）是 `invalid_argument`。
+- **输入**：与 `compress` 共用 `list_input`：同一套枚举与上限（`max_files`），输入里有链接时同样拒绝（ADR-0004），也同样把输出文件本身排除在外，多个输入时同样做路径冲突检查。只给一个目录时，归档里放的是目录的内容（与 `compress` 一致）。读每个文件时核对大小，读完再核对一次没有被改动，变了就失败，不写出伪装成功的包。单流格式（gz 等）必须恰好一个文件，给目录或多个文件时提示改用 tar.gz 等。
+- **条目**：文件与全部目录（含空目录）都写入，按归档路径排序，目录在其内容之前；目录也带修改时间（`Listing` 新增 `directory_times`，SeedArc 归档不用它）。权限固定为文件 0644、目录 0755（tar 的模式、zip 的外部属性高 16 位），不记录属主；Windows 属性只写目录 / 普通文件两种。名字一律 UTF-8：zip 设 `cu`（UTF-8 标志），tar 用 pax 格式。时间：7z、tar 是 UTC 的 100 ns / 秒精度；zip 的 DOS 时间是本地时间、2 秒精度（7-Zip 的做法），此外不写 NTFS 扩展字段。gz 头里不写文件名，只写修改时间。
+- **写出**：经安全输出层（`begin_output`）写临时文件，成功后不替换地改名；失败、取消都删除临时文件，不覆盖已有文件。zip 在顺序流模式下写（带数据描述符，不回写）；7z 需要回写开头 32 字节的签名头，用 `SafeOutputFile` 的前缀预留（`reserve_prefix` / `write_prefix`）实现，其余部分仍是顺序写；tar.* 用 7-Zip 的 `CStreamBinder` 管道：一个线程写 tar，主线程压缩，压缩或 tar 任一方失败都会让另一方停下。tar.zst / .zst 由项目已有的 libzstd 写（带校验和，大小已知时写入帧头），7-Zip 的 zstd 处理器只能读。
+- **线程**：`threads`（CLI `--jobs`，GUI 的打包线程数）传给 7-Zip 的 `mt`，不设时用 7-Zip 的默认（全部逻辑核）。实测（约 20 MB 输入）：相同输入、选项与线程数时各格式逐字节相同；zip、7z、gz、bz2 在 1 和 4 线程下也相同，xz 不同（多线程时分块）。7z 在这个大小下相同，输入超过一个 LZMA2 块时预计也会随线程数变化（未实测）。zstd 单线程。外来格式不在格式 v1 的“跨环境逐字节相同”承诺之内。
+- **不做**：不加密（库和 CLI 都没有密码参数）；不写 `Zone.Identifier`、ACL、扩展属性；不写链接（输入里的链接按上文拒绝）；不提供进度回调。
+- **第三方源码**：未新增文件。tar 写入方新增本地补丁 `0005-tar-pax-utf8-path.diff`：名字含非 ASCII 字符时也写一条 pax `path` 记录。未打补丁时，Windows 自带的 `tar.exe`（bsdtar）按本地代码页读 ustar 字段，中文名解成乱码；补丁后 Windows tar、GNU tar、7-Zip 都读对。来源与哈希见 [UPSTREAM.md](../../third_party/7zip/UPSTREAM.md)。
+- **CLI**：`compress` 新增 `--format`（`sarc`、`zip`、`7z`、`tar`、`tar.gz`、`tar.bz2`、`tar.xz`、`tar.zst`、`gz`、`bz2`、`xz`、`zst`；也认 `tgz` 等别名）。不给 `--format` 时按输出名推断，`.sarc` 或认不出的名字仍写 SeedArc 归档；`--format sarc` 可以在任何名字下写 SeedArc 归档。外来格式只用 `--tier`、`--jobs`、`--max-files`；`--recipe`、约束、`--exact-times`、`--memory-budget` 给了就报用法错误。输出两行：`compressed: N files, M directories, X bytes -> Y bytes` 与 `format: zip (level 5, tier medium)`。
+- **GUI**：打包页在输出路径下新增“格式”下拉框（SeedArc 归档与上面 11 种，没有 RAR）。换格式时输出名的扩展名随之替换；手动输入带扩展名的路径时自动选中对应格式。下拉框下方提示档位对应的级别，并说明不记录 Seed、约束与内存预算等只用于 SeedArc 归档；自定义配方或 Seed 时提示改选档位并拒绝开始；单流格式在清单不是恰好一个文件时拒绝开始。结果卡与状态栏写格式与级别，不写 Seed。
+- **测试**：
+  - `foreign.archives`：7 种多文件格式各写一遍再解出并逐字节比较，计数、检测、确定性（同线程数写两遍）与不覆盖已有文件；4 种单流格式；四个档位 × 7z / tar.zst；级别与名字解析；RAR、zip 套 tar、未知档位、缺失输入、取消、0 线程都拒绝且不留输出与临时文件。
+  - `cli.foreign`：按输出名推断（zip、`.tzst`）、`--format 7z` 写到 `.bin`、单文件 gz、`--format sarc`，以及几种拒绝。
+  - `gui.controller`：经 `OperationRunner` 写 zip / 7z / tar.gz / tar.zst 再解出；自定义配方与目录进 .gz 都拒绝。`gui.widgets`：格式下拉框改扩展名、输入的扩展名选中格式、没有 RAR。
+  - 交叉核对（本机临时目录，含中文名、`é`、空目录、30 万字节随机文件）：官方 7-Zip（Windows 7za 与 WSL 7-Zip 26.00）、Windows `tar.exe`、`Expand-Archive`、GNU tar、Info-ZIP `unzip`（含 `-t`）、gzip / bzip2 / xz 的 `-t` 与解压，全部逐文件一致；GNU tar 与 unzip 列出的权限是 0644 / 0755。
+  - 实际窗口里看过打包页的新下拉框；下拉框的选择没能经 UI 自动化驱动（Qt 的无障碍接口不支持改选），这部分由 `gui.widgets` 的离屏测试覆盖。
+
 ## 后果
 
 - 好处：
@@ -145,5 +175,5 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
 ## 不在本 ADR 内
 
 - 具体的 CLI 命令名和 GUI 交互：实现第 ②、③ 阶段时提议。
-- 五档到各格式压缩级别的映射。
+- 五档到各格式压缩级别的映射（第 ④ 阶段已提出，见上；不进归档，可随时调整）。
 - 汇编加速。

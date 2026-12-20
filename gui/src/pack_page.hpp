@@ -11,6 +11,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <optional>
+
 class QComboBox;
 class QDragEnterEvent;
 class QDragLeaveEvent;
@@ -42,6 +44,13 @@ class PackPage : public QWidget {
     void applyThemeColors(const ThemeTokens &tokens);
     void showPackResult(const QString &outputArchivePath,
                         const seedarc::experimental::PackSummary &summary);
+    void showForeignPackResult(const QString &outputArchivePath,
+                               const seedarc::experimental::ForeignCreateSummary &summary);
+
+    // The output format chosen (nullopt: a SeedArc archive).
+    [[nodiscard]] std::optional<seedarc::experimental::ForeignLayers> currentForeignFormat() const;
+    // `path` with the chosen format's extension: a known archive extension is replaced.
+    [[nodiscard]] QString withFormatExtension(QString path) const;
 
     [[nodiscard]] CompressionConfig currentCompressionConfig() const;
     [[nodiscard]] RuntimeConfig currentRuntimeConfig() const;
@@ -68,6 +77,9 @@ class PackPage : public QWidget {
     void applyRuntimeToWidgets(const RuntimeConfig &runtime);
     void addInputPaths(const QStringList &paths);
     void maybeSuggestOutputPath();
+    void selectFormatForName(const QString &path);
+    void updateFormatHint();
+    void setResultLabels(bool seedArc);
 
     void updateOverrideVisuals();
     void updateRuntimeToggleVisual();
@@ -103,6 +115,8 @@ class PackPage : public QWidget {
     QPushButton *resetJobButton_ = nullptr;
     QLineEdit *outputPathEdit_ = nullptr;
     QPushButton *browseOutputButton_ = nullptr;
+    QComboBox *formatCombo_ = nullptr;
+    QLabel *formatHint_ = nullptr;
     QPushButton *startPackButton_ = nullptr;
 
     // Left scroll cards
@@ -130,6 +144,8 @@ class PackPage : public QWidget {
     QLabel *resultCountsValue_ = nullptr;
     QLabel *resultSizeValue_ = nullptr;
     QLabel *resultWorkersValue_ = nullptr;
+    QLabel *resultSeedKey_ = nullptr;
+    QLabel *resultWorkersKey_ = nullptr;
     QPushButton *openPackedButton_ = nullptr;
 
     // Right canvas

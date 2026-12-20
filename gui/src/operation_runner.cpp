@@ -93,6 +93,8 @@ void OperationRunner::registerMetaTypes() {
             "seedarc::experimental::ForeignListing");
         qRegisterMetaType<seedarc::experimental::ForeignExtractSummary>(
             "seedarc::experimental::ForeignExtractSummary");
+        qRegisterMetaType<seedarc::experimental::ForeignCreateSummary>(
+            "seedarc::experimental::ForeignCreateSummary");
         qRegisterMetaType<seedarc::experimental::AppendSummary>(
             "seedarc::experimental::AppendSummary");
         qRegisterMetaType<seedarc::experimental::ConsolidateSummary>(
@@ -234,6 +236,9 @@ void OperationRunner::emitErrorOrCancel(OperationKind kind, const seedarc::Error
 bool OperationRunner::startPack(const PackRequest &request) {
     if (running_) {
         return false;
+    }
+    if (request.foreignFormat) {
+        return startForeignPack(request);
     }
 
     std::vector<std::filesystem::path> fsInputs;
@@ -409,6 +414,60 @@ bool OperationRunner::startExtract(const ExtractRequest &request) {
 
 // ADR-0023 / ADR-0024: the whole archive of another program, with the runtime's output limit
 // and recheck setting; no progress is reported (the foreign readers have none yet).
+bool OperationRunner::startForeignPack(const PackRequest &request) {
+    std::vector<std::filesystem::path> fsInputs;
+    fsInputs.reserve(static_cast<std::size_t>(request.inputPaths.size()));
+    for (const QString &input : request.inputPaths) {
+        if (!input.isEmpty()) {
+            fsInputs.push_back(toFsPath(input));
+        }
+    }
+    auto outputPath = toFsPath(request.outputArchive);
+    seedarc::experimental::ForeignCreateOptions options;
+    options.format = *request.foreignFormat;
+    options.tier = request.compression.tierName.toStdString();
+    options.threads = request.runtime.packJobs;
+    options.max_files = request.runtime.maxFiles;
+    // A custom recipe or Seed describes a SeedArc archive; it has no level for another format.
+    const bool customRecipe = !request.compression.customRecipeOrSeed.trimmed().isEmpty();
+
+    return launchOperation(
+        OperationKind::Pack,
+        [this, fsInputs = std::move(fsInputs), outputPath = std::move(outputPath),
+         options = std::move(options),
+         customRecipe](std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::ForeignCreateSummary, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                if (fsInputs.empty()) {
+                    result = std::unexpected(seedarc::Error{seedarc::ErrorCode::invalid_argument,
+                                                            "未选择待压缩的文件或目录"});
+                } else if (customRecipe) {
+                    result = std::unexpected(seedarc::Error{
+                        seedarc::ErrorCode::invalid_argument,
+                        "自定义配方或 Seed 只用于 SeedArc 归档；其他格式请选择一个档位"});
+                } else {
+                    result = seedarc::experimental::create_foreign_archive(
+                        std::span<const std::filesystem::path>{fsInputs}, outputPath, options,
+                        opStopSource.get_token());
+                }
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
+                if (result) {
+                    emit foreignPackFinished(*result);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
+        });
+}
+
 bool OperationRunner::startForeignExtract(const ExtractRequest &request) {
     auto archiveFs = toFsPath(request.archivePath);
     auto targetFs = toFsPath(request.targetDir);

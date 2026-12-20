@@ -1,18 +1,18 @@
 # SeedArc 交接快照
 
-更新：2026-12-18，完成全项目代码量与软件体积精简只读审查（SLIM-001），并由主 Agent 核对、更正了报告中的错误（见 3.1）。基线 `main` = `origin/main` = `6fdc98c`（本次新增审查报告与交接更新未提交，见第 7 节）。新会话的 Agent 从这里开始读。
+更新：2026-12-20，FMT-001（常规压缩格式）第 ②～⑤ 阶段全部完成：解压 zip / 7z / tar / gz / bz2 / xz / zst / RAR 5·7，GUI 浏览与整包解压，压缩成 zip / 7z / tar.* / gz 等（不写 RAR）。基线 `main` = `origin/main`，含本快照所在的第 ④ 阶段提交。新会话的 Agent 从这里开始读。
 
-**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照：`git show a958ca9:HANDOFF.md`（2026-12-16）。
+**当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照：`git show 6fdc98c:HANDOFF.md`（2026-12-18，SLIM-001 审查时）。
 
 ---
 
 ## 0. 五分钟上手
 
 1. 读 [AGENTS.md](AGENTS.md)（权限分级 A / B / C、工程底线、研究归档）和本文件。
-2. `git status`、`git log --oneline -5`，确认在 `main`、基线是 `6fdc98c` 或之后。
+2. `git status`、`git log --oneline -5`，确认在 `main`、包含 `443d15d`（FMT-001 第 ③ 阶段）之后的第 ④ 阶段提交。
 3. 看 `docs/users_idea/` 两份原稿哈希是否还是 `368ad5b9…`、`550dd2ba…`（PowerShell：`Get-FileHash docs/users_idea/* -Algorithm SHA256`）。变了就先读新内容、评估影响，写进 STATUS。
 4. 从第 3 节的待办里挑任务，在 STATUS 任务表登记（任务 ID、负责人、写入范围、状态）后再动手。
-5. 构建：本机 MSVC 用 `cmake --preset msvc-vs2026-release`、`cmake --build --preset msvc-vs2026-release`，测试 `ctest --test-dir build/msvc-vs2026-release -C Release -R <名字>`。全量 CTest 要几个小时（`solid.archive` 超时 2700 s），不要在本机随手跑全量。WSL 见第 6 节。
+5. 构建：本机 MSVC 用 `cmake --preset msvc-vs2026-gui-release`（需 `SEEDARC_QT_ROOT`、`VCPKG_ROOT`，见 docs/development.md）、`cmake --build --preset msvc-vs2026-gui-release --parallel`，测试 `ctest --test-dir build/msvc-vs2026-gui-release -C Release`（2026-12-20 全量 45 项约 3 分钟，`solid.many_files` 最慢）。WSL 见第 4 节。
 
 ---
 
@@ -20,9 +20,23 @@
 
 - 格式 v1 已冻结（ADR-0017），映射修订 4 / 5 / 6（修订 5 = 逐文件 x86 BCJ，ADR-0019；修订 6 = KindProbe 已压缩文件存储组 `/store`，ADR-0022）。五档 `smallest / smaller / medium / faster / fastest` 的配方在 [core/solid/tiers.cpp](core/solid/tiers.cpp)。
 - CLI `seedarc`：compress / append / consolidate / splice / split / remove / describe / list / verify / extract（`seedarc --help` 有完整用法）。GUI（Qt，仅 Windows）已覆盖浏览、打包、追加、整理、拼包、拆包、删文件、设置与 `gui.widgets` 控件自动测试（GUI-001～005、V1-001）。
+- **v1.0.0 已发布**（`9efca8b`，tag `v1.0.0` 已推送）。
+- **其他程序的归档（FMT-001，[ADR-0023](docs/decisions/0023-foreign-archive-formats.md)、[ADR-0024](docs/decisions/0024-rar-extraction-unrarun.md)）**：7-Zip 26.06 源码子集在 `third_party/7zip/`（5 个本地补丁），用户自己的 RAR 解码器 unrarun 在 `third_party/unrarun/`；适配层 `core/foreign/`，公共接口 `seedarc/foreign_archive.hpp`。CLI `list` / `extract` 按内容自动识别；`compress --format`（或按输出名）写 zip / 7z / tar / tar.gz / tar.bz2 / tar.xz / tar.zst / gz / bz2 / xz / zst，档位决定级别（7-Zip 9/7/5/3/1，zstd 19/15/9/6/3）。GUI 浏览页能打开并整包解压，打包页有“格式”下拉框。**RAR 永远只解压**，7-Zip 的 `Rar*` 源码永远不收。
 - **没有真实用户、没有真实归档**（记忆 alpha-no-users）：被取代的格式和实验可以早删，但冻结格式的兼容承诺照常遵守。
 
-## 2. 自 `0016c81` 以来已合入 `main` 的工作（到 `6fdc98c`）
+## 2. 自 `6fdc98c` 以来已合入 `main` 的工作
+
+| 提交 | 内容 |
+| --- | --- |
+| `918dcd6` / `b33917a` / `193070c` / `a214358` | SLIM-001～007：精简 Qt 部署、去掉 `<format>`、Linux GCC Release 开 LTO、补测试（KindProbe 探测后被改动的输入要被拒绝） |
+| `1780838` | GUI 文字改为不做 hinting 的绘制（中文字形） |
+| `9efca8b` | v1.0.0 发布（tag `v1.0.0`） |
+| `edab67a` | FMT-001 第 ②：经 7-Zip 子集解压 zip / 7z / tar / gz / bz2 / xz / zst |
+| `8b3490f` | FMT-001 第 ⑤：经 unrarun 解压 RAR 5 / RAR 7 |
+| `443d15d` | FMT-001 第 ③：GUI 浏览与整包解压外来归档，按需问密码 |
+| 本快照所在提交 | FMT-001 第 ④：压缩成 zip / 7z / tar.* / gz 等（核心、CLI `--format`、GUI 格式下拉框、tar 补丁 0005） |
+
+### 更早（`0016c81` 到 `6fdc98c`）
 
 | 提交 | 内容 |
 | --- | --- |
@@ -54,9 +68,16 @@
 - **大块重构先别动**：报告第 3、4 批（GUI 抽组件、`OperationRunner` 去模板、合并 `splice` / `remove` / `extract` 管线、`safe_output` / `input_tree` 跨平台抽公共）牵动面大。用户路线是"先把 v1 优化到好用"，做不做、做多少由用户决定，不要自行开工。
 - 其余可小步做的：`TreeFiles::append` 对开头 64 KiB 算了两次 CRC（`input_source.hpp:174-179`）；删除操作失败 / 取消后 `activeRemove*` 未清空（下次开始时被覆盖，无可见影响）。
 
-### 3.2 v1 剩余收尾项与未排期事项
+### 3.2 FMT-001 的后续（都未排期，做之前问用户）
 
-1. **v1.0.0（REL-100，2026-12-19）**：用户选定 MSVC 默认开 `/guard:cf`、版本 1.0.0、tag `v1.0.0`、M4 记为已验收；[发布说明](docs/release-notes/v1.0.0.md)。tag 推送前先问用户。
+- 7-Zip 补丁 3、4、5 是否追加报告上游（#2748）。
+- 未做项（ADR-0023 各“实现记录”）：`Zone.Identifier` 传递、解压时的权限与目录时间、CLI 密码输入、旧代码页 zip 名（可接用户的乱码修复工具）、GUI 手动选编码、带前缀 / SFX 的 zip、7z 字典内存上限、压缩时的进度回调与加密。
+- 压缩的级别映射是本阶段提出的，用户可改（不进归档，随时能调）。
+- 外来格式压缩没有 fuzz 目标（输入是本机文件，不是不可信数据）；第 ④ 阶段没做远端长测。
+
+### 3.3 v1 剩余收尾项与未排期事项
+
+1. **v1.0.0（REL-100，2026-12-19）**：已发布，tag `v1.0.0` 已推送；[发布说明](docs/release-notes/v1.0.0.md)。
 2. **DEV-074 / DEV-075 / V1-001 远端补测**：若后续修改代码，按需在 WSL / 服务器补跑全量与长时间 fuzz。
 3. **安装包与右键集成**：按 [shell-integration-plan](docs/shell-integration-plan.md)；改系统注册表属 C 级，先确认；签名方案待用户选。
 4. **M4 / M5 与发布门槛**：M4 正式验收记录、M5 预算搜索（待评估是否结合 KindProbe 对纯可压流做轻量选种）及 M6 发布门槛。
@@ -67,7 +88,7 @@
 ## 4. 本机、WSL 与服务器
 
 - **本机**：Windows 10，PowerShell 7 优先（用户偏好），MSVC VS 2026（构建目录 `build/msvc-vs2026-release` 等，预设见 `CMakePresets.json`）。CLion MCP 经常连不上，诊断只是辅助（记忆规则），连不上就记一句，不当阻塞。
-- **WSL**：GCC 15.2、Clang、Ninja、vcpkg 在 `~/vcpkg`。**非交互 shell 里没有 `VCPKG_ROOT`**，要先 `export VCPKG_ROOT=~/vcpkg` 再 `cmake --preset gcc-linux-release` / `clang-linux-asan-ubsan`。主克隆 `~/SeedArc`（本地分支较旧，用 `git fetch` 后基于 `origin/main` 开分离 worktree）。本会话留了一个 worktree **`~/kind-check`**（`origin/main` + 当时未提交的 KindProbe 文件，现在都已提交），可以删：`cd ~/SeedArc && git worktree remove --force ~/kind-check`（删前确认没有要留的东西）。
+- **WSL**：GCC 15.2、Clang、Ninja、vcpkg 在 `~/vcpkg`。**非交互 shell 里没有 `VCPKG_ROOT`**，要先 `export VCPKG_ROOT=~/vcpkg` 再 `cmake --preset gcc-linux-release` / `clang-linux-asan-ubsan`。主克隆 `~/SeedArc`（本地分支较旧，用 `git fetch` 后基于 `origin/main` 开分离 worktree）。`~/SeedArc` 的 `main` 还停在很早的 `01cce388`，不要在它上面构建。核对改动的做法：在 Windows 侧用临时 index 把工作树快照成临时 ref，WSL 里 `git fetch` 后在分离 worktree（如 `~/rar`）里构建，用完删掉 worktree、WSL 分支和 Windows 侧的临时 ref。
 - **服务器**：三台都空闲。用法看 `remote-servers`、`in-long-task`、`hk-long-task`、`rclone-transfer` 这几个 skill；正式计时只在印度；香港可以直接选用。每次上传 / 下载都要用户逐次同意，并计时、记进 `research/local/transfer-log.jsonl`；本地代理会让上传绕道美国，慢是正常的；大文件分块并行传。
 
 ## 5. 规矩速记（详见 AGENTS.md 与用户记忆）
@@ -88,11 +109,14 @@
 - 一个文件里混着两件事的改动时，可以把中间版本 `git hash-object -w` 写成 blob，再 `git update-index --cacheinfo` 只暂存那一部分。
 - MSVC 字符串字面量有 64 KB 上限，所以 `rules.json` 是以字节数组编进去的（`core/CMakeLists.txt` 里用 `file(READ … HEX)` 生成）。
 - `research/local/` 被 git 忽略，新 worktree 里没有它，要从主检出目录读。
+- 换行符不统一：GUI 源码、`core/solid/input_source.*`、`core/include/seedarc/foreign_archive.hpp`、`STATUS.md`、`docs/gui-feature-plan.md`、`third_party/7zip/` 是 CRLF，`core/foreign/*`、`cli/*`、`tests/*.cpp`、多数 `docs/*.md` 是 LF。改之前先看文件本身，按原样保留；按 LF 写的替换在 CRLF 文件里会静默落空。
+- `third_party/7zip/` 里改文件要同时：在 `patches/` 放补丁（`git diff --no-index` 生成，打在上游原文件上要得到同样的字节）、把文件加进 `vendor.py` 的 `PATCHED`、在 UPSTREAM.md 记上游与打补丁后的 SHA256，再跑 `vendor.py <源码目录> --check`。
+- Qt 的无障碍接口不支持经 UI 自动化改下拉框的选择；后台进程发的按键会被 Windows 的前台锁挡住。GUI 下拉框的行为用 `gui.widgets` 的离屏测试覆盖。
 
 ## 7. 未提交的改动
 
-写这份交接时新增 / 修改了：[SeedArc_代码与体积精简审查报告_2026-12-18.md](docs/review_results/SeedArc_代码与体积精简审查报告_2026-12-18.md)、`STATUS.md`（更新顶部交接日期、新增 SLIM-001 交接与任务行）、`HANDOFF.md`（本文件同步至 `6fdc98c` + SLIM-001）；报告末尾追加了"十、核对与更正"，第 2、3.2 节的错误处加了更正标注。未修改任何产品代码；是否提交以用户指示为准。之后 SLIM-002（精简第 1 批）又改了产品代码、`gui/README.md`、`fuzz/` 与 `docs/development.md`，同样未提交，文件清单见 STATUS 的 SLIM-002 行。
+无：本快照与 FMT-001 第 ④ 阶段一起提交并推送（用户 2026-12-20 "完成之后更新交接文档，然后提交并推送"）。
 
 ## 8. 交接给谁
 
-- 主 Agent：按用户指示先做 3.1"属实、可先做"三项并跑对应构建与验证（GUI 改动须实际启动 `dist/` 检查）；报告第 3、4 批大重构须用户先拍板；或推进 V1-001 剩余发布收尾项。
+- 主 Agent：FMT-001 已做完，下一步由用户定。候选：3.2 的 FMT-001 后续、3.3 的安装包与右键集成（C 级，先确认）、3.1 报告第 3、4 批大重构（须用户先拍板）。

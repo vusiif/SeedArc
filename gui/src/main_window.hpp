@@ -128,6 +128,7 @@ class MainWindow : public QMainWindow {
     void onForeignInspectFinished(const seedarc::experimental::ForeignListing &listing,
                                   quint64 archiveBytes);
     void onForeignExtractFinished(const seedarc::experimental::ForeignExtractSummary &summary);
+    void onForeignPackFinished(const seedarc::experimental::ForeignCreateSummary &summary);
     void onDescribeFinished(const QString &archivePath,
                             const seedarc::experimental::ArchiveDescription &description);
     void onOperationCancelled(seedarc::gui::OperationKind kind);

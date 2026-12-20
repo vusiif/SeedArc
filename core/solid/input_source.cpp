@@ -28,6 +28,8 @@ std::expected<Listing, Error> list_input(std::span<const std::filesystem::path> 
     }
     Listing out;
     std::vector<std::pair<InputEntry, std::uint32_t>> files;
+    std::vector<std::pair<std::string, std::int64_t>> directories; // path, last-write time
+    std::vector<std::size_t> root_slot(inputs.size(), directories.max_size());
     try {
         out.trees.reserve(inputs.size());
         for (const auto &input : inputs) {
@@ -50,7 +52,8 @@ std::expected<Listing, Error> list_input(std::span<const std::filesystem::path> 
             }
             names.push_back({*name, out.trees[t].is_directory()});
             if (out.trees[t].is_directory()) {
-                out.directories.push_back(*name);
+                root_slot[t] = directories.size();
+                directories.emplace_back(*name, 0); // its time comes with its root entry
                 prefixes[t] = std::move(*name) + "/";
             }
         }
@@ -79,6 +82,9 @@ std::expected<Listing, Error> list_input(std::span<const std::filesystem::path> 
             for (auto &entry : *listed) {
                 if (entry.components.empty()) {
                     if (entry.directory) {
+                        if (root_slot[t] < directories.size()) {
+                            directories[root_slot[t]].second = internal::unix_nanoseconds(entry);
+                        }
                         continue; // a directory root itself
                     }
                     // A file root: its path is its own name already.
@@ -86,7 +92,8 @@ std::expected<Listing, Error> list_input(std::span<const std::filesystem::path> 
                     entry.path.insert(0, prefix);
                 }
                 if (entry.directory) {
-                    out.directories.push_back(std::move(entry.path));
+                    const auto modified = internal::unix_nanoseconds(entry);
+                    directories.emplace_back(std::move(entry.path), modified);
                     continue;
                 }
                 files.emplace_back(std::move(entry), t);
@@ -100,10 +107,17 @@ std::expected<Listing, Error> list_input(std::span<const std::filesystem::path> 
             out.files.push_back(std::move(entry));
             out.owner.push_back(t);
         }
+        std::ranges::sort(directories, {},
+                          [](const auto &d) -> const std::string & { return d.first; });
+        out.directories.reserve(directories.size());
+        out.directory_times.reserve(directories.size());
+        for (auto &[path, modified] : directories) {
+            out.directories.push_back(std::move(path));
+            out.directory_times.push_back(modified);
+        }
     } catch (const std::bad_alloc &) {
         return std::unexpected(Error{ErrorCode::resource_limit, "out of memory listing the input"});
     }
-    std::ranges::sort(out.directories);
     return out;
 }
 

@@ -298,6 +298,9 @@ struct Listing {
     std::vector<InputEntry> files;
     std::vector<std::uint32_t> owner;     // owner[i]: the tree files[i] is read from
     std::vector<std::string> directories; // every directory, the roots of named inputs included
+    // directory_times[i]: directories[i]'s last-write time, nanoseconds since 1970-01-01 UTC (the
+    // foreign-archive writer records it; SeedArc archives do not).
+    std::vector<std::int64_t> directory_times;
     bool named = false;
 };
 

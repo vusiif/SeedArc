@@ -28,6 +28,7 @@ struct Operands {
     std::optional<fs::path> output;
     std::optional<Argument> tier;
     std::optional<Argument> recipe;
+    std::optional<Argument> format; // compress only
     bool jobs_given = false;
     std::optional<unsigned> jobs; // given but unset: auto
     std::optional<std::uint64_t> memory_budget;

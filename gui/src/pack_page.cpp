@@ -38,7 +38,9 @@
 #include <QVBoxLayout>
 #include <QVariant>
 
+#include <array>
 #include <filesystem>
+#include <string>
 
 namespace seedarc::gui {
 
@@ -66,6 +68,42 @@ void showWarningDialog(QWidget *parent, const QString &title, const QString &tex
     box.setDefaultButton(okBtn);
     styleThemedMessageBox(&box, okBtn);
     box.exec();
+}
+
+// The output formats offered besides a SeedArc archive (ADR-0023 phase 4): the names of
+// parse_foreign_format, and how the list shows them.
+struct FormatChoice {
+    const char *name;
+    const char *shown;
+};
+constexpr std::array<FormatChoice, 11> kForeignFormats{{
+    {"zip", "zip"},
+    {"7z", "7z"},
+    {"tar", "tar（只打包，不压缩）"},
+    {"tar.gz", "tar.gz"},
+    {"tar.bz2", "tar.bz2"},
+    {"tar.xz", "tar.xz"},
+    {"tar.zst", "tar.zst"},
+    {"gz", "gz（单个文件）"},
+    {"bz2", "bz2（单个文件）"},
+    {"xz", "xz（单个文件）"},
+    {"zst", "zst（单个文件）"},
+}};
+
+// Extensions replaced when the format changes, longest first (".tar.gz" before ".gz").
+constexpr std::array<const char *, 17> kArchiveExtensions{
+    ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".tbz", ".txz", ".tzst",
+    ".sarc",   ".zip",     ".7z",     ".tar",     ".gz",  ".bz2",  ".xz",  ".zst"};
+
+bool isSingleStream(const seedarc::experimental::ForeignLayers &format) {
+    using seedarc::experimental::ForeignFormat;
+    return !format.inner &&
+           (format.outer == ForeignFormat::gzip || format.outer == ForeignFormat::bzip2 ||
+            format.outer == ForeignFormat::xz || format.outer == ForeignFormat::zstd);
+}
+
+QString formatLabel(const seedarc::experimental::ForeignLayers &format) {
+    return QString::fromStdString(seedarc::experimental::foreign_format_label(format));
 }
 
 } // namespace
@@ -134,15 +172,14 @@ QWidget *PackPage::createLeftControlPane() {
     topLayout->addLayout(headingRow);
 
     outputPathEdit_ = new ElidedPathEdit(ctrlTop);
-    outputPathEdit_->setPlaceholderText(QStringLiteral("输出 .sarc 路径…"));
+    outputPathEdit_->setPlaceholderText(QStringLiteral("输出归档路径…"));
     configureLineEditClearIcon(outputPathEdit_, tokens_);
     outputPathEdit_->setAccessibleName(QStringLiteral("输出归档路径"));
 
     auto *outputGroup = new QVBoxLayout();
     outputGroup->setContentsMargins(0, 0, 0, 0);
     outputGroup->setSpacing(metrics::kSpace1);
-    outputGroup->addWidget(
-        makeFieldLabel(QStringLiteral("输出归档 (.sarc)"), ctrlTop, outputPathEdit_));
+    outputGroup->addWidget(makeFieldLabel(QStringLiteral("输出归档"), ctrlTop, outputPathEdit_));
 
     auto *outputRow = new QHBoxLayout();
     outputRow->setContentsMargins(0, 0, 0, 0);
@@ -153,6 +190,30 @@ QWidget *PackPage::createLeftControlPane() {
     outputRow->addWidget(outputPathEdit_, 1);
     outputRow->addWidget(browseOutputButton_, 0);
     outputGroup->addLayout(outputRow);
+
+    // The output format: a SeedArc archive, or one of another program (ADR-0023 phase 4).
+    formatCombo_ = makeComboBox(ctrlTop);
+    formatCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    formatCombo_->setMinimumWidth(0);
+    formatCombo_->setAccessibleName(QStringLiteral("输出格式"));
+    formatCombo_->addItem(QStringLiteral("SeedArc 归档 (.sarc)"), QString());
+    for (const auto &choice : kForeignFormats) {
+        formatCombo_->addItem(QString::fromUtf8(choice.shown), QString::fromLatin1(choice.name));
+    }
+    auto *formatRow = new QHBoxLayout();
+    formatRow->setContentsMargins(0, 0, 0, 0);
+    formatRow->setSpacing(metrics::kSpace2);
+    formatRow->addWidget(makeFieldLabel(QStringLiteral("格式"), ctrlTop, formatCombo_), 0);
+    formatRow->addWidget(formatCombo_, 1);
+    outputGroup->addLayout(formatRow);
+
+    formatHint_ = new QLabel(ctrlTop);
+    formatHint_->setTextFormat(Qt::PlainText);
+    formatHint_->setProperty("role", QStringLiteral("muted"));
+    formatHint_->setWordWrap(true);
+    formatHint_->setMinimumWidth(0);
+    formatHint_->setVisible(false);
+    outputGroup->addWidget(formatHint_);
     topLayout->addLayout(outputGroup);
 
     paneLayout->addWidget(ctrlTop, 0);
@@ -356,13 +417,16 @@ QWidget *PackPage::createLeftControlPane() {
     resultWorkersValue_ = makeKvValue(resultCard_);
 
     resultLayout->addLayout(makeKvRow(QStringLiteral("归档文件"), resultPathValue_, resultCard_));
-    resultLayout->addLayout(makeKvRow(QStringLiteral("规范 Seed"), resultSeedValue_, resultCard_));
+    auto *seedRow = makeKvRow(QStringLiteral("规范 Seed"), resultSeedValue_, resultCard_);
+    resultSeedKey_ = qobject_cast<QLabel *>(seedRow->itemAt(0)->widget());
+    resultLayout->addLayout(seedRow);
     resultLayout->addLayout(
         makeKvRow(QStringLiteral("文件 / 目录"), resultCountsValue_, resultCard_));
     resultLayout->addLayout(
         makeKvRow(QStringLiteral("原始 → 归档"), resultSizeValue_, resultCard_));
-    resultLayout->addLayout(
-        makeKvRow(QStringLiteral("工作线程"), resultWorkersValue_, resultCard_));
+    auto *workersRow = makeKvRow(QStringLiteral("工作线程"), resultWorkersValue_, resultCard_);
+    resultWorkersKey_ = qobject_cast<QLabel *>(workersRow->itemAt(0)->widget());
+    resultLayout->addLayout(workersRow);
 
     openPackedButton_ = new QPushButton(QStringLiteral("在浏览页打开"), resultCard_);
     openPackedButton_->setProperty("size", QStringLiteral("sm"));
@@ -392,6 +456,23 @@ QWidget *PackPage::createLeftControlPane() {
     connect(resetJobButton_, &QPushButton::clicked, this, &PackPage::resetJobToDefaults);
     connect(browseOutputButton_, &QPushButton::clicked, this, &PackPage::onBrowseOutputClicked);
     connect(outputPathEdit_, &QLineEdit::textChanged, this, [this]() { updateActionStates(); });
+    // A name typed with an archive extension picks that format, as the command line does.
+    connect(outputPathEdit_, &QLineEdit::textEdited, this,
+            [this](const QString &text) { selectFormatForName(text); });
+    connect(formatCombo_, &QComboBox::currentIndexChanged, this, [this]() {
+        if (!updatingUi_) {
+            const QString path = outputPathEdit_->text().trimmed();
+            if (!path.isEmpty()) {
+                const QString renamed = QDir::toNativeSeparators(withFormatExtension(path));
+                if (renamed != path) {
+                    outputPathEdit_->setText(renamed);
+                }
+            }
+        }
+        updateFormatHint();
+        updateActionStates();
+        emit jobStateChanged();
+    });
     connect(startPackButton_, &QPushButton::clicked, this, &PackPage::onStartPackClicked);
     connect(openPackedButton_, &QPushButton::clicked, this, [this]() {
         if (!running_ && !lastPackedArchivePath_.isEmpty()) {
@@ -400,6 +481,7 @@ QWidget *PackPage::createLeftControlPane() {
     });
 
     connect(strategyWidget_, &CompressionStrategyWidget::configChanged, this, [this]() {
+        updateFormatHint();
         updateOverrideVisuals();
         updateActionStates();
         emit jobStateChanged();
@@ -698,6 +780,7 @@ void PackPage::setRunning(bool running) {
     }
     outputPathEdit_->setEnabled(!running);
     browseOutputButton_->setEnabled(!running);
+    formatCombo_->setEnabled(!running);
     resetJobButton_->setEnabled(!running);
     strategyWidget_->setControlsEnabled(!running);
     packJobsCombo_->setEnabled(!running);
@@ -728,6 +811,7 @@ void PackPage::applyThemeColors(const ThemeTokens &tokens) {
 void PackPage::showPackResult(const QString &outputArchivePath,
                               const seedarc::experimental::PackSummary &summary) {
     lastPackedArchivePath_ = outputArchivePath;
+    setResultLabels(true);
     const QString ratioText = QStringLiteral("节省 %1").arg(
         formatSavedPercent(summary.archive_bytes, summary.input_bytes));
 
@@ -752,6 +836,124 @@ void PackPage::showPackResult(const QString &outputArchivePath,
 
     openPackedButton_->setEnabled(!running_ && !lastPackedArchivePath_.isEmpty());
     resultCard_->setVisible(true);
+}
+
+void PackPage::showForeignPackResult(const QString &outputArchivePath,
+                                     const seedarc::experimental::ForeignCreateSummary &summary) {
+    lastPackedArchivePath_ = outputArchivePath;
+    setResultLabels(false);
+    resultRatioBadge_->setText(QStringLiteral("节省 %1").arg(
+        formatSavedPercent(summary.archive_bytes, summary.input_bytes)));
+    const QFileInfo fi(outputArchivePath);
+    resultPathValue_->setText(fi.fileName().isEmpty() ? outputArchivePath : fi.fileName());
+    resultPathValue_->setToolTip(plainToolTip(outputArchivePath));
+    const QString label = formatLabel(summary.layers);
+    resultSeedValue_->setText(summary.layers.outer == seedarc::experimental::ForeignFormat::tar &&
+                                      !summary.layers.inner
+                                  ? QStringLiteral("%1 · 不压缩").arg(label)
+                                  : QStringLiteral("%1 · 级别 %2").arg(label).arg(summary.level));
+    resultCountsValue_->setText(
+        QStringLiteral("%1 文件 / %2 目录").arg(summary.files).arg(summary.directories));
+    resultSizeValue_->setText(QStringLiteral("%1 → %2").arg(formatBytes(summary.input_bytes),
+                                                            formatBytes(summary.archive_bytes)));
+    resultWorkersValue_->setText(QStringLiteral("无（不是 SeedArc 归档）"));
+    openPackedButton_->setEnabled(!running_ && !lastPackedArchivePath_.isEmpty());
+    resultCard_->setVisible(true);
+}
+
+void PackPage::setResultLabels(bool seedArc) {
+    if (resultSeedKey_ != nullptr) {
+        resultSeedKey_->setText(seedArc ? QStringLiteral("规范 Seed") : QStringLiteral("格式"));
+    }
+    if (resultWorkersKey_ != nullptr) {
+        resultWorkersKey_->setText(seedArc ? QStringLiteral("工作线程") : QStringLiteral("Seed"));
+    }
+}
+
+std::optional<seedarc::experimental::ForeignLayers> PackPage::currentForeignFormat() const {
+    const QString name = formatCombo_->currentData().toString();
+    if (name.isEmpty()) {
+        return std::nullopt;
+    }
+    return seedarc::experimental::parse_foreign_format(name.toStdString());
+}
+
+QString PackPage::withFormatExtension(QString path) const {
+    path = path.trimmed();
+    if (path.isEmpty()) {
+        return path;
+    }
+    const auto format = currentForeignFormat();
+    if (format) {
+        if (seedarc::experimental::foreign_format_for_name(toFsPath(path)) == format) {
+            return path; // .tgz stays .tgz
+        }
+    } else if (path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
+        return path;
+    }
+    for (const char *extension : kArchiveExtensions) {
+        const QString ext = QString::fromLatin1(extension);
+        if (path.size() > ext.size() && path.endsWith(ext, Qt::CaseInsensitive)) {
+            path.chop(ext.size());
+            break;
+        }
+    }
+    return path + (format ? QStringLiteral(".") + formatLabel(*format) : QStringLiteral(".sarc"));
+}
+
+void PackPage::selectFormatForName(const QString &path) {
+    const QString trimmed = path.trimmed();
+    int index = -1;
+    if (trimmed.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
+        index = 0;
+    } else if (const auto format =
+                   seedarc::experimental::foreign_format_for_name(toFsPath(trimmed));
+               format) {
+        index = formatCombo_->findData(formatLabel(*format));
+    }
+    if (index >= 0 && index != formatCombo_->currentIndex()) {
+        updatingUi_ = true; // the name already has its extension
+        formatCombo_->setCurrentIndex(index);
+        updatingUi_ = false;
+    }
+}
+
+void PackPage::updateFormatHint() {
+    const auto format = currentForeignFormat();
+    if (!format) {
+        formatHint_->clear();
+        formatHint_->setVisible(false);
+        return;
+    }
+    const CompressionConfig config = strategyWidget_->config();
+    QString text;
+    bool problem = false;
+    if (!config.customRecipeOrSeed.trimmed().isEmpty()) {
+        text = QStringLiteral("自定义配方或 Seed 只用于 SeedArc 归档；%1 请改选一个档位。")
+                   .arg(formatLabel(*format));
+        problem = true;
+    } else {
+        const auto level =
+            seedarc::experimental::foreign_level(*format, config.tierName.toStdString());
+        if (format->outer == seedarc::experimental::ForeignFormat::tar && !format->inner) {
+            text = QStringLiteral("tar 只打包不压缩。");
+        } else if (level) {
+            text = QStringLiteral("档位 %1 → %2 级别 %3。")
+                       .arg(config.tierName, formatLabel(*format))
+                       .arg(*level);
+        }
+        if (isSingleStream(*format)) {
+            text +=
+                QStringLiteral("只能压缩一个文件，文件夹请用 tar.%1。").arg(formatLabel(*format));
+        }
+        text += QStringLiteral(
+            "不记录 Seed；约束、内存预算与精确时间只用于 SeedArc 归档。权限记为 0644 / 0755。");
+    }
+    formatHint_->setProperty("role",
+                             problem ? QStringLiteral("errorHint") : QStringLiteral("muted"));
+    repolish(formatHint_);
+    formatHint_->setText(text);
+    formatHint_->setVisible(true);
 }
 
 CompressionConfig PackPage::currentCompressionConfig() const { return strategyWidget_->config(); }
@@ -923,7 +1125,8 @@ void PackPage::maybeSuggestOutputPath() {
     }
     const QString suggestedName = queueModel_->suggestedArchiveName();
     const std::filesystem::path candidate = toFsPath(parentDir) / toFsPath(suggestedName);
-    const QString candidateStr = QDir::toNativeSeparators(fromFsPath(candidate));
+    const QString candidateStr =
+        QDir::toNativeSeparators(withFormatExtension(fromFsPath(candidate)));
     if (!fsPathExists(candidateStr)) {
         outputPathEdit_->setText(candidateStr);
     }
@@ -1051,16 +1254,21 @@ void PackPage::onBrowseOutputClicked() {
             startPath = QDir::toNativeSeparators(fromFsPath(
                 toFsPath(QDir::homePath()) / toFsPath(queueModel_->suggestedArchiveName())));
         }
+        startPath = withFormatExtension(startPath);
     }
 
-    const QString selected = QFileDialog::getSaveFileName(
-        this, QStringLiteral("选择输出归档路径（新文件）"), startPath,
-        QStringLiteral("SeedArc 归档 (*.sarc)"), nullptr, QFileDialog::DontConfirmOverwrite);
+    const auto format = currentForeignFormat();
+    const QString filter = format ? QStringLiteral("%1 归档 (*.%1)").arg(formatLabel(*format))
+                                  : QStringLiteral("SeedArc 归档 (*.sarc)");
+    const QString selected =
+        QFileDialog::getSaveFileName(this, QStringLiteral("选择输出归档路径（新文件）"), startPath,
+                                     filter, nullptr, QFileDialog::DontConfirmOverwrite);
     if (selected.isEmpty()) {
         return;
     }
 
-    const QString normalized = QDir::toNativeSeparators(ensureSarcExtension(selected));
+    selectFormatForName(selected);
+    const QString normalized = QDir::toNativeSeparators(withFormatExtension(selected));
     if (fsPathExists(normalized)) {
         showWarningDialog(
             this, QStringLiteral("输出文件已存在"),
@@ -1145,14 +1353,34 @@ void PackPage::onStartPackClicked() {
         return;
     }
 
+    const auto format = currentForeignFormat();
+    if (format) {
+        if (!strategyWidget_->config().customRecipeOrSeed.trimmed().isEmpty()) {
+            showWarningDialog(this, QStringLiteral("自定义配方不适用"),
+                              QStringLiteral("自定义配方或 Seed 只用于 SeedArc 归档。\n压缩成 %1 "
+                                             "时请在“本次压缩方式”里选择一个档位。")
+                                  .arg(formatLabel(*format)));
+            return;
+        }
+        const auto &items = queueModel_->items();
+        if (isSingleStream(*format) &&
+            (items.size() != 1 || items.front().kind != PackItemKind::File)) {
+            showWarningDialog(this, QStringLiteral("只能压缩一个文件"),
+                              QStringLiteral("%1 文件只能放一个文件。\n文件夹或多个文件请改用 "
+                                             "tar.%1 或 zip、7z。")
+                                  .arg(formatLabel(*format)));
+            return;
+        }
+    }
+
     const QString rawOutput = outputPathEdit_->text().trimmed();
     if (rawOutput.isEmpty()) {
         showWarningDialog(this, QStringLiteral("未指定输出路径"),
-                          QStringLiteral("请指定输出的 .sarc 归档文件路径。"));
+                          QStringLiteral("请指定输出归档的文件路径。"));
         outputPathEdit_->setFocus();
         return;
     }
-    const QString outputArchive = QDir::toNativeSeparators(ensureSarcExtension(rawOutput));
+    const QString outputArchive = QDir::toNativeSeparators(withFormatExtension(rawOutput));
     if (outputArchive != rawOutput) {
         outputPathEdit_->setText(outputArchive);
     }
@@ -1171,6 +1399,7 @@ void PackPage::onStartPackClicked() {
     request.compression = currentCompressionConfig();
     request.runtime = currentRuntimeConfig();
     request.runtime.maxFiles = *maxFilesOpt;
+    request.foreignFormat = format;
 
     emit packRequested(request);
 }

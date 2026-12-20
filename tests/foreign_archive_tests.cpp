@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Foreign archives (ADR-0023, FMT-001): the fixtures of tests/foreign (make_fixtures.py and
 // README.md there) listed and extracted, every refusal checked for its error code and for leaving
-// nothing behind.
+// nothing behind; and archives written in every format (phase 4), read back and compared.
 #include "expect_error.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "test_fixture.hpp"
@@ -355,6 +355,198 @@ void rar_tests() {
               std::string{fixture} + ": extracts with the password");
     }
 }
+// --- writing (phase 4) ---
+
+void write_file(const fs::path &file, std::string_view data) {
+    fs::create_directories(file.parent_path());
+    std::ofstream out(file, std::ios::binary);
+    out.write(data.data(), static_cast<std::streamsize>(data.size()));
+}
+
+std::string read_file(const fs::path &file) {
+    std::ifstream in(file, std::ios::binary);
+    return {std::istreambuf_iterator<char>{in}, {}};
+}
+
+fs::path from_u8(std::string_view s) { return fs::path{std::u8string{s.begin(), s.end()}}; }
+
+// work/create-src/tree: the tree of the fixtures, written fresh (the input of every create test).
+fs::path create_source() {
+    const auto base = work / "create-src";
+    if (!fs::exists(base)) {
+        for (const auto &[rel, data] : expected_tree) {
+            if (data) {
+                write_file(base / "tree" / from_u8(rel), *data);
+            } else {
+                fs::create_directories(base / "tree" / from_u8(rel));
+            }
+        }
+    }
+    return base;
+}
+
+std::expected<ForeignCreateSummary, seedarc::Error>
+create(const std::vector<fs::path> &inputs, const fs::path &output, ForeignLayers format,
+       std::optional<unsigned> threads = 1, const std::string &tier = "medium",
+       std::stop_token stop = {}) {
+    ForeignCreateOptions options;
+    options.format = format;
+    options.tier = tier;
+    options.threads = threads;
+    return create_foreign_archive(inputs, output, options, stop);
+}
+
+// A create refusal: the right code, no output, no temporary.
+void create_refused(const std::vector<fs::path> &inputs, ForeignLayers format, ErrorCode code,
+                    const std::string &name, const std::string &tier = "medium",
+                    std::stop_token stop = {}) {
+    const auto output = work / ("refused-" + std::to_string(++counter) + ".out");
+    check(failed_with(create(inputs, output, format, 1, tier, stop), code),
+          name + ": refused with the expected code");
+    check(!fs::exists(output), name + ": no output");
+    check(no_temporaries(), name + ": no temporary left");
+}
+
+void create_tests() {
+    const auto base = create_source();
+    // One directory given: its contents at the archive's root, as compress stores them.
+    const auto expected = read_tree(base / "tree");
+    check(expected == expected_tree, "create: the source tree written");
+    const std::vector<fs::path> input{base / "tree"};
+    struct Case {
+        const char *extension;
+        ForeignLayers layers;
+    };
+    const Case cases[] = {
+        {"zip", {ForeignFormat::zip, {}}},
+        {"7z", {ForeignFormat::seven_zip, {}}},
+        {"tar", {ForeignFormat::tar, {}}},
+        {"tar.gz", {ForeignFormat::gzip, ForeignFormat::tar}},
+        {"tar.bz2", {ForeignFormat::bzip2, ForeignFormat::tar}},
+        {"tar.xz", {ForeignFormat::xz, ForeignFormat::tar}},
+        {"tar.zst", {ForeignFormat::zstd, ForeignFormat::tar}},
+    };
+    for (const auto &c : cases) {
+        const std::string name = std::string{"create "} + c.extension;
+        const auto archive = work / (std::string{"created."} + c.extension);
+        const auto r = create(input, archive, c.layers);
+        check(r.has_value(), name + ": written");
+        if (!r) {
+            std::cerr << "  " << r.error().message << '\n';
+            continue;
+        }
+        check(r->files == 3 && r->directories == 3,
+              name + ": files and directories counted (" + std::to_string(r->files) + ", " +
+                  std::to_string(r->directories) + ")");
+        check(r->input_bytes == 6 + 4000 + 9, name + ": input bytes");
+        check(r->archive_bytes == fs::file_size(archive), name + ": archive bytes");
+        check(foreign_format_for_name(archive) == c.layers, name + ": named for its format");
+        const auto d = detect_foreign_archive(archive);
+        check(d && *d && (*d)->outer == c.layers.outer && (*d)->inner == c.layers.inner,
+              name + ": detected as written");
+        const auto target = fresh_target();
+        const auto x = extract_foreign_archive(archive, target, {});
+        if (!x) {
+            std::cerr << "  " << x.error().message << '\n';
+        }
+        check(x && x->files == 3 && x->directories == 3, name + ": extracts every entry");
+        check(read_tree(target) == expected, name + ": the same tree back");
+
+        // The same input, options and thread count give the same bytes.
+        const auto again = work / (std::string{"again."} + c.extension);
+        check(create(input, again, c.layers).has_value() && read_file(again) == read_file(archive),
+              name + ": deterministic with one thread");
+
+        // Writing never replaces a file.
+        check(failed_with(create(input, archive, c.layers), ErrorCode::output_conflict),
+              name + ": an existing output is refused");
+    }
+
+    // One file in a single stream; extraction names it from the archive.
+    for (const auto &[extension, format] :
+         {std::pair{"gz", ForeignFormat::gzip}, std::pair{"bz2", ForeignFormat::bzip2},
+          std::pair{"xz", ForeignFormat::xz}, std::pair{"zst", ForeignFormat::zstd}}) {
+        const std::string name = std::string{"create single ."} + extension;
+        const auto file = base / "tree" / "a.txt";
+        const auto archive = work / (std::string{"single.txt."} + extension);
+        const auto r = create({file}, archive, {format, {}});
+        check(r && r->files == 1 && r->directories == 0, name + ": written");
+        const auto target = fresh_target();
+        const auto x = extract_foreign_archive(archive, target, {});
+        check(x && read_tree(target) == Tree{{"single.txt", "hello\n"}},
+              name + ": the file back, named from the archive");
+        create_refused(input, {format, {}}, ErrorCode::invalid_argument,
+                       name + ": a directory is refused");
+        create_refused({file, base / "tree" / from_u8("\xC3\xA9.txt")}, {format, {}},
+                       ErrorCode::invalid_argument, name + ": two files are refused");
+    }
+
+    // Each tier, smallest .. fastest, writes an archive that extracts to the same tree.
+    for (const auto *tier : {"smallest", "smaller", "faster", "fastest"}) {
+        for (const auto format : {ForeignFormat::seven_zip, ForeignFormat::zstd}) {
+            const ForeignLayers layers = format == ForeignFormat::zstd
+                                             ? ForeignLayers{format, ForeignFormat::tar}
+                                             : ForeignLayers{format, {}};
+            const auto archive =
+                work / ("tier-" + std::string{tier} + "." + foreign_format_label(layers));
+            const auto r = create(input, archive, layers, 2, tier);
+            const auto target = fresh_target();
+            check(r && extract_foreign_archive(archive, target, {}) &&
+                      read_tree(target) == expected,
+                  std::string{"tier "} + tier + " " + foreign_format_label(layers));
+        }
+    }
+
+    // The tier picks the level.
+    check(foreign_level({ForeignFormat::zip, {}}, "smallest") == 9 &&
+              foreign_level({ForeignFormat::zip, {}}, "fastest") == 1 &&
+              foreign_level({ForeignFormat::zstd, ForeignFormat::tar}, "smallest") == 19 &&
+              foreign_level({ForeignFormat::tar, {}}, "medium") == 0,
+          "levels by tier");
+    check(!foreign_level({ForeignFormat::zip, {}}, "middle"), "an unknown tier has no level");
+
+    // Names and labels.
+    check(foreign_format_for_name("a.TGZ") ==
+              ForeignLayers{ForeignFormat::gzip, ForeignFormat::tar},
+          "a .tgz name is tar.gz");
+    check(foreign_format_for_name("a.tar.zst") ==
+              ForeignLayers{ForeignFormat::zstd, ForeignFormat::tar},
+          "a .tar.zst name is tar.zst");
+    check(foreign_format_for_name("a.gz") == ForeignLayers{ForeignFormat::gzip, {}},
+          "a .gz name is gz");
+    check(!foreign_format_for_name("a.sarc") && !foreign_format_for_name("a.rar"),
+          "no foreign format to write for .sarc or .rar");
+    check(parse_foreign_format("tar.xz") == ForeignLayers{ForeignFormat::xz, ForeignFormat::tar} &&
+              parse_foreign_format("zstd") == ForeignLayers{ForeignFormat::zstd, {}} &&
+              !parse_foreign_format("rar"),
+          "format names parse; rar is not one");
+    check(foreign_format_label({ForeignFormat::bzip2, ForeignFormat::tar}) == "tar.bz2",
+          "label tar.bz2");
+
+    // Refusals leave nothing behind.
+    create_refused(input, {ForeignFormat::rar, {}}, ErrorCode::unsupported_feature,
+                   "RAR is never written");
+    create_refused(input, {ForeignFormat::zip, ForeignFormat::tar}, ErrorCode::invalid_argument,
+                   "tar inside zip is no format");
+    create_refused(input, {ForeignFormat::zip, {}}, ErrorCode::invalid_argument, "unknown tier",
+                   "middle");
+    create_refused({work / "no-such-input"}, {ForeignFormat::zip, {}}, ErrorCode::io_error,
+                   "a missing input");
+    {
+        std::stop_source stopped;
+        stopped.request_stop();
+        create_refused(input, {ForeignFormat::seven_zip, {}}, ErrorCode::cancelled,
+                       "a stopped create", "medium", stopped.get_token());
+    }
+    {
+        const auto output = work / "bad-threads.zip";
+        check(failed_with(create(input, output, {ForeignFormat::zip, {}}, 0),
+                          ErrorCode::invalid_argument) &&
+                  !fs::exists(output),
+              "zero threads are refused");
+    }
+    check(no_temporaries(), "no temporaries after the create cases");
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -373,6 +565,7 @@ int main(int argc, char **argv) {
         refusal_tests();
         password_tests();
         rar_tests();
+        create_tests();
     } catch (const std::exception &e) {
         std::cerr << "FAIL: exception: " << e.what() << '\n';
         ++failures;
