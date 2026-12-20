@@ -89,3 +89,9 @@
 | `vol.part3.rar` | 1024 | `dd4be366336da98e52ecc42b72ade2299a75ef441761e8389043ccb2a7a3ce84` |
 | `vol.part4.rar` | 1024 | `c6fbcf89a5ce06c05d2af47107fad4f15a15ca1918ced7d0f59b7c8c10336102` |
 | `vol.part5.rar` | 809 | `cdaa94dbea0a67e10e384bed4db51497f32de460de77ad999c0c91d8ea16e9f6` |
+| `big5.zip` | 135 | `deba42eb618262061bd2efd197d9770559ce6c6ce9f8841a0309ff347d4b613f` |
+| `euckr.zip` | 135 | `16e2d25a645d3cda3b40f444c5983ba13133337016eead0f9a4d62c40731e6c9` |
+| `gbk.zip` | 491 | `05aee067d8104acfadf39838567d2cc2cadc79c44efc50877657ecfdaf5d17fa` |
+| `izunicode.zip` | 167 | `b1b7b91b8709b531f2f0caf4bec751f72cb0ef0f9dbf4ec1488e43bdc7285a92` |
+| `sjis.zip` | 143 | `4fdca76981f69a50194f489c39f0d1823fac9cf2b525dffc54c828a3dc010b67` |
+| `utf8-noflag.zip` | 138 | `b7f3d692d789e5d6d93c2e85825212896f1c639f809fca1f8e12a46923efcf61` |

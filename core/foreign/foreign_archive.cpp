@@ -12,6 +12,7 @@
 // (OutputTree); the tree is published only after the archive ended without any error.
 #include "seedarc/foreign_archive.hpp"
 #include "filesystem/unicode_profile.hpp"
+#include "foreign/name_encoding.hpp"
 #include "foreign/output_tree.hpp"
 #include "foreign/rar.hpp"
 #include "foreign/run.hpp"
@@ -175,6 +176,87 @@ Z7_COM7F_IMF(OpenCallback::CryptoGetTextPassword(BSTR *password)) {
     }
 }
 
+// The SeedArc property of the zip handler (third_party/7zip patch 0006): a name's bytes as stored,
+// one per UTF-16 unit, when the archive does not mark it as Unicode.
+constexpr PROPID kpid_raw_name = kpidUserDefined + 0x5341;
+
+// Item `index` of `archive`, with the path decoded from its bytes when Run has one for it.
+ForeignEntry entry_at(IInArchive *archive, UInt32 index, const Run &run) {
+    auto e = read_entry(archive, index);
+    if (index < run.legacy_paths.size() && run.legacy_paths[index]) {
+        e.path = *run.legacy_paths[index];
+    }
+    return e;
+}
+
+// For a zip: reads the names not marked as Unicode as bytes and, when any of them is not plain
+// ASCII, decodes them all in the encoding asked for or guessed (one for the whole archive).
+std::expected<void, Error> decode_legacy_names(IInArchive *archive, UInt32 items, Run &run) {
+    std::vector<std::optional<std::string>> raw(items);
+    std::vector<std::string> wide_names;
+    for (UInt32 i = 0; i < items; ++i) {
+        if (run.stopped()) {
+            return std::unexpected(*run.error);
+        }
+        const auto units = string_property(archive, i, kpid_raw_name);
+        if (!units) {
+            continue;
+        }
+        std::string bytes;
+        bytes.reserve(units->size());
+        bool high = false;
+        for (const auto u : *units) {
+            if (static_cast<std::make_unsigned_t<wchar_t>>(u) > 0xFF) {
+                return std::unexpected(malformed("unexpected raw zip name"));
+            }
+            bytes += static_cast<char>(static_cast<unsigned char>(u));
+            high = high || static_cast<unsigned char>(u) >= 0x80;
+        }
+        if (high) {
+            wide_names.push_back(bytes);
+            raw[i] = std::move(bytes);
+        }
+    }
+    if (wide_names.empty()) {
+        return {};
+    }
+    const auto encoding = run.name_encoding == ForeignNameEncoding::automatic
+                              ? guess_name_encoding(wide_names)
+                              : run.name_encoding;
+    run.legacy_names = encoding;
+    run.legacy_paths.assign(items, std::nullopt);
+    for (UInt32 i = 0; i < items; ++i) {
+        if (!raw[i]) {
+            continue;
+        }
+        auto path = decode_name(encoding, *raw[i]).value_or(std::string{});
+        if (path.empty()) {
+            path = decode_name_lossy(encoding, *raw[i]); // U+FFFD: refused when extracted
+        }
+        // As read_entry: '\' counts as a separator; a directory's trailing '/' goes.
+        std::ranges::replace(path, '\\', '/');
+        while (path.size() > 1 && path.back() == '/') {
+            path.pop_back();
+        }
+        run.legacy_paths[i] = std::move(path);
+    }
+    return {};
+}
+
+// The sizes the archive records for the files it writes: the total of the decoding phase.
+std::uint64_t recorded_bytes(IInArchive *archive, UInt32 items) {
+    std::uint64_t total = 0;
+    for (UInt32 i = 0; i < items; ++i) {
+        const auto e = read_entry(archive, i);
+        if (e.kind != ForeignEntryKind::file) {
+            continue; // directories, and links and the like, which are not written
+        }
+        const auto size = e.size.value_or(0);
+        total = size > UINT64_MAX - total ? UINT64_MAX : total + size;
+    }
+    return total;
+}
+
 // Extraction (or, in list mode, the sequential tar's entries) on this thread.
 class ExtractCallback final : public IArchiveExtractCallback,
                               public ICryptoGetTextPassword,
@@ -231,7 +313,7 @@ Z7_COM7F_IMF(ExtractCallback::GetStream(UInt32 index, ISequentialOutStream **out
 }
 
 HRESULT ExtractCallback::entry(UInt32 index, ISequentialOutStream **out) {
-    auto e = read_entry(archive_, index);
+    auto e = entry_at(archive_, index, run_);
     encrypted_ = e.encrypted;
     if (auto r = run_.count_entry(); !r) {
         run_.fail(r.error());
@@ -602,6 +684,11 @@ std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, 
                                          "archive has more than " +
                                              std::to_string(run.limits.max_entries) + " entries"});
         }
+        if (*format == ForeignFormat::zip) {
+            if (auto r = decode_legacy_names(*archive, items, run); !r) {
+                return std::unexpected(r.error());
+            }
+        }
         if (run.mode == Run::Mode::list) {
             for (UInt32 i = 0; i < items; ++i) {
                 if (run.stopped()) {
@@ -610,9 +697,12 @@ std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, 
                 if (auto r = run.count_entry(); !r) {
                     return std::unexpected(r.error());
                 }
-                run.listing->push_back(read_entry(*archive, i));
+                run.listing->push_back(entry_at(*archive, i, run));
             }
         } else {
+            if (run.progress != nullptr) {
+                run.progress->begin(ProgressPhase::decoding, recorded_bytes(*archive, items));
+            }
             CMyComPtr<IArchiveExtractCallback> callback = new ExtractCallback(run, *archive);
             const auto hr = (*archive)->Extract(nullptr, all_items, 0, callback);
             if (run.error) {
@@ -624,9 +714,18 @@ std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, 
             if (auto r = check_archive(*archive, *format, run); !r) {
                 return std::unexpected(r.error());
             }
+            if (run.progress != nullptr) {
+                run.progress->end();
+            }
         }
         (*archive)->Close();
         return layers;
+    }
+    if (run.mode == Run::Mode::extract && run.progress != nullptr) {
+        // A compressed stream records no size for what it holds: count the archive's bytes read.
+        run.counting_output = false;
+        run.progress->begin(ProgressPhase::decoding, (*file)->size());
+        (*file)->report_reads(run.progress);
     }
     auto streamed = with_stream(
         *format, file->spec(), run, true,
@@ -695,8 +794,12 @@ std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, 
             }
             return finish_file(run, w);
         });
+    (*file)->report_reads(nullptr);
     if (!streamed) {
         return std::unexpected(streamed.error());
+    }
+    if (run.mode == Run::Mode::extract && run.progress != nullptr) {
+        run.progress->end();
     }
     return layers;
 }
@@ -706,6 +809,48 @@ Error out_of_memory() { return {ErrorCode::resource_limit, "out of memory"}; }
 } // namespace foreign
 
 using foreign::Run;
+
+std::string_view foreign_name_encoding_label(ForeignNameEncoding encoding) noexcept {
+    switch (encoding) {
+    case ForeignNameEncoding::automatic:
+        return "auto";
+    case ForeignNameEncoding::utf8:
+        return "utf-8";
+    case ForeignNameEncoding::gbk:
+        return "gbk";
+    case ForeignNameEncoding::big5:
+        return "big5";
+    case ForeignNameEncoding::shift_jis:
+        return "shift_jis";
+    case ForeignNameEncoding::euc_kr:
+        return "euc-kr";
+    }
+    return "auto";
+}
+
+std::optional<ForeignNameEncoding> parse_foreign_name_encoding(std::string_view name) {
+    std::string key;
+    for (const auto c : name) {
+        key += c == '_' ? '-' : static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    }
+    struct Alias {
+        std::string_view name;
+        ForeignNameEncoding encoding;
+    };
+    constexpr std::array aliases{
+        Alias{"auto", ForeignNameEncoding::automatic},  Alias{"utf-8", ForeignNameEncoding::utf8},
+        Alias{"utf8", ForeignNameEncoding::utf8},       Alias{"gbk", ForeignNameEncoding::gbk},
+        Alias{"cp936", ForeignNameEncoding::gbk},       Alias{"big5", ForeignNameEncoding::big5},
+        Alias{"cp950", ForeignNameEncoding::big5},      Alias{"shift-jis", ForeignNameEncoding::shift_jis},
+        Alias{"sjis", ForeignNameEncoding::shift_jis},  Alias{"cp932", ForeignNameEncoding::shift_jis},
+        Alias{"euc-kr", ForeignNameEncoding::euc_kr},   Alias{"cp949", ForeignNameEncoding::euc_kr}};
+    for (const auto &a : aliases) {
+        if (a.name == key) {
+            return a.encoding;
+        }
+    }
+    return std::nullopt;
+}
 
 std::expected<std::optional<ForeignLayers>, Error>
 detect_foreign_archive(const std::filesystem::path &archive, std::stop_token stop) {
@@ -764,16 +909,24 @@ std::expected<ForeignListing, Error> list_foreign_archive(const std::filesystem:
 std::expected<ForeignListing, Error>
 list_foreign_archive(const std::filesystem::path &archive, const ForeignLimits &limits,
                      const std::optional<std::string> &password, std::stop_token stop) {
+    return list_foreign_archive(archive, ForeignListOptions{limits, password, {}}, std::move(stop));
+}
+
+std::expected<ForeignListing, Error> list_foreign_archive(const std::filesystem::path &archive,
+                                                          const ForeignListOptions &options,
+                                                          std::stop_token stop) {
     try {
         ForeignListing listing;
-        Run run{Run::Mode::list, limits, stop};
-        run.password = &password;
+        Run run{Run::Mode::list, options.limits, stop};
+        run.password = &options.password;
+        run.name_encoding = options.name_encoding;
         run.listing = &listing.entries;
         auto layers = foreign::read_all(archive, run);
         if (!layers) {
             return std::unexpected(layers.error());
         }
         listing.layers = *layers;
+        listing.legacy_names = run.legacy_names;
         return listing;
     } catch (const std::bad_alloc &) {
         return std::unexpected(foreign::out_of_memory());
@@ -799,15 +952,18 @@ extract_foreign_archive(const std::filesystem::path &archive,
             return std::unexpected(staging.error());
         }
         foreign::OutputTree tree(std::move(*staging), stop);
+        solid::ProgressReporter progress(options.on_progress);
         Run run{Run::Mode::extract, options.limits, stop};
         run.password = &options.password;
+        run.name_encoding = options.name_encoding;
         run.tree = &tree;
+        run.progress = &progress;
         auto layers = foreign::read_all(archive, run);
         std::expected<void, Error> r;
         if (!layers) {
             r = std::unexpected(layers.error());
         } else {
-            r = tree.publish(options.recheck_contents);
+            r = tree.publish(options.recheck_contents, &progress);
         }
         if (!r) {
             auto e = r.error();
@@ -817,6 +973,7 @@ extract_foreign_archive(const std::filesystem::path &archive,
             return std::unexpected(std::move(e));
         }
         run.summary.layers = *layers;
+        run.summary.legacy_names = run.legacy_names;
         if (run.stripped_root) {
             run.summary.warnings.emplace_back("leading '/' removed from names");
         }

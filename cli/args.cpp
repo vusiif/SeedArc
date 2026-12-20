@@ -107,6 +107,12 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.format = *v;
+        } else if (is(a, "--name-encoding")) {
+            const auto *v = value(i, operands.name_encoding.has_value(), "--name-encoding");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.name_encoding = *v;
         } else if (is(a, "--jobs")) {
             const auto *v = value(i, operands.jobs_given, "--jobs");
             if (v == nullptr) {

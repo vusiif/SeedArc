@@ -252,6 +252,14 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run)
         return {};
     };
 
+    if (run.progress != nullptr) {
+        std::uint64_t total = 0;
+        for (const auto &e : archive->entries()) {
+            const auto size = to_entry(e).size.value_or(0);
+            total = size > UINT64_MAX - total ? UINT64_MAX : total + size;
+        }
+        run.progress->begin(ProgressPhase::decoding, total);
+    }
     unrarun::ExtractOptions extract;
     extract.verify_checksum = true;
     extract.preserve_mtime = false; // set by finish_file
@@ -262,6 +270,9 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run)
     }
     if (!r) {
         return std::unexpected(to_error(r.error()));
+    }
+    if (run.progress != nullptr) {
+        run.progress->end();
     }
     return {};
 }

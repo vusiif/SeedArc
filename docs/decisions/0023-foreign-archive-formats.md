@@ -1,6 +1,6 @@
 # ADR-0023：常规压缩格式经 7-Zip 源码子集接入
 
-- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，已实施：FMT-001 第 ② 阶段（解压）、第 ③ 阶段（GUI 浏览与整包解压）与第 ④ 阶段（压缩）都已实现，见文末三节“实现记录”。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
+- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，已实施：FMT-001 第 ② 阶段（解压）、实现记录。“实现记录”。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
 - 日期：2026-12-19
 - 起草：主 Agent（Claude）
 - 决定人：用户
@@ -109,7 +109,7 @@
 - **D4 接口**：`detect_foreign_archive`、`list_foreign_archive`、`extract_foreign_archive`（`core/include/seedarc/foreign_archive.hpp`）。“从文件树创建”属第 ④ 阶段，尚未提供。CLI 的 `list` / `extract` 遇到外来格式时自动走这条路径；`extract` 对外来格式不接受选定路径、`--jobs`、`--memory-budget`，也还没有密码输入（库接口已有 `password`，从不保存或记录）。
 - **D5 条目名**：
   - 开头的 `/` 去掉并给出警告，不拒绝（GNU tar 的做法）；`./`、空分量同样去掉。`..` 拒绝。
-  - 名字只认 UTF-8：zip 与 tar 强制按 UTF-8 解读，7-Zip 用来转义非法字节的 U+EF80–U+EFFF 和 U+FFFD 都拒绝。旧代码页的 zip 名字（比如 GBK）目前拒绝，以后可接入用户的乱码修复工具。
+  - 名字只认 UTF-8：zip 与 tar 强制按 UTF-8 解读，7-Zip 用来转义非法字节的 U+EF80–U+EFFF 和 U+FFFD 都拒绝。旧代码页的 zip 名字（比如 GBK）当时拒绝；2026-12-20 已支持，见文末
   - 名字先转 NFC，再走归档路径规则（ADR-0005）：保留名、尾随点和空格、单个分量超过 255 字节、超过 64 层都拒绝。
   - 完全重名和只差大小写的名字都拒绝（`unsafe_path`），不取后一个覆盖前一个。
 - **D5 资源上限**：默认最多 1 000 000 个条目；总输出字节默认不设上限（CLI 的 `--max-output` 可设）。单条目写出超过它在包里登记的大小算 `malformed_archive`；实测 7-Zip 的处理器会先在登记的大小处停下、再报 CRC 错，所以这条检查目前只是第二道防线。
@@ -125,9 +125,9 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
 - **打开**：浏览页的打开对话框、拖放、`--open` 都接受 .sarc 与 zip / 7z / tar / gz / bz2 / xz / zst / rar（含 .tgz 等合写后缀）。打开时先按文件内容识别格式（`detect_foreign_archive`），不看扩展名；识别为外来格式就走 `list_foreign_archive`，否则仍按 SeedArc 归档打开。
 - **列表**：外来条目换算成现有文件表的数据（`ArchiveListing`），目录进目录树，链接与特殊项不进表、只计数。表中路径去掉空分量与 `.`，并转 NFC，与解压写出的名字一致。没有登记大小或时间的条目显示为 0 与空白；“节省空间”卡在有条目大小未知时显示 —。
 - **只读**：外来归档只提供“全部解压”。解压所选、校验、删除、追加、整理都隐藏并在处理函数里再拦一次；代、帧、别名三列隐藏。另有一张“其他程序的归档”卡，写格式（如 `tar · gzip`）、条目数，并说明整包解压与路径规则。
-- **解压**：沿用现有的“新目标目录”对话框和安全输出层，不覆盖已有文件。“输出上限”与“落盘校验”两项设置会传给外来格式；线程数和内存预算不适用。没有进度条（库接口不报告进度），可以取消。
+- **解压**：沿用现有的“新目标目录”对话框和安全输出层，不覆盖已有文件。“输出上限”与“落盘校验”两项设置会传给外来格式；线程数和内存预算不适用。没有进度条（库接口不报告进度；2026-12-20 已补上，见文末），可以取消。
 - **密码**：不预先询问。打开或解压返回“需要密码”或“密码不正确”（`foreign_password_needed` / `foreign_wrong_password`，现为公共常量）时才弹密码框；输错会再问，取消则按失败报告，并写明是缺密码还是密码不对。密码只存在内存里，只用于当前打开的这个包，打开别的包或关闭窗口时清零；工作线程转成 UTF-8 后，用完即清零。头部加密的包（7z `-mhe`、RAR `-hp`）列表就要密码，所以 `list_foreign_archive` 新增带 `password` 的重载。错误的 ZipCrypto 密码可能表现为 CRC 错（`integrity_error`），这种情况不会再次弹框，只报失败。
-- **未做**：D5 写的“GUI 允许手动选编码”未做，旧代码页名字仍整包拒绝；单个条目的选择解压、外来归档的校验命令都没有提供。
+GUI“GUI 允许手动选编码”未做，旧代码页名字仍整包拒绝；单个条目的选择解压、外来归档的校验命令都没有提供。
 - **测试**：`gui.controller` 新增两项（zip / 7z / tar.gz / rar 的列表与解压；头部加密、内容加密、错误密码与路径穿越），`gui.widgets` 新增一项（外来归档的只读界面，以及再打开 .sarc 后恢复）。实际窗口里核对过 7z 的列表，以及 RAR 的密码框、重试与取消。
 
 ## 实现记录：第 ④ 阶段（压缩，2026-12-20）
@@ -149,7 +149,7 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
 - **条目**：文件与全部目录（含空目录）都写入，按归档路径排序，目录在其内容之前；目录也带修改时间（`Listing` 新增 `directory_times`，SeedArc 归档不用它）。权限固定为文件 0644、目录 0755（tar 的模式、zip 的外部属性高 16 位），不记录属主；Windows 属性只写目录 / 普通文件两种。名字一律 UTF-8：zip 设 `cu`（UTF-8 标志），tar 用 pax 格式。时间：7z、tar 是 UTC 的 100 ns / 秒精度；zip 的 DOS 时间是本地时间、2 秒精度（7-Zip 的做法），此外不写 NTFS 扩展字段。gz 头里不写文件名，只写修改时间。
 - **写出**：经安全输出层（`begin_output`）写临时文件，成功后不替换地改名；失败、取消都删除临时文件，不覆盖已有文件。zip 在顺序流模式下写（带数据描述符，不回写）；7z 需要回写开头 32 字节的签名头，用 `SafeOutputFile` 的前缀预留（`reserve_prefix` / `write_prefix`）实现，其余部分仍是顺序写；tar.* 用 7-Zip 的 `CStreamBinder` 管道：一个线程写 tar，主线程压缩，压缩或 tar 任一方失败都会让另一方停下。tar.zst / .zst 由项目已有的 libzstd 写（带校验和，大小已知时写入帧头），7-Zip 的 zstd 处理器只能读。
 - **线程**：`threads`（CLI `--jobs`，GUI 的打包线程数）传给 7-Zip 的 `mt`，不设时用 7-Zip 的默认（全部逻辑核）。实测（约 20 MB 输入）：相同输入、选项与线程数时各格式逐字节相同；zip、7z、gz、bz2 在 1 和 4 线程下也相同，xz 不同（多线程时分块）。7z 在这个大小下相同，输入超过一个 LZMA2 块时预计也会随线程数变化（未实测）。zstd 单线程。外来格式不在格式 v1 的“跨环境逐字节相同”承诺之内。
-- **不做**：不加密（库和 CLI 都没有密码参数）；不写 `Zone.Identifier`、ACL、扩展属性；不写链接（输入里的链接按上文拒绝）；不提供进度回调。
+- **不做**：不加密（库和 CLI 都没有密码参数）；不写 `Zone.Identifier`、ACL、扩展属性；不写链接（输入里的链接按上文拒绝）；不提供进度回调（2026-12-20 已补上，见下一节）。
 - **第三方源码**：未新增文件。tar 写入方新增本地补丁 `0005-tar-pax-utf8-path.diff`：名字含非 ASCII 字符时也写一条 pax `path` 记录。未打补丁时，Windows 自带的 `tar.exe`（bsdtar）按本地代码页读 ustar 字段，中文名解成乱码；补丁后 Windows tar、GNU tar、7-Zip 都读对。来源与哈希见 [UPSTREAM.md](../../third_party/7zip/UPSTREAM.md)。
 - **CLI**：`compress` 新增 `--format`（`sarc`、`zip`、`7z`、`tar`、`tar.gz`、`tar.bz2`、`tar.xz`、`tar.zst`、`gz`、`bz2`、`xz`、`zst`；也认 `tgz` 等别名）。不给 `--format` 时按输出名推断，`.sarc` 或认不出的名字仍写 SeedArc 归档；`--format sarc` 可以在任何名字下写 SeedArc 归档。外来格式只用 `--tier`、`--jobs`、`--max-files`；`--recipe`、约束、`--exact-times`、`--memory-budget` 给了就报用法错误。输出两行：`compressed: N files, M directories, X bytes -> Y bytes` 与 `format: zip (level 5, tier medium)`。
 - **GUI**：打包页在输出路径下新增“格式”下拉框（SeedArc 归档与上面 11 种，没有 RAR）。换格式时输出名的扩展名随之替换；手动输入带扩展名的路径时自动选中对应格式。下拉框下方提示档位对应的级别，并说明不记录 Seed、约束与内存预算等只用于 SeedArc 归档；自定义配方或 Seed 时提示改选档位并拒绝开始；单流格式在清单不是恰好一个文件时拒绝开始。结果卡与状态栏写格式与级别，不写 Seed。
@@ -160,6 +160,30 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
   - 交叉核对（本机临时目录，含中文名、`é`、空目录、30 万字节随机文件）：官方 7-Zip（Windows 7za 与 WSL 7-Zip 26.00）、Windows `tar.exe`、`Expand-Archive`、GNU tar、Info-ZIP `unzip`（含 `-t`）、gzip / bzip2 / xz 的 `-t` 与解压，全部逐文件一致；GNU tar 与 unzip 列出的权限是 0644 / 0755。
   - 实际窗口里看过打包页的新下拉框；下拉框的选择没能经 UI 自动化驱动（Qt 的无障碍接口不支持改选），这部分由 `gui.widgets` 的离屏测试覆盖。
 
+## 实现记录：旧编码文件名与进度（2026-12-20）
+
+用户 2026-12-20：“先做 GBK zip 文件名和外来格式的进度条吧”。
+
+- **D5 旧编码文件名（只对 zip）**：
+  - 取原始字节：zip 处理器新增本地补丁 `0006-zip-raw-legacy-name.diff`，多出属性 `kpidUserDefined + 0x5341`。名字没有 UTF-8 标志、也没有有效的 Info-ZIP Unicode Path 字段时，它给出存储的原始字节。原因是 7-Zip 自己解这类名字时，Windows 上按本机 OEM 代码页，Linux 上按 UTF-8 加转义，两边结果不同；而且转义区和真实的 U+EF80..U+EFFF 分不开（例如 GBK 字节串中可以出现 `EE BE BF`，它也是合法的 UTF-8，解出 U+EFBF，正落在转义区）。有 Unicode 标记的名字仍由 7-Zip 照旧解出。
+  - 解码：`core/foreign/name_encoding.cpp` 用 unicode.org 的 Microsoft 代码页表（CP936 GBK、CP950 Big5、CP932 Shift-JIS、CP949 EUC-KR，[third_party/unicode-codepages](../../third_party/unicode-codepages/UPSTREAM.md)，Unicode License V3，用户同意下载）在 SeedArc 内解码，不依赖操作系统，Windows 与 Linux 结果相同。严格解码：表里没有的字节不替换、不做 best fit。逐对核对过，与 Windows `MultiByteToWideChar` 一致。
+  - 猜测：整个包统一用一种编码。如果这类名字全是合法 UTF-8，就按 UTF-8 读。否则在四个代码页里，先选解码失败的名字最少的；同样少时，选打分最高的。打分规则从用户的乱码修复工具（lolicon-toolbox `CandidateScorer`，GPL-3.0，同一作者）改写为不依赖 Qt 的 C++（异常字符、生僻字、脚本惩罚、按长度归一，以及偏向简体中文的先验）。没有复制源码文件，所以 `third_party/` 里没有它的副本；出处写在源文件头和 unicode-codepages 的 UPSTREAM.md 里。这与 D5 原文“照搬时按 third_party 规范登记”不同：实际是重写，不是照搬。
+  - 解码后，`\` 也当作分隔符（与 7-Zip 给出的名字一致），然后照常走 D5 的路径规则。GBK 的第二个字节可以是 0x5C：例如 `乗` 的字节是 `81 5C`，这个字节不会被拆成分隔符，fixture 里有这个例子。
+  - 选错编码时：解不开的名字在列表里显示 U+FFFD，解压时整包拒绝（`unsafe_path`，消息写明按哪种编码没解开，并提示换一种）；不会半解压。tar 和 7z 里的非 UTF-8 名字仍按原规则拒绝。cp437 等西文代码页不在候选里，`cp437.zip` 照旧拒绝。
+  - 接口：`ForeignNameEncoding`（automatic / utf8 / gbk / big5 / shift_jis / euc_kr），以及 `foreign_name_encoding_label`、`parse_foreign_name_encoding`。新增 `ForeignListOptions{limits, password, name_encoding}` 和对应的 `list_foreign_archive` 重载，原有两个重载保留。`ForeignExtractOptions::name_encoding`。`ForeignListing` 与 `ForeignExtractSummary` 新增 `legacy_names`：包里有不是纯 ASCII 的这类名字时，记录实际用的编码。
+  - CLI：`list` / `extract` 新增 `--name-encoding auto|utf-8|gbk|big5|shift_jis|euc-kr`（也认 `cp936`、`sjis` 等别名），只对外来格式有效。用了旧编码时，在汇总行后多打一行 `names not marked as Unicode read as gbk (guessed; --name-encoding chooses)`。
+  - GUI：浏览页的“其他程序的归档”卡新增“文件名编码”下拉框，只在包里有这类名字时（或用户改过之后）显示。第一项写“自动（猜测为 GBK）”；改选后用新编码重新列出，“全部解压”也用同一编码。换打开别的包时回到自动。解压结果的详情里写用了哪种编码。
+- **进度**（`ProgressCallback`，与 SeedArc 操作同一套规则：按阶段从 0 到 total，单调，节流，回调抛异常只停止报告）：
+  - 解压：先是 decoding 阶段，计数是写出的文件字节，total 是包里登记的普通文件大小之和（链接、目录不计）。压缩流（.gz、.tar.xz 等）不登记内容大小，改为计数读过的包文件字节，total 是包文件的大小。之后在 `recheck_contents` 开启时是 checking 阶段：逐个文件重读，计数是重读的字节。7-Zip 和 unrarun 两条路径都在公共的写出函数里计数，**unrarun 不需要新接口**。
+  - 压缩：先是 preparing 阶段（列出输入，total 为 0），再是 encoding 阶段（计数是读过的输入文件字节，total 是列出的文件大小之和；7-Zip 的多个编码线程可能同时报告，由报告器加锁）。
+  - 列表（浏览）仍不报告进度。大的 .tar.xz 需要整个解压一遍才能列出，这时只有“处理中”，可以取消。
+  - GUI：`OperationRunner` 把这些报告转给底栏，显示方式与 SeedArc 的解压和打包相同。CLI 本来就不显示进度，这次也没有加。
+- **测试**：
+  - 新 fixture（`make_fixtures.py`，存储方式、无 UTF-8 标志；用 7-Zip 按对应代码页列出核对过）：`gbk.zip`（含目录和 `乗`）、`big5.zip`、`sjis.zip`、`euckr.zip`、`utf8-noflag.zip`、`izunicode.zip`（GBK 字节加 Unicode Path 字段）。重新生成后，原有 fixture 全部逐字节不变。
+  - `foreign.archives`：四种代码页和无标志 UTF-8 都猜对，Unicode Path 字段优先；GBK 包解出的整棵树正确；按 Shift-JIS 列出时有 U+FFFD，解压被拒绝且没有留下任何东西；指定编码时不再猜；标签往返正确。进度部分：zip / 7z / tar / tar.xz / rar / gz / gbk.zip 的阶段顺序、单调性与 total；关闭复核时没有 checking 阶段；回调抛异常时解压照常完成；zip / 7z / tar.zst / tar.gz 压缩时的 preparing → encoding。
+  - `cli.foreign`：猜测提示行、GBK 名解出、`--name-encoding big5`、按 shift_jis 解压被拒绝、未知编码与用在 `verify` 上都是用法错误。`unicode.codepages_current`：已提交的码表与 `source/` 一致。
+  - `gui.controller`：外来解压的阶段为 decoding → checking，外来压缩为 preparing → encoding，`foreignLegacyNames`（自动 / 指定编码的列表、按 GBK 解出、按 Shift-JIS 拒绝且无残留）。`gui.widgets`：下拉框对 tree.zip 隐藏，对 gbk.zip 显示“自动（猜测为 GBK）”，改选后发出重新列出的信号。实际窗口里看过 gbk.zip 的浏览页。
+  - 体积：MSVC Release 的 `seedarc.exe` 从 2 741 248 B 增至 2 951 680 B（主要是四张码表，约 194 KB）。
 ## 后果
 
 - 好处：

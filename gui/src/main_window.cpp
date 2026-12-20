@@ -455,6 +455,8 @@ void MainWindow::connectSignals() {
     connect(browsePage_, &BrowsePage::inspectRequested, this, &MainWindow::onInspectRequested);
     connect(browsePage_, &BrowsePage::verifyRequested, this, &MainWindow::onVerifyRequested);
     connect(browsePage_, &BrowsePage::extractRequested, this, &MainWindow::onExtractRequested);
+    connect(browsePage_, &BrowsePage::foreignNameEncodingChosen, this,
+            &MainWindow::onForeignNameEncodingChosen);
     connect(browsePage_, &BrowsePage::appendToArchiveRequested, this,
             &MainWindow::onAppendToArchiveRequested);
     connect(browsePage_, &BrowsePage::consolidateArchiveRequested, this,
@@ -1329,10 +1331,24 @@ void MainWindow::onInspectRequested(const QString &archivePath) {
     if (!normalizedArchivePathsEqual(archivePath, foreignPasswordArchive_)) {
         forgetForeignPassword();
     }
+    if (!normalizedArchivePathsEqual(archivePath, foreignNameEncodingArchive_)) {
+        foreignNameEncodingArchive_ = archivePath;
+        foreignNameEncoding_ = seedarc::experimental::ForeignNameEncoding::automatic;
+    }
     activeInspectPath_ = archivePath;
-    if (!runner_->startInspect(archivePath, foreignPassword_)) {
+    if (!runner_->startInspect(archivePath, foreignPassword_, foreignNameEncoding_)) {
         activeInspectPath_.clear();
     }
+}
+
+void MainWindow::onForeignNameEncodingChosen(const QString &archivePath,
+                                             seedarc::experimental::ForeignNameEncoding encoding) {
+    if (closing_ || runner_->isRunning() || archivePath.isEmpty()) {
+        return;
+    }
+    foreignNameEncodingArchive_ = archivePath;
+    foreignNameEncoding_ = encoding;
+    onInspectRequested(archivePath);
 }
 
 void MainWindow::onVerifyRequested(const QString &archivePath) {
@@ -1386,6 +1402,9 @@ void MainWindow::onExtractRequested(const QString &archivePath,
         request.selectedArchivePaths.clear(); // the page offers only 全部解压 for these
         if (normalizedArchivePathsEqual(archivePath, foreignPasswordArchive_)) {
             request.password = foreignPassword_;
+        }
+        if (normalizedArchivePathsEqual(archivePath, foreignNameEncodingArchive_)) {
+            request.nameEncoding = foreignNameEncoding_;
         }
         activeForeignExtract_ = request;
     }
@@ -1940,6 +1959,12 @@ void MainWindow::onForeignExtractFinished(
     for (const auto &warning : summary.warnings) {
         detail += QStringLiteral("\n提示：%1").arg(fromArchivePath(warning));
     }
+    if (summary.legacy_names) {
+        detail += QStringLiteral("\n未标明 Unicode 的文件名按 %1 读取")
+                      .arg(QString::fromLatin1(
+                          seedarc::experimental::foreign_name_encoding_label(*summary.legacy_names)
+                              .data()));
+    }
 
     hasStickyFooterOutcome_ = true;
     footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
@@ -1997,7 +2022,11 @@ void MainWindow::onForeignInspectFinished(const seedarc::experimental::ForeignLi
     const QString inspectPath = activeInspectPath_;
     activeInspectPath_.clear();
 
-    browsePage_->setForeignArchiveData(inspectPath, listing, archiveBytes);
+    browsePage_->setForeignArchiveData(
+        inspectPath, listing, archiveBytes,
+        normalizedArchivePathsEqual(inspectPath, foreignNameEncodingArchive_)
+            ? foreignNameEncoding_
+            : seedarc::experimental::ForeignNameEncoding::automatic);
     if (!inspectPath.isEmpty()) {
         browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(inspectPath));
     }

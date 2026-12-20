@@ -291,7 +291,19 @@ elseif(CASE STREQUAL "foreign")
     expect_cli(5 "" "RAR 4 and older archives are not supported yet"
         extract "${fx}/old4.rar" -o "${work}/o7")
     expect_cli(2 "" "a password is needed" extract "${fx}/enc.rar" -o "${work}/o8")
-    foreach(out IN ITEMS o2 o3 o4 o5 o6 o7 o8)
+    # FMT-001: zip names not marked as Unicode, guessed or as asked.
+    expect_cli(0 "names not marked as Unicode read as gbk (guessed" "" list "${fx}/gbk.zip")
+    expect_cli(0 "extracted (zip): 3 files" "" extract "${fx}/gbk.zip" -o "${work}/gbk")
+    if(NOT EXISTS "${work}/gbk/报告.txt")
+        message(FATAL_ERROR "${CASE}: gbk.zip did not give 报告.txt")
+    endif()
+    expect_cli(0 "read as big5\n" "" list "${fx}/big5.zip" --name-encoding big5)
+    expect_cli(5 "" "does not decode as shift_jis"
+        extract "${fx}/gbk.zip" -o "${work}/o9" --name-encoding shift_jis)
+    expect_cli(2 "" "--name-encoding takes auto, utf-8" list "${fx}/gbk.zip" --name-encoding latin1)
+    expect_cli(2 "" "--name-encoding applies only to list and extract"
+        verify "${fx}/gbk.zip" --name-encoding gbk)
+    foreach(out IN ITEMS o2 o3 o4 o5 o6 o7 o8 o9)
         if(EXISTS "${work}/${out}")
             message(FATAL_ERROR "${CASE}: ${out} exists after a refusal")
         endif()

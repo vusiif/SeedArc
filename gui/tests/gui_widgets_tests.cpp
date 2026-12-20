@@ -289,6 +289,23 @@ void GuiWidgetsTests::browseForeignArchiveIsReadOnly() {
     QVERIFY(!fileTable->isColumnHidden(ArchiveBrowserModel::ColumnSize));
     // The top level of tree.zip: a.txt, é.txt and dir.
     QTRY_VERIFY(fileTable->model()->rowCount() >= 3);
+    auto *nameCombo = findByAccessibleName<QComboBox>(page, QStringLiteral("文件名编码"));
+    QVERIFY(nameCombo != nullptr);
+    QVERIFY(!nameCombo->isVisible()); // tree.zip's names are all UTF-8-flagged or ASCII
+
+    // FMT-001: legacy names show the encoding choice, with the guess; a pick asks for a relisting.
+    const auto gbk = toFsPath(QString::fromUtf8(SEEDARC_FOREIGN_FIXTURES_DIR)) / "gbk.zip";
+    const auto gbkListing = seedarc::experimental::list_foreign_archive(
+        gbk, seedarc::experimental::ForeignListOptions{});
+    QVERIFY(gbkListing.has_value());
+    page.setForeignArchiveData(fromFsPath(gbk), *gbkListing, 491);
+    QVERIFY(nameCombo->isVisible());
+    QCOMPARE(nameCombo->currentText(), QStringLiteral("自动（猜测为 GBK）"));
+    std::optional<seedarc::experimental::ForeignNameEncoding> chosen;
+    connect(&page, &BrowsePage::foreignNameEncodingChosen, &page,
+            [&chosen](const QString &, seedarc::experimental::ForeignNameEncoding e) { chosen = e; });
+    emit nameCombo->activated(nameCombo->findText(QStringLiteral("Big5（繁体中文）")));
+    QVERIFY(chosen == seedarc::experimental::ForeignNameEncoding::big5);
 
     // A SeedArc archive afterwards gets the full page back.
     ScopedTempDir temp;

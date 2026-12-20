@@ -98,6 +98,8 @@ class MainWindow : public QMainWindow {
     void onInspectRequested(const QString &archivePath);
     void onVerifyRequested(const QString &archivePath);
     void onExtractRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
+    void onForeignNameEncodingChosen(const QString &archivePath,
+                                     seedarc::experimental::ForeignNameEncoding encoding);
 
     void onCancelRequested();
     void onElapsedTimerTick();
@@ -237,6 +239,10 @@ class MainWindow : public QMainWindow {
     // memory while that archive stays open, never stored or logged.
     QString foreignPasswordArchive_;
     std::optional<QString> foreignPassword_;
+    // FMT-001: the encoding chosen for the legacy zip names of foreignNameEncodingArchive_.
+    QString foreignNameEncodingArchive_;
+    seedarc::experimental::ForeignNameEncoding foreignNameEncoding_ =
+        seedarc::experimental::ForeignNameEncoding::automatic;
     std::optional<ExtractRequest> activeForeignExtract_;
     QString activePackOutputPath_;
     QString activeAppendOutputPath_;

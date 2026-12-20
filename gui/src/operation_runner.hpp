@@ -44,6 +44,9 @@ struct ExtractRequest {
     // memory for the open archive.
     bool foreign = false;
     std::optional<QString> password;
+    // How to read zip names the archive does not mark as Unicode (FMT-001).
+    seedarc::experimental::ForeignNameEncoding nameEncoding =
+        seedarc::experimental::ForeignNameEncoding::automatic;
 };
 
 struct VerifyRequest {
@@ -129,8 +132,10 @@ class OperationRunner : public QObject {
     bool startVerify(const VerifyRequest &request);
     // A foreign archive (detected from its first bytes) is listed instead and reported through
     // foreignInspectFinished; `password` is used only for such an archive with an encrypted
-    // listing.
-    bool startInspect(const QString &archivePath, const std::optional<QString> &password = {});
+    // listing, and `nameEncoding` for zip names the archive does not mark as Unicode.
+    bool startInspect(const QString &archivePath, const std::optional<QString> &password = {},
+                      seedarc::experimental::ForeignNameEncoding nameEncoding =
+                          seedarc::experimental::ForeignNameEncoding::automatic);
     bool startDescribe(const QString &archivePath);
     bool startAppend(const AppendRequest &request);
     bool startConsolidate(const ConsolidateRequest &request);

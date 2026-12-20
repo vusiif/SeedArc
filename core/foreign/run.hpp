@@ -5,6 +5,7 @@
 #pragma once
 
 #include "foreign/output_tree.hpp"
+#include "solid/progress.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "seedarc/safe_output.hpp"
@@ -41,7 +42,15 @@ struct Run {
     std::uint64_t written = 0;
     std::optional<Error> error;
     bool stripped_root = false;
-
+    // Names a zip does not mark as Unicode: how to read them, then what was used (if any was
+    // not ASCII) and, by item index, the paths decoded from their bytes.
+    ForeignNameEncoding name_encoding = ForeignNameEncoding::automatic;
+    std::optional<ForeignNameEncoding> legacy_names;
+    std::vector<std::optional<std::string>> legacy_paths;
+    // extract: the progress reports; while counting_output, each byte written counts (else the
+    // reader counts the archive's bytes it reads).
+    solid::ProgressReporter *progress = nullptr;
+    bool counting_output = true;
     void fail(Error e) {
         if (!error) {
             error = std::move(e);

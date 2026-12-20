@@ -46,13 +46,17 @@ std::expected<std::vector<std::string>, Error> components_for(const std::string 
             Error{ErrorCode::unsafe_path, "file name does not decode: " + shown()});
     }
     for (const auto c : *decoded) {
-        // U+FFFD: a code unit that did not convert; U+EF80..U+EFFF: 7-Zip's escapes for bytes
-        // that are not UTF-8 (names in a legacy code page).
+        // U+FFFD: a code unit that did not convert, or a zip name that did not decode in the
+        // encoding used; U+EF80..U+EFFF: 7-Zip's escapes for bytes that are not UTF-8 (a tar or
+        // 7z name in a legacy code page, which only zip names can be read in).
         if (c == 0xFFFD || (c >= 0xEF80 && c <= 0xEFFF)) {
-            return std::unexpected(Error{ErrorCode::unsafe_path,
-                                         "file name is not UTF-8 (names in legacy code pages are "
-                                         "not supported yet): " +
-                                             shown()});
+            return std::unexpected(Error{
+                ErrorCode::unsafe_path,
+                run.legacy_names
+                    ? "file name does not decode as " +
+                          std::string{foreign_name_encoding_label(*run.legacy_names)} +
+                          " (choose another name encoding): " + shown()
+                    : "file name is not UTF-8: " + shown()});
         }
     }
     if (!path.empty() && path.front() == '/') {
@@ -97,7 +101,11 @@ std::expected<void, Error> append(Run &run, Writing &w, std::span<const std::byt
     if (auto r = run.count_bytes(data.size()); !r) {
         return r;
     }
-    return w.session.append(data);
+    auto r = w.session.append(data);
+    if (r && run.progress != nullptr && run.counting_output) {
+        run.progress->add(data.size());
+    }
+    return r;
 }
 
 std::expected<void, Error> finish_file(Run &run, Writing &w) {

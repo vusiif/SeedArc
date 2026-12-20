@@ -8,6 +8,7 @@
 // created, children first, each by identity.
 #include "seedarc/error.hpp"
 #include "seedarc/safe_output.hpp"
+#include "solid/progress.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -45,8 +46,9 @@ class OutputTree {
     void committed(std::size_t file, const ObjectId &id, std::uint64_t size, std::uint32_t crc32c);
 
     // Every directory holds exactly its recorded names; every file keeps its identity, one link,
-    // its size and (with `contents`) its CRC32C. Then the rename to the final name.
-    std::expected<void, Error> publish(bool contents);
+    // its size and (with `contents`) its CRC32C, each file's bytes added to `progress` (if any)
+    // as it is re-read. Then the rename to the final name.
+    std::expected<void, Error> publish(bool contents, solid::ProgressReporter *progress = nullptr);
 
     // A description of anything left behind; empty when everything was removed.
     std::string rollback();

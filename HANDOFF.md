@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新：2026-12-20，FMT-001（常规压缩格式）第 ②～⑤ 阶段全部完成：解压 zip / 7z / tar / gz / bz2 / xz / zst / RAR 5·7，GUI 浏览与整包解压，压缩成 zip / 7z / tar.* / gz 等（不写 RAR）。基线 `main` = `origin/main`，含本快照所在的第 ④ 阶段提交。新会话的 Agent 从这里开始读。
+更新：2026-12-20，FMT-001（常规压缩格式）第 ②～⑤ 阶段全部完成：解压 zip / 7z / tar / gz / bz2 / xz / zst / RAR 5·7，GUI 浏览与整包解压，压缩成 zip / 7z / tar.* / gz 等（不写 RAR）；之后补上旧编码 zip 文件名（GBK / Big5 / Shift-JIS / EUC-KR，自动猜测、可手选）和外来格式解压 / 压缩的进度报告（未提交，见第 7 节）。基线 `main` = `origin/main` = `b424e5b`（第 ④ 阶段）。新会话的 Agent 从这里开始读。
 
 **当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照：`git show 6fdc98c:HANDOFF.md`（2026-12-18，SLIM-001 审查时）。
 
@@ -12,7 +12,7 @@
 2. `git status`、`git log --oneline -5`，确认在 `main`、包含 `443d15d`（FMT-001 第 ③ 阶段）之后的第 ④ 阶段提交。
 3. 看 `docs/users_idea/` 两份原稿哈希是否还是 `368ad5b9…`、`550dd2ba…`（PowerShell：`Get-FileHash docs/users_idea/* -Algorithm SHA256`）。变了就先读新内容、评估影响，写进 STATUS。
 4. 从第 3 节的待办里挑任务，在 STATUS 任务表登记（任务 ID、负责人、写入范围、状态）后再动手。
-5. 构建：本机 MSVC 用 `cmake --preset msvc-vs2026-gui-release`（需 `SEEDARC_QT_ROOT`、`VCPKG_ROOT`，见 docs/development.md）、`cmake --build --preset msvc-vs2026-gui-release --parallel`，测试 `ctest --test-dir build/msvc-vs2026-gui-release -C Release`（2026-12-20 全量 45 项约 3 分钟，`solid.many_files` 最慢）。WSL 见第 4 节。
+5. 构建：本机 MSVC 用 `cmake --preset msvc-vs2026-gui-release`（需 `SEEDARC_QT_ROOT`、`VCPKG_ROOT`，见 docs/development.md）、`cmake --build --preset msvc-vs2026-gui-release --parallel`，测试 `ctest --test-dir build/msvc-vs2026-gui-release -C Release`（2026-12-20 全量 46 项约 3.3 分钟，`solid.many_files` 最慢）。WSL 见第 4 节。
 
 ---
 
@@ -21,7 +21,7 @@
 - 格式 v1 已冻结（ADR-0017），映射修订 4 / 5 / 6（修订 5 = 逐文件 x86 BCJ，ADR-0019；修订 6 = KindProbe 已压缩文件存储组 `/store`，ADR-0022）。五档 `smallest / smaller / medium / faster / fastest` 的配方在 [core/solid/tiers.cpp](core/solid/tiers.cpp)。
 - CLI `seedarc`：compress / append / consolidate / splice / split / remove / describe / list / verify / extract（`seedarc --help` 有完整用法）。GUI（Qt，仅 Windows）已覆盖浏览、打包、追加、整理、拼包、拆包、删文件、设置与 `gui.widgets` 控件自动测试（GUI-001～005、V1-001）。
 - **v1.0.0 已发布**（`9efca8b`，tag `v1.0.0` 已推送）。
-- **其他程序的归档（FMT-001，[ADR-0023](docs/decisions/0023-foreign-archive-formats.md)、[ADR-0024](docs/decisions/0024-rar-extraction-unrarun.md)）**：7-Zip 26.06 源码子集在 `third_party/7zip/`（5 个本地补丁），用户自己的 RAR 解码器 unrarun 在 `third_party/unrarun/`；适配层 `core/foreign/`，公共接口 `seedarc/foreign_archive.hpp`。CLI `list` / `extract` 按内容自动识别；`compress --format`（或按输出名）写 zip / 7z / tar / tar.gz / tar.bz2 / tar.xz / tar.zst / gz / bz2 / xz / zst，档位决定级别（7-Zip 9/7/5/3/1，zstd 19/15/9/6/3）。GUI 浏览页能打开并整包解压，打包页有“格式”下拉框。**RAR 永远只解压**，7-Zip 的 `Rar*` 源码永远不收。
+- **其他程序的归档（FMT-001，[ADR-0023](docs/decisions/0023-foreign-archive-formats.md)、[ADR-0024](docs/decisions/0024-rar-extraction-unrarun.md)）**：7-Zip 26.06 源码子集在 `third_party/7zip/`（6 个本地补丁），用户自己的 RAR 解码器 unrarun 在 `third_party/unrarun/`；适配层 `core/foreign/`，公共接口 `seedarc/foreign_archive.hpp`。CLI `list` / `extract` 按内容自动识别；`compress --format`（或按输出名）写 zip / 7z / tar / tar.gz / tar.bz2 / tar.xz / tar.zst / gz / bz2 / xz / zst，档位决定级别（7-Zip 9/7/5/3/1，zstd 19/15/9/6/3）。格式下拉框。“格式”下拉框。**RAR 永远只解压**，7-Zip 的 `Rar*` 源码永远不收。
 - **没有真实用户、没有真实归档**（记忆 alpha-no-users）：被取代的格式和实验可以早删，但冻结格式的兼容承诺照常遵守。
 
 ## 2. 自 `6fdc98c` 以来已合入 `main` 的工作
@@ -34,7 +34,7 @@
 | `edab67a` | FMT-001 第 ②：经 7-Zip 子集解压 zip / 7z / tar / gz / bz2 / xz / zst |
 | `8b3490f` | FMT-001 第 ⑤：经 unrarun 解压 RAR 5 / RAR 7 |
 | `443d15d` | FMT-001 第 ③：GUI 浏览与整包解压外来归档，按需问密码 |
-| 本快照所在提交 | FMT-001 第 ④：压缩成 zip / 7z / tar.* / gz 等（核心、CLI `--format`、GUI 格式下拉框、tar 补丁 0005） |
+| `b424e5b` | FMT-001 第 ④：压缩成 zip / 7z / tar.* / gz 等（核心、CLI `--format`、GUI 格式下拉框、tar 补丁 0005） |
 
 ### 更早（`0016c81` 到 `6fdc98c`）
 
@@ -70,8 +70,8 @@
 
 ### 3.2 FMT-001 的后续（都未排期，做之前问用户）
 
-- 7-Zip 补丁 3、4、5 是否追加报告上游（#2748）。
-- 未做项（ADR-0023 各“实现记录”）：`Zone.Identifier` 传递、解压时的权限与目录时间、CLI 密码输入、旧代码页 zip 名（可接用户的乱码修复工具）、GUI 手动选编码、带前缀 / SFX 的 zip、7z 字典内存上限、压缩时的进度回调与加密。
+- 7-Zip 补丁 3、4、5 是否追加报告上游（#2748）；补丁 6 是本项目专用的属性，不适合报上游。
+- 未做项（ADR-0023 各“实现记录”）：`Zone.Identifier` 传递、解压时的权限与目录时间、CLI 密码输入、带前缀 / SFX 的 zip、7z 字典内存上限、压缩加密、列表（浏览）时的进度、tar / 7z 里非 UTF-8 名字（仍拒绝）、cp437 等西文代码页。
 - 压缩的级别映射是本阶段提出的，用户可改（不进归档，随时能调）。
 - 外来格式压缩没有 fuzz 目标（输入是本机文件，不是不可信数据）；第 ④ 阶段没做远端长测。
 
@@ -110,13 +110,14 @@
 - MSVC 字符串字面量有 64 KB 上限，所以 `rules.json` 是以字节数组编进去的（`core/CMakeLists.txt` 里用 `file(READ … HEX)` 生成）。
 - `research/local/` 被 git 忽略，新 worktree 里没有它，要从主检出目录读。
 - 换行符不统一：GUI 源码、`core/solid/input_source.*`、`core/include/seedarc/foreign_archive.hpp`、`STATUS.md`、`docs/gui-feature-plan.md`、`third_party/7zip/` 是 CRLF，`core/foreign/*`、`cli/*`、`tests/*.cpp`、多数 `docs/*.md` 是 LF。改之前先看文件本身，按原样保留；按 LF 写的替换在 CRLF 文件里会静默落空。
+- `third_party/unicode-codepages/codepages.inc` 由同目录 `generate.py` 从 `source/` 生成，改了生成器要重新生成，CTest `unicode.codepages_current` 会核对。`PowerShell` 里对 here-string 做 `Substring(0, Length-1)` 会切掉最后一个真字符（here-string 没有结尾换行），本会话因此两次弄丢 `;` / `)`。
 - `third_party/7zip/` 里改文件要同时：在 `patches/` 放补丁（`git diff --no-index` 生成，打在上游原文件上要得到同样的字节）、把文件加进 `vendor.py` 的 `PATCHED`、在 UPSTREAM.md 记上游与打补丁后的 SHA256，再跑 `vendor.py <源码目录> --check`。
 - Qt 的无障碍接口不支持经 UI 自动化改下拉框的选择；后台进程发的按键会被 Windows 的前台锁挡住。GUI 下拉框的行为用 `gui.widgets` 的离屏测试覆盖。
 
 ## 7. 未提交的改动
 
-无：本快照与 FMT-001 第 ④ 阶段一起提交并推送（用户 2026-12-20 "完成之后更新交接文档，然后提交并推送"）。
+完成之后更新交接文档，然后提交并推送）。"完成之后更新交接文档，然后提交并推送"）。
 
 ## 8. 交接给谁
 
-- 主 Agent：FMT-001 已做完，下一步由用户定。候选：3.2 的 FMT-001 后续、3.3 的安装包与右键集成（C 级，先确认）、3.1 报告第 3、4 批大重构（须用户先拍板）。
+- 主 Agent：先等用户决定是否提交上面的未提交改动；FMT-001 其余后续由用户定。候选：3.2 的 FMT-001 后续、3.3 的安装包与右键集成（C 级，先确认）、3.1 报告第 3、4 批大重构（须用户先拍板）。

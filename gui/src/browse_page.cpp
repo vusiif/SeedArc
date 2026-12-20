@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QBrush>
 #include <QClipboard>
+#include <QComboBox>
 #include <QColor>
 #include <QDir>
 #include <QDragEnterEvent>
@@ -742,6 +743,44 @@ QWidget *BrowsePage::createLeftControlPane() {
     foreignNoteLabel_->setProperty("role", QStringLiteral("muted"));
     foreignNoteLabel_->setFont(uiFont());
     foreignNoteLabel_->setWordWrap(true);
+    // FMT-001: zip names the archive does not mark as Unicode; shown only for such an archive.
+    foreignNameRow_ = new QWidget(foreignCard_);
+    auto *nameRow = new QHBoxLayout(foreignNameRow_);
+    nameRow->setContentsMargins(0, 0, 0, 0);
+    nameRow->setSpacing(metrics::kSpace2);
+    auto *nameKey = new QLabel(QStringLiteral("文件名编码"), foreignNameRow_);
+    nameKey->setProperty("role", QStringLiteral("muted"));
+    nameKey->setFont(uiFont());
+    foreignNameCombo_ = makeComboBox(foreignNameRow_);
+    foreignNameCombo_->setAccessibleName(QStringLiteral("文件名编码"));
+    foreignNameCombo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    foreignNameCombo_->setMinimumWidth(0);
+    {
+        using seedarc::experimental::ForeignNameEncoding;
+        const std::pair<const char *, ForeignNameEncoding> choices[] = {
+            {"自动", ForeignNameEncoding::automatic},
+            {"UTF-8", ForeignNameEncoding::utf8},
+            {"GBK（简体中文）", ForeignNameEncoding::gbk},
+            {"Big5（繁体中文）", ForeignNameEncoding::big5},
+            {"Shift-JIS（日文）", ForeignNameEncoding::shift_jis},
+            {"EUC-KR（韩文）", ForeignNameEncoding::euc_kr},
+        };
+        for (const auto &[shown, encoding] : choices) {
+            foreignNameCombo_->addItem(QString::fromUtf8(shown), static_cast<int>(encoding));
+        }
+    }
+    nameRow->addWidget(nameKey, 0, Qt::AlignVCenter);
+    nameRow->addWidget(foreignNameCombo_, 1, Qt::AlignVCenter);
+    foreignNameRow_->setVisible(false);
+    foreignLayout->addWidget(foreignNameRow_);
+    connect(foreignNameCombo_, &QComboBox::activated, this, [this](int index) {
+        if (!archiveLoaded_ || !foreign_) {
+            return;
+        }
+        emit foreignNameEncodingChosen(
+            loadedArchivePath_, static_cast<seedarc::experimental::ForeignNameEncoding>(
+                                    foreignNameCombo_->itemData(index).toInt()));
+    });
     foreignLayout->addWidget(foreignNoteLabel_);
     foreignCard_->setVisible(false);
     scrollLayout->addWidget(foreignCard_);
@@ -1364,7 +1403,8 @@ void BrowsePage::setArchiveData(const QString &archivePath,
 
 void BrowsePage::setForeignArchiveData(const QString &archivePath,
                                        const seedarc::experimental::ForeignListing &listing,
-                                       std::uint64_t archiveBytes) {
+                                       std::uint64_t archiveBytes,
+                                       seedarc::experimental::ForeignNameEncoding nameEncoding) {
     filterDebounceTimer_->stop();
     resetCopySeedFeedback();
     loading_ = false;
@@ -1395,6 +1435,26 @@ void BrowsePage::setForeignArchiveData(const QString &archivePath,
                        "链接、设备等特殊项不写出。");
     if (view.encrypted > 0) {
         note += QStringLiteral("\n%1 项已加密，解压时需要密码。").arg(view.encrypted);
+    }
+    // Shown for an archive with legacy names, and kept after a choice so the user can go back.
+    using seedarc::experimental::ForeignNameEncoding;
+    const bool legacy = listing.legacy_names.has_value();
+    foreignNameRow_->setVisible(legacy || nameEncoding != ForeignNameEncoding::automatic);
+    {
+        const QSignalBlocker blocker(foreignNameCombo_);
+        foreignNameCombo_->setItemText(
+            0, nameEncoding == ForeignNameEncoding::automatic && legacy
+                   ? QStringLiteral("自动（猜测为 %1）")
+                         .arg(foreignNameCombo_->itemText(foreignNameCombo_->findData(
+                             static_cast<int>(*listing.legacy_names)))
+                                  .section(QStringLiteral("（"), 0, 0))
+                   : QStringLiteral("自动"));
+        foreignNameCombo_->setCurrentIndex(
+            std::max(0, foreignNameCombo_->findData(static_cast<int>(nameEncoding))));
+    }
+    if (legacy) {
+        note += QStringLiteral("\n部分文件名未标明 Unicode，现按所选编码读取；名字显示不对时"
+                               "可改选编码，解压按同一编码。");
     }
     foreignNoteLabel_->setText(note);
 
@@ -1505,6 +1565,7 @@ void BrowsePage::setRunning(bool running) {
     running_ = running;
     archivePathEdit_->setEnabled(!running);
     browseButton_->setEnabled(!running);
+    foreignNameCombo_->setEnabled(!running);
     if (emptyOpenButton_ != nullptr) {
         emptyOpenButton_->setEnabled(!running);
     }

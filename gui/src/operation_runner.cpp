@@ -412,8 +412,8 @@ bool OperationRunner::startExtract(const ExtractRequest &request) {
     });
 }
 
-// ADR-0023 / ADR-0024: the whole archive of another program, with the runtime's output limit
-// and recheck setting; no progress is reported (the foreign readers have none yet).
+// ADR-0023 phase 4: an archive of another program; progress as for a SeedArc pack (preparing,
+// then encoding by input bytes read).
 bool OperationRunner::startForeignPack(const PackRequest &request) {
     std::vector<std::filesystem::path> fsInputs;
     fsInputs.reserve(static_cast<std::size_t>(request.inputPaths.size()));
@@ -447,6 +447,7 @@ bool OperationRunner::startForeignPack(const PackRequest &request) {
                         seedarc::ErrorCode::invalid_argument,
                         "自定义配方或 Seed 只用于 SeedArc 归档；其他格式请选择一个档位"});
                 } else {
+                    options.on_progress = makeProgressCallback(opId);
                     result = seedarc::experimental::create_foreign_archive(
                         std::span<const std::filesystem::path>{fsInputs}, outputPath, options,
                         opStopSource.get_token());
@@ -468,12 +469,15 @@ bool OperationRunner::startForeignPack(const PackRequest &request) {
         });
 }
 
+// ADR-0023 / ADR-0024: the whole archive of another program, with the runtime's output limit and
+// recheck setting, and the name encoding the browse page shows; progress: decoding, then checking.
 bool OperationRunner::startForeignExtract(const ExtractRequest &request) {
     auto archiveFs = toFsPath(request.archivePath);
     auto targetFs = toFsPath(request.targetDir);
     seedarc::experimental::ForeignExtractOptions options;
     options.limits.max_output_bytes = request.runtime.maxOutputBytes;
     options.recheck_contents = request.runtime.recheckContents;
+    options.name_encoding = request.nameEncoding;
     if (request.password) {
         options.password = request.password->toUtf8().toStdString();
     }
@@ -485,6 +489,7 @@ bool OperationRunner::startForeignExtract(const ExtractRequest &request) {
             std::expected<seedarc::experimental::ForeignExtractSummary, seedarc::Error> result =
                 std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
             try {
+                options.on_progress = makeProgressCallback(opId);
                 result = seedarc::experimental::extract_foreign_archive(
                     archiveFs, targetFs, options, opStopSource.get_token());
             } catch (const std::exception &ex) {
@@ -546,7 +551,8 @@ bool OperationRunner::startVerify(const VerifyRequest &request) {
 }
 
 bool OperationRunner::startInspect(const QString &archivePath,
-                                   const std::optional<QString> &password) {
+                                   const std::optional<QString> &password,
+                                   seedarc::experimental::ForeignNameEncoding nameEncoding) {
     if (running_) {
         return false;
     }
@@ -558,7 +564,8 @@ bool OperationRunner::startInspect(const QString &archivePath,
     }
 
     return launchOperation(OperationKind::Inspect, [this, archiveFs = std::move(archiveFs),
-                                                    utf8Password = std::move(utf8Password)](
+                                                    utf8Password = std::move(utf8Password),
+                                                    nameEncoding](
                                                        std::uint64_t opId,
                                                        std::stop_source opStopSource) mutable {
         struct InspectResult {
@@ -580,8 +587,14 @@ bool OperationRunner::startInspect(const QString &archivePath,
                                                 seedarc::Error>{std::nullopt}
                                 : seedarc::experimental::detect_foreign_archive(archiveFs, token);
             if (detected && *detected) {
+                seedarc::experimental::ForeignListOptions listOptions;
+                listOptions.password = utf8Password;
+                listOptions.name_encoding = nameEncoding;
                 auto listing =
-                    seedarc::experimental::list_foreign_archive(archiveFs, {}, utf8Password, token);
+                    seedarc::experimental::list_foreign_archive(archiveFs, listOptions, token);
+                if (listOptions.password) {
+                    std::fill(listOptions.password->begin(), listOptions.password->end(), '\0');
+                }
                 if (listing) {
                     std::error_code ec;
                     const auto size = std::filesystem::file_size(archiveFs, ec);

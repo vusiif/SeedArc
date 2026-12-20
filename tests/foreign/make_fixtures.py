@@ -15,6 +15,7 @@ import io
 import lzma
 import os
 import random
+import struct
 import sys
 import tarfile
 import zipfile
@@ -81,6 +82,38 @@ def zip_bytes(entries):
                 info.compress_type = zipfile.ZIP_DEFLATED
                 z.writestr(info, data)
     return raw.getvalue()
+
+
+def legacy_zip(entries, unicode_extra=False):
+    """entries: list of (name as stored bytes, data or None for a directory), stored without the
+    UTF-8 flag (zipfile itself only writes ASCII or UTF-8 with the flag): written under ASCII
+    placeholders of the same length, which are then replaced in both headers. With
+    unicode_extra, each name also gets an Info-ZIP Unicode Path field holding it as UTF-8 (the
+    names must then be GBK)."""
+    raw = io.BytesIO()
+    swaps = []
+    with zipfile.ZipFile(raw, "w", zipfile.ZIP_STORED) as z:
+        for i, (name, data) in enumerate(entries):
+            tail = b"/" if name.endswith(b"/") else b""
+            stand_in = f"Q{i}".encode().ljust(len(name) - len(tail), b"q") + tail
+            swaps.append((stand_in, name))
+            info = zipfile.ZipInfo(stand_in.decode(), date_time=(2020, 1, 2, 3, 4, 6))
+            info.create_system = 0  # MS-DOS: what Windows tools write for code page names
+            if unicode_extra:
+                text = name.decode("gbk").encode()
+                body = b"\x01" + struct.pack("<I", zlib.crc32(name)) + text
+                info.extra = struct.pack("<HH", 0x7075, len(body)) + body
+            if data is None:
+                info.external_attr = 0x10
+                z.writestr(info, b"")
+            else:
+                info.external_attr = 0x20
+                z.writestr(info, data)
+    out = raw.getvalue()
+    for stand_in, name in swaps:
+        assert out.count(stand_in) == 2, stand_in
+        out = out.replace(stand_in, name)
+    return out
 
 
 def vint(n):
@@ -169,6 +202,16 @@ def main():
     # A name in code page 437 without the UTF-8 flag (zipfile itself writes UTF-8 with the flag):
     # an ASCII name, then its X patched to 0x82 (é) in the local header and the central directory.
     files["cp437.zip"] = zip_bytes([("cafX.txt", b"1\n")]).replace(b"cafX.txt", b"caf\x82.txt")
+    # Names in legacy code pages (FMT-001): read as stored, guessed per archive. 乗 is 0x81 0x5C in
+    # GBK, whose second byte is '\' in ASCII and must not split the name.
+    gbk_names = ["中文目录/", "中文目录/说明文件.txt", "中文目录/乗.txt", "报告.txt"]
+    files["gbk.zip"] = legacy_zip([(n.encode("gbk"), None if n.endswith("/") else n.encode())
+                                   for n in gbk_names])
+    files["big5.zip"] = legacy_zip([("繁體中文說明.txt".encode("big5"), b"big5\n")])
+    files["sjis.zip"] = legacy_zip([("日本語のファイル.txt".encode("cp932"), b"sjis\n")])
+    files["euckr.zip"] = legacy_zip([("한국어 문서.txt".encode("cp949"), b"euc-kr\n")])
+    files["utf8-noflag.zip"] = legacy_zip([("naïve-中文.txt".encode(), b"utf-8\n")])
+    files["izunicode.zip"] = legacy_zip([("统一码.txt".encode("gbk"), b"7075\n")], True)
     crc = bytearray(zip_bytes([("x.txt", b"checksum me\n" * 10)]))
     local = crc.index(b"PK\x03\x04")
     central = crc.index(b"PK\x01\x02")

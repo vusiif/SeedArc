@@ -62,10 +62,11 @@ constexpr std::string_view help =
     "  seedarc remove <archive> <path>... -o <new-archive> [--check] [--json]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc describe <archive>\n"
-    "  seedarc list <archive>\n"
+    "  seedarc list <archive> [--name-encoding <encoding>]\n"
     "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [--no-recheck]\n"
-    "                  [--jobs N|auto] [--memory-budget <bytes>] [<path>...]\n"
+    "                  [--jobs N|auto] [--memory-budget <bytes>] [--name-encoding <encoding>]\n"
+    "                  [<path>...]\n"
     "  seedarc --help | --version\n"
     "Operands after -- are never taken as options (paths that begin with '-').\n"
     "\n"
@@ -73,9 +74,11 @@ constexpr std::string_view help =
     "and zstd files, also tar inside one (.tar.gz and the like), and RAR 5 / RAR 7, a\n"
     "multi-volume set from any of its parts (RAR 4 and older are refused; RAR is never written).\n"
     "They are extracted whole (no <path> selection, no --jobs or --memory-budget); names are\n"
-    "checked as for SeedArc archives and must be UTF-8 (legacy code pages are refused); links\n"
-    "and special files are skipped and listed; encrypted archives are not supported by the\n"
-    "command line yet.\n"
+    "checked as for SeedArc archives and must be UTF-8, except zip names that the archive does\n"
+    "not mark as Unicode: --name-encoding auto (default: UTF-8 if they all are, otherwise a guess\n"
+    "from all of them), utf-8, gbk, big5, shift_jis or euc-kr reads them (list and extract say\n"
+    "which was used); links and special files are skipped and listed; encrypted archives are\n"
+    "not supported by the command line yet.\n"
     "\n"
     "compress also writes archives of other programs: --format zip, 7z, tar, tar.gz, tar.bz2,\n"
     "tar.xz, tar.zst, or gz, bz2, xz, zst for one file; without --format an output named .zip,\n"
@@ -690,8 +693,23 @@ std::string layers_name(const seedarc::experimental::ForeignLayers &layers) {
     return out;
 }
 
-int foreign_list(const fs::path &archive) {
-    const auto l = seedarc::experimental::list_foreign_archive(archive);
+// The line that says how a zip's legacy names were read, if any were.
+std::string legacy_names_note(const std::optional<seedarc::experimental::ForeignNameEncoding> &used,
+                              seedarc::experimental::ForeignNameEncoding asked) {
+    using seedarc::experimental::ForeignNameEncoding;
+    if (!used) {
+        return {};
+    }
+    return std::string{"names not marked as Unicode read as "} +
+           std::string{seedarc::experimental::foreign_name_encoding_label(*used)} +
+           (asked == ForeignNameEncoding::automatic ? " (guessed; --name-encoding chooses)" : "") +
+           "\n";
+}
+
+int foreign_list(const fs::path &archive, seedarc::experimental::ForeignNameEncoding encoding) {
+    seedarc::experimental::ForeignListOptions options;
+    options.name_encoding = encoding;
+    const auto l = seedarc::experimental::list_foreign_archive(archive, options);
     if (!l) {
         return report_error(l.error());
     }
@@ -719,11 +737,13 @@ int foreign_list(const fs::path &archive) {
     }
     std::cout << layers_name(l->layers) << ": " << l->entries.size() << " entries, " << files
               << " files, " << bytes << " bytes, " << directories << " directories"
-              << " (* encrypted)\n";
+              << " (* encrypted)\n"
+              << legacy_names_note(l->legacy_names, encoding);
     return std::cout ? 0 : 5;
 }
 
-int foreign_extract(const Operands &operands, const fs::path &archive, std::stop_token stop) {
+int foreign_extract(const Operands &operands, const fs::path &archive,
+                    seedarc::experimental::ForeignNameEncoding encoding, std::stop_token stop) {
     if (operands.positional.size() > 1) {
         return usage_error("extracting selected paths applies only to SeedArc archives");
     }
@@ -733,6 +753,7 @@ int foreign_extract(const Operands &operands, const fs::path &archive, std::stop
     seedarc::experimental::ForeignExtractOptions options;
     options.limits.max_output_bytes = operands.max_output;
     options.recheck_contents = !operands.no_recheck;
+    options.name_encoding = encoding;
     const auto r =
         seedarc::experimental::extract_foreign_archive(archive, *operands.output, options, stop);
     if (!r) {
@@ -751,7 +772,8 @@ int foreign_extract(const Operands &operands, const fs::path &archive, std::stop
     }
     std::cout << "extracted (" << layers_name(r->layers) << "): " << r->files << " files, "
               << r->bytes << " bytes, " << r->directories << " directories, " << r->skipped.size()
-              << " skipped\n";
+              << " skipped\n"
+              << legacy_names_note(r->legacy_names, encoding);
     return std::cout ? 0 : 5;
 }
 
@@ -851,6 +873,9 @@ int run(const std::vector<Argument> &arguments) {
     if (!is_extract && operands->no_recheck) {
         return usage_error("--no-recheck applies only to extract");
     }
+    if (!is_extract && !is(command, "list") && operands->name_encoding) {
+        return usage_error("--name-encoding applies only to list and extract");
+    }
     if (is_consolidate && operands->exact_times) {
         return usage_error("consolidate keeps the times the archive records; --exact-times "
                            "applies to compress and append");
@@ -869,8 +894,20 @@ int run(const std::vector<Argument> &arguments) {
         }
         foreign = *d;
     }
+    auto name_encoding = ForeignNameEncoding::automatic;
+    if (operands->name_encoding) {
+        const auto name = ascii(*operands->name_encoding);
+        const auto parsed = name ? parse_foreign_name_encoding(*name) : std::nullopt;
+        if (!parsed) {
+            return usage_error("--name-encoding takes auto, utf-8, gbk, big5, shift_jis or euc-kr");
+        }
+        if (!foreign) {
+            return usage_error("--name-encoding applies only to archives of other programs");
+        }
+        name_encoding = *parsed;
+    }
     if (is(command, "list")) {
-        return foreign ? foreign_list(input) : list(input);
+        return foreign ? foreign_list(input, name_encoding) : list(input);
     }
 #ifdef _WIN32
     const CancelOnConsoleEvent cancel_on_console_event;
@@ -894,7 +931,7 @@ int run(const std::vector<Argument> &arguments) {
         return remove_cmd(*operands, stop);
     }
     if (is_extract && foreign) {
-        return foreign_extract(*operands, input, stop);
+        return foreign_extract(*operands, input, name_encoding, stop);
     }
     if (is_extract) {
         const auto chosen = archive_paths(std::span{operands->positional}.subspan(1));

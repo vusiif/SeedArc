@@ -132,7 +132,10 @@ target_link_libraries(libseedarc PRIVATE unrarun::unrarun)
 # they need 7-Zip's UNICODE build (the rest of libseedarc keeps its own definitions).
 set(seedarc_foreign_sources foreign/foreign_archive.cpp foreign/sevenzip.cpp foreign/create.cpp)
 target_sources(libseedarc PRIVATE ${seedarc_foreign_sources} foreign/output_tree.cpp foreign/run.cpp
-    foreign/rar.cpp)
+    foreign/rar.cpp foreign/name_encoding.cpp)
+# Legacy code pages for zip names (third_party/unicode-codepages, Unicode License V3).
+set_source_files_properties(foreign/name_encoding.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/third_party/unicode-codepages")
 if(WIN32)
     set_source_files_properties(${seedarc_foreign_sources} PROPERTIES
         COMPILE_DEFINITIONS "UNICODE;_UNICODE;NOMINMAX")

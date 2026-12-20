@@ -195,6 +195,148 @@ void list_tests() {
           "listing respects max_entries");
 }
 
+// Names a zip does not mark as Unicode (FMT-001): guessed per archive, or as asked.
+void legacy_name_tests() {
+    struct Case {
+        std::string_view fixture;
+        std::optional<ForeignNameEncoding> legacy;
+        std::string_view name; // UTF-8
+    };
+    const Case cases[] = {
+        {"gbk.zip", ForeignNameEncoding::gbk, "\xE6\x8A\xA5\xE5\x91\x8A.txt"}, // 报告.txt
+        {"big5.zip", ForeignNameEncoding::big5,
+         "\xE7\xB9\x81\xE9\xAB\x94\xE4\xB8\xAD\xE6\x96\x87\xE8\xAA\xAA\xE6\x98\x8E.txt"},
+        {"sjis.zip", ForeignNameEncoding::shift_jis,
+         "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x81\xAE\xE3\x83\x95\xE3\x82\xA1\xE3\x82\xA4"
+         "\xE3\x83\xAB.txt"},
+        {"euckr.zip", ForeignNameEncoding::euc_kr,
+         "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4 \xEB\xAC\xB8\xEC\x84\x9C.txt"},
+        {"utf8-noflag.zip", ForeignNameEncoding::utf8, "na\xC3\xAFve-\xE4\xB8\xAD\xE6\x96\x87.txt"},
+        // Info-ZIP Unicode Path field: the name is Unicode, its GBK bytes are not used.
+        {"izunicode.zip", std::nullopt, "\xE7\xBB\x9F\xE4\xB8\x80\xE7\xA0\x81.txt"},
+    };
+    for (const auto &c : cases) {
+        const std::string fixture{c.fixture};
+        const auto l = list_foreign_archive(fixtures / c.fixture, ForeignListOptions{});
+        check(l && l->legacy_names == c.legacy, fixture + ": names read in the expected encoding");
+        const auto target = fresh_target();
+        const auto r = extract(c.fixture, target);
+        check(r && r->legacy_names == c.legacy, fixture + ": extracts");
+        if (!r) {
+            std::cerr << "  " << r.error().message << '\n';
+            continue;
+        }
+        check(fs::exists(target / fs::path{std::u8string{c.name.begin(), c.name.end()}}),
+              fixture + ": file named as expected");
+    }
+    // The whole GBK tree, with 乗 (0x81 0x5C: its second byte is not a separator).
+    const auto target = fresh_target();
+    check(extract("gbk.zip", target).has_value(), "gbk.zip extracts");
+    const std::string dir = "\xE4\xB8\xAD\xE6\x96\x87\xE7\x9B\xAE\xE5\xBD\x95"; // 中文目录
+    const std::string note = dir + "/\xE8\xAF\xB4\xE6\x98\x8E\xE6\x96\x87\xE4\xBB\xB6.txt";
+    const std::string jou = dir + "/\xE4\xB9\x97.txt";
+    check(read_tree(target) == Tree{{dir, std::nullopt},
+                                    {note, note},
+                                    {jou, jou},
+                                    {"\xE6\x8A\xA5\xE5\x91\x8A.txt", "\xE6\x8A\xA5\xE5\x91\x8A.txt"}},
+          "gbk.zip: the expected tree");
+    // Asked for another encoding: the GBK names do not all decode in Shift-JIS; listed with
+    // U+FFFD, refused at extraction.
+    ForeignListOptions sjis;
+    sjis.name_encoding = ForeignNameEncoding::shift_jis;
+    const auto l = list_foreign_archive(fixtures / "gbk.zip", sjis);
+    check(l && l->legacy_names == ForeignNameEncoding::shift_jis &&
+              std::ranges::any_of(l->entries,
+                                  [](const ForeignEntry &e) {
+                                      return e.path.find("\xEF\xBF\xBD") != std::string::npos;
+                                  }),
+          "gbk.zip as Shift-JIS: listed with U+FFFD");
+    ForeignExtractOptions as_sjis;
+    as_sjis.name_encoding = ForeignNameEncoding::shift_jis;
+    refused("gbk.zip", ErrorCode::unsafe_path, as_sjis);
+    ForeignListOptions as_gbk;
+    as_gbk.name_encoding = ForeignNameEncoding::gbk;
+    const auto b = list_foreign_archive(fixtures / "big5.zip", as_gbk);
+    check(b && b->legacy_names == ForeignNameEncoding::gbk, "big5.zip as GBK: read as asked");
+    // Labels.
+    for (const auto e : {ForeignNameEncoding::automatic, ForeignNameEncoding::utf8,
+                         ForeignNameEncoding::gbk, ForeignNameEncoding::big5,
+                         ForeignNameEncoding::shift_jis, ForeignNameEncoding::euc_kr}) {
+        check(parse_foreign_name_encoding(foreign_name_encoding_label(e)) == e,
+              "name encoding label round-trips: " + std::string{foreign_name_encoding_label(e)});
+    }
+    check(parse_foreign_name_encoding("CP936") == ForeignNameEncoding::gbk &&
+              parse_foreign_name_encoding("Shift-JIS") == ForeignNameEncoding::shift_jis &&
+              !parse_foreign_name_encoding("latin1"),
+          "name encoding aliases");
+}
+
+// The progress reports (ProgressCallback): each phase from 0 to its total, never backwards.
+struct Recorded {
+    std::vector<Progress> reports;
+    [[nodiscard]] bool well_formed(std::initializer_list<ProgressPhase> phases) const {
+        std::vector<ProgressPhase> seen;
+        for (std::size_t i = 0; i < reports.size(); ++i) {
+            const auto &p = reports[i];
+            if (p.total != 0 && p.done > p.total) {
+                return false;
+            }
+            if (seen.empty() || seen.back() != p.phase) {
+                if (p.done != 0) {
+                    return false;
+                }
+                seen.push_back(p.phase);
+            } else if (p.done < reports[i - 1].done) {
+                return false;
+            }
+            const bool last = i + 1 == reports.size() || reports[i + 1].phase != p.phase;
+            if (last && p.total != 0 && p.done != p.total) {
+                return false;
+            }
+        }
+        return std::ranges::equal(seen, phases);
+    }
+};
+
+void progress_tests() {
+    for (const auto *fixture : {"tree.zip", "tree.7z", "tree.tar", "tree.tar.xz", "tree.rar",
+                                "single.txt.gz", "gbk.zip"}) {
+        const std::string name{fixture};
+        Recorded rec;
+        ForeignExtractOptions o;
+        o.on_progress = [&rec](const Progress &p) { rec.reports.push_back(p); };
+        const auto r = extract(fixture, fresh_target(), o);
+        check(r.has_value(), name + ": extracts with progress");
+        check(rec.well_formed({ProgressPhase::decoding, ProgressPhase::checking}),
+              name + ": decoding then checking, each from 0 to its total");
+        const auto decoded = std::ranges::find_if(rec.reports, [](const Progress &p) {
+            return p.phase == ProgressPhase::decoding;
+        });
+        const bool stream = name.ends_with(".xz") || name.ends_with(".gz");
+        check(decoded != rec.reports.end() &&
+                  decoded->total ==
+                      (stream ? fs::file_size(fixtures / fixture) : (r ? r->bytes : 0)),
+              name + ": decoding total (file bytes, or the archive's bytes for a stream)");
+        const auto checked = std::ranges::find_if(rec.reports, [](const Progress &p) {
+            return p.phase == ProgressPhase::checking;
+        });
+        check(checked != rec.reports.end() && r && checked->total == r->bytes,
+              name + ": checking total");
+    }
+    Recorded rec;
+    ForeignExtractOptions o;
+    o.recheck_contents = false;
+    o.on_progress = [&rec](const Progress &p) { rec.reports.push_back(p); };
+    check(extract("tree.zip", fresh_target(), o).has_value() &&
+              rec.well_formed({ProgressPhase::decoding}),
+          "no checking phase without recheck_contents");
+    // A callback that throws: the extraction goes on.
+    ForeignExtractOptions thrower;
+    thrower.on_progress = [](const Progress &) { throw 1; };
+    check(extract("tree.zip", fresh_target(), thrower).has_value(),
+          "a throwing progress callback does not stop the extraction");
+}
+
 void refusal_tests() {
     refused("dotdot.tar", ErrorCode::unsafe_path);
     refused("longname.tar", ErrorCode::resource_limit);   // a 304-byte component (limit 255)
@@ -407,6 +549,25 @@ void create_refused(const std::vector<fs::path> &inputs, ForeignLayers format, E
     check(no_temporaries(), name + ": no temporary left");
 }
 
+void create_progress_tests() {
+    const auto base = create_source();
+    for (const auto *ext : {"zip", "7z", "tar.zst", "tar.gz"}) {
+        const std::string name = std::string{"create progress "} + ext;
+        Recorded rec;
+        ForeignCreateOptions options;
+        options.format = *parse_foreign_format(ext);
+        options.threads = 2;
+        options.on_progress = [&rec](const Progress &p) { rec.reports.push_back(p); };
+        const auto r = create_foreign_archive(std::vector<fs::path>{base / "tree"},
+                                              work / (std::string{"progress."} + ext), options);
+        check(r.has_value(), name + ": written");
+        check(rec.well_formed({ProgressPhase::preparing, ProgressPhase::encoding}),
+              name + ": preparing then encoding, each from 0 to its total");
+        check(!rec.reports.empty() && r && rec.reports.back().total == r->input_bytes,
+              name + ": encoding total = input bytes");
+    }
+}
+
 void create_tests() {
     const auto base = create_source();
     // One directory given: its contents at the archive's root, as compress stores them.
@@ -562,10 +723,13 @@ int main(int argc, char **argv) {
         tree_tests();
         single_stream_tests();
         list_tests();
+        legacy_name_tests();
+        progress_tests();
         refusal_tests();
         password_tests();
         rar_tests();
         create_tests();
+        create_progress_tests();
     } catch (const std::exception &e) {
         std::cerr << "FAIL: exception: " << e.what() << '\n';
         ++failures;

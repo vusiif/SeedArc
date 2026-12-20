@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <optional>
 
+class QComboBox;
 class QDragEnterEvent;
 class QDragLeaveEvent;
 class QDropEvent;
@@ -100,9 +101,13 @@ class BrowsePage : public QWidget {
                         const seedarc::experimental::ArchiveListing &listing);
     // ADR-0023 / ADR-0024: an archive of another program. Shown read-only in the same file table;
     // it can only be extracted whole.
+    // `nameEncoding`: what the listing was asked to read zip names in (the page shows it, and
+    // offers the choice when the archive has names not marked as Unicode).
     void setForeignArchiveData(const QString &archivePath,
                                const seedarc::experimental::ForeignListing &listing,
-                               std::uint64_t archiveBytes);
+                               std::uint64_t archiveBytes,
+                               seedarc::experimental::ForeignNameEncoding nameEncoding =
+                                   seedarc::experimental::ForeignNameEncoding::automatic);
     void clearArchiveView();
 
     void setRunning(bool running);
@@ -125,6 +130,9 @@ class BrowsePage : public QWidget {
     void removePathsRequested(const QString &archivePath, const QStringList &selectedArchivePaths);
     void appendToArchiveRequested(const QString &archivePath);
     void consolidateArchiveRequested(const QString &archivePath);
+    // The user picked another encoding for a zip's legacy names: list the archive again with it.
+    void foreignNameEncodingChosen(const QString &archivePath,
+                                   seedarc::experimental::ForeignNameEncoding encoding);
     void splitGenerationsRequested(const QString &archivePath,
                                    const QList<std::uint32_t> &generations,
                                    std::uint32_t totalGenerations);
@@ -244,6 +252,8 @@ class BrowsePage : public QWidget {
     QLabel *foreignFormatValue_ = nullptr;
     QLabel *foreignCountsValue_ = nullptr;
     QLabel *foreignNoteLabel_ = nullptr;
+    QWidget *foreignNameRow_ = nullptr;
+    QComboBox *foreignNameCombo_ = nullptr;
 
     QFrame *recentCard_ = nullptr;
     QPushButton *clearRecentButton_ = nullptr;

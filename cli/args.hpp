@@ -29,6 +29,7 @@ struct Operands {
     std::optional<Argument> tier;
     std::optional<Argument> recipe;
     std::optional<Argument> format; // compress only
+    std::optional<Argument> name_encoding; // list and extract of archives of other programs
     bool jobs_given = false;
     std::optional<unsigned> jobs; // given but unset: auto
     std::optional<std::uint64_t> memory_budget;

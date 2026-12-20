@@ -56,6 +56,8 @@ constexpr UInt32 attribute_archive = 0x20;   // FILE_ATTRIBUTE_ARCHIVE
 struct Create {
     explicit Create(std::stop_token s) : stop(std::move(s)) {}
     std::stop_token stop;
+    // The encoding phase: input bytes read, from any of 7-Zip's threads (the reporter locks).
+    solid::ProgressReporter *progress = nullptr;
     std::mutex mutex;
     std::optional<Error> error;
 
@@ -141,6 +143,9 @@ Z7_COM7F_IMF(InputFileStream::Read(void *data, UInt32 size, UInt32 *processedSiz
                 return E_ABORT;
             }
             left_ -= n;
+            if (run_.progress != nullptr) {
+                run_.progress->add(n);
+            }
             if (processedSize != nullptr) {
                 *processedSize = static_cast<UInt32>(n);
             }
@@ -839,6 +844,8 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
     if (!out) {
         return std::unexpected(out.error());
     }
+    solid::ProgressReporter progress(options.on_progress);
+    progress.begin(ProgressPhase::preparing, 0);
     auto listing = solid::list_input(inputs, &out->identity(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
@@ -900,6 +907,8 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
     summary.directories = directories.size();
 
     Create run{stop};
+    run.progress = &progress;
+    progress.begin(ProgressPhase::encoding, summary.input_bytes);
     const auto &format = options.format;
     std::expected<void, Error> written;
     if (is_stream(format.outer) && !format.inner) {
@@ -953,6 +962,7 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
     if (run.failed()) {
         return std::unexpected(*run.error);
     }
+    progress.end();
     summary.archive_bytes = out->bytes_written();
     if (auto ok = out->commit(summary.archive_bytes, stop); !ok) {
         return std::unexpected(ok.error());

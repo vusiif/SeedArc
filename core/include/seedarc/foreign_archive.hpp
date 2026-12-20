@@ -19,6 +19,7 @@
 // listed in ExtractSummary::skipped. File permissions, directory times and the Windows
 // Zone.Identifier stream are not restored yet (FMT-001 open items).
 #include "seedarc/error.hpp"
+#include "seedarc/solid_archive.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -78,9 +79,33 @@ struct ForeignLimits {
     std::uint64_t max_dictionary_bytes = std::uint64_t{1} << 30;
 };
 
+// How to read the names a zip does not mark as Unicode (no UTF-8 flag, no Info-ZIP Unicode Path
+// field). Names marked as Unicode, and those of every other format, are always UTF-8.
+// automatic: UTF-8 when every such name is valid UTF-8, otherwise a guess among the legacy code
+// pages below from all those names together (the same guess on every platform). The code pages are
+// Windows' CP936, CP950, CP932 and CP949 as unicode.org publishes them.
+enum class ForeignNameEncoding { automatic, utf8, gbk, big5, shift_jis, euc_kr };
+
+// "auto", "utf-8", "gbk", "big5", "shift_jis", "euc-kr"; the parser takes these in any case, with
+// '-' or '_', and "utf8", "cp936", "cp950", "cp932", "sjis", "cp949".
+[[nodiscard]] std::string_view foreign_name_encoding_label(ForeignNameEncoding encoding) noexcept;
+[[nodiscard]] std::optional<ForeignNameEncoding>
+parse_foreign_name_encoding(std::string_view name);
+
 struct ForeignListing {
     ForeignLayers layers;
     std::vector<ForeignEntry> entries;
+    // Set when the archive has names that it does not mark as Unicode and that are not plain
+    // ASCII: the encoding they were read in (the one asked for, or the guess). A name that does
+    // not decode in it shows U+FFFD and is refused at extraction.
+    std::optional<ForeignNameEncoding> legacy_names;
+};
+
+struct ForeignListOptions {
+    ForeignLimits limits;
+    // As in list_foreign_archive below.
+    std::optional<std::string> password;
+    ForeignNameEncoding name_encoding = ForeignNameEncoding::automatic;
 };
 
 struct ForeignSkipped {
@@ -95,6 +120,12 @@ struct ForeignExtractOptions {
     std::optional<std::string> password;
     // Re-read every file against the CRC32C of the bytes written before publication.
     bool recheck_contents = true;
+    ForeignNameEncoding name_encoding = ForeignNameEncoding::automatic;
+    // Optional; see ProgressCallback (solid_archive.hpp). Phase decoding: the bytes of the files
+    // written, out of the sizes the archive records for them; for a compressed stream (.gz,
+    // .tar.xz and the like), whose size is not recorded, the archive's own bytes read out of its
+    // size instead. Then checking (with recheck_contents): the files' bytes as each is re-read.
+    ProgressCallback on_progress;
 };
 
 struct ForeignExtractSummary {
@@ -102,6 +133,8 @@ struct ForeignExtractSummary {
     std::uint64_t files = 0;
     std::uint64_t directories = 0;
     std::uint64_t bytes = 0;
+    // As in ForeignListing.
+    std::optional<ForeignNameEncoding> legacy_names;
     std::vector<ForeignSkipped> skipped;
     // Not errors, e.g. data after the end of the archive.
     std::vector<std::string> warnings;
@@ -121,6 +154,9 @@ list_foreign_archive(const std::filesystem::path &archive, const ForeignLimits &
 [[nodiscard]] std::expected<ForeignListing, Error>
 list_foreign_archive(const std::filesystem::path &archive, const ForeignLimits &limits,
                      const std::optional<std::string> &password, std::stop_token stop = {});
+[[nodiscard]] std::expected<ForeignListing, Error>
+list_foreign_archive(const std::filesystem::path &archive, const ForeignListOptions &options,
+                     std::stop_token stop = {});
 
 // Extracts the whole archive into `new_directory`, which must not exist yet (its parent must).
 // A gzip / bzip2 / xz / zstd stream that holds no tar becomes one file in it, named (as gunzip
@@ -169,6 +205,9 @@ struct ForeignCreateOptions {
     std::optional<unsigned> threads;
     // Files and directories written, at most max_archive_files (solid_archive.hpp).
     std::uint64_t max_files = 2'000'000;
+    // Optional; see ProgressCallback (solid_archive.hpp). Phase preparing (listing the input,
+    // total 0), then encoding: the input files' bytes read, out of their listed sizes.
+    ProgressCallback on_progress;
 };
 
 struct ForeignCreateSummary {

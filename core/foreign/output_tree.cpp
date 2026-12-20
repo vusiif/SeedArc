@@ -172,7 +172,17 @@ std::vector<std::string> OutputTree::names(const std::vector<std::size_t> &kids)
     return out;
 }
 
-std::expected<void, Error> OutputTree::publish(bool contents) {
+std::expected<void, Error> OutputTree::publish(bool contents, solid::ProgressReporter *progress) {
+    if (!contents) {
+        progress = nullptr;
+    }
+    if (progress != nullptr) {
+        std::uint64_t total = 0;
+        for (const auto &n : nodes_) {
+            total += n.directory ? 0 : n.size;
+        }
+        progress->begin(ProgressPhase::checking, total);
+    }
     try {
         // The chain may hold creating handles (with DELETE access); the checks open their own.
         chain_.clear();
@@ -199,6 +209,9 @@ std::expected<void, Error> OutputTree::publish(bool contents) {
                     !r) {
                     return r;
                 }
+                if (progress != nullptr) {
+                    progress->add(n.size);
+                }
                 continue;
             }
             auto child = parent->get().open_owned_child(n.name, n.id);
@@ -211,6 +224,9 @@ std::expected<void, Error> OutputTree::publish(bool contents) {
             chain_.emplace_back(k, std::move(*child));
         }
         chain_.clear();
+        if (progress != nullptr) {
+            progress->end();
+        }
     } catch (const std::bad_alloc &) {
         return std::unexpected(Error{ErrorCode::resource_limit, "out of memory checking the tree"});
     }

@@ -128,6 +128,7 @@ class GuiControllerTests : public QObject {
     void removeCheckAndExecutionRoundTrip();
     void foreignArchivesBrowseAndExtract();
     void foreignPasswordsAndRefusals();
+    void foreignLegacyNames();
     void foreignPackRoundTrips();
 };
 
@@ -3047,10 +3048,51 @@ void GuiControllerTests::foreignArchivesBrowseAndExtract() {
             QVERIFY(waiter.wait());
             QVERIFY2(waiter.foreignExtractSummary.has_value(), c.fixture);
             QCOMPARE(waiter.foreignExtractSummary->files, std::uint64_t{3});
+            verifyMonotonicProgress(waiter.progressEvents,
+                                    {ProgressPhase::decoding, ProgressPhase::checking});
         }
         QVERIFY(readBytes(toFsPath(target) / "a.txt") ==
                 std::vector<std::uint8_t>({'h', 'e', 'l', 'l', 'o', '\n'}));
     }
+    QVERIFY(!hasSeedarcTempLeftovers(toFsPath(work.path())));
+}
+
+// FMT-001: a zip's legacy names, guessed on inspect, then read and extracted as chosen.
+void GuiControllerTests::foreignLegacyNames() {
+    using seedarc::experimental::ForeignNameEncoding;
+    ScopedTempDir work;
+    QVERIFY(work.isValid());
+    OperationRunner runner;
+    const QString archive = foreignFixture("gbk.zip");
+    for (const auto encoding : {ForeignNameEncoding::automatic, ForeignNameEncoding::shift_jis}) {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startInspect(archive, std::nullopt, encoding));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.foreignListing.has_value());
+        QVERIFY(waiter.foreignListing->legacy_names ==
+                (encoding == ForeignNameEncoding::automatic ? ForeignNameEncoding::gbk : encoding));
+    }
+    const QString target = work.filePath(QStringLiteral("out"));
+    {
+        ExtractRequest req = foreignExtractReq(archive, target);
+        req.nameEncoding = ForeignNameEncoding::gbk;
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startExtract(req));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.foreignExtractSummary.has_value());
+        QVERIFY(waiter.foreignExtractSummary->legacy_names == ForeignNameEncoding::gbk);
+    }
+    QVERIFY(fs::exists(toFsPath(target) / fs::path{u8"报告.txt"}));
+    {
+        ExtractRequest req = foreignExtractReq(archive, work.filePath(QStringLiteral("bad")));
+        req.nameEncoding = ForeignNameEncoding::shift_jis;
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startExtract(req));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.failure.has_value());
+        QCOMPARE(waiter.failure->code, ErrorCode::unsafe_path);
+    }
+    QVERIFY(!fs::exists(toFsPath(work.filePath(QStringLiteral("bad")))));
     QVERIFY(!hasSeedarcTempLeftovers(toFsPath(work.path())));
 }
 
@@ -3169,6 +3211,8 @@ void GuiControllerTests::foreignPackRoundTrips() {
             QCOMPARE(waiter.foreignPackSummary->level, format.outer == ForeignFormat::zstd ? 6 : 3);
             QCOMPARE(waiter.foreignPackSummary->archive_bytes,
                      static_cast<std::uint64_t>(fs::file_size(toFsPath(archive))));
+            verifyMonotonicProgress(waiter.progressEvents,
+                                    {ProgressPhase::preparing, ProgressPhase::encoding});
         }
         const QString target = work.filePath(QStringLiteral("out-%1").arg(++n));
         {

@@ -4,6 +4,7 @@
 
 #include "../../../Common/ComTry.h"
 #include "../../../Common/StringConvert.h"
+#include "../../../Common/UTFConvert.h"
 
 #include "../../../Windows/PropVariant.h"
 #include "../../../Windows/PropVariantUtils.h"
@@ -383,8 +384,36 @@ Z7_COM7F_IMF(CHandler::GetProperty(UInt32 index, PROPID propID, PROPVARIANT *val
   
   switch (propID)
   {
-    case kpidPath:
+    /* SeedArc patch 0006: the name's bytes as stored, one byte per UTF-16 unit (U+0000..U+00FF),
+       when the archive does not mark it as Unicode (no UTF-8 flag, no valid Info-ZIP Unicode
+       Path field), so that the caller can decode a legacy code page itself, the same way on
+       every platform; nothing (VT_EMPTY) for a Unicode name. */
+    case kpidUserDefined + 0x5341:
     {
+      if (item.IsUtf8())
+        break;
+      bool izUnicode = false;
+      const CObjectVector<CExtraSubBlock> &subBlocks = extra.SubBlocks;
+      FOR_VECTOR (i, subBlocks)
+      {
+        const CExtraSubBlock &sb = subBlocks[i];
+        if (sb.ID == NFileHeader::NExtraID::kIzUnicodeName)
+        {
+          UString unused;
+          izUnicode = sb.CheckIzUnicode(item.Name) && Convert_UTF8_Buf_To_Unicode(
+              (const char *)(const void *)(const Byte *)sb.Data + 5, sb.Data.Size() - 5, unused);
+          break;
+        }
+      }
+      if (izUnicode)
+        break;
+      UString raw;
+      for (unsigned i = 0; i < item.Name.Len(); i++)
+        raw += (wchar_t)(Byte)item.Name[i];
+      prop = raw;
+      break;
+    }
+    case kpidPath:    {
       UString res;
       item.GetUnicodeString(res, item.Name, false, _forceCodePage, _specifiedCodePage);
       NItemName::ReplaceToOsSlashes_Remove_TailSlash(res,

@@ -37,10 +37,16 @@ if(Python3_Interpreter_FOUND)
         "${PROJECT_SOURCE_DIR}/core/filesystem/unicode_tables_gen.py" "${SEEDARC_UCD_DIR}"
         "${PROJECT_SOURCE_DIR}/core/filesystem/unicode_tables.inc" --check)
     set_tests_properties(unicode.tables_current PROPERTIES TIMEOUT 60)
+    # FMT-001: the legacy code pages of zip names (third_party/unicode-codepages).
+    add_test(NAME unicode.codepages_current COMMAND "${Python3_EXECUTABLE}" -I
+        "${PROJECT_SOURCE_DIR}/third_party/unicode-codepages/generate.py" --check)
+    set_tests_properties(unicode.codepages_current PROPERTIES TIMEOUT 60)
 else()
     # Listed as "Not Run" rather than silently omitted.
     add_test(NAME unicode.tables_current COMMAND "${CMAKE_COMMAND}" -E echo "skipped: no Python 3")
     set_tests_properties(unicode.tables_current PROPERTIES DISABLED TRUE)
+    add_test(NAME unicode.codepages_current COMMAND "${CMAKE_COMMAND}" -E echo "skipped: no Python 3")
+    set_tests_properties(unicode.codepages_current PROPERTIES DISABLED TRUE)
 endif()
 
 foreach(suite IN ITEMS crc32c path)

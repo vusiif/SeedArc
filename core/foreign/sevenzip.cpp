@@ -172,6 +172,9 @@ Z7_COM7F_IMF(FileInStream::Read(void *data, UInt32 size, UInt32 *processedSize))
             return E_FAIL;
         }
         position_ += *got;
+        if (progress_ != nullptr) {
+            progress_->add(*got);
+        }
         if (processedSize != nullptr) {
             *processedSize = static_cast<UInt32>(*got);
         }

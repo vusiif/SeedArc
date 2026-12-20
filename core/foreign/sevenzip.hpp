@@ -5,6 +5,7 @@
 // (they are built with 7-Zip's UNICODE definitions on Windows, see core/CMakeLists.txt).
 #include "seedarc/error.hpp"
 #include "seedarc/foreign_archive.hpp"
+#include "solid/progress.hpp"
 
 #include "Common/Common.h"
 
@@ -65,10 +66,13 @@ class FileInStream final : public IInStream, public IStreamGetSize, public CMyUn
     // Reads up to `out.size()` bytes from `offset` without moving the stream position.
     [[nodiscard]] std::expected<std::size_t, Error> read_at(std::uint64_t offset,
                                                             std::span<std::byte> out);
+    // Adds the bytes each Read returns to progress (nullptr: stops); read_at is not counted.
+    void report_reads(solid::ProgressReporter *progress) noexcept { progress_ = progress; }
 
   private:
     FileInStream() = default;
     ~FileInStream() = default;
+    solid::ProgressReporter *progress_ = nullptr;
     std::ifstream file_;
     std::uint64_t size_ = 0;
     std::uint64_t position_ = 0;

@@ -24,7 +24,8 @@
   3. `0003-be-unaligned.diff`（`C/CpuArch.h`，打在补丁 2 之上，2026-12-19，FMT-001）：`MY_CPU_LE_UNALIGN` 下的 `GetBe16_to32` / `GetBe32` / `SetBe32` / `GetBe64` / `SetBe64` 也改走补丁 2 的 `memcpy` 函数，再做字节交换。UBSan 报出：tar 处理器 `TarIn.cpp:103`（`ParseInt64` 读 `p + 4`）在每次识别格式时都会读到未对齐的 8 字节。原先只收编码器时用不到这些宏。
   4. `0004-zstddec-unaligned.diff`（`C/ZstdDec.c`，2026-12-19，FMT-001）：`Z7_ZSTD_DEC_USE_UNALIGNED_COPY` 下的 `COPY_CHUNK_4_2`、64 位 `COPY_CHUNK` 和 `offset < 2` 的填充循环改用 `GetUi32` / `SetUi32` / `GetUi64` / `SetUi64`（经补丁 2 已是 `memcpy`），读写顺序与原来逐字相同，所以重叠复制的结果不变。UBSan 报出（`ZstdDec.c:1633`、`1669`）。`ZstdDec.c` 里其余的强制转换（哈夫曼表填充、FSE 表）按 `num` 或结构体对齐，UBSan 没有报，未改。
   5. `0005-tar-pax-utf8-path.diff`（`CPP/7zip/Archive/Tar/TarOut.cpp`，2026-12-20，FMT-001 第 ④ 阶段）：pax 模式下，名字含非 ASCII 字符时也写一条 pax `path` 记录（libarchive 的做法），ustar 字段里仍是同样的字节。原先只有名字放不进头部时才写，Windows 的 `tar.exe`（bsdtar）便按本地代码页读 ustar 字段，中文名解成乱码（实测 `子目录` 变成 `瀛愮洰褰`）。补丁只影响写 tar，不影响读，也不影响 LZMA2 编码器。
-  - 补丁 3、4、5 未向上游报告（待用户决定是否追加到 #2748）。MSVC 下金样本不变（编码器字节不变）。
+  6. `0006-zip-raw-legacy-name.diff`（`CPP/7zip/Archive/Zip/ZipHandler.cpp`，2026-12-20，FMT-001）：zip 处理器多出一个属性 `kpidUserDefined + 0x5341`，名字没有 UTF-8 标志、也没有有效的 Info-ZIP Unicode Path 字段时，给出名字存储的原始字节（每字节一个 UTF-16 单元）。7-Zip 自己在 Windows 上按本机 OEM 代码页解码这类名字，在 Linux 上按 UTF-8 加转义解码，两边结果不同，且转义区和真实的 U+EF80..U+EFFF 分不开；SeedArc 取原始字节后自己按码表解码（`core/foreign/name_encoding.cpp`，码表见 `third_party/unicode-codepages`）。只加属性，不改原有属性和解码。
+  - 补丁 3、4、5、6 未向上游报告（补丁 6 是 SeedArc 自用的接口，不宜上报；3、4、5 待用户决定是否追加到 #2748）。MSVC 下金样本不变（编码器字节不变）。
 - **构建集成**（`core/CMakeLists.txt`）：
   - `seedarc_7zip_c`：`sources.txt` 里的 C 文件，静态库；非 Windows 定义 `_REENTRANT`、`_FILE_OFFSET_BITS=64`、`_LARGEFILE_SOURCE`，GCC / Clang 下加 `-fno-strict-aliasing`；Windows 上定义 `UNICODE`、`_UNICODE`（7-Zip 是 UNICODE 程序，VS 生成器默认的 `_MBCS` 会让 `g_IsNT` 无法解析）。
   - `seedarc_7zip`：C++ 文件加 `core/foreign/sevenzip_guids.cpp`（在一个翻译单元里定义全部接口 GUID），C++17。
@@ -45,7 +46,7 @@
 
 ## 打过补丁的文件（SHA256）
 
-改过的 5 个文件：
+改过的 6 个文件：
 
 | 文件 | 上游 26.06 | 本目录（打过补丁） |
 | --- | --- | --- |
@@ -54,5 +55,6 @@
 | C/LzFindOpt.c | `1bc3b1d789e310e0f2e8436a112245808e28f05b8c4a8813919215e9c4552ae4` | `acf32a378336203c91dc2553a0cd25a2fb010c1c32f14b48b19c23f6f7e8e28a` |
 | C/ZstdDec.c（补丁 4） | `f9a05dd5762794ac6fce79595ce4ba7faec15e39220235ff832207b43f29e022` | `ec4e4f49d30ecefdf403a2e97e520bdcd2f4f525e762cf04b7370f124de8206a` |
 | CPP/7zip/Archive/Tar/TarOut.cpp（补丁 5） | `87bbf8968f5b501767ddfcc10cbcdc44f3265fad634e9f758e44a9c8de248d23` | `a651edb8436281e8550100e5a917e129094b241ac1725cef0043816ba7545f6f` |
+| CPP/7zip/Archive/Zip/ZipHandler.cpp（补丁 6） | `e8bc3f388df7742ae06eead59338aa8b8b9caa1b1d38be90f36e55e53590c5d6` | `59e7322244abef8c4231c0f6ca66d45b55109cf35d56c9c92acd6891ab65e421` |
 
 其余文件与 `7z2606-src.7z` 中的同名文件逐字节相同，用 `vendor.py --check` 核对。
