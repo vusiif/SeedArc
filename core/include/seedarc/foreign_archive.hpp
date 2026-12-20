@@ -33,6 +33,15 @@
 namespace seedarc::experimental {
 enum class ForeignFormat { seven_zip, zip, tar, gzip, bzip2, xz, zstd, rar };
 
+// The messages of the two invalid_argument errors that mean "ask the user for a password": the
+// archive is encrypted and no password was given, or the password given is wrong. A caller that
+// can ask (the GUI) compares Error::message with these; other invalid_argument errors are not
+// about passwords. A wrong ZipCrypto password may instead show as integrity_error (its check is
+// one byte).
+inline constexpr std::string_view foreign_password_needed =
+    "archive is encrypted: a password is needed";
+inline constexpr std::string_view foreign_wrong_password = "wrong password";
+
 // "7z", "zip", "tar", "gzip", "bzip2", "xz", "zstd", "rar".
 [[nodiscard]] std::string_view foreign_format_name(ForeignFormat format) noexcept;
 
@@ -100,10 +109,15 @@ struct ForeignExtractSummary {
 [[nodiscard]] std::expected<std::optional<ForeignLayers>, Error>
 detect_foreign_archive(const std::filesystem::path &archive, std::stop_token stop = {});
 
-// Reads every entry; a compressed tar is decompressed once to do so.
+// Reads every entry; a compressed tar is decompressed once to do so. An archive whose listing
+// itself is encrypted (7z -mhe, RAR -hp) needs `password` (UTF-8, never stored or logged);
+// without one it fails with invalid_argument.
 [[nodiscard]] std::expected<ForeignListing, Error>
 list_foreign_archive(const std::filesystem::path &archive, const ForeignLimits &limits = {},
                      std::stop_token stop = {});
+[[nodiscard]] std::expected<ForeignListing, Error>
+list_foreign_archive(const std::filesystem::path &archive, const ForeignLimits &limits,
+                     const std::optional<std::string> &password, std::stop_token stop = {});
 
 // Extracts the whole archive into `new_directory`, which must not exist yet (its parent must).
 // A gzip / bzip2 / xz / zstd stream that holds no tar becomes one file in it, named (as gunzip

@@ -8,6 +8,7 @@
 #include <exception>
 #include <filesystem>
 #include <new>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -88,6 +89,10 @@ void OperationRunner::registerMetaTypes() {
             "seedarc::experimental::ArchiveDescription");
         qRegisterMetaType<seedarc::experimental::ArchiveListing>(
             "seedarc::experimental::ArchiveListing");
+        qRegisterMetaType<seedarc::experimental::ForeignListing>(
+            "seedarc::experimental::ForeignListing");
+        qRegisterMetaType<seedarc::experimental::ForeignExtractSummary>(
+            "seedarc::experimental::ForeignExtractSummary");
         qRegisterMetaType<seedarc::experimental::AppendSummary>(
             "seedarc::experimental::AppendSummary");
         qRegisterMetaType<seedarc::experimental::ConsolidateSummary>(
@@ -285,6 +290,9 @@ bool OperationRunner::startExtract(const ExtractRequest &request) {
     if (running_) {
         return false;
     }
+    if (request.foreign) {
+        return startForeignExtract(request);
+    }
 
     auto archiveFs = toFsPath(request.archivePath);
     auto targetFs = toFsPath(request.targetDir);
@@ -399,6 +407,47 @@ bool OperationRunner::startExtract(const ExtractRequest &request) {
     });
 }
 
+// ADR-0023 / ADR-0024: the whole archive of another program, with the runtime's output limit
+// and recheck setting; no progress is reported (the foreign readers have none yet).
+bool OperationRunner::startForeignExtract(const ExtractRequest &request) {
+    auto archiveFs = toFsPath(request.archivePath);
+    auto targetFs = toFsPath(request.targetDir);
+    seedarc::experimental::ForeignExtractOptions options;
+    options.limits.max_output_bytes = request.runtime.maxOutputBytes;
+    options.recheck_contents = request.runtime.recheckContents;
+    if (request.password) {
+        options.password = request.password->toUtf8().toStdString();
+    }
+
+    return launchOperation(
+        OperationKind::Extract,
+        [this, archiveFs = std::move(archiveFs), targetFs = std::move(targetFs),
+         options = std::move(options)](std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<seedarc::experimental::ForeignExtractSummary, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                result = seedarc::experimental::extract_foreign_archive(
+                    archiveFs, targetFs, options, opStopSource.get_token());
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+            if (options.password) {
+                std::fill(options.password->begin(), options.password->end(), '\0');
+            }
+
+            finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
+                if (result) {
+                    emit foreignExtractFinished(*result);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
+        });
+}
+
 bool OperationRunner::startVerify(const VerifyRequest &request) {
     if (running_) {
         return false;
@@ -437,26 +486,54 @@ bool OperationRunner::startVerify(const VerifyRequest &request) {
         });
 }
 
-bool OperationRunner::startInspect(const QString &archivePath) {
+bool OperationRunner::startInspect(const QString &archivePath,
+                                   const std::optional<QString> &password) {
     if (running_) {
         return false;
     }
 
     auto archiveFs = toFsPath(archivePath);
+    std::optional<std::string> utf8Password;
+    if (password) {
+        utf8Password = password->toUtf8().toStdString();
+    }
 
-    return launchOperation(OperationKind::Inspect, [this, archiveFs = std::move(archiveFs)](
+    return launchOperation(OperationKind::Inspect, [this, archiveFs = std::move(archiveFs),
+                                                    utf8Password = std::move(utf8Password)](
                                                        std::uint64_t opId,
                                                        std::stop_source opStopSource) mutable {
         struct InspectResult {
             seedarc::experimental::ArchiveDescription description;
             seedarc::experimental::ArchiveListing listing;
         };
+        struct ForeignResult {
+            seedarc::experimental::ForeignListing listing;
+            std::uint64_t archiveBytes = 0;
+        };
 
         std::expected<InspectResult, seedarc::Error> result =
             std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+        std::optional<std::expected<ForeignResult, seedarc::Error>> foreign;
         try {
             const std::stop_token token = opStopSource.get_token();
-            if (token.stop_requested()) {
+            auto detected = token.stop_requested()
+                                ? std::expected<std::optional<seedarc::experimental::ForeignLayers>,
+                                                seedarc::Error>{std::nullopt}
+                                : seedarc::experimental::detect_foreign_archive(archiveFs, token);
+            if (detected && *detected) {
+                auto listing =
+                    seedarc::experimental::list_foreign_archive(archiveFs, {}, utf8Password, token);
+                if (listing) {
+                    std::error_code ec;
+                    const auto size = std::filesystem::file_size(archiveFs, ec);
+                    foreign = ForeignResult{std::move(*listing), ec ? 0 : size};
+                } else {
+                    foreign = std::unexpected(listing.error());
+                }
+            }
+            if (foreign) {
+                // reported below
+            } else if (token.stop_requested()) {
                 result =
                     std::unexpected(seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"});
             } else {
@@ -485,13 +562,25 @@ bool OperationRunner::startInspect(const QString &archivePath) {
                 seedarc::Error{seedarc::ErrorCode::io_error, "unexpected non-standard exception"});
         }
 
-        finishOnUiThread(opId, true, [this, result = std::move(result)](OperationKind kind) {
-            if (result) {
-                emit inspectFinished(result->description, result->listing);
-            } else {
-                emitErrorOrCancel(kind, result.error());
-            }
-        });
+        if (utf8Password) {
+            std::fill(utf8Password->begin(), utf8Password->end(), '\0');
+        }
+        finishOnUiThread(
+            opId, true,
+            [this, result = std::move(result), foreign = std::move(foreign)](OperationKind kind) {
+                if (foreign) {
+                    if (*foreign) {
+                        emit foreignInspectFinished((*foreign)->listing,
+                                                    static_cast<quint64>((*foreign)->archiveBytes));
+                    } else {
+                        emitErrorOrCancel(kind, foreign->error());
+                    }
+                } else if (result) {
+                    emit inspectFinished(result->description, result->listing);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
     });
 }
 

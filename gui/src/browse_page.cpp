@@ -52,9 +52,13 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace seedarc::gui {
 
@@ -69,6 +73,94 @@ constexpr int kRatioBarHeight = 8;
 constexpr int kRatioScale = 1000;
 constexpr int kIconBtnWidth = 28;
 constexpr int kMinTouchTargetWidth = 24;
+
+// Names the page offers to open: .sarc, and the suffixes of the formats read through
+// seedarc/foreign_archive.hpp. The format itself is always decided from the file's bytes.
+constexpr std::array<const char *, 13> kForeignSuffixes{".zip", ".7z",   ".tar", ".gz", ".tgz",
+                                                        ".bz2", ".tbz2", ".tbz", ".xz", ".txz",
+                                                        ".zst", ".tzst", ".rar"};
+
+QString foreignArchivePatterns() {
+    QStringList patterns;
+    for (const char *suffix : kForeignSuffixes) {
+        patterns << QStringLiteral("*") + QString::fromLatin1(suffix);
+    }
+    return patterns.join(QLatin1Char(' '));
+}
+
+bool isOpenableArchiveName(const QString &path) {
+    if (fsPathIsDirectory(path)) {
+        return false;
+    }
+    if (path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
+        return true;
+    }
+    return std::ranges::any_of(kForeignSuffixes, [&](const char *suffix) {
+        return path.endsWith(QString::fromLatin1(suffix), Qt::CaseInsensitive);
+    });
+}
+
+// A foreign entry's name as the file table shows it: separators kept, empty and "." components
+// dropped (as extraction drops them). Other checks, ".." included, come only at extraction.
+std::string tablePath(std::string_view path) {
+    std::string out;
+    while (!path.empty()) {
+        const auto slash = path.find('/');
+        const auto part = path.substr(0, slash);
+        path = slash == std::string_view::npos ? std::string_view{} : path.substr(slash + 1);
+        if (part.empty() || part == ".") {
+            continue;
+        }
+        if (!out.empty()) {
+            out += '/';
+        }
+        out += part;
+    }
+    return out;
+}
+
+struct ForeignView {
+    seedarc::experimental::ArchiveListing listing;
+    std::uint64_t files = 0;
+    std::uint64_t directories = 0;
+    std::uint64_t skipped = 0; // links, devices and the like: listed, never written
+    std::uint64_t encrypted = 0;
+    std::uint64_t bytes = 0;
+    bool allSizesKnown = true;
+};
+
+ForeignView foreignView(const seedarc::experimental::ForeignListing &listing) {
+    using Kind = seedarc::experimental::ForeignEntryKind;
+    ForeignView view;
+    for (const auto &e : listing.entries) {
+        view.encrypted += e.encrypted ? 1 : 0;
+        // Shown as extraction will write it: NFC, so a decomposed "é" reads as one letter.
+        auto path = QString::fromStdString(tablePath(e.path))
+                        .normalized(QString::NormalizationForm_C)
+                        .toStdString();
+        if (e.kind == Kind::directory) {
+            ++view.directories;
+            if (!path.empty()) {
+                view.listing.empty_directories.push_back(std::move(path));
+            }
+        } else if (e.kind == Kind::file) {
+            ++view.files;
+            if (e.size) {
+                view.bytes += std::min(*e.size, UINT64_MAX - view.bytes);
+            } else {
+                view.allSizesKnown = false;
+            }
+            seedarc::experimental::ListedFile file;
+            file.path = path.empty() ? std::string{"(no name)"} : std::move(path);
+            file.size = e.size.value_or(0);
+            file.modified = e.modified.value_or(ArchiveBrowserModel::kNoTime);
+            view.listing.files.push_back(std::move(file));
+        } else {
+            ++view.skipped;
+        }
+    }
+    return view;
+}
 
 constexpr int kStackEmptyUnloaded = 0;
 constexpr int kStackFileTable = 1;
@@ -433,15 +525,15 @@ QWidget *BrowsePage::createLeftControlPane() {
     topLayout->addLayout(headingRow);
 
     archivePathEdit_ = new ElidedPathEdit(ctrlTop);
-    archivePathEdit_->setPlaceholderText(QStringLiteral("选择或拖放 .sarc 归档文件…"));
+    archivePathEdit_->setPlaceholderText(
+        QStringLiteral("选择或拖放 .sarc、zip、7z、rar 等归档文件…"));
     archivePathEdit_->setClearButtonEnabled(true);
     archivePathEdit_->setAccessibleName(QStringLiteral("归档文件路径"));
 
     auto *pathGroup = new QVBoxLayout();
     pathGroup->setContentsMargins(0, 0, 0, 0);
     pathGroup->setSpacing(metrics::kSpace1);
-    pathGroup->addWidget(
-        makeFieldLabel(QStringLiteral("归档文件 (.sarc)"), ctrlTop, archivePathEdit_));
+    pathGroup->addWidget(makeFieldLabel(QStringLiteral("归档文件"), ctrlTop, archivePathEdit_));
 
     auto *pathRow = new QHBoxLayout();
     pathRow->setContentsMargins(0, 0, 0, 0);
@@ -628,6 +720,31 @@ QWidget *BrowsePage::createLeftControlPane() {
     strategyFeaturesLabel_->setWordWrap(true);
     seedLayout->addWidget(strategyFeaturesLabel_);
     scrollLayout->addWidget(seedCard_);
+
+    // Card 2b: an archive of another program (ADR-0023 / ADR-0024), shown instead of the Seed card.
+    foreignCard_ = new QFrame(scrollContent);
+    foreignCard_->setProperty("card", true);
+    auto *foreignLayout = new QVBoxLayout(foreignCard_);
+    foreignLayout->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace3,
+                                      metrics::kSpace3);
+    foreignLayout->setSpacing(metrics::kSpace2);
+    auto *foreignTitle = new QLabel(QStringLiteral("其他程序的归档"), foreignCard_);
+    foreignTitle->setProperty("role", QStringLiteral("cardTitle"));
+    foreignLayout->addWidget(foreignTitle);
+    foreignFormatValue_ = makeKvValue(foreignCard_, true);
+    foreignCountsValue_ = makeKvValue(foreignCard_, false);
+    foreignLayout->addLayout(
+        makeKvRow(QStringLiteral("归档格式"), foreignFormatValue_, foreignCard_));
+    foreignLayout->addLayout(
+        makeKvRow(QStringLiteral("归档内容"), foreignCountsValue_, foreignCard_));
+    foreignNoteLabel_ = new QLabel(foreignCard_);
+    foreignNoteLabel_->setTextFormat(Qt::PlainText);
+    foreignNoteLabel_->setProperty("role", QStringLiteral("muted"));
+    foreignNoteLabel_->setFont(uiFont());
+    foreignNoteLabel_->setWordWrap(true);
+    foreignLayout->addWidget(foreignNoteLabel_);
+    foreignCard_->setVisible(false);
+    scrollLayout->addWidget(foreignCard_);
 
     // Card 3: Recent Archives (shown when no archive is loaded)
     recentCard_ = new QFrame(scrollContent);
@@ -956,16 +1073,19 @@ QWidget *BrowsePage::createRightCanvasPane() {
     emptyIconLabel_->setAlignment(Qt::AlignCenter);
     emptyIconLabel_->setFixedSize(36, 36);
 
-    emptyTitleLabel_ = new QLabel(QStringLiteral("选择或拖放 .sarc 归档"), emptyFrame_);
+    emptyTitleLabel_ = new QLabel(QStringLiteral("选择或拖放归档"), emptyFrame_);
     emptyTitleLabel_->setAlignment(Qt::AlignCenter);
     emptyTitleLabel_->setProperty("role", QStringLiteral("pageTitle"));
 
-    auto *emptySub = new QLabel(QStringLiteral("支持目录浏览、按需解压与完整性校验"), emptyFrame_);
+    auto *emptySub =
+        new QLabel(QStringLiteral("SeedArc 归档支持目录浏览、按需解压与完整性校验；\n"
+                                  "zip、7z、tar、gz / bz2 / xz / zst、rar 可浏览并整包解压"),
+                   emptyFrame_);
     emptySub->setAlignment(Qt::AlignCenter);
     emptySub->setProperty("role", QStringLiteral("muted"));
     emptySub->setWordWrap(true);
 
-    emptyOpenButton_ = new QPushButton(QStringLiteral("选择 .sarc 归档…"), emptyFrame_);
+    emptyOpenButton_ = new QPushButton(QStringLiteral("选择归档…"), emptyFrame_);
     emptyOpenButton_->setProperty("variant", QStringLiteral("primary"));
     emptyOpenButton_->setMinimumHeight(metrics::kPrimaryBtnHeight);
     emptyOpenButton_->setAccessibleName(QStringLiteral("选择要打开的归档文件"));
@@ -1165,6 +1285,8 @@ void BrowsePage::setArchiveData(const QString &archivePath,
     resetCopySeedFeedback();
     loading_ = false;
     archiveLoaded_ = true;
+    foreign_ = false;
+    syncForeignUi();
     loadedArchivePath_ = archivePath;
     archivePathEdit_->setToolTip(plainToolTip(archivePath));
     loadedFileCount_ = description.files;
@@ -1240,11 +1362,93 @@ void BrowsePage::setArchiveData(const QString &archivePath,
     emit archiveStateChanged();
 }
 
+void BrowsePage::setForeignArchiveData(const QString &archivePath,
+                                       const seedarc::experimental::ForeignListing &listing,
+                                       std::uint64_t archiveBytes) {
+    filterDebounceTimer_->stop();
+    resetCopySeedFeedback();
+    loading_ = false;
+    archiveLoaded_ = true;
+    foreign_ = true;
+    loadedArchivePath_ = archivePath;
+    archivePathEdit_->setToolTip(plainToolTip(archivePath));
+    loadedSeedHex_.clear();
+
+    const ForeignView view = foreignView(listing);
+    loadedFileCount_ = view.files;
+
+    QString format = QString::fromLatin1(
+        seedarc::experimental::foreign_format_name(listing.layers.outer).data());
+    if (listing.layers.inner) {
+        format = QString::fromLatin1(
+                     seedarc::experimental::foreign_format_name(*listing.layers.inner).data()) +
+                 QStringLiteral(" · ") + format;
+    }
+    foreignFormatValue_->setText(format);
+    QString counts = QStringLiteral("%1 文件 · %2 目录").arg(view.files).arg(view.directories);
+    if (view.skipped > 0) {
+        counts += QStringLiteral(" · %1 链接或特殊项").arg(view.skipped);
+    }
+    foreignCountsValue_->setText(counts);
+    QString note =
+        QStringLiteral("只能整包解压。名字按 SeedArc 的路径规则检查，不合规的包整个拒绝；"
+                       "链接、设备等特殊项不写出。");
+    if (view.encrypted > 0) {
+        note += QStringLiteral("\n%1 项已加密，解压时需要密码。").arg(view.encrypted);
+    }
+    foreignNoteLabel_->setText(note);
+
+    // Sizes come from the archive's own records; a stream without one leaves the total unknown.
+    if (view.allSizesKnown) {
+        ratioBadge_->setText(formatSavedPercent(archiveBytes, view.bytes));
+        sizeRatioValue_->setText(
+            QStringLiteral("%1 / %2").arg(formatBytes(archiveBytes), formatBytes(view.bytes)));
+    } else {
+        ratioBadge_->setText(QStringLiteral("—"));
+        sizeRatioValue_->setText(QStringLiteral("%1 / —").arg(formatBytes(archiveBytes)));
+    }
+    int ratioBarTarget = 0;
+    if (view.allSizesKnown && view.bytes > 0) {
+        const double ratio = 1.0 - std::min(1.0, static_cast<double>(archiveBytes) /
+                                                     static_cast<double>(view.bytes));
+        ratioBarTarget =
+            std::clamp(static_cast<int>(std::lround(ratio * static_cast<double>(kRatioScale))), 0,
+                       kRatioScale);
+    }
+    ratioBar_->setRange(0, kRatioScale);
+
+    genModel_->clear();
+    if (genProxyModel_ != nullptr) {
+        genProxyModel_->clearCheckedGenerations();
+    }
+    suppressNextGenRowClick_ = false;
+    loadedGenerationCount_ = 0;
+    if (genHistoryToggleBtn_ != nullptr) {
+        const QSignalBlocker blocker(genHistoryToggleBtn_);
+        genHistoryToggleBtn_->setChecked(false);
+    }
+    if (genHistorySection_ != nullptr) {
+        genHistorySection_->setExpandedImmediate(false);
+        genHistorySection_->setVisible(false);
+    }
+    if (filterEdit_ != nullptr) {
+        const QSignalBlocker blocker(filterEdit_);
+        filterEdit_->clear();
+    }
+    browserModel_->setListing(view.listing);
+    syncForeignUi();
+    syncArchiveChromeVisibility();
+    animateProgressBar(ratioBar_, ratioBarTarget, 240);
+    onNavigationChanged();
+    emit archiveStateChanged();
+}
+
 void BrowsePage::clearArchiveView() {
     filterDebounceTimer_->stop();
     resetCopySeedFeedback();
     loading_ = false;
     archiveLoaded_ = false;
+    foreign_ = false;
     loadedArchivePath_.clear();
     loadedSeedHex_.clear();
     loadedFileCount_ = 0;
@@ -1288,6 +1492,7 @@ void BrowsePage::clearArchiveView() {
     }
 
     browserModel_->clear();
+    syncForeignUi();
     syncArchiveChromeVisibility();
     syncGenerationFilterUi();
     syncTableStack();
@@ -1414,8 +1619,7 @@ void BrowsePage::dragEnterEvent(QDragEnterEvent *event) {
     for (const QUrl &url : event->mimeData()->urls()) {
         if (url.isLocalFile()) {
             const QString path = url.toLocalFile();
-            if (path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive) &&
-                !fsPathIsDirectory(path)) {
+            if (isOpenableArchiveName(path) && !fsPathIsDirectory(path)) {
                 event->acceptProposedAction();
                 setDragActive(true);
                 return;
@@ -1438,8 +1642,7 @@ void BrowsePage::dropEvent(QDropEvent *event) {
     for (const QUrl &url : event->mimeData()->urls()) {
         if (url.isLocalFile()) {
             const QString path = url.toLocalFile();
-            if (path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive) &&
-                !fsPathIsDirectory(path)) {
+            if (isOpenableArchiveName(path) && !fsPathIsDirectory(path)) {
                 openArchivePath(path, true);
                 event->acceptProposedAction();
                 return;
@@ -1561,8 +1764,11 @@ void BrowsePage::onBrowseArchiveClicked() {
     const QString startDir =
         current.isEmpty() ? QDir::homePath() : QFileInfo(current).absolutePath();
     const QString selected =
-        QFileDialog::getOpenFileName(this, QStringLiteral("选择 SeedArc 归档文件"), startDir,
-                                     QStringLiteral("SeedArc 归档 (*.sarc);;所有文件 (*)"));
+        QFileDialog::getOpenFileName(this, QStringLiteral("选择归档文件"), startDir,
+                                     QStringLiteral("所有支持的归档 (*.sarc %1);;"
+                                                    "SeedArc 归档 (*.sarc);;"
+                                                    "其他程序的归档 (%1);;所有文件 (*)")
+                                         .arg(foreignArchivePatterns()));
     if (selected.isEmpty()) {
         return;
     }
@@ -1584,7 +1790,7 @@ void BrowsePage::onRefreshClicked() {
     const QString path = archivePathEdit_->text().trimmed();
     if (path.isEmpty()) {
         showThemedDialog(this, QMessageBox::Warning, QStringLiteral("未指定归档"),
-                         QStringLiteral("请先选择或输入一个 .sarc 归档文件路径。"));
+                         QStringLiteral("请先选择或输入一个归档文件路径。"));
         archivePathEdit_->setFocus();
         return;
     }
@@ -1596,13 +1802,13 @@ void BrowsePage::onRefreshClicked() {
 }
 
 void BrowsePage::onVerifyClicked() {
-    if (running_) {
+    if (running_ || foreign_) {
         return;
     }
     const QString path = archivePathEdit_->text().trimmed();
     if (path.isEmpty()) {
         showThemedDialog(this, QMessageBox::Warning, QStringLiteral("未指定归档"),
-                         QStringLiteral("请先选择或输入要校验的 .sarc 归档文件路径。"));
+                         QStringLiteral("请先选择或输入要校验的归档文件路径。"));
         archivePathEdit_->setFocus();
         return;
     }
@@ -1616,7 +1822,7 @@ void BrowsePage::onExtractAllClicked() {
     const QString path = archivePathEdit_->text().trimmed();
     if (path.isEmpty()) {
         showThemedDialog(this, QMessageBox::Warning, QStringLiteral("未指定归档"),
-                         QStringLiteral("请先选择或输入要解压的 .sarc 归档文件路径。"));
+                         QStringLiteral("请先选择或输入要解压的归档文件路径。"));
         archivePathEdit_->setFocus();
         return;
     }
@@ -1624,13 +1830,13 @@ void BrowsePage::onExtractAllClicked() {
 }
 
 void BrowsePage::onExtractSelectedClicked() {
-    if (running_) {
-        return;
+    if (running_ || foreign_) {
+        return; // a foreign archive is extracted whole
     }
     const QString path = archivePathEdit_->text().trimmed();
     if (path.isEmpty()) {
         showThemedDialog(this, QMessageBox::Warning, QStringLiteral("未指定归档"),
-                         QStringLiteral("请先选择或输入要解压的 .sarc 归档文件路径。"));
+                         QStringLiteral("请先选择或输入要解压的归档文件路径。"));
         archivePathEdit_->setFocus();
         return;
     }
@@ -1644,7 +1850,7 @@ void BrowsePage::onExtractSelectedClicked() {
 }
 
 void BrowsePage::onRemoveSelectedClicked() {
-    if (running_ || !archiveLoaded_ || loadedArchivePath_.isEmpty()) {
+    if (running_ || !archiveLoaded_ || foreign_ || loadedArchivePath_.isEmpty()) {
         return;
     }
     const QStringList selected = selectedArchivePaths();
@@ -1681,18 +1887,25 @@ void BrowsePage::onFileTableContextMenu(const QPoint &viewportPos) {
     }
 
     QMenu menu(fileTableView_);
-    auto *actExtract = menu.addAction(makeIcon(IconKind::Archive, tokens_.accentFg, 14),
-                                      QStringLiteral("解压所选 (%1)…").arg(selected.size()));
-    actExtract->setEnabled(!running_);
-    auto *actRemove =
-        menu.addAction(makeIcon(IconKind::Remove, tokens_.err, 14),
-                       QStringLiteral("从归档中删除所选 (%1)…\tDelete").arg(selected.size()));
-    actRemove->setEnabled(!running_);
-    menu.addSeparator();
+    QAction *actExtract = nullptr;
+    QAction *actRemove = nullptr;
+    if (!foreign_) {
+        actExtract = menu.addAction(makeIcon(IconKind::Archive, tokens_.accentFg, 14),
+                                    QStringLiteral("解压所选 (%1)…").arg(selected.size()));
+        actExtract->setEnabled(!running_);
+        actRemove =
+            menu.addAction(makeIcon(IconKind::Remove, tokens_.err, 14),
+                           QStringLiteral("从归档中删除所选 (%1)…\tDelete").arg(selected.size()));
+        actRemove->setEnabled(!running_);
+        menu.addSeparator();
+    }
     auto *actCopyPath = menu.addAction(makeIcon(IconKind::Copy, tokens_.iconMuted, 14),
                                        QStringLiteral("复制归档路径\tCtrl+C"));
 
     QAction *chosen = menu.exec(fileTableView_->viewport()->mapToGlobal(viewportPos));
+    if (chosen == nullptr) {
+        return;
+    }
     if (chosen == actExtract) {
         onExtractSelectedClicked();
     } else if (chosen == actRemove) {
@@ -1703,14 +1916,14 @@ void BrowsePage::onFileTableContextMenu(const QPoint &viewportPos) {
 }
 
 void BrowsePage::onAppendJumpClicked() {
-    if (running_ || !archiveLoaded_ || loadedArchivePath_.isEmpty()) {
+    if (running_ || !archiveLoaded_ || foreign_ || loadedArchivePath_.isEmpty()) {
         return;
     }
     emit appendToArchiveRequested(loadedArchivePath_);
 }
 
 void BrowsePage::onConsolidateJumpClicked() {
-    if (running_ || !archiveLoaded_ || loadedArchivePath_.isEmpty()) {
+    if (running_ || !archiveLoaded_ || foreign_ || loadedArchivePath_.isEmpty()) {
         return;
     }
     emit consolidateArchiveRequested(loadedArchivePath_);
@@ -2098,7 +2311,7 @@ void BrowsePage::setDragActive(bool active) {
     }
     if (emptyTitleLabel_ != nullptr) {
         emptyTitleLabel_->setText(active ? QStringLiteral("松开即可打开归档")
-                                         : QStringLiteral("选择或拖放 .sarc 归档"));
+                                         : QStringLiteral("选择或拖放归档"));
     }
 }
 
@@ -2167,7 +2380,10 @@ void BrowsePage::syncArchiveChromeVisibility() {
         ratioCard_->setVisible(archiveLoaded_);
     }
     if (seedCard_ != nullptr) {
-        seedCard_->setVisible(archiveLoaded_);
+        seedCard_->setVisible(archiveLoaded_ && !foreign_);
+    }
+    if (foreignCard_ != nullptr) {
+        foreignCard_->setVisible(archiveLoaded_ && foreign_);
     }
     if (recentCard_ != nullptr) {
         recentCard_->setVisible(!archiveLoaded_);
@@ -2186,6 +2402,30 @@ void BrowsePage::syncArchiveChromeVisibility() {
     }
     if (navBar_ != nullptr) {
         navBar_->setVisible(archiveLoaded_);
+    }
+}
+
+// A foreign archive offers only 全部解压 (spanning the button grid) and hides the SeedArc-only
+// columns; a SeedArc archive gets the full grid back.
+void BrowsePage::syncForeignUi() {
+    const bool seedarcActions = !foreign_;
+    for (QPushButton *button : {extractSelectedButton_, verifyButton_, removeSelectedButton_,
+                                appendJumpButton_, consolidateJumpButton_}) {
+        if (button != nullptr) {
+            button->setVisible(seedarcActions);
+        }
+    }
+    if (actionButtonsWidget_ != nullptr && extractAllButton_ != nullptr) {
+        if (auto *grid = qobject_cast<QGridLayout *>(actionButtonsWidget_->layout())) {
+            grid->addWidget(extractAllButton_, 0, 0, 1, foreign_ ? 2 : 1);
+        }
+    }
+    if (fileTableView_ != nullptr) {
+        for (const int column : {static_cast<int>(ArchiveBrowserModel::ColumnGeneration),
+                                 static_cast<int>(ArchiveBrowserModel::ColumnFrames),
+                                 static_cast<int>(ArchiveBrowserModel::ColumnAlias)}) {
+            fileTableView_->setColumnHidden(column, foreign_);
+        }
     }
 }
 
@@ -2399,7 +2639,7 @@ void BrowsePage::updateActionStates() {
     const int selectedCount = selectedRowCount();
 
     refreshButton_->setEnabled(!running_ && hasPath);
-    verifyButton_->setEnabled(!running_ && archiveLoaded_ && hasPath);
+    verifyButton_->setEnabled(!running_ && archiveLoaded_ && !foreign_ && hasPath);
     extractAllButton_->setEnabled(!running_ && archiveLoaded_ && hasPath);
     extractSelectedButton_->setEnabled(!running_ && archiveLoaded_ && selectedCount > 0);
     if (removeSelectedButton_ != nullptr) {

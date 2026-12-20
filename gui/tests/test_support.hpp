@@ -133,6 +133,19 @@ class OperationWaiter {
                                  listing = list;
                                  markDone();
                              }));
+        conns_.push_back(QObject::connect(
+            &runner, &OperationRunner::foreignInspectFinished,
+            [this](const seedarc::experimental::ForeignListing &list, quint64 bytes) {
+                foreignListing = list;
+                foreignArchiveBytes = bytes;
+                markDone();
+            }));
+        conns_.push_back(
+            QObject::connect(&runner, &OperationRunner::foreignExtractFinished,
+                             [this](const seedarc::experimental::ForeignExtractSummary &summary) {
+                                 foreignExtractSummary = summary;
+                                 markDone();
+                             }));
         conns_.push_back(
             QObject::connect(&runner, &OperationRunner::describeFinished,
                              [this](const QString &archivePath,
@@ -251,6 +264,9 @@ class OperationWaiter {
     std::optional<seedarc::experimental::VerifySummary> verifySummary;
     std::optional<seedarc::experimental::ArchiveDescription> description;
     std::optional<seedarc::experimental::ArchiveListing> listing;
+    std::optional<seedarc::experimental::ForeignListing> foreignListing;
+    std::optional<quint64> foreignArchiveBytes;
+    std::optional<seedarc::experimental::ForeignExtractSummary> foreignExtractSummary;
     std::optional<QString> describedArchivePath;
     std::optional<seedarc::experimental::AppendSummary> appendSummary;
     std::optional<seedarc::experimental::ConsolidateSummary> consolidateSummary;

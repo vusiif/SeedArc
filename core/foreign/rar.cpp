@@ -49,9 +49,9 @@ Error to_error(const unrarun::Error &e) {
         return {ErrorCode::integrity_error,
                 "checksum mismatch (damaged archive or wrong password)"};
     case C::PasswordRequired:
-        return {ErrorCode::invalid_argument, "archive is encrypted: a password is needed"};
+        return {ErrorCode::invalid_argument, std::string{foreign_password_needed}};
     case C::WrongPassword:
-        return {ErrorCode::invalid_argument, "wrong password"};
+        return {ErrorCode::invalid_argument, std::string{foreign_wrong_password}};
     case C::LimitExceeded:
         return {ErrorCode::resource_limit, "rar: " + e.message};
     case C::InvalidPath:

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "archive_browser_model.hpp"
+#include "seedarc/foreign_archive.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "settings_store.hpp"
 #include "theme.hpp"
@@ -97,6 +98,11 @@ class BrowsePage : public QWidget {
     void setArchiveData(const QString &archivePath,
                         const seedarc::experimental::ArchiveDescription &description,
                         const seedarc::experimental::ArchiveListing &listing);
+    // ADR-0023 / ADR-0024: an archive of another program. Shown read-only in the same file table;
+    // it can only be extracted whole.
+    void setForeignArchiveData(const QString &archivePath,
+                               const seedarc::experimental::ForeignListing &listing,
+                               std::uint64_t archiveBytes);
     void clearArchiveView();
 
     void setRunning(bool running);
@@ -110,6 +116,7 @@ class BrowsePage : public QWidget {
     [[nodiscard]] bool hasLoadedArchive() const noexcept { return archiveLoaded_; }
     [[nodiscard]] QString loadedArchivePath() const { return loadedArchivePath_; }
     [[nodiscard]] std::uint64_t loadedFileCount() const noexcept { return loadedFileCount_; }
+    [[nodiscard]] bool isForeignLoaded() const noexcept { return archiveLoaded_ && foreign_; }
 
   signals:
     void inspectRequested(const QString &archivePath);
@@ -179,6 +186,7 @@ class BrowsePage : public QWidget {
     void updateActionStates();
     void updateSelectionCountLabel();
     void syncTableStack();
+    void syncForeignUi();
 
     [[nodiscard]] int selectedRowCount() const;
     [[nodiscard]] QStringList selectedArchivePaths() const;
@@ -197,6 +205,7 @@ class BrowsePage : public QWidget {
     bool copyFeedbackActive_ = false;
     bool dragActive_ = false;
     bool suppressNextGenRowClick_ = false;
+    bool foreign_ = false; // the loaded archive is not a SeedArc archive
     QString loadedArchivePath_;
     QString loadedSeedHex_;
     QStringList recentArchivePaths_;
@@ -230,6 +239,11 @@ class BrowsePage : public QWidget {
     QLabel *decodeMemValue_ = nullptr;
     QLabel *recipeLineLabel_ = nullptr;
     QLabel *strategyFeaturesLabel_ = nullptr;
+
+    QFrame *foreignCard_ = nullptr;
+    QLabel *foreignFormatValue_ = nullptr;
+    QLabel *foreignCountsValue_ = nullptr;
+    QLabel *foreignNoteLabel_ = nullptr;
 
     QFrame *recentCard_ = nullptr;
     QPushButton *clearRecentButton_ = nullptr;

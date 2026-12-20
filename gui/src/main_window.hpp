@@ -125,6 +125,9 @@ class MainWindow : public QMainWindow {
     void onVerifyFinished(const seedarc::experimental::VerifySummary &summary);
     void onInspectFinished(const seedarc::experimental::ArchiveDescription &description,
                            const seedarc::experimental::ArchiveListing &listing);
+    void onForeignInspectFinished(const seedarc::experimental::ForeignListing &listing,
+                                  quint64 archiveBytes);
+    void onForeignExtractFinished(const seedarc::experimental::ForeignExtractSummary &summary);
     void onDescribeFinished(const QString &archivePath,
                             const seedarc::experimental::ArchiveDescription &description);
     void onOperationCancelled(seedarc::gui::OperationKind kind);
@@ -169,6 +172,14 @@ class MainWindow : public QMainWindow {
 
     [[nodiscard]] QString promptExtractTargetDir(const QString &archivePath,
                                                  const QString &dialogTitle);
+    void reportOperationFailure(OperationKind kind, seedarc::ErrorCode code, const QString &title,
+                                const QString &message);
+    // ADR-0023 / ADR-0024: asks for the password of a foreign archive after the core said one is
+    // needed or wrong, then repeats the inspect or extract; false when this failure is not about
+    // a password the page can ask for.
+    bool retryForeignWithPassword(OperationKind kind, seedarc::ErrorCode code,
+                                  const QString &message);
+    void forgetForeignPassword();
 
     SettingsStore settingsStore_;
     AppSettings settings_;
@@ -221,6 +232,11 @@ class MainWindow : public QMainWindow {
     // Active operation metadata
     QString activeInspectPath_;
     QString activeExtractTargetDir_;
+    // The password of the foreign archive open in the browse page: typed by the user, kept only in
+    // memory while that archive stays open, never stored or logged.
+    QString foreignPasswordArchive_;
+    std::optional<QString> foreignPassword_;
+    std::optional<ExtractRequest> activeForeignExtract_;
     QString activePackOutputPath_;
     QString activeAppendOutputPath_;
     QString activeConsolidateOutputPath_;

@@ -13,6 +13,9 @@
 
 namespace seedarc::gui {
 
+// ListedFile::modified of a foreign archive's entry without a time (ArchiveBrowserModel::kNoTime).
+constexpr std::int64_t kNoTime = ArchiveBrowserModel::kNoTime;
+
 namespace {
 
 [[nodiscard]] QString normalizeArchiveDirPath(QString path) {
@@ -343,7 +346,7 @@ void ArchiveBrowserModel::computeSubtreeStatsIterative() {
         for (const std::size_t fileIdx : node.fileIndices) {
             const auto &file = files_[fileIdx];
             bytes = saturatingAdd(bytes, file.size);
-            if (!hasMod || file.modified > latestMod) {
+            if (file.modified != kNoTime && (!hasMod || file.modified > latestMod)) {
                 hasMod = true;
                 latestMod = file.modified;
             }
@@ -650,7 +653,7 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
             vr.sortName = fullPath.toCaseFolded();
             vr.archivePath = fullPath;
             vr.size = file.size;
-            vr.hasModified = true;
+            vr.hasModified = file.modified != kNoTime;
             vr.modified = file.modified;
             vr.generation = file.generation;
             vr.frames = file.frames;
@@ -701,7 +704,7 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
             vr.sortName = vr.displayName.toCaseFolded();
             vr.archivePath = fullPath;
             vr.size = file.size;
-            vr.hasModified = true;
+            vr.hasModified = file.modified != kNoTime;
             vr.modified = file.modified;
             vr.generation = file.generation;
             vr.frames = file.frames;
@@ -773,7 +776,7 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
                 vr.sortName = fullPath.toCaseFolded();
                 vr.archivePath = fullPath;
                 vr.size = file.size;
-                vr.hasModified = true;
+                vr.hasModified = file.modified != kNoTime;
                 vr.modified = file.modified;
                 vr.generation = file.generation;
                 vr.frames = file.frames;

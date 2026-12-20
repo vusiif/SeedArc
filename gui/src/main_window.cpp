@@ -25,6 +25,7 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -40,6 +41,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <optional>
 #include <utility>
 
 #ifdef _WIN32
@@ -488,6 +491,10 @@ void MainWindow::connectSignals() {
     connect(runner_, &OperationRunner::extractFinished, this, &MainWindow::onExtractFinished);
     connect(runner_, &OperationRunner::verifyFinished, this, &MainWindow::onVerifyFinished);
     connect(runner_, &OperationRunner::inspectFinished, this, &MainWindow::onInspectFinished);
+    connect(runner_, &OperationRunner::foreignInspectFinished, this,
+            &MainWindow::onForeignInspectFinished);
+    connect(runner_, &OperationRunner::foreignExtractFinished, this,
+            &MainWindow::onForeignExtractFinished);
     connect(runner_, &OperationRunner::operationCancelled, this, &MainWindow::onOperationCancelled);
     connect(runner_, &OperationRunner::operationFailed, this, &MainWindow::onOperationFailed);
 
@@ -548,6 +555,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
         pendingPreflight_ = std::monostate{};
         preflightRunner_->cancel();
         dismissActiveExpansionDialog();
+        forgetForeignPassword();
         event->accept();
         return;
     }
@@ -586,6 +594,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
             return;
         }
         closing_ = true;
+        forgetForeignPassword();
         pendingPreflight_ = std::monostate{};
         preflightRunner_->cancel();
         dismissActiveExpansionDialog();
@@ -1315,8 +1324,11 @@ void MainWindow::onInspectRequested(const QString &archivePath) {
     if (closing_ || runner_->isRunning() || archivePath.isEmpty()) {
         return;
     }
+    if (!normalizedArchivePathsEqual(archivePath, foreignPasswordArchive_)) {
+        forgetForeignPassword();
+    }
     activeInspectPath_ = archivePath;
-    if (!runner_->startInspect(archivePath)) {
+    if (!runner_->startInspect(archivePath, foreignPassword_)) {
         activeInspectPath_.clear();
     }
 }
@@ -1366,8 +1378,18 @@ void MainWindow::onExtractRequested(const QString &archivePath,
     request.targetDir = targetDir;
     request.selectedArchivePaths = selectedArchivePaths;
     request.runtime = settings_.runtime;
+    if (browsePage_->isForeignLoaded() &&
+        normalizedArchivePathsEqual(archivePath, browsePage_->loadedArchivePath())) {
+        request.foreign = true;
+        request.selectedArchivePaths.clear(); // the page offers only 全部解压 for these
+        if (normalizedArchivePathsEqual(archivePath, foreignPasswordArchive_)) {
+            request.password = foreignPassword_;
+        }
+        activeForeignExtract_ = request;
+    }
     if (!runner_->startExtract(request)) {
         activeExtractTargetDir_.clear();
+        activeForeignExtract_.reset();
     }
 }
 
@@ -1853,6 +1875,40 @@ void MainWindow::onExtractFinished(const seedarc::experimental::ExtractSummary &
     footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
 }
 
+void MainWindow::onForeignExtractFinished(
+    const seedarc::experimental::ForeignExtractSummary &summary) {
+    const QString targetDir = activeExtractTargetDir_;
+    activeExtractTargetDir_.clear();
+    activeForeignExtract_.reset();
+
+    QString headline = QStringLiteral("解压完成：%1 个文件，%2 个目录（%3）")
+                           .arg(summary.files)
+                           .arg(summary.directories)
+                           .arg(formatBytes(summary.bytes));
+    if (!summary.skipped.empty()) {
+        headline += QStringLiteral("，跳过 %1 个链接或特殊项").arg(summary.skipped.size());
+    }
+    QString detail = QStringLiteral("解压目标：%1\n文件数：%2，目录数：%3，总字节数：%4")
+                         .arg(targetDir)
+                         .arg(summary.files)
+                         .arg(summary.directories)
+                         .arg(formatBytesDetailed(summary.bytes));
+    constexpr std::size_t kShownSkipped = 20;
+    for (std::size_t i = 0; i < summary.skipped.size() && i < kShownSkipped; ++i) {
+        detail += QStringLiteral("\n未写出：%1").arg(fromArchivePath(summary.skipped[i].path));
+    }
+    if (summary.skipped.size() > kShownSkipped) {
+        detail +=
+            QStringLiteral("\n……另有 %1 项未写出").arg(summary.skipped.size() - kShownSkipped);
+    }
+    for (const auto &warning : summary.warnings) {
+        detail += QStringLiteral("\n提示：%1").arg(fromArchivePath(warning));
+    }
+
+    hasStickyFooterOutcome_ = true;
+    footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+}
+
 void MainWindow::onVerifyFinished(const seedarc::experimental::VerifySummary &summary) {
     const QString headline = QStringLiteral("校验通过：全部 %1 个文件完整性一致（%2）")
                                  .arg(summary.files)
@@ -1898,6 +1954,117 @@ void MainWindow::onInspectFinished(const seedarc::experimental::ArchiveDescripti
 
     hasStickyFooterOutcome_ = true;
     footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+}
+
+void MainWindow::onForeignInspectFinished(const seedarc::experimental::ForeignListing &listing,
+                                          quint64 archiveBytes) {
+    const QString inspectPath = activeInspectPath_;
+    activeInspectPath_.clear();
+
+    browsePage_->setForeignArchiveData(inspectPath, listing, archiveBytes);
+    if (!inspectPath.isEmpty()) {
+        browsePage_->setRecentArchives(settingsStore_.recordRecentArchive(inspectPath));
+    }
+
+    QString format = QString::fromLatin1(
+        seedarc::experimental::foreign_format_name(listing.layers.outer).data());
+    if (listing.layers.inner) {
+        format = QString::fromLatin1(
+                     seedarc::experimental::foreign_format_name(*listing.layers.inner).data()) +
+                 QStringLiteral(".") + format;
+    }
+    const QString headline = QStringLiteral("归档已加载：%1 格式，%2 项（只能整包解压）")
+                                 .arg(format)
+                                 .arg(listing.entries.size());
+    const QString detail =
+        QStringLiteral("归档文件：%1\n格式：%2（其他程序的归档）\n条目数：%3，归档大小：%4")
+            .arg(inspectPath, format)
+            .arg(listing.entries.size())
+            .arg(formatBytesDetailed(archiveBytes));
+
+    hasStickyFooterOutcome_ = true;
+    footerBar_->setCompletedState(FooterBar::StatusTone::Success, headline, detail, false);
+}
+
+void MainWindow::forgetForeignPassword() {
+    if (foreignPassword_) {
+        foreignPassword_->fill(QChar(u'\0'));
+    }
+    foreignPassword_.reset();
+    foreignPasswordArchive_.clear();
+}
+
+bool MainWindow::retryForeignWithPassword(OperationKind kind, seedarc::ErrorCode code,
+                                          const QString &message) {
+    const bool needed =
+        message == QLatin1StringView(seedarc::experimental::foreign_password_needed);
+    const bool wrong = message == QLatin1StringView(seedarc::experimental::foreign_wrong_password);
+    if (closing_ || code != seedarc::ErrorCode::invalid_argument || (!needed && !wrong)) {
+        return false;
+    }
+    QString archivePath;
+    std::optional<ExtractRequest> extract;
+    if (kind == OperationKind::Inspect && !activeInspectPath_.isEmpty()) {
+        archivePath = activeInspectPath_;
+    } else if (kind == OperationKind::Extract && activeForeignExtract_) {
+        extract = activeForeignExtract_;
+        archivePath = extract->archivePath;
+    } else {
+        return false;
+    }
+    activeInspectPath_.clear();
+    activeExtractTargetDir_.clear();
+    activeForeignExtract_.reset();
+    if (kind == OperationKind::Inspect) {
+        browsePage_->clearArchiveView();
+    }
+
+    // After the runner's signal has returned: the dialog runs its own event loop.
+    QTimer::singleShot(
+        0, this,
+        [this, kind, code, message, archivePath, wrong, extract = std::move(extract)]() mutable {
+            if (closing_ || runner_->isRunning()) {
+                return;
+            }
+            QInputDialog dialog(this);
+            dialog.setWindowTitle(wrong ? QStringLiteral("密码不正确")
+                                        : QStringLiteral("需要密码"));
+            dialog.setLabelText((wrong ? QStringLiteral("密码不正确，请重新输入「%1」的密码：")
+                                       : QStringLiteral("「%1」已加密，请输入密码："))
+                                    .arg(QFileInfo(archivePath).fileName()));
+            dialog.setTextEchoMode(QLineEdit::Password);
+            dialog.setOkButtonText(QStringLiteral("确定"));
+            dialog.setCancelButtonText(QStringLiteral("取消"));
+            const bool accepted = dialog.exec() == QDialog::Accepted;
+            QString typed = dialog.textValue();
+            dialog.setTextValue(QString());
+            if (!accepted || closing_ || runner_->isRunning()) {
+                typed.fill(QChar(u'\0'));
+                forgetForeignPassword();
+                if (!closing_) {
+                    reportOperationFailure(
+                        kind, code,
+                        wrong ? QStringLiteral("密码不正确") : QStringLiteral("需要密码"), message);
+                }
+                return;
+            }
+            forgetForeignPassword();
+            foreignPasswordArchive_ = archivePath;
+            foreignPassword_ = typed;
+            typed.fill(QChar(u'\0'));
+            if (kind == OperationKind::Inspect) {
+                browsePage_->openArchivePath(archivePath, true);
+                return;
+            }
+            extract->password = foreignPassword_;
+            activeExtractTargetDir_ = extract->targetDir;
+            activeForeignExtract_ = extract;
+            if (!runner_->startExtract(*extract)) {
+                activeExtractTargetDir_.clear();
+                activeForeignExtract_.reset();
+            }
+        });
+    return true;
 }
 
 void MainWindow::onDescribeFinished(const QString &archivePath,
@@ -1959,6 +2126,7 @@ void MainWindow::onOperationCancelled(OperationKind kind) {
         activePackOutputPath_.clear();
     } else if (kind == OperationKind::Extract) {
         activeExtractTargetDir_.clear();
+        activeForeignExtract_.reset();
     } else if (kind == OperationKind::Inspect) {
         activeInspectPath_.clear();
     } else if (kind == OperationKind::Append) {
@@ -1987,10 +2155,14 @@ void MainWindow::onOperationCancelled(OperationKind kind) {
 
 void MainWindow::onOperationFailed(OperationKind kind, seedarc::ErrorCode code,
                                    const QString &title, const QString &message) {
+    if (retryForeignWithPassword(kind, code, message)) {
+        return;
+    }
     if (kind == OperationKind::Pack) {
         activePackOutputPath_.clear();
     } else if (kind == OperationKind::Extract) {
         activeExtractTargetDir_.clear();
+        activeForeignExtract_.reset();
     } else if (kind == OperationKind::Inspect) {
         activeInspectPath_.clear();
         browsePage_->clearArchiveView();
@@ -2008,7 +2180,11 @@ void MainWindow::onOperationFailed(OperationKind kind, seedarc::ErrorCode code,
         activeRemoveSourcePath_.clear();
         activeRemoveOutputPath_.clear();
     }
+    reportOperationFailure(kind, code, title, message);
+}
 
+void MainWindow::reportOperationFailure(OperationKind kind, seedarc::ErrorCode code,
+                                        const QString &title, const QString &message) {
     const QString opName = operationDisplayName(kind);
     const bool showMessageInHeadline =
         !message.isEmpty() &&

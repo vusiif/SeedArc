@@ -7,6 +7,7 @@
 #include "operation_runner.hpp"
 #include "pack_page.hpp"
 #include "path_utils.hpp"
+#include "seedarc/foreign_archive.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "settings_page.hpp"
 #include "splice_page.hpp"
@@ -80,6 +81,7 @@ class GuiWidgetsTests final : public QObject {
     void spliceEmptyStateHasSingleFrame();
     void settingsUtcSwitchReachesSettings();
     void browseHistoryAndFormatRow();
+    void browseForeignArchiveIsReadOnly();
 };
 
 void GuiWidgetsTests::strategySeedFieldsFoldOnTaskPages() {
@@ -226,5 +228,53 @@ void GuiWidgetsTests::browseHistoryAndFormatRow() {
     QCOMPARE(header(), QStringLiteral("修改时间 (UTC)"));
 }
 
+// ADR-0023 / ADR-0024: a foreign archive shows its own card and only 全部解压; the SeedArc
+// columns and actions come back when a SeedArc archive is opened after it.
+void GuiWidgetsTests::browseForeignArchiveIsReadOnly() {
+    const auto zip = toFsPath(QString::fromUtf8(SEEDARC_FOREIGN_FIXTURES_DIR)) / "tree.zip";
+    const auto listing = seedarc::experimental::list_foreign_archive(zip);
+    QVERIFY(listing.has_value());
+
+    BrowsePage page;
+    showAndWait(page);
+    page.setForeignArchiveData(fromFsPath(zip), *listing, 623);
+    QVERIFY(page.isForeignLoaded());
+
+    QCOMPARE(countVisible(findByText<QLabel>(page, QStringLiteral("其他程序的归档"))), 1);
+    QCOMPARE(countVisible(findByText<QLabel>(page, QStringLiteral("规范 Seed 与摘要"))), 0);
+    QCOMPARE(countVisible(findByText<QLabel>(page, QStringLiteral("zip"))), 1);
+    QCOMPARE(countVisible(findByText<QPushButton>(page, QStringLiteral("全部解压"))), 1);
+    for (const auto *hidden : {"解压所选", "校验完整性", "删除所选…", "追加…", "整理…"}) {
+        QCOMPARE(countVisible(findByText<QPushButton>(page, QString::fromUtf8(hidden))), 0);
+    }
+    auto *fileTable = findByAccessibleName<QTableView>(page, QStringLiteral("归档文件列表"));
+    QVERIFY(fileTable != nullptr);
+    QVERIFY(fileTable->isColumnHidden(ArchiveBrowserModel::ColumnGeneration));
+    QVERIFY(fileTable->isColumnHidden(ArchiveBrowserModel::ColumnAlias));
+    QVERIFY(!fileTable->isColumnHidden(ArchiveBrowserModel::ColumnSize));
+    // The top level of tree.zip: a.txt, é.txt and dir.
+    QTRY_VERIFY(fileTable->model()->rowCount() >= 3);
+
+    // A SeedArc archive afterwards gets the full page back.
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString srcDir = temp.filePath(QStringLiteral("src"));
+    QVERIFY(writeUtf8Text(toFsPath(srcDir) / "a.txt", "seedarc\n"));
+    OperationRunner runner;
+    const QString sarc = temp.filePath(QStringLiteral("a.sarc"));
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(makePackReq(srcDir, sarc, QStringLiteral("fastest"))));
+        QVERIFY(waiter.wait());
+    }
+    const auto desc = describe_archive(toFsPath(sarc));
+    const auto files = list_archive(toFsPath(sarc));
+    QVERIFY(desc.has_value() && files.has_value());
+    page.setArchiveData(sarc, *desc, *files);
+    QVERIFY(!page.isForeignLoaded());
+    QCOMPARE(countVisible(findByText<QLabel>(page, QStringLiteral("其他程序的归档"))), 0);
+    QCOMPARE(countVisible(findByText<QPushButton>(page, QStringLiteral("校验完整性"))), 1);
+    QVERIFY(!fileTable->isColumnHidden(ArchiveBrowserModel::ColumnGeneration));
+}
 QTEST_MAIN(GuiWidgetsTests)
 #include "gui_widgets_tests.moc"

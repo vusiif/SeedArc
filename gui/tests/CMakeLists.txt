@@ -11,6 +11,7 @@ function(seedarc_add_gui_test target_name test_name source_file)
     seedarc_target_defaults(${target_name})
     target_compile_definitions(${target_name} PRIVATE
         SEEDARC_BAD_SAMPLES_DIR="${PROJECT_SOURCE_DIR}/tests/golden/v1-bad"
+        SEEDARC_FOREIGN_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/foreign/fixtures"
     )
 
     add_test(NAME ${test_name} COMMAND ${target_name})

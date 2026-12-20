@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,6 +24,9 @@ class ArchiveBrowserModel : public QAbstractTableModel {
 
   public:
     static constexpr std::size_t kMaxSearchResults = 10'000;
+    // A ListedFile::modified that means "no time recorded" (entries of foreign archives); such
+    // files show "—" and do not count for a directory's latest time.
+    static constexpr std::int64_t kNoTime = std::numeric_limits<std::int64_t>::min();
 
     enum Column : int {
         ColumnName = 0,

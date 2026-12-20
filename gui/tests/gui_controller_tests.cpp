@@ -3,6 +3,7 @@
 #include "operation_runner.hpp"
 #include "path_utils.hpp"
 #include "seedarc/error.hpp"
+#include "seedarc/foreign_archive.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "settings_store.hpp"
 #include "test_support.hpp"
@@ -24,9 +25,11 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -123,6 +126,8 @@ class GuiControllerTests : public QObject {
     void spliceAndSplitOutputConflict();
     void preflightCheckCancellationWins();
     void removeCheckAndExecutionRoundTrip();
+    void foreignArchivesBrowseAndExtract();
+    void foreignPasswordsAndRefusals();
 };
 
 void GuiControllerTests::roundTripChineseTreeAndSelectiveExtract() {
@@ -2985,6 +2990,145 @@ void GuiControllerTests::removeCheckAndExecutionRoundTrip() {
     }
 }
 
+// ADR-0023 / ADR-0024: archives of other programs open through the same inspect call (detected
+// from their bytes) and are extracted whole; the fixtures are those of tests/foreign.
+namespace {
+QString foreignFixture(const char *name) {
+    return fromFsPath(toFsPath(QString::fromUtf8(SEEDARC_FOREIGN_FIXTURES_DIR)) / name);
+}
+
+ExtractRequest foreignExtractReq(const QString &archivePath, const QString &targetDir,
+                                 std::optional<QString> password = std::nullopt) {
+    ExtractRequest req = makeExtractReq(archivePath, targetDir);
+    req.foreign = true;
+    req.password = std::move(password);
+    return req;
+}
+
+QString passwordMessage(std::string_view message) {
+    return QString::fromUtf8(message.data(), static_cast<qsizetype>(message.size()));
+}
+} // namespace
+
+void GuiControllerTests::foreignArchivesBrowseAndExtract() {
+    ScopedTempDir work;
+    QVERIFY(work.isValid());
+    OperationRunner runner;
+
+    struct Case {
+        const char *fixture;
+        seedarc::experimental::ForeignFormat outer;
+    };
+    const Case cases[] = {
+        {"tree.zip", seedarc::experimental::ForeignFormat::zip},
+        {"tree.7z", seedarc::experimental::ForeignFormat::seven_zip},
+        {"tree.tar.gz", seedarc::experimental::ForeignFormat::gzip},
+        {"tree.rar", seedarc::experimental::ForeignFormat::rar},
+    };
+    int n = 0;
+    for (const Case &c : cases) {
+        const QString archive = foreignFixture(c.fixture);
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startInspect(archive));
+            QVERIFY(waiter.wait());
+            QVERIFY2(!waiter.failure.has_value(), c.fixture);
+            QVERIFY2(waiter.foreignListing.has_value(), c.fixture);
+            QVERIFY(!waiter.description.has_value());
+            QVERIFY(waiter.foreignListing->layers.outer == c.outer);
+            QCOMPARE(*waiter.foreignArchiveBytes,
+                     static_cast<quint64>(fs::file_size(toFsPath(archive))));
+        }
+        const QString target = work.filePath(QStringLiteral("out-%1").arg(++n));
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startExtract(foreignExtractReq(archive, target)));
+            QVERIFY(waiter.wait());
+            QVERIFY2(waiter.foreignExtractSummary.has_value(), c.fixture);
+            QCOMPARE(waiter.foreignExtractSummary->files, std::uint64_t{3});
+        }
+        QVERIFY(readBytes(toFsPath(target) / "a.txt") ==
+                std::vector<std::uint8_t>({'h', 'e', 'l', 'l', 'o', '\n'}));
+    }
+    QVERIFY(!hasSeedarcTempLeftovers(toFsPath(work.path())));
+}
+
+void GuiControllerTests::foreignPasswordsAndRefusals() {
+    ScopedTempDir work;
+    QVERIFY(work.isValid());
+    OperationRunner runner;
+    const QString needed = passwordMessage(seedarc::experimental::foreign_password_needed);
+    const QString wrong = passwordMessage(seedarc::experimental::foreign_wrong_password);
+
+    // An encrypted listing: the inspect itself asks for the password.
+    for (const char *fixture : {"enc-headers.rar", "enc-headers.7z"}) {
+        const QString archive = foreignFixture(fixture);
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startInspect(archive));
+            QVERIFY(waiter.wait());
+            QVERIFY2(waiter.failure.has_value(), fixture);
+            QCOMPARE(waiter.failure->code, ErrorCode::invalid_argument);
+            QCOMPARE(waiter.failure->message, needed);
+        }
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startInspect(archive, QStringLiteral("pw")));
+        QVERIFY(waiter.wait());
+        QVERIFY2(waiter.foreignListing.has_value(), fixture);
+        QCOMPARE(waiter.foreignListing->entries.size(), std::size_t{1});
+    }
+
+    // Encrypted contents: listed without a password, extracted only with the right one.
+    const QString enc = foreignFixture("enc.rar");
+    int n = 0;
+    const auto extract = [&](std::optional<QString> password) {
+        const QString target = work.filePath(QStringLiteral("enc-%1").arg(++n));
+        auto waiter = std::make_unique<OperationWaiter>(runner);
+        if (!runner.startExtract(foreignExtractReq(enc, target, std::move(password))) ||
+            !waiter->wait()) {
+            return std::pair{std::unique_ptr<OperationWaiter>{}, target};
+        }
+        return std::pair{std::move(waiter), target};
+    };
+    {
+        auto [waiter, target] = extract(std::nullopt);
+        QVERIFY(waiter && waiter->failure.has_value());
+        QCOMPARE(waiter->failure->message, needed);
+        QVERIFY(!fs::exists(toFsPath(target)));
+    }
+    {
+        auto [waiter, target] = extract(QStringLiteral("nope"));
+        QVERIFY(waiter && waiter->failure.has_value());
+        QCOMPARE(waiter->failure->message, wrong);
+        QVERIFY(!fs::exists(toFsPath(target)));
+    }
+    {
+        auto [waiter, target] = extract(QStringLiteral("pw"));
+        QVERIFY(waiter && waiter->foreignExtractSummary.has_value());
+        QVERIFY(readBytes(toFsPath(target) / "a.txt") ==
+                std::vector<std::uint8_t>({'h', 'e', 'l', 'l', 'o', '\n'}));
+    }
+
+    // A path that leaves the target: listed (names are checked at extraction), then refused
+    // with nothing left behind; and a SeedArc archive is never taken for a foreign one.
+    const QString dotdot = foreignFixture("dotdot.tar");
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startInspect(dotdot));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.foreignListing.has_value());
+    }
+    const QString target = work.filePath(QStringLiteral("dotdot"));
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startExtract(foreignExtractReq(dotdot, target)));
+        QVERIFY(waiter.wait());
+        QVERIFY(waiter.failure.has_value());
+        QCOMPARE(waiter.failure->code, ErrorCode::unsafe_path);
+    }
+    QVERIFY(!fs::exists(toFsPath(target)));
+    QVERIFY(!hasSeedarcTempLeftovers(toFsPath(work.path())));
+}
 QTEST_GUILESS_MAIN(GuiControllerTests)
 
 #include "gui_controller_tests.moc"

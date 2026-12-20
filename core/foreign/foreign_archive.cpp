@@ -81,7 +81,7 @@ Error operation_error(Int32 result, bool encrypted) {
                 encrypted ? "checksum mismatch in an encrypted file (wrong password?)"
                           : "checksum mismatch (damaged archive)"};
     case kWrongPassword:
-        return {ErrorCode::invalid_argument, "wrong password"};
+        return {ErrorCode::invalid_argument, std::string{foreign_wrong_password}};
     case kDataError:
         return malformed(encrypted ? "data error in an encrypted file (wrong password?)"
                                    : "data error (damaged archive)");
@@ -142,7 +142,7 @@ Z7_COM7F_IMF(FileOutStream::Write(const void *data, UInt32 size, UInt32 *process
 HRESULT password_for(Run &run, BSTR *password) {
     *password = nullptr;
     if (run.password == nullptr || !run.password->has_value()) {
-        run.fail(Error{ErrorCode::invalid_argument, "archive is encrypted: a password is needed"});
+        run.fail(Error{ErrorCode::invalid_argument, std::string{foreign_password_needed}});
         return E_ABORT;
     }
     const auto wide = to_wide(**run.password);
@@ -758,9 +758,16 @@ detect_foreign_archive(const std::filesystem::path &archive, std::stop_token sto
 std::expected<ForeignListing, Error> list_foreign_archive(const std::filesystem::path &archive,
                                                           const ForeignLimits &limits,
                                                           std::stop_token stop) {
+    return list_foreign_archive(archive, limits, std::nullopt, std::move(stop));
+}
+
+std::expected<ForeignListing, Error>
+list_foreign_archive(const std::filesystem::path &archive, const ForeignLimits &limits,
+                     const std::optional<std::string> &password, std::stop_token stop) {
     try {
         ForeignListing listing;
         Run run{Run::Mode::list, limits, stop};
+        run.password = &password;
         run.listing = &listing.entries;
         auto layers = foreign::read_all(archive, run);
         if (!layers) {
