@@ -21,7 +21,7 @@
 - 格式 v1 已冻结（ADR-0017），映射修订 4 / 5 / 6（修订 5 = 逐文件 x86 BCJ，ADR-0019；修订 6 = KindProbe 已压缩文件存储组 `/store`，ADR-0022）。五档 `smallest / smaller / medium / faster / fastest` 的配方在 [core/solid/tiers.cpp](core/solid/tiers.cpp)。
 - CLI `seedarc`：compress / append / consolidate / splice / split / remove / describe / list / verify / extract（`seedarc --help` 有完整用法）。GUI（Qt，仅 Windows）已覆盖浏览、打包、追加、整理、拼包、拆包、删文件、设置与 `gui.widgets` 控件自动测试（GUI-001～005、V1-001）。
 - **v1.0.0 已发布**（`9efca8b`，tag `v1.0.0` 已推送）。
-- **其他程序的归档（FMT-001，[ADR-0023](docs/decisions/0023-foreign-archive-formats.md)、[ADR-0024](docs/decisions/0024-rar-extraction-unrarun.md)）**：7-Zip 26.06 源码子集在 `third_party/7zip/`（6 个本地补丁），用户自己的 RAR 解码器 unrarun 在 `third_party/unrarun/`；适配层 `core/foreign/`，公共接口 `seedarc/foreign_archive.hpp`。CLI `list` / `extract` 按内容自动识别；`compress --format`（或按输出名）写 zip / 7z / tar / tar.gz / tar.bz2 / tar.xz / tar.zst / gz / bz2 / xz / zst，档位决定级别（7-Zip 9/7/5/3/1，zstd 19/15/9/6/3）。格式下拉框。“格式”下拉框。**RAR 永远只解压**，7-Zip 的 `Rar*` 源码永远不收。
+- **其他程序的归档（FMT-001，[ADR-0023](docs/decisions/0023-foreign-archive-formats.md)、[ADR-0024](docs/decisions/0024-rar-extraction-unrarun.md)）**：7-Zip 26.06 源码子集在 `third_party/7zip/`（7 个本地补丁），用户自己的 RAR 解码器 unrarun 在 `third_party/unrarun/`；适配层 `core/foreign/`，公共接口 `seedarc/foreign_archive.hpp`。CLI `list` / `extract` 按内容自动识别；`compress --format`（或按输出名）写 zip / 7z / tar / tar.gz / tar.bz2 / tar.xz / tar.zst / gz / bz2 / xz / zst，档位决定级别（7-Zip 9/7/5/3/1，zstd 19/15/9/6/3）。GUI 浏览页能打开并整包解压，打包页有“格式”下拉框。zip 里没标 Unicode 的名字按 unicode.org 的代码页表（`third_party/unicode-codepages/`）解码，整包猜一种编码，CLI `--name-encoding` / 浏览页“文件名编码”下拉框可改；外来格式解压、压缩和压缩流的列表都报告进度（GUI 底栏进度条）。解码器按包里声明的字典分配内存，单次超过 `max_dictionary_bytes`（默认 1 GiB）就拒绝（7-Zip 补丁 0007）。加密包的密码：CLI 在终端提示（关闭回显），脚本用 `--password-stdin`。**RAR 永远只解压**，7-Zip 的 `Rar*` 源码永远不收。
 - **没有真实用户、没有真实归档**（记忆 alpha-no-users）：被取代的格式和实验可以早删，但冻结格式的兼容承诺照常遵守。
 
 ## 2. 自 `6fdc98c` 以来已合入 `main` 的工作
@@ -72,7 +72,7 @@
 ### 3.2 FMT-001 的后续（都未排期，做之前问用户）
 
 - 7-Zip 补丁 3、4、5 是否追加报告上游（#2748）；补丁 6 是本项目专用的属性，不适合报上游。
-- 未做项（ADR-0023 各“实现记录”）：`Zone.Identifier` 传递、解压时的权限与目录时间、CLI 密码输入、带前缀 / SFX 的 zip、7z 字典内存上限、压缩加密、列表（浏览）时的进度、tar / 7z 里非 UTF-8 名字（仍拒绝）、cp437 等西文代码页。
+- 未做项（ADR-0023 各“实现记录”）：`Zone.Identifier` 传递、解压时的权限与目录时间、带前缀 / SFX 的 zip、压缩加密、多线程解码的总内存（上限只管单次分配）、tar / 7z 里非 UTF-8 名字（仍拒绝）、cp437 等西文代码页。
 - 压缩的级别映射是本阶段提出的，用户可改（不进归档，随时能调）。
 - 外来格式压缩没有 fuzz 目标（输入是本机文件，不是不可信数据）；第 ④ 阶段没做远端长测。
 
@@ -111,13 +111,13 @@
 - MSVC 字符串字面量有 64 KB 上限，所以 `rules.json` 是以字节数组编进去的（`core/CMakeLists.txt` 里用 `file(READ … HEX)` 生成）。
 - `research/local/` 被 git 忽略，新 worktree 里没有它，要从主检出目录读。
 - 换行符不统一：GUI 源码、`core/solid/input_source.*`、`core/include/seedarc/foreign_archive.hpp`、`STATUS.md`、`docs/gui-feature-plan.md`、`third_party/7zip/` 是 CRLF，`core/foreign/*`、`cli/*`、`tests/*.cpp`、多数 `docs/*.md` 是 LF。改之前先看文件本身，按原样保留；按 LF 写的替换在 CRLF 文件里会静默落空。
-- `third_party/unicode-codepages/codepages.inc` 由同目录 `generate.py` 从 `source/` 生成，改了生成器要重新生成，CTest `unicode.codepages_current` 会核对。`PowerShell` 里对 here-string 做 `Substring(0, Length-1)` 会切掉最后一个真字符（here-string 没有结尾换行），本会话因此两次弄丢 `;` / `)`。
+- `third_party/unicode-codepages/codepages.inc` 由同目录 `generate.py` 从 `source/` 生成，改了生成器要重新生成，CTest `unicode.codepages_current` 会核对。`PowerShell` 里对 here-string 做 `Substring(0, Length-1)` 会切掉最后一个真字符（here-string 没有结尾换行），本会话因此两次弄丢 `;` / `)`。PowerShell 还把中文弯引号 “ ” 当成普通双引号：双引号字符串里写 “…” 会把字符串截断，`382304e` 的 ADR 与 HANDOFF 因此残缺过（已修）。含弯引号的文字改用 Edit 工具或单引号 here-string。
 - `third_party/7zip/` 里改文件要同时：在 `patches/` 放补丁（`git diff --no-index` 生成，打在上游原文件上要得到同样的字节）、把文件加进 `vendor.py` 的 `PATCHED`、在 UPSTREAM.md 记上游与打补丁后的 SHA256，再跑 `vendor.py <源码目录> --check`。
 - Qt 的无障碍接口不支持经 UI 自动化改下拉框的选择；后台进程发的按键会被 Windows 的前台锁挡住。GUI 下拉框的行为用 `gui.widgets` 的离屏测试覆盖。
 
 ## 7. 未提交的改动
 
-无：旧编码文件名与进度已提交并推送（`382304e`，用户 2026-12-20 “提交并推送吧”）。
+无：外来格式缺口（用户 2026-12-20 “先补外来格式缺口”）已提交并推送（用户同日“提交并推送吧”）：解码内存上限（补丁 0007、`core/foreign/decoder_alloc.*`、fixture `bigdict.xz`）、CLI 密码（`cli/password.*`、`--password-stdin`）、压缩流的列表进度，以及修好 `382304e` 里残缺的 ADR / HANDOFF 文字。Windows 46/46、WSL GCC / ASan+UBSan 44/44、TSan foreign 连跑 10 次都通过，0 warning、0 报告。细节见 ADR-0023“解码内存上限、CLI 密码与列表进度”。
 
 ## 8. 交接给谁
 

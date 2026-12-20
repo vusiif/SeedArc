@@ -12,6 +12,7 @@
 // (OutputTree); the tree is published only after the archive ended without any error.
 #include "seedarc/foreign_archive.hpp"
 #include "filesystem/unicode_profile.hpp"
+#include "foreign/decoder_alloc.hpp"
 #include "foreign/name_encoding.hpp"
 #include "foreign/output_tree.hpp"
 #include "foreign/rar.hpp"
@@ -640,7 +641,7 @@ std::expected<void, Error> read_tar(PeekInStream &peek, Run &run) {
 }
 
 // Everything of `path` through `run` (list or extract); returns the layers it found.
-std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, Run &run) {
+std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &path, Run &run) {
     auto file = FileInStream::open(path);
     if (!file) {
         return std::unexpected(file.error());
@@ -721,8 +722,9 @@ std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, 
         (*archive)->Close();
         return layers;
     }
-    if (run.mode == Run::Mode::extract && run.progress != nullptr) {
-        // A compressed stream records no size for what it holds: count the archive's bytes read.
+    if (run.progress != nullptr) {
+        // A compressed stream records no size for what it holds: count the archive's bytes read
+        // (listing one decodes it whole too).
         run.counting_output = false;
         run.progress->begin(ProgressPhase::decoding, (*file)->size());
         (*file)->report_reads(run.progress);
@@ -798,8 +800,45 @@ std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, 
     if (!streamed) {
         return std::unexpected(streamed.error());
     }
-    if (run.mode == Run::Mode::extract && run.progress != nullptr) {
+    if (run.progress != nullptr) {
         run.progress->end();
+    }
+    return layers;
+}
+
+// The decoders' memory goes through the capped allocators of patch 0007 (decoder_alloc.hpp). When
+// the cap refused a block during this read, the failure is reported as the limit: the decoders
+// turn the refusal into "out of memory", and the xz decoder even into a data error.
+std::expected<void, Error>
+with_decoder_cap(const Run &run, const std::function<std::expected<void, Error>()> &read) {
+    set_decoder_memory_limit(run.limits.max_dictionary_bytes);
+    const auto before = decoder_refusals().count;
+    auto r = read();
+    if (!r && r.error().code != ErrorCode::cancelled) {
+        if (const auto after = decoder_refusals(); after.count != before) {
+            return std::unexpected(
+                Error{ErrorCode::resource_limit,
+                      "the archive needs " + std::to_string(after.last_size) +
+                          " bytes of decoder memory (dictionary, window or model); the limit is " +
+                          std::to_string(run.limits.max_dictionary_bytes) + " bytes"});
+        }
+    }
+    return r;
+}
+
+std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, Run &run) {
+    ForeignLayers layers{};
+    if (auto r = with_decoder_cap(run,
+                                  [&]() -> std::expected<void, Error> {
+                                      auto l = read_layers(path, run);
+                                      if (!l) {
+                                          return std::unexpected(l.error());
+                                      }
+                                      layers = *l;
+                                      return {};
+                                  });
+        !r) {
+        return std::unexpected(r.error());
     }
     return layers;
 }
@@ -837,13 +876,18 @@ std::optional<ForeignNameEncoding> parse_foreign_name_encoding(std::string_view 
         std::string_view name;
         ForeignNameEncoding encoding;
     };
-    constexpr std::array aliases{
-        Alias{"auto", ForeignNameEncoding::automatic},  Alias{"utf-8", ForeignNameEncoding::utf8},
-        Alias{"utf8", ForeignNameEncoding::utf8},       Alias{"gbk", ForeignNameEncoding::gbk},
-        Alias{"cp936", ForeignNameEncoding::gbk},       Alias{"big5", ForeignNameEncoding::big5},
-        Alias{"cp950", ForeignNameEncoding::big5},      Alias{"shift-jis", ForeignNameEncoding::shift_jis},
-        Alias{"sjis", ForeignNameEncoding::shift_jis},  Alias{"cp932", ForeignNameEncoding::shift_jis},
-        Alias{"euc-kr", ForeignNameEncoding::euc_kr},   Alias{"cp949", ForeignNameEncoding::euc_kr}};
+    constexpr std::array aliases{Alias{"auto", ForeignNameEncoding::automatic},
+                                 Alias{"utf-8", ForeignNameEncoding::utf8},
+                                 Alias{"utf8", ForeignNameEncoding::utf8},
+                                 Alias{"gbk", ForeignNameEncoding::gbk},
+                                 Alias{"cp936", ForeignNameEncoding::gbk},
+                                 Alias{"big5", ForeignNameEncoding::big5},
+                                 Alias{"cp950", ForeignNameEncoding::big5},
+                                 Alias{"shift-jis", ForeignNameEncoding::shift_jis},
+                                 Alias{"sjis", ForeignNameEncoding::shift_jis},
+                                 Alias{"cp932", ForeignNameEncoding::shift_jis},
+                                 Alias{"euc-kr", ForeignNameEncoding::euc_kr},
+                                 Alias{"cp949", ForeignNameEncoding::euc_kr}};
     for (const auto &a : aliases) {
         if (a.name == key) {
             return a.encoding;
@@ -880,6 +924,7 @@ detect_foreign_archive(const std::filesystem::path &archive, std::stop_token sto
         std::vector<ForeignEntry> sink;
         Run run{Run::Mode::list, limits, stop};
         run.listing = &sink;
+        foreign::set_decoder_memory_limit(limits.max_dictionary_bytes);
         auto r = foreign::with_stream(
             *format, file->spec(), run, false,
             [&](foreign::PeekInStream &peek, const ForeignEntry &) -> std::expected<void, Error> {
@@ -909,7 +954,10 @@ std::expected<ForeignListing, Error> list_foreign_archive(const std::filesystem:
 std::expected<ForeignListing, Error>
 list_foreign_archive(const std::filesystem::path &archive, const ForeignLimits &limits,
                      const std::optional<std::string> &password, std::stop_token stop) {
-    return list_foreign_archive(archive, ForeignListOptions{limits, password, {}}, std::move(stop));
+    ForeignListOptions options;
+    options.limits = limits;
+    options.password = password;
+    return list_foreign_archive(archive, options, std::move(stop));
 }
 
 std::expected<ForeignListing, Error> list_foreign_archive(const std::filesystem::path &archive,
@@ -917,8 +965,10 @@ std::expected<ForeignListing, Error> list_foreign_archive(const std::filesystem:
                                                           std::stop_token stop) {
     try {
         ForeignListing listing;
+        solid::ProgressReporter progress(options.on_progress);
         Run run{Run::Mode::list, options.limits, stop};
         run.password = &options.password;
+        run.progress = &progress;
         run.name_encoding = options.name_encoding;
         run.listing = &listing.entries;
         auto layers = foreign::read_all(archive, run);

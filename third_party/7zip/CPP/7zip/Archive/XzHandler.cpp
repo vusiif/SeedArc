@@ -28,6 +28,9 @@
 
 using namespace NWindows;
 
+// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
+extern const ISzAlloc g_SeedArc_DecAlloc;
+
 namespace NArchive {
 namespace NXz {
 
@@ -731,7 +734,7 @@ struct CXzUnpackerCPP2
 CXzUnpackerCPP2::CXzUnpackerCPP2(): InBuf(NULL)
   // , OutBuf(NULL)
 {
-  XzUnpacker_Construct(&p, &g_Alloc);
+  XzUnpacker_Construct(&p, &g_SeedArc_DecAlloc);
 }
 
 CXzUnpackerCPP2::~CXzUnpackerCPP2()

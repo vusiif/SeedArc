@@ -346,6 +346,9 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
         if (kind == OperationKind::Remove) {
             return QStringLiteral("校验并提取保留帧…");
         }
+        if (kind == OperationKind::Inspect) {
+            return QStringLiteral("读取归档…");
+        }
         return QStringLiteral("解压中…");
     case seedarc::experimental::ProgressPhase::checking:
         if (kind == OperationKind::Append) {

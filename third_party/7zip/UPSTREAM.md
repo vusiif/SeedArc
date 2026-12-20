@@ -25,7 +25,8 @@
   4. `0004-zstddec-unaligned.diff`（`C/ZstdDec.c`，2026-12-19，FMT-001）：`Z7_ZSTD_DEC_USE_UNALIGNED_COPY` 下的 `COPY_CHUNK_4_2`、64 位 `COPY_CHUNK` 和 `offset < 2` 的填充循环改用 `GetUi32` / `SetUi32` / `GetUi64` / `SetUi64`（经补丁 2 已是 `memcpy`），读写顺序与原来逐字相同，所以重叠复制的结果不变。UBSan 报出（`ZstdDec.c:1633`、`1669`）。`ZstdDec.c` 里其余的强制转换（哈夫曼表填充、FSE 表）按 `num` 或结构体对齐，UBSan 没有报，未改。
   5. `0005-tar-pax-utf8-path.diff`（`CPP/7zip/Archive/Tar/TarOut.cpp`，2026-12-20，FMT-001 第 ④ 阶段）：pax 模式下，名字含非 ASCII 字符时也写一条 pax `path` 记录（libarchive 的做法），ustar 字段里仍是同样的字节。原先只有名字放不进头部时才写，Windows 的 `tar.exe`（bsdtar）便按本地代码页读 ustar 字段，中文名解成乱码（实测 `子目录` 变成 `瀛愮洰褰`）。补丁只影响写 tar，不影响读，也不影响 LZMA2 编码器。
   6. `0006-zip-raw-legacy-name.diff`（`CPP/7zip/Archive/Zip/ZipHandler.cpp`，2026-12-20，FMT-001）：zip 处理器多出一个属性 `kpidUserDefined + 0x5341`，名字没有 UTF-8 标志、也没有有效的 Info-ZIP Unicode Path 字段时，给出名字存储的原始字节（每字节一个 UTF-16 单元）。7-Zip 自己在 Windows 上按本机 OEM 代码页解码这类名字，在 Linux 上按 UTF-8 加转义解码，两边结果不同，且转义区和真实的 U+EF80..U+EFFF 分不开；SeedArc 取原始字节后自己按码表解码（`core/foreign/name_encoding.cpp`，码表见 `third_party/unicode-codepages`）。只加属性，不改原有属性和解码。
-  - 补丁 3、4、5、6 未向上游报告（补丁 6 是 SeedArc 自用的接口，不宜上报；3、4、5 待用户决定是否追加到 #2748）。MSVC 下金样本不变（编码器字节不变）。
+  7. `0007-capped-decoder-alloc.diff`（`CPP/7zip/Compress/` 下的 `LzmaDecoder.cpp`、`Lzma2Decoder.cpp`、`XzDecoder.cpp`、`ZstdDecoder.cpp`、`PpmdDecoder.cpp`、`PpmdZip.cpp` 的解码器部分，以及 `CPP/7zip/Archive/XzHandler.cpp`，2026-12-20，FMT-001）：这些解码器的内存改由 SeedArc 的限额分配器分配（`g_SeedArc_Dec*`，定义在 `core/foreign/decoder_alloc.cpp`，编进 `seedarc_7zip`）。它们按包里声明的字典、窗口或模型大小分配，限额分配器拒绝超过 `ForeignLimits::max_dictionary_bytes`（默认 1 GiB）的单次分配，解码器随之报内存不足，SeedArc 再改写成说明限额的错误。编码器和 C 目录不动，配方的 SDK 编码器与 .sarc 的 liblzma 解码都不受影响。
+  - 补丁 3、4、5、6、7 未向上游报告（补丁 6、7 是 SeedArc 自用的接口，不宜上报；3、4、5 待用户决定是否追加到 #2748）。MSVC 下金样本不变（编码器字节不变）。
 - **构建集成**（`core/CMakeLists.txt`）：
   - `seedarc_7zip_c`：`sources.txt` 里的 C 文件，静态库；非 Windows 定义 `_REENTRANT`、`_FILE_OFFSET_BITS=64`、`_LARGEFILE_SOURCE`，GCC / Clang 下加 `-fno-strict-aliasing`；Windows 上定义 `UNICODE`、`_UNICODE`（7-Zip 是 UNICODE 程序，VS 生成器默认的 `_MBCS` 会让 `g_IsNT` 无法解析）。
   - `seedarc_7zip`：C++ 文件加 `core/foreign/sevenzip_guids.cpp`（在一个翻译单元里定义全部接口 GUID），C++17。
@@ -46,7 +47,7 @@
 
 ## 打过补丁的文件（SHA256）
 
-改过的 6 个文件：
+改过的 13 个文件：
 
 | 文件 | 上游 26.06 | 本目录（打过补丁） |
 | --- | --- | --- |
@@ -56,5 +57,12 @@
 | C/ZstdDec.c（补丁 4） | `f9a05dd5762794ac6fce79595ce4ba7faec15e39220235ff832207b43f29e022` | `ec4e4f49d30ecefdf403a2e97e520bdcd2f4f525e762cf04b7370f124de8206a` |
 | CPP/7zip/Archive/Tar/TarOut.cpp（补丁 5） | `87bbf8968f5b501767ddfcc10cbcdc44f3265fad634e9f758e44a9c8de248d23` | `a651edb8436281e8550100e5a917e129094b241ac1725cef0043816ba7545f6f` |
 | CPP/7zip/Archive/Zip/ZipHandler.cpp（补丁 6） | `e8bc3f388df7742ae06eead59338aa8b8b9caa1b1d38be90f36e55e53590c5d6` | `59e7322244abef8c4231c0f6ca66d45b55109cf35d56c9c92acd6891ab65e421` |
+| CPP/7zip/Archive/XzHandler.cpp（补丁 7） | `6b1348c8f4e77bee00e3a6873ddb001159f7612a6b1fc9553ec9988bf8c627bd` | `725c5c6b8ad6ebba50e48302808d8287866161497836d11b2baf05c7ba94cf73` |
+| CPP/7zip/Compress/Lzma2Decoder.cpp（补丁 7） | `ea464b3402bfd552c7d8ce1e3b53abc89fc692f348b7b88932c1fee223501968` | `9c61535a2449401613e2848de8ebaa757bd6511bfa69fe8b9d601b5bf6cdc040` |
+| CPP/7zip/Compress/LzmaDecoder.cpp（补丁 7） | `f0120eb1d44c6d336a8be32ec022362cbace8691ff5f2486924033aa8ee0d456` | `96546329e43a43468d2f6f94537aed295ad904b302491ce34d45b00d1f5b9e7b` |
+| CPP/7zip/Compress/PpmdDecoder.cpp（补丁 7） | `a4f0625fd0e6c4096042843833468eaeda5bcd3c8990d5a53dfb6716e883bd54` | `da2a5868c6da8863a717e7aadb39afe1b34873789cadd034aea113ddce84fa9c` |
+| CPP/7zip/Compress/PpmdZip.cpp（补丁 7） | `d558c0379c5ed2ea3b0bb1a727bb013e9e95e00306947eb334c0241ff0ebf02b` | `f56bdc2c3c79aaa040c43fbdc8355d056e2f3a02fe01394e2cf697d60bd5ad1b` |
+| CPP/7zip/Compress/XzDecoder.cpp（补丁 7） | `a6c4fc7379a0fed7535e0901c830f6b34830bb7088654c460acf5fc177fde173` | `8c5fcc102c63ce306a08fd8ba8aa5c9d75338c3b01988be4f47fa8b93b5b0bb4` |
+| CPP/7zip/Compress/ZstdDecoder.cpp（补丁 7） | `1bef70c97c223747c7b6b139f31e68b49a2d8480fc6ff40e882ad741d4e99ab2` | `a2aa66dff013065c292289b3973bfcb885ef240001e7adaa2bb7ceba6711c8ac` |
 
 其余文件与 `7z2606-src.7z` 中的同名文件逐字节相同，用 `vendor.py --check` 核对。

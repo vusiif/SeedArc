@@ -9,6 +9,9 @@
 
 #include "PpmdDecoder.h"
 
+// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
+extern const ISzAlloc g_SeedArc_DecBigAlloc;
+
 namespace NCompress {
 namespace NPpmd {
 
@@ -25,7 +28,7 @@ enum
 CDecoder::~CDecoder()
 {
   ::MidFree(_outBuf);
-  Ppmd7_Free(&_ppmd, &g_BigAlloc);
+  Ppmd7_Free(&_ppmd, &g_SeedArc_DecBigAlloc);
 }
 
 Z7_COM7F_IMF(CDecoder::SetDecoderProperties2(const Byte *props, UInt32 size))
@@ -41,7 +44,7 @@ Z7_COM7F_IMF(CDecoder::SetDecoderProperties2(const Byte *props, UInt32 size))
     return E_NOTIMPL;
   if (!_inStream.Alloc(1 << 20))
     return E_OUTOFMEMORY;
-  if (!Ppmd7_Alloc(&_ppmd, memSize, &g_BigAlloc))
+  if (!Ppmd7_Alloc(&_ppmd, memSize, &g_SeedArc_DecBigAlloc))
     return E_OUTOFMEMORY;
   return S_OK;
 }

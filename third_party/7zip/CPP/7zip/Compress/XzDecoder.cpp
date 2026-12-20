@@ -8,6 +8,10 @@
 
 #include "XzDecoder.h"
 
+// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
+extern const ISzAlloc g_SeedArc_DecAlloc;
+extern const ISzAlloc g_SeedArc_DecMidAlloc;
+
 namespace NCompress {
 namespace NXz {
 
@@ -41,7 +45,7 @@ HRESULT CDecoder::Decode(ISequentialInStream *seqInStream, ISequentialOutStream 
 
   if (!xz)
   {
-    xz = XzDecMt_Create(&g_Alloc, &g_MidAlloc);
+    xz = XzDecMt_Create(&g_SeedArc_DecAlloc, &g_SeedArc_DecMidAlloc);
     if (!xz)
       return E_OUTOFMEMORY;
   }

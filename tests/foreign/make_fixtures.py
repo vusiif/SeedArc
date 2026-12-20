@@ -165,6 +165,28 @@ def rar5_bytes(members):
     return bytes(out)
 
 
+def xz_dict_prop(data, prop):
+    """The xz stream `data` with its first block's LZMA2 dictionary byte set to `prop` (40: 4 GiB
+    - 1), the block header CRC-32 recomputed. The data still decodes with its real, small window."""
+    b = bytearray(data)
+    h = 12  # after the stream header
+    size = (b[h] + 1) * 4
+    flags = b[h + 1]
+    if flags & 0x03:
+        sys.exit("xz_dict_prop: expected one filter")
+    p = h + 2
+    for bit in (0x40, 0x80):  # compressed and uncompressed size, when present
+        if flags & bit:
+            while b[p] & 0x80:
+                p += 1
+            p += 1
+    if b[p] != 0x21 or b[p + 1] != 1:
+        sys.exit("xz_dict_prop: expected LZMA2 with one property byte")
+    b[p + 2] = prop
+    b[h + size - 4:h + size] = struct.pack("<I", zlib.crc32(b[h:h + size - 4]))
+    return bytes(b)
+
+
 def gz(data):
     return gzip.compress(data, compresslevel=9, mtime=0)
 
@@ -218,6 +240,8 @@ def main():
     crc[local + 14] ^= 0xFF  # CRC-32 in the local header
     crc[central + 16] ^= 0xFF  # and in the central directory
     files["crc.zip"] = bytes(crc)
+    # An xz that declares a 4 GiB dictionary (ADR-0023 D5: refused under the 1 GiB default).
+    files["bigdict.xz"] = xz_dict_prop(lzma.compress(SINGLE), 40)
     files["trunc.tar.gz"] = files["tree.tar.gz"][: len(files["tree.tar.gz"]) // 2]
     bad_gz = bytearray(gz(SINGLE))
     bad_gz[-8] ^= 0xFF  # the CRC-32 in the gzip trailer

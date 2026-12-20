@@ -196,6 +196,48 @@ void list_tests() {
 }
 
 // Names a zip does not mark as Unicode (FMT-001): guessed per archive, or as asked.
+// The decoder memory cap (patch 0007, ForeignLimits::max_dictionary_bytes).
+bool decoder_memory_refusal(const std::expected<ForeignExtractSummary, seedarc::Error> &r) {
+    return failed_with(r, ErrorCode::resource_limit) &&
+           r.error().message.find("decoder memory") != std::string::npos;
+}
+
+void decoder_memory_tests() {
+    // An xz that declares a 4 GiB dictionary: refused under the default 1 GiB cap, nothing left.
+    {
+        const auto target = fresh_target();
+        const auto r = extract("bigdict.xz", target);
+        check(decoder_memory_refusal(r), "bigdict.xz: refused for its declared dictionary");
+        if (!r) {
+            std::cerr << "  " << r.error().message << '\n';
+        }
+        check(!fs::exists(target) && no_temporaries(), "bigdict.xz: nothing left behind");
+        ForeignExtractOptions roomy;
+        roomy.limits.max_dictionary_bytes = std::uint64_t{8} << 30;
+        const auto t2 = fresh_target();
+        const auto ok = extract("bigdict.xz", t2, roomy);
+        // A cap above the declared size lets the allocation through; the allocation itself may
+        // still fail on a small machine, which is reported as plain "out of memory", never as the
+        // cap.
+        check(ok.has_value() || !decoder_memory_refusal(ok), "bigdict.xz: a higher cap is used");
+    }
+    // A cap below every dictionary refuses each decoder kind; the default then works again.
+    ForeignExtractOptions low;
+    low.limits.max_dictionary_bytes = 1;
+    for (const auto fixture : {"tree.7z", "tree.tar.xz", "tree.tar.zst", "single.txt.xz"}) {
+        const auto target = fresh_target();
+        const auto r = extract(fixture, target, low);
+        check(decoder_memory_refusal(r), std::string{fixture} + ": refused under a 1-byte cap");
+        if (!r && !decoder_memory_refusal(r)) {
+            std::cerr << "  " << r.error().message << '\n';
+        }
+        check(!fs::exists(target), std::string{fixture} + ": no target after the refusal");
+        check(extract(fixture, fresh_target()).has_value(),
+              std::string{fixture} + ": extracts under the default cap");
+    }
+    check(no_temporaries(), "no temporaries after the decoder memory cases");
+}
+
 void legacy_name_tests() {
     struct Case {
         std::string_view fixture;
@@ -235,10 +277,11 @@ void legacy_name_tests() {
     const std::string dir = "\xE4\xB8\xAD\xE6\x96\x87\xE7\x9B\xAE\xE5\xBD\x95"; // 中文目录
     const std::string note = dir + "/\xE8\xAF\xB4\xE6\x98\x8E\xE6\x96\x87\xE4\xBB\xB6.txt";
     const std::string jou = dir + "/\xE4\xB9\x97.txt";
-    check(read_tree(target) == Tree{{dir, std::nullopt},
-                                    {note, note},
-                                    {jou, jou},
-                                    {"\xE6\x8A\xA5\xE5\x91\x8A.txt", "\xE6\x8A\xA5\xE5\x91\x8A.txt"}},
+    check(read_tree(target) ==
+              Tree{{dir, std::nullopt},
+                   {note, note},
+                   {jou, jou},
+                   {"\xE6\x8A\xA5\xE5\x91\x8A.txt", "\xE6\x8A\xA5\xE5\x91\x8A.txt"}},
           "gbk.zip: the expected tree");
     // Asked for another encoding: the GBK names do not all decode in Shift-JIS; listed with
     // U+FFFD, refused at extraction.
@@ -259,9 +302,9 @@ void legacy_name_tests() {
     const auto b = list_foreign_archive(fixtures / "big5.zip", as_gbk);
     check(b && b->legacy_names == ForeignNameEncoding::gbk, "big5.zip as GBK: read as asked");
     // Labels.
-    for (const auto e : {ForeignNameEncoding::automatic, ForeignNameEncoding::utf8,
-                         ForeignNameEncoding::gbk, ForeignNameEncoding::big5,
-                         ForeignNameEncoding::shift_jis, ForeignNameEncoding::euc_kr}) {
+    for (const auto e :
+         {ForeignNameEncoding::automatic, ForeignNameEncoding::utf8, ForeignNameEncoding::gbk,
+          ForeignNameEncoding::big5, ForeignNameEncoding::shift_jis, ForeignNameEncoding::euc_kr}) {
         check(parse_foreign_name_encoding(foreign_name_encoding_label(e)) == e,
               "name encoding label round-trips: " + std::string{foreign_name_encoding_label(e)});
     }
@@ -309,17 +352,15 @@ void progress_tests() {
         check(r.has_value(), name + ": extracts with progress");
         check(rec.well_formed({ProgressPhase::decoding, ProgressPhase::checking}),
               name + ": decoding then checking, each from 0 to its total");
-        const auto decoded = std::ranges::find_if(rec.reports, [](const Progress &p) {
-            return p.phase == ProgressPhase::decoding;
-        });
+        const auto decoded = std::ranges::find_if(
+            rec.reports, [](const Progress &p) { return p.phase == ProgressPhase::decoding; });
         const bool stream = name.ends_with(".xz") || name.ends_with(".gz");
         check(decoded != rec.reports.end() &&
                   decoded->total ==
                       (stream ? fs::file_size(fixtures / fixture) : (r ? r->bytes : 0)),
               name + ": decoding total (file bytes, or the archive's bytes for a stream)");
-        const auto checked = std::ranges::find_if(rec.reports, [](const Progress &p) {
-            return p.phase == ProgressPhase::checking;
-        });
+        const auto checked = std::ranges::find_if(
+            rec.reports, [](const Progress &p) { return p.phase == ProgressPhase::checking; });
         check(checked != rec.reports.end() && r && checked->total == r->bytes,
               name + ": checking total");
     }
@@ -335,8 +376,24 @@ void progress_tests() {
     thrower.on_progress = [](const Progress &) { throw 1; };
     check(extract("tree.zip", fresh_target(), thrower).has_value(),
           "a throwing progress callback does not stop the extraction");
+    // Listing a compressed stream decodes it whole: decoding over the archive's bytes. Archives
+    // listed from their headers report nothing.
+    for (const auto *fixture : {"tree.tar.xz", "tree.tar.zst", "single.txt.gz"}) {
+        Recorded listed;
+        ForeignListOptions lo;
+        lo.on_progress = [&listed](const Progress &p) { listed.reports.push_back(p); };
+        const auto l = list_foreign_archive(fixtures / fixture, lo);
+        check(l.has_value() && listed.well_formed({ProgressPhase::decoding}) &&
+                  !listed.reports.empty() &&
+                  listed.reports.front().total == fs::file_size(fixtures / fixture),
+              std::string{fixture} + ": listing reports decoding over the archive's bytes");
+    }
+    Recorded headers;
+    ForeignListOptions ho;
+    ho.on_progress = [&headers](const Progress &p) { headers.reports.push_back(p); };
+    check(list_foreign_archive(fixtures / "tree.7z", ho).has_value() && headers.reports.empty(),
+          "tree.7z: listing from the headers reports nothing");
 }
-
 void refusal_tests() {
     refused("dotdot.tar", ErrorCode::unsafe_path);
     refused("longname.tar", ErrorCode::resource_limit);   // a 304-byte component (limit 255)
@@ -596,9 +653,9 @@ void create_tests() {
             std::cerr << "  " << r.error().message << '\n';
             continue;
         }
-        check(r->files == 3 && r->directories == 3,
-              name + ": files and directories counted (" + std::to_string(r->files) + ", " +
-                  std::to_string(r->directories) + ")");
+        check(r->files == 3 && r->directories == 3, name + ": files and directories counted (" +
+                                                        std::to_string(r->files) + ", " +
+                                                        std::to_string(r->directories) + ")");
         check(r->input_bytes == 6 + 4000 + 9, name + ": input bytes");
         check(r->archive_bytes == fs::file_size(archive), name + ": archive bytes");
         check(foreign_format_for_name(archive) == c.layers, name + ": named for its format");
@@ -724,6 +781,7 @@ int main(int argc, char **argv) {
         single_stream_tests();
         list_tests();
         legacy_name_tests();
+        decoder_memory_tests();
         progress_tests();
         refusal_tests();
         password_tests();

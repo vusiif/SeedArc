@@ -98,7 +98,8 @@ endif()
 
 # The archive formats and codecs register themselves from static constructors in files nothing
 # else references, so the library is linked whole (WHOLE_ARCHIVE) or the linker drops them.
-add_library(seedarc_7zip STATIC ${sevenzip_cpp_sources} foreign/sevenzip_guids.cpp)
+# foreign/decoder_alloc.cpp: the capped allocators that patch 0007 gives 7-Zip's decoders.
+add_library(seedarc_7zip STATIC ${sevenzip_cpp_sources} foreign/sevenzip_guids.cpp foreign/decoder_alloc.cpp)
 target_include_directories(seedarc_7zip SYSTEM PUBLIC "${sevenzip_root}/CPP")
 target_compile_features(seedarc_7zip PRIVATE cxx_std_17)
 target_compile_definitions(seedarc_7zip PRIVATE Z7_ZIP_LZFSE_DISABLE)

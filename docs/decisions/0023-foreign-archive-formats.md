@@ -1,6 +1,6 @@
 # ADR-0023：常规压缩格式经 7-Zip 源码子集接入
 
-- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，已实施：FMT-001 第 ② 阶段（解压）、实现记录。“实现记录”。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
+- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，已实施：FMT-001 第 ② 阶段（解压）、第 ③ 阶段（GUI 浏览与整包解压）与第 ④ 阶段（压缩）都已实现，之后又补上旧编码 zip 文件名与进度报告，以及解码内存上限、CLI 密码与列表进度，见文末五节“实现记录”。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
 - 日期：2026-12-19
 - 起草：主 Agent（Claude）
 - 决定人：用户
@@ -109,11 +109,11 @@
 - **D4 接口**：`detect_foreign_archive`、`list_foreign_archive`、`extract_foreign_archive`（`core/include/seedarc/foreign_archive.hpp`）。“从文件树创建”属第 ④ 阶段，尚未提供。CLI 的 `list` / `extract` 遇到外来格式时自动走这条路径；`extract` 对外来格式不接受选定路径、`--jobs`、`--memory-budget`，也还没有密码输入（库接口已有 `password`，从不保存或记录）。
 - **D5 条目名**：
   - 开头的 `/` 去掉并给出警告，不拒绝（GNU tar 的做法）；`./`、空分量同样去掉。`..` 拒绝。
-  - 名字只认 UTF-8：zip 与 tar 强制按 UTF-8 解读，7-Zip 用来转义非法字节的 U+EF80–U+EFFF 和 U+FFFD 都拒绝。旧代码页的 zip 名字（比如 GBK）当时拒绝；2026-12-20 已支持，见文末
+  - 名字只认 UTF-8：zip 与 tar 强制按 UTF-8 解读，7-Zip 用来转义非法字节的 U+EF80–U+EFFF 和 U+FFFD 都拒绝。旧代码页的 zip 名字（比如 GBK）当时拒绝；2026-12-20 已支持，见文末“旧编码文件名与进度”一节。
   - 名字先转 NFC，再走归档路径规则（ADR-0005）：保留名、尾随点和空格、单个分量超过 255 字节、超过 64 层都拒绝。
   - 完全重名和只差大小写的名字都拒绝（`unsafe_path`），不取后一个覆盖前一个。
 - **D5 资源上限**：默认最多 1 000 000 个条目；总输出字节默认不设上限（CLI 的 `--max-output` 可设）。单条目写出超过它在包里登记的大小算 `malformed_archive`；实测 7-Zip 的处理器会先在登记的大小处停下、再报 CRC 错，所以这条检查目前只是第二道防线。
-- **D5 未做**：`Zone.Identifier` 的传递（`SafeOutputDirectory` 发布前会核对目录内容，不接受命名流，要先改安全输出层）；权限与可执行位；目录的修改时间。7z 的字典大小没有单独的内存上限（子集里没有处理器用 `IArchiveRequestMemoryUseCallback`），只受分配失败约束，已知限制。
+- **D5 未做**：`Zone.Identifier` 的传递（`SafeOutputDirectory` 发布前会核对目录内容，不接受命名流，要先改安全输出层）；权限与可执行位；目录的修改时间。7z 的字典大小没有单独的内存上限（子集里没有处理器用 `IArchiveRequestMemoryUseCallback`），只受分配失败约束，已知限制（2026-12-20 已补上，见文末
 - **单流格式**：.gz / .bz2 / .xz / .zst 里不是 tar 时，解出一个文件，名字取压缩包文件名去掉最后一个扩展名（与 gunzip 相同），不用 gzip 头里记录的名字。
 - **D7 fuzz**：一个 libFuzzer 目标 `foreign` 覆盖全部格式（格式由输入字节识别），不是每种格式一个；语料是两个空包加 `tests/foreign/fixtures` 的全部样本。
 - **D7 对比**：样本由 `tests/foreign/make_fixtures.py`（Python 标准库，可逐字节重现）和官方 7-Zip 26.00（7z 与加密 zip / 7z，命令见 `tests/foreign/README.md`）生成；早先的手工样本由 GNU tar、gzip、bzip2、xz 生成，与 7z / zip 解出的文件逐个核对哈希和时间，一致。
@@ -127,7 +127,7 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
 - **只读**：外来归档只提供“全部解压”。解压所选、校验、删除、追加、整理都隐藏并在处理函数里再拦一次；代、帧、别名三列隐藏。另有一张“其他程序的归档”卡，写格式（如 `tar · gzip`）、条目数，并说明整包解压与路径规则。
 - **解压**：沿用现有的“新目标目录”对话框和安全输出层，不覆盖已有文件。“输出上限”与“落盘校验”两项设置会传给外来格式；线程数和内存预算不适用。没有进度条（库接口不报告进度；2026-12-20 已补上，见文末），可以取消。
 - **密码**：不预先询问。打开或解压返回“需要密码”或“密码不正确”（`foreign_password_needed` / `foreign_wrong_password`，现为公共常量）时才弹密码框；输错会再问，取消则按失败报告，并写明是缺密码还是密码不对。密码只存在内存里，只用于当前打开的这个包，打开别的包或关闭窗口时清零；工作线程转成 UTF-8 后，用完即清零。头部加密的包（7z `-mhe`、RAR `-hp`）列表就要密码，所以 `list_foreign_archive` 新增带 `password` 的重载。错误的 ZipCrypto 密码可能表现为 CRC 错（`integrity_error`），这种情况不会再次弹框，只报失败。
-GUI“GUI 允许手动选编码”未做，旧代码页名字仍整包拒绝；单个条目的选择解压、外来归档的校验命令都没有提供。
+- **未做**：D5 写的“GUI 允许手动选编码”未做，旧代码页名字仍整包拒绝（2026-12-20 已补上，见文末）；单个条目的选择解压、外来归档的校验命令都没有提供。
 - **测试**：`gui.controller` 新增两项（zip / 7z / tar.gz / rar 的列表与解压；头部加密、内容加密、错误密码与路径穿越），`gui.widgets` 新增一项（外来归档的只读界面，以及再打开 .sarc 后恢复）。实际窗口里核对过 7z 的列表，以及 RAR 的密码框、重试与取消。
 
 ## 实现记录：第 ④ 阶段（压缩，2026-12-20）
@@ -176,7 +176,7 @@ GUI“GUI 允许手动选编码”未做，旧代码页名字仍整包拒绝；�
 - **进度**（`ProgressCallback`，与 SeedArc 操作同一套规则：按阶段从 0 到 total，单调，节流，回调抛异常只停止报告）：
   - 解压：先是 decoding 阶段，计数是写出的文件字节，total 是包里登记的普通文件大小之和（链接、目录不计）。压缩流（.gz、.tar.xz 等）不登记内容大小，改为计数读过的包文件字节，total 是包文件的大小。之后在 `recheck_contents` 开启时是 checking 阶段：逐个文件重读，计数是重读的字节。7-Zip 和 unrarun 两条路径都在公共的写出函数里计数，**unrarun 不需要新接口**。
   - 压缩：先是 preparing 阶段（列出输入，total 为 0），再是 encoding 阶段（计数是读过的输入文件字节，total 是列出的文件大小之和；7-Zip 的多个编码线程可能同时报告，由报告器加锁）。
-  - 列表（浏览）仍不报告进度。大的 .tar.xz 需要整个解压一遍才能列出，这时只有“处理中”，可以取消。
+  - 列表（浏览）仍不报告进度。大的 .tar.xz 需要整个解压一遍才能列出，这时只有“处理中”，可以取消。（压缩流的列表进度已补上，见下一节。）
   - GUI：`OperationRunner` 把这些报告转给底栏，显示方式与 SeedArc 的解压和打包相同。CLI 本来就不显示进度，这次也没有加。
 - **测试**：
   - 新 fixture（`make_fixtures.py`，存储方式、无 UTF-8 标志；用 7-Zip 按对应代码页列出核对过）：`gbk.zip`（含目录和 `乗`）、`big5.zip`、`sjis.zip`、`euckr.zip`、`utf8-noflag.zip`、`izunicode.zip`（GBK 字节加 Unicode Path 字段）。重新生成后，原有 fixture 全部逐字节不变。
@@ -184,6 +184,31 @@ GUI“GUI 允许手动选编码”未做，旧代码页名字仍整包拒绝；�
   - `cli.foreign`：猜测提示行、GBK 名解出、`--name-encoding big5`、按 shift_jis 解压被拒绝、未知编码与用在 `verify` 上都是用法错误。`unicode.codepages_current`：已提交的码表与 `source/` 一致。
   - `gui.controller`：外来解压的阶段为 decoding → checking，外来压缩为 preparing → encoding，`foreignLegacyNames`（自动 / 指定编码的列表、按 GBK 解出、按 Shift-JIS 拒绝且无残留）。`gui.widgets`：下拉框对 tree.zip 隐藏，对 gbk.zip 显示“自动（猜测为 GBK）”，改选后发出重新列出的信号。实际窗口里看过 gbk.zip 的浏览页。
   - 体积：MSVC Release 的 `seedarc.exe` 从 2 741 248 B 增至 2 951 680 B（主要是四张码表，约 194 KB）。
+## 实现记录：解码内存上限、CLI 密码与列表进度（2026-12-20）
+
+用户 2026-12-20："先补外来格式缺口"。
+
+- **D5 解码内存上限**：
+  - 问题：LZMA / LZMA2（7z、zip、xz）、zstd、PPMd 的解码器按包里声明的字典、窗口或模型大小分配内存，声明值最大可到 4 GiB（zstd 在 64 位上更大），原先只受分配失败约束。官方 7-Zip 遇到声明 4 GiB 字典的 xz 会照常申请 4 GiB。7-Zip 自带的 `SetMemLimit` 只用于多线程调度，不拒绝大字典。
+  - 做法：7-Zip 新增本地补丁 `0007-capped-decoder-alloc.diff`，把这些解码器（`CPP/7zip/Compress/` 下的 `LzmaDecoder`、`Lzma2Decoder`、`XzDecoder`、`ZstdDecoder`、`PpmdDecoder`、`PpmdZip` 的解码部分，以及 `XzHandler` 的解码器）的分配器换成 SeedArc 的限额分配器（`core/foreign/decoder_alloc.cpp`，编进 `seedarc_7zip`）。单次分配超过 `ForeignLimits::max_dictionary_bytes`（默认 1 GiB，与 RAR 共用一个上限）再加 4 KiB 余量就拒绝。余量让恰好 1 GiB 的字典仍能通过：LZMA 在声明值上另加 128 字节。编码器、C 目录、配方的 SDK 编码器和 .sarc 的 liblzma 解码都不经过这里。
+  - 报错：限额拒绝后，解码器各自报"内存不足"，xz 解码器甚至报成数据错误。所以只要这次读取中有过拒绝（取消除外），就统一报 `resource_limit`："the archive needs N bytes of decoder memory (dictionary, window or model); the limit is M bytes"。整包失败，不留输出。
+  - 限额对整个进程生效，每次读取开始时设置（最后一次为准）。GUI 和 CLI 都用默认值，所以并发时没有差别；以后要给不同读取设不同上限，再改成按读取区分。
+  - 没有覆盖：总内存（多线程 LZMA2 / xz 解码时每个线程各分配一份，只限制单次分配）；zip 的 PPMd（模型最大 256 MiB，在上限之下）；Deflate、BZip2 的固定小缓冲。
+  - 实测：`bigdict.xz`（数据正常、块头声明 4 GiB 字典）在默认上限下被拒绝，官方 7-Zip 26.00 照常解开；声明恰好 1 GiB 的同一数据能解开，2 GiB、3 GiB、4 GiB 被拒绝。
+- **CLI 密码**（D5 的"CLI 从终端读，不从参数读"）：
+  - `list` / `extract` 遇到"需要密码"且标准输入是终端时，在终端提示 `password: `，关闭回显。输错会说 `wrong password` 再问，最多问三次。Windows 用 `ReadConsoleW` 读，Linux 关掉 termios 的 `ECHO` 后轮询读取，读的过程中按 Ctrl+C 能取消。
+  - `--password-stdin`：读标准输入的第一行作为密码（给脚本用，测试也靠它），只试一次。它只用于外来格式的 `list` / `extract`，用在别处报用法错误。
+  - 标准输入不是终端、又没给 `--password-stdin` 时照旧失败，消息后面附上提示。
+  - 密码从不出现在参数和日志里；用完、换下一次尝试前都会清零。
+  - `tests/check_cli.cmake` 的 `expect_cli` 现在总把标准输入接到文件，测试不会停在提示上等输入。
+- **列表进度**：压缩流（.gz、.tar.xz 等）要整个解开才能列出，现在列表时也报 decoding 进度（计数是读过的包字节，total 是包的大小）。zip、7z、RAR 只读头部，不报告。`ForeignListOptions::on_progress`。GUI 浏览大的 .tar.xz 时，底栏显示“读取归档…”和进度条。
+- **测试**：
+  - `foreign.archives`：`bigdict.xz` 被拒绝且没有残留；上限高于声明值时不按上限报错；1 字节上限下 tree.7z、tree.tar.xz、tree.tar.zst、single.txt.xz 都被拒绝，换回默认上限后都能解开；列出 tree.tar.xz / tree.tar.zst / single.txt.gz 时有 decoding 进度，列出 tree.7z 时没有。
+  - `cli.foreign`：用 `--password-stdin` 解开或列出 enc-aes.zip、enc-zipcrypto.zip、enc-headers.7z（头部加密）、enc.rar；错误密码、空输入、用在 `verify` 上；无终端时的提示文字。
+  - `gui.controller`：浏览 tree.tar.gz 时有进度，浏览 zip / 7z / rar 时没有。
+  - 新 fixture `bigdict.xz` 由 `make_fixtures.py` 生成（`xz_dict_prop`：改块头的字典字节并重算块头 CRC）；用 Python 的 liblzma 核对过，改后的数据仍能解开。
+  - 终端提示本身没有自动化测试：测试里没有终端。
+  - 平台：MSVC 2026 Release 完整 CTest 46/46；WSL GCC Release 44/44；Clang ASan+UBSan 44/44、0 报告；TSan 跑 `foreign` 相关的 3 项各 10 次，0 报告；均 0 warning。
 ## 后果
 
 - 好处：

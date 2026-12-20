@@ -20,7 +20,11 @@ HERE = Path(__file__).resolve().parent
 DOCS = ["DOC/License.txt", "DOC/copying.txt", "DOC/readme.txt"]
 # Patched in third_party/7zip/patches (see UPSTREAM.md); kept as they are here.
 PATCHED = {"C/LzFindMt.c", "C/CpuArch.h", "C/LzFindOpt.c", "C/ZstdDec.c",
-           "CPP/7zip/Archive/Tar/TarOut.cpp", "CPP/7zip/Archive/Zip/ZipHandler.cpp"}
+           "CPP/7zip/Archive/Tar/TarOut.cpp", "CPP/7zip/Archive/Zip/ZipHandler.cpp",
+           "CPP/7zip/Archive/XzHandler.cpp", "CPP/7zip/Compress/Lzma2Decoder.cpp",
+           "CPP/7zip/Compress/LzmaDecoder.cpp", "CPP/7zip/Compress/PpmdDecoder.cpp",
+           "CPP/7zip/Compress/PpmdZip.cpp", "CPP/7zip/Compress/XzDecoder.cpp",
+           "CPP/7zip/Compress/ZstdDecoder.cpp"}
 # The RAR code carries the unRAR licence restriction (DOC/License.txt) and must never be copied.
 FORBIDDEN = re.compile(r"(^|/)Rar[^/]*$|/Rar/")
 INCLUDE = re.compile(rb'^\s*#\s*include\s+"([^"]+)"', re.MULTILINE)

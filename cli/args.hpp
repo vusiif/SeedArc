@@ -28,14 +28,15 @@ struct Operands {
     std::optional<fs::path> output;
     std::optional<Argument> tier;
     std::optional<Argument> recipe;
-    std::optional<Argument> format; // compress only
+    std::optional<Argument> format;        // compress only
     std::optional<Argument> name_encoding; // list and extract of archives of other programs
     bool jobs_given = false;
     std::optional<unsigned> jobs; // given but unset: auto
     std::optional<std::uint64_t> memory_budget;
     std::optional<std::uint64_t> max_files;
     bool exact_times = false;
-    bool no_recheck = false;                               // extract only
+    bool no_recheck = false;     // extract only
+    bool password_stdin = false; // list and extract of encrypted archives of other programs
     std::optional<std::uint64_t> max_output;               // extract only
     std::optional<std::vector<std::uint32_t>> generations; // split only
     bool check_only = false;                               // splice, split and remove

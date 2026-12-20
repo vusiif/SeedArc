@@ -6,6 +6,7 @@
 #include "args.hpp"
 #include "console.hpp"
 #include "output.hpp"
+#include "password.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "seedarc/solid_archive.hpp"
@@ -62,11 +63,11 @@ constexpr std::string_view help =
     "  seedarc remove <archive> <path>... -o <new-archive> [--check] [--json]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc describe <archive>\n"
-    "  seedarc list <archive> [--name-encoding <encoding>]\n"
+    "  seedarc list <archive> [--name-encoding <encoding>] [--password-stdin]\n"
     "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [--no-recheck]\n"
     "                  [--jobs N|auto] [--memory-budget <bytes>] [--name-encoding <encoding>]\n"
-    "                  [<path>...]\n"
+    "                  [--password-stdin] [<path>...]\n"
     "  seedarc --help | --version\n"
     "Operands after -- are never taken as options (paths that begin with '-').\n"
     "\n"
@@ -77,8 +78,9 @@ constexpr std::string_view help =
     "checked as for SeedArc archives and must be UTF-8, except zip names that the archive does\n"
     "not mark as Unicode: --name-encoding auto (default: UTF-8 if they all are, otherwise a guess\n"
     "from all of them), utf-8, gbk, big5, shift_jis or euc-kr reads them (list and extract say\n"
-    "which was used); links and special files are skipped and listed; encrypted archives are\n"
-    "not supported by the command line yet.\n"
+    "which was used); links and special files are skipped and listed. An encrypted archive asks\n"
+    "for its password on the terminal (echo off, up to three tries); --password-stdin reads it\n"
+    "from the first line of standard input instead. Passwords are never taken as arguments.\n"
     "\n"
     "compress also writes archives of other programs: --format zip, 7z, tar, tar.gz, tar.bz2,\n"
     "tar.xz, tar.zst, or gz, bz2, xz, zst for one file; without --format an output named .zip,\n"
@@ -706,10 +708,67 @@ std::string legacy_names_note(const std::optional<seedarc::experimental::Foreign
            "\n";
 }
 
-int foreign_list(const fs::path &archive, seedarc::experimental::ForeignNameEncoding encoding) {
+bool password_error(const seedarc::Error &e) {
+    return e.message == seedarc::experimental::foreign_password_needed ||
+           e.message == seedarc::experimental::foreign_wrong_password;
+}
+
+// Runs `attempt` with the password, if any, while the archive needs one (ADR-0023 D5): with
+// --password-stdin once, with the first line of standard input; otherwise first without, then
+// asked on the terminal, up to three times. The password is wiped afterwards.
+template <class Attempt>
+auto with_password(bool from_stdin, std::stop_token stop, Attempt attempt)
+    -> decltype(attempt(std::optional<std::string>{})) {
+    using Result = decltype(attempt(std::optional<std::string>{}));
+    std::optional<std::string> password;
+    if (from_stdin) {
+        password = seedarc::cli::password_from_stdin();
+        if (!password) {
+            return Result{std::unexpected(
+                seedarc::Error{seedarc::ErrorCode::invalid_argument,
+                               "--password-stdin: standard input holds no password"})};
+        }
+    }
+    auto r = attempt(password);
+    const bool terminal = !from_stdin && seedarc::cli::stdin_is_terminal();
+    for (int asked = 0; terminal && asked < 3 && !r && password_error(r.error()); ++asked) {
+        if (password) {
+            seedarc::cli::wipe(*password);
+        }
+        if (r.error().message == seedarc::experimental::foreign_wrong_password) {
+            std::cerr << "seedarc: wrong password\n";
+        }
+        password = seedarc::cli::ask_password("password: ", stop);
+        if (!password) {
+            break;
+        }
+        r = attempt(password);
+    }
+    if (password) {
+        seedarc::cli::wipe(*password);
+    }
+    if (!r && !from_stdin && !terminal &&
+        r.error().message == seedarc::experimental::foreign_password_needed) {
+        auto e = r.error();
+        e.message += " (asked on a terminal; --password-stdin reads it from standard input)";
+        return Result{std::unexpected(std::move(e))};
+    }
+    return r;
+}
+
+int foreign_list(const fs::path &archive, seedarc::experimental::ForeignNameEncoding encoding,
+                 bool password_stdin) {
     seedarc::experimental::ForeignListOptions options;
     options.name_encoding = encoding;
-    const auto l = seedarc::experimental::list_foreign_archive(archive, options);
+    const auto l =
+        with_password(password_stdin, {}, [&](const std::optional<std::string> &password) {
+            options.password = password;
+            auto r = seedarc::experimental::list_foreign_archive(archive, options);
+            if (options.password) {
+                seedarc::cli::wipe(*options.password);
+            }
+            return r;
+        });
     if (!l) {
         return report_error(l.error());
     }
@@ -754,8 +813,16 @@ int foreign_extract(const Operands &operands, const fs::path &archive,
     options.limits.max_output_bytes = operands.max_output;
     options.recheck_contents = !operands.no_recheck;
     options.name_encoding = encoding;
-    const auto r =
-        seedarc::experimental::extract_foreign_archive(archive, *operands.output, options, stop);
+    const auto r = with_password(operands.password_stdin, stop,
+                                 [&](const std::optional<std::string> &password) {
+                                     options.password = password;
+                                     auto x = seedarc::experimental::extract_foreign_archive(
+                                         archive, *operands.output, options, stop);
+                                     if (options.password) {
+                                         seedarc::cli::wipe(*options.password);
+                                     }
+                                     return x;
+                                 });
     if (!r) {
         return report_error(r.error());
     }
@@ -876,6 +943,9 @@ int run(const std::vector<Argument> &arguments) {
     if (!is_extract && !is(command, "list") && operands->name_encoding) {
         return usage_error("--name-encoding applies only to list and extract");
     }
+    if (!is_extract && !is(command, "list") && operands->password_stdin) {
+        return usage_error("--password-stdin applies only to list and extract");
+    }
     if (is_consolidate && operands->exact_times) {
         return usage_error("consolidate keeps the times the archive records; --exact-times "
                            "applies to compress and append");
@@ -894,6 +964,9 @@ int run(const std::vector<Argument> &arguments) {
         }
         foreign = *d;
     }
+    if (operands->password_stdin && !foreign) {
+        return usage_error("--password-stdin applies only to archives of other programs");
+    }
     auto name_encoding = ForeignNameEncoding::automatic;
     if (operands->name_encoding) {
         const auto name = ascii(*operands->name_encoding);
@@ -907,7 +980,7 @@ int run(const std::vector<Argument> &arguments) {
         name_encoding = *parsed;
     }
     if (is(command, "list")) {
-        return foreign ? foreign_list(input, name_encoding) : list(input);
+        return foreign ? foreign_list(input, name_encoding, operands->password_stdin) : list(input);
     }
 #ifdef _WIN32
     const CancelOnConsoleEvent cancel_on_console_event;

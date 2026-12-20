@@ -73,9 +73,10 @@ struct ForeignLimits {
     std::size_t max_entries = 1'000'000;
     // Refuse (resource_limit) once the files written would exceed this many bytes.
     std::optional<std::uint64_t> max_output_bytes;
-    // Refuse (resource_limit) a RAR archive whose decoding window is larger than this; the
-    // window is allocated whole (ADR-0024: 1 GiB by default, RAR 7 allows up to 64 GiB). The
-    // 7-Zip formats have no such check yet (FMT-001 open item).
+    // Refuse (resource_limit) an archive whose decoder would take a block larger than this: the
+    // RAR window (ADR-0024; RAR 7 allows up to 64 GiB), the LZMA / LZMA2 dictionary (7z, zip, xz),
+    // the zstd window and the PPMd model. 1 GiB by default. For the 7-Zip formats the cap is
+    // process-wide while a read runs (the last read started sets it).
     std::uint64_t max_dictionary_bytes = std::uint64_t{1} << 30;
 };
 
@@ -89,8 +90,7 @@ enum class ForeignNameEncoding { automatic, utf8, gbk, big5, shift_jis, euc_kr }
 // "auto", "utf-8", "gbk", "big5", "shift_jis", "euc-kr"; the parser takes these in any case, with
 // '-' or '_', and "utf8", "cp936", "cp950", "cp932", "sjis", "cp949".
 [[nodiscard]] std::string_view foreign_name_encoding_label(ForeignNameEncoding encoding) noexcept;
-[[nodiscard]] std::optional<ForeignNameEncoding>
-parse_foreign_name_encoding(std::string_view name);
+[[nodiscard]] std::optional<ForeignNameEncoding> parse_foreign_name_encoding(std::string_view name);
 
 struct ForeignListing {
     ForeignLayers layers;
@@ -106,6 +106,10 @@ struct ForeignListOptions {
     // As in list_foreign_archive below.
     std::optional<std::string> password;
     ForeignNameEncoding name_encoding = ForeignNameEncoding::automatic;
+    // Phase decoding, for a compressed stream only (.gz, .tar.xz and the like, which are decoded
+    // whole to be listed): done = archive bytes read, total = the archive's size. zip, 7z and RAR
+    // list from their headers and report nothing.
+    ProgressCallback on_progress;
 };
 
 struct ForeignSkipped {

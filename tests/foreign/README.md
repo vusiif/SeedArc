@@ -95,3 +95,4 @@
 | `izunicode.zip` | 167 | `b1b7b91b8709b531f2f0caf4bec751f72cb0ef0f9dbf4ec1488e43bdc7285a92` |
 | `sjis.zip` | 143 | `4fdca76981f69a50194f489c39f0d1823fac9cf2b525dffc54c828a3dc010b67` |
 | `utf8-noflag.zip` | 138 | `b7f3d692d789e5d6d93c2e85825212896f1c639f809fca1f8e12a46923efcf61` |
+| `bigdict.xz` | 112 | `fc1a393827e3030e203e5733eb9f3587d01b9d2f0078b8fdfca3bf172038300b` |

@@ -590,6 +590,7 @@ bool OperationRunner::startInspect(const QString &archivePath,
                 seedarc::experimental::ForeignListOptions listOptions;
                 listOptions.password = utf8Password;
                 listOptions.name_encoding = nameEncoding;
+                listOptions.on_progress = makeProgressCallback(opId);
                 auto listing =
                     seedarc::experimental::list_foreign_archive(archiveFs, listOptions, token);
                 if (listOptions.password) {

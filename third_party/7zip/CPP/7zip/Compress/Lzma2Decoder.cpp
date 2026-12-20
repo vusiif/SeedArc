@@ -11,6 +11,11 @@
 
 #include "Lzma2Decoder.h"
 
+// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
+extern const ISzAlloc g_SeedArc_DecAlloc;
+extern const ISzAlloc g_SeedArc_DecMidAlloc;
+extern const ISzAlloc g_SeedArc_DecAlignedAlloc;
+
 namespace NCompress {
 namespace NLzma2 {
 
@@ -90,8 +95,8 @@ Z7_COM7F_IMF(CDecoder::Code(ISequentialInStream *inStream, ISequentialOutStream 
   {
     _dec = Lzma2DecMt_Create(
       // &g_AlignedAlloc,
-      &g_Alloc,
-      &g_MidAlloc);
+      &g_SeedArc_DecAlloc,
+      &g_SeedArc_DecMidAlloc);
     if (!_dec)
       return E_OUTOFMEMORY;
   }
@@ -223,7 +228,7 @@ Z7_COM7F_IMF(CDecoder::SetOutStreamSize(const UInt64 *outSize))
 
   if (!_dec)
   {
-    _dec = Lzma2DecMt_Create(&g_AlignedAlloc, &g_MidAlloc);
+    _dec = Lzma2DecMt_Create(&g_SeedArc_DecAlignedAlloc, &g_SeedArc_DecMidAlloc);
     if (!_dec)
       return E_OUTOFMEMORY;
   }

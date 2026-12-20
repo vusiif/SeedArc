@@ -22,6 +22,9 @@ static HRESULT SResToHRESULT(SRes res)
   return E_FAIL;
 }
 
+// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
+extern const ISzAlloc g_SeedArc_DecAlignedAlloc;
+
 namespace NCompress {
 namespace NLzma {
 
@@ -48,7 +51,7 @@ CDecoder::CDecoder():
 
 CDecoder::~CDecoder()
 {
-  LzmaDec_Free(&_state, &g_AlignedAlloc); // &_alloc.vt
+  LzmaDec_Free(&_state, &g_SeedArc_DecAlignedAlloc); // &_alloc.vt
   MyFree(_inBuf);
 }
 
@@ -74,7 +77,7 @@ HRESULT CDecoder::CreateInputBuffer()
 
 Z7_COM7F_IMF(CDecoder::SetDecoderProperties2(const Byte *prop, UInt32 size))
 {
-  RINOK(SResToHRESULT(LzmaDec_Allocate(&_state, prop, size, &g_AlignedAlloc))) // &_alloc.vt
+  RINOK(SResToHRESULT(LzmaDec_Allocate(&_state, prop, size, &g_SeedArc_DecAlignedAlloc))) // &_alloc.vt
   _propsWereSet = true;
   return CreateInputBuffer();
 }

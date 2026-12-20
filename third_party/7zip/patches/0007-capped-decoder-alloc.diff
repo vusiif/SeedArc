@@ -1,0 +1,203 @@
+diff --git a/CPP/7zip/Archive/XzHandler.cpp b/CPP/7zip/Archive/XzHandler.cpp
+index 62a21b8..bb4c5b0 100644
+--- a/CPP/7zip/Archive/XzHandler.cpp
++++ b/CPP/7zip/Archive/XzHandler.cpp
+@@ -28,6 +28,9 @@
+ 
+ using namespace NWindows;
+ 
++// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
++extern const ISzAlloc g_SeedArc_DecAlloc;
++
+ namespace NArchive {
+ namespace NXz {
+ 
+@@ -731,7 +734,7 @@ struct CXzUnpackerCPP2
+ CXzUnpackerCPP2::CXzUnpackerCPP2(): InBuf(NULL)
+   // , OutBuf(NULL)
+ {
+-  XzUnpacker_Construct(&p, &g_Alloc);
++  XzUnpacker_Construct(&p, &g_SeedArc_DecAlloc);
+ }
+ 
+ CXzUnpackerCPP2::~CXzUnpackerCPP2()
+diff --git a/CPP/7zip/Compress/Lzma2Decoder.cpp b/CPP/7zip/Compress/Lzma2Decoder.cpp
+index eab7800..e9c5475 100644
+--- a/CPP/7zip/Compress/Lzma2Decoder.cpp
++++ b/CPP/7zip/Compress/Lzma2Decoder.cpp
+@@ -11,6 +11,11 @@
+ 
+ #include "Lzma2Decoder.h"
+ 
++// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
++extern const ISzAlloc g_SeedArc_DecAlloc;
++extern const ISzAlloc g_SeedArc_DecMidAlloc;
++extern const ISzAlloc g_SeedArc_DecAlignedAlloc;
++
+ namespace NCompress {
+ namespace NLzma2 {
+ 
+@@ -90,8 +95,8 @@ Z7_COM7F_IMF(CDecoder::Code(ISequentialInStream *inStream, ISequentialOutStream
+   {
+     _dec = Lzma2DecMt_Create(
+       // &g_AlignedAlloc,
+-      &g_Alloc,
+-      &g_MidAlloc);
++      &g_SeedArc_DecAlloc,
++      &g_SeedArc_DecMidAlloc);
+     if (!_dec)
+       return E_OUTOFMEMORY;
+   }
+@@ -223,7 +228,7 @@ Z7_COM7F_IMF(CDecoder::SetOutStreamSize(const UInt64 *outSize))
+ 
+   if (!_dec)
+   {
+-    _dec = Lzma2DecMt_Create(&g_AlignedAlloc, &g_MidAlloc);
++    _dec = Lzma2DecMt_Create(&g_SeedArc_DecAlignedAlloc, &g_SeedArc_DecMidAlloc);
+     if (!_dec)
+       return E_OUTOFMEMORY;
+   }
+diff --git a/CPP/7zip/Compress/LzmaDecoder.cpp b/CPP/7zip/Compress/LzmaDecoder.cpp
+index 4b67c8e..0845039 100644
+--- a/CPP/7zip/Compress/LzmaDecoder.cpp
++++ b/CPP/7zip/Compress/LzmaDecoder.cpp
+@@ -22,6 +22,9 @@ static HRESULT SResToHRESULT(SRes res)
+   return E_FAIL;
+ }
+ 
++// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
++extern const ISzAlloc g_SeedArc_DecAlignedAlloc;
++
+ namespace NCompress {
+ namespace NLzma {
+ 
+@@ -48,7 +51,7 @@ CDecoder::CDecoder():
+ 
+ CDecoder::~CDecoder()
+ {
+-  LzmaDec_Free(&_state, &g_AlignedAlloc); // &_alloc.vt
++  LzmaDec_Free(&_state, &g_SeedArc_DecAlignedAlloc); // &_alloc.vt
+   MyFree(_inBuf);
+ }
+ 
+@@ -74,7 +77,7 @@ HRESULT CDecoder::CreateInputBuffer()
+ 
+ Z7_COM7F_IMF(CDecoder::SetDecoderProperties2(const Byte *prop, UInt32 size))
+ {
+-  RINOK(SResToHRESULT(LzmaDec_Allocate(&_state, prop, size, &g_AlignedAlloc))) // &_alloc.vt
++  RINOK(SResToHRESULT(LzmaDec_Allocate(&_state, prop, size, &g_SeedArc_DecAlignedAlloc))) // &_alloc.vt
+   _propsWereSet = true;
+   return CreateInputBuffer();
+ }
+diff --git a/CPP/7zip/Compress/PpmdDecoder.cpp b/CPP/7zip/Compress/PpmdDecoder.cpp
+index 3dbde75..a21a91b 100644
+--- a/CPP/7zip/Compress/PpmdDecoder.cpp
++++ b/CPP/7zip/Compress/PpmdDecoder.cpp
+@@ -9,6 +9,9 @@
+ 
+ #include "PpmdDecoder.h"
+ 
++// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
++extern const ISzAlloc g_SeedArc_DecBigAlloc;
++
+ namespace NCompress {
+ namespace NPpmd {
+ 
+@@ -25,7 +28,7 @@ enum
+ CDecoder::~CDecoder()
+ {
+   ::MidFree(_outBuf);
+-  Ppmd7_Free(&_ppmd, &g_BigAlloc);
++  Ppmd7_Free(&_ppmd, &g_SeedArc_DecBigAlloc);
+ }
+ 
+ Z7_COM7F_IMF(CDecoder::SetDecoderProperties2(const Byte *props, UInt32 size))
+@@ -41,7 +44,7 @@ Z7_COM7F_IMF(CDecoder::SetDecoderProperties2(const Byte *props, UInt32 size))
+     return E_NOTIMPL;
+   if (!_inStream.Alloc(1 << 20))
+     return E_OUTOFMEMORY;
+-  if (!Ppmd7_Alloc(&_ppmd, memSize, &g_BigAlloc))
++  if (!Ppmd7_Alloc(&_ppmd, memSize, &g_SeedArc_DecBigAlloc))
+     return E_OUTOFMEMORY;
+   return S_OK;
+ }
+diff --git a/CPP/7zip/Compress/PpmdZip.cpp b/CPP/7zip/Compress/PpmdZip.cpp
+index e59e52f..0378790 100644
+--- a/CPP/7zip/Compress/PpmdZip.cpp
++++ b/CPP/7zip/Compress/PpmdZip.cpp
+@@ -9,6 +9,9 @@
+ 
+ #include "PpmdZip.h"
+ 
++// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
++extern const ISzAlloc g_SeedArc_DecBigAlloc;
++
+ namespace NCompress {
+ namespace NPpmdZip {
+ 
+@@ -30,7 +33,7 @@ CDecoder::CDecoder(bool fullFileMode):
+ 
+ CDecoder::~CDecoder()
+ {
+-  Ppmd8_Free(&_ppmd, &g_BigAlloc);
++  Ppmd8_Free(&_ppmd, &g_SeedArc_DecBigAlloc);
+ }
+ 
+ Z7_COM7F_IMF(CDecoder::Code(ISequentialInStream *inStream, ISequentialOutStream *outStream,
+@@ -65,7 +68,7 @@ Z7_COM7F_IMF(CDecoder::Code(ISequentialInStream *inStream, ISequentialOutStream
+       return E_NOTIMPL;
+     #endif
+     
+-    if (!Ppmd8_Alloc(&_ppmd, mem << 20, &g_BigAlloc))
++    if (!Ppmd8_Alloc(&_ppmd, mem << 20, &g_SeedArc_DecBigAlloc))
+       return E_OUTOFMEMORY;
+     
+     if (!Ppmd8_Init_RangeDec(&_ppmd))
+diff --git a/CPP/7zip/Compress/XzDecoder.cpp b/CPP/7zip/Compress/XzDecoder.cpp
+index 62a78bf..d0179d3 100644
+--- a/CPP/7zip/Compress/XzDecoder.cpp
++++ b/CPP/7zip/Compress/XzDecoder.cpp
+@@ -8,6 +8,10 @@
+ 
+ #include "XzDecoder.h"
+ 
++// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
++extern const ISzAlloc g_SeedArc_DecAlloc;
++extern const ISzAlloc g_SeedArc_DecMidAlloc;
++
+ namespace NCompress {
+ namespace NXz {
+ 
+@@ -41,7 +45,7 @@ HRESULT CDecoder::Decode(ISequentialInStream *seqInStream, ISequentialOutStream
+ 
+   if (!xz)
+   {
+-    xz = XzDecMt_Create(&g_Alloc, &g_MidAlloc);
++    xz = XzDecMt_Create(&g_SeedArc_DecAlloc, &g_SeedArc_DecMidAlloc);
+     if (!xz)
+       return E_OUTOFMEMORY;
+   }
+diff --git a/CPP/7zip/Compress/ZstdDecoder.cpp b/CPP/7zip/Compress/ZstdDecoder.cpp
+index c958475..fbd1a63 100644
+--- a/CPP/7zip/Compress/ZstdDecoder.cpp
++++ b/CPP/7zip/Compress/ZstdDecoder.cpp
+@@ -11,6 +11,10 @@
+ 
+ #include "ZstdDecoder.h"
+ 
++// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
++extern const ISzAlloc g_SeedArc_DecAlignedAlloc;
++extern const ISzAlloc g_SeedArc_DecBigAlloc;
++
+ namespace NCompress {
+ namespace NZstd {
+ 
+@@ -112,7 +116,7 @@ HRESULT CDecoder::Prepare(const UInt64 *outSize)
+   }
+   if (!_dec)
+   {
+-    _dec = ZstdDec_Create(&g_AlignedAlloc, &g_BigAlloc);
++    _dec = ZstdDec_Create(&g_SeedArc_DecAlignedAlloc, &g_SeedArc_DecBigAlloc);
+     if (!_dec)
+       return E_OUTOFMEMORY;
+   }

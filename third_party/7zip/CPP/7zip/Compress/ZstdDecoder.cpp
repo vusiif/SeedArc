@@ -11,6 +11,10 @@
 
 #include "ZstdDecoder.h"
 
+// SeedArc patch 0007: this decoder allocates through capped allocators (core/foreign/decoder_alloc.cpp).
+extern const ISzAlloc g_SeedArc_DecAlignedAlloc;
+extern const ISzAlloc g_SeedArc_DecBigAlloc;
+
 namespace NCompress {
 namespace NZstd {
 
@@ -112,7 +116,7 @@ HRESULT CDecoder::Prepare(const UInt64 *outSize)
   }
   if (!_dec)
   {
-    _dec = ZstdDec_Create(&g_AlignedAlloc, &g_BigAlloc);
+    _dec = ZstdDec_Create(&g_SeedArc_DecAlignedAlloc, &g_SeedArc_DecBigAlloc);
     if (!_dec)
       return E_OUTOFMEMORY;
   }

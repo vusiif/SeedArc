@@ -165,6 +165,12 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.exact_times = true;
+        } else if (is(a, "--password-stdin")) {
+            if (operands.password_stdin) {
+                error = "--password-stdin given twice";
+                return std::nullopt;
+            }
+            operands.password_stdin = true;
         } else if (is(a, "--no-recheck")) {
             if (operands.no_recheck) {
                 error = "--no-recheck given twice";

@@ -2,7 +2,17 @@
 # Runs the CLI and checks exit codes and output; fails with a message otherwise. Port plan P3:
 # compress / describe / verify / extract on the solid recipe format.
 function(expect_cli expected_exit expected_stdout expected_stderr)
-    execute_process(COMMAND "${SEEDARC_CLI}" ${ARGN}
+    # Standard input is a file (empty unless CLI_STDIN names one), never the console: a command
+    # that would ask for a password on a terminal must not wait for one here.
+    if(DEFINED CLI_STDIN)
+        set(input "${CLI_STDIN}")
+    else()
+        set(input "${WORK}/no-input")
+        if(NOT EXISTS "${input}")
+            file(WRITE "${input}" "")
+        endif()
+    endif()
+    execute_process(COMMAND "${SEEDARC_CLI}" ${ARGN} INPUT_FILE "${input}"
         RESULT_VARIABLE actual_exit OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr
         ENCODING UTF-8 TIMEOUT 300)
     if(NOT "${actual_exit}" STREQUAL "${expected_exit}")
@@ -281,7 +291,8 @@ elseif(CASE STREQUAL "foreign")
     expect_cli(5 "" "archive path leaves the target" extract "${fx}/dotdot.tar" -o "${work}/o4")
     expect_cli(5 "" "extraction would write more than 100 bytes"
         extract "${fx}/tree.7z" -o "${work}/o5" --max-output 100)
-    expect_cli(2 "" "a password is needed" extract "${fx}/enc-aes.zip" -o "${work}/o6")
+    expect_cli(2 "" "a password is needed (asked on a terminal; --password-stdin reads it"
+        extract "${fx}/enc-aes.zip" -o "${work}/o6")
     # ADR-0024: RAR 5 through unrarun, a multi-volume set from its first part; RAR 4 refused.
     expect_cli(0 "rar: 6 entries, 3 files, 4015 bytes, 3 directories" "" list "${fx}/tree.rar")
     expect_cli(0 "extracted (rar): 3 files, 4015 bytes, 3 directories, 0 skipped" ""
@@ -291,6 +302,21 @@ elseif(CASE STREQUAL "foreign")
     expect_cli(5 "" "RAR 4 and older archives are not supported yet"
         extract "${fx}/old4.rar" -o "${work}/o7")
     expect_cli(2 "" "a password is needed" extract "${fx}/enc.rar" -o "${work}/o8")
+    # ADR-0023 D5: the password from the first line of standard input (never from arguments).
+    file(WRITE "${work}/pw" "pw\n")
+    file(WRITE "${work}/bad" "nope\n")
+    set(CLI_STDIN "${work}/pw")
+    expect_cli(0 "extracted (zip): 1 files" "" extract "${fx}/enc-aes.zip" -o "${work}/aes" --password-stdin)
+    expect_cli(0 "extracted (zip): 1 files" "" extract "${fx}/enc-zipcrypto.zip" -o "${work}/zc" --password-stdin)
+    expect_cli(0 "1 files" "" list "${fx}/enc-headers.7z" --password-stdin)
+    expect_cli(0 "extracted (rar): 1 files" "" extract "${fx}/enc.rar" -o "${work}/rarpw" --password-stdin)
+    set(CLI_STDIN "${work}/bad")
+    expect_cli(2 "" "wrong password" extract "${fx}/enc-aes.zip" -o "${work}/o10" --password-stdin)
+    unset(CLI_STDIN)
+    expect_cli(2 "" "--password-stdin: standard input holds no password"
+        list "${fx}/enc-aes.zip" --password-stdin)
+    expect_cli(2 "" "--password-stdin applies only to list and extract"
+        verify "${fx}/enc-aes.zip" --password-stdin)
     # FMT-001: zip names not marked as Unicode, guessed or as asked.
     expect_cli(0 "names not marked as Unicode read as gbk (guessed" "" list "${fx}/gbk.zip")
     expect_cli(0 "extracted (zip): 3 files" "" extract "${fx}/gbk.zip" -o "${work}/gbk")
@@ -303,7 +329,7 @@ elseif(CASE STREQUAL "foreign")
     expect_cli(2 "" "--name-encoding takes auto, utf-8" list "${fx}/gbk.zip" --name-encoding latin1)
     expect_cli(2 "" "--name-encoding applies only to list and extract"
         verify "${fx}/gbk.zip" --name-encoding gbk)
-    foreach(out IN ITEMS o2 o3 o4 o5 o6 o7 o8 o9)
+    foreach(out IN ITEMS o2 o3 o4 o5 o6 o7 o8 o9 o10)
         if(EXISTS "${work}/${out}")
             message(FATAL_ERROR "${CASE}: ${out} exists after a refusal")
         endif()

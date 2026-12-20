@@ -3040,6 +3040,13 @@ void GuiControllerTests::foreignArchivesBrowseAndExtract() {
             QVERIFY(waiter.foreignListing->layers.outer == c.outer);
             QCOMPARE(*waiter.foreignArchiveBytes,
                      static_cast<quint64>(fs::file_size(toFsPath(archive))));
+            // A compressed stream is decoded whole to be listed and reports it; the others list
+            // from their headers.
+            if (c.outer == seedarc::experimental::ForeignFormat::gzip) {
+                verifyMonotonicProgress(waiter.progressEvents, {ProgressPhase::decoding});
+            } else {
+                QVERIFY2(waiter.progressEvents.empty(), c.fixture);
+            }
         }
         const QString target = work.filePath(QStringLiteral("out-%1").arg(++n));
         {
