@@ -5,24 +5,75 @@
 
 #include "Alloc.h"
 
+#include <algorithm>
 #include <atomic>
 #include <limits>
+#include <mutex>
+#include <new>
+#include <unordered_map>
 
 namespace {
-std::atomic<std::uint64_t> cap{std::numeric_limits<std::uint64_t>::max()};
+constexpr auto unlimited = std::numeric_limits<std::uint64_t>::max();
+std::atomic<std::uint64_t> block_cap{unlimited};
+std::atomic<std::uint64_t> total_cap{unlimited};
 std::atomic<std::uint64_t> refused{0};
 std::atomic<std::uint64_t> refused_size{0};
+std::atomic<bool> refused_by_total{false};
+
+// The blocks handed out and their sizes: the allocator's free gets no size. Decoders allocate a
+// few large buffers per stream or block, so a lock per call costs nothing measurable.
+std::mutex held_lock;
+std::unordered_map<void *, std::uint64_t> held;
+std::uint64_t held_bytes = 0; // includes reservations whose allocation is under way
+
+void note_refusal(std::uint64_t size, bool by_total) {
+    refused_size.store(size, std::memory_order_relaxed);
+    refused_by_total.store(by_total, std::memory_order_relaxed);
+    refused.fetch_add(1, std::memory_order_release);
+}
 
 template <const ISzAlloc *Base> void *capped_alloc(ISzAllocPtr, size_t size) {
-    if (static_cast<std::uint64_t>(size) > cap.load(std::memory_order_relaxed)) {
-        refused_size.store(size, std::memory_order_relaxed);
-        refused.fetch_add(1, std::memory_order_release);
+    const auto bytes = static_cast<std::uint64_t>(size);
+    if (bytes > block_cap.load(std::memory_order_relaxed)) {
+        note_refusal(bytes, false);
         return nullptr; // the decoder reports SZ_ERROR_MEM / E_OUTOFMEMORY
     }
-    return ISzAlloc_Alloc(Base, size);
+    {
+        const std::scoped_lock lock(held_lock);
+        const auto cap = total_cap.load(std::memory_order_relaxed);
+        if (bytes > cap - std::min(held_bytes, cap)) {
+            note_refusal(bytes, true);
+            return nullptr;
+        }
+        held_bytes += bytes; // reserved before the (possibly slow) allocation
+    }
+    void *address = ISzAlloc_Alloc(Base, size);
+    const std::scoped_lock lock(held_lock);
+    if (address == nullptr) {
+        held_bytes -= bytes;
+        return nullptr;
+    }
+    try {
+        held.emplace(address, bytes);
+    } catch (const std::bad_alloc &) {
+        held_bytes -= bytes;
+        ISzAlloc_Free(Base, address);
+        return nullptr;
+    }
+    return address;
 }
 
 template <const ISzAlloc *Base> void capped_free(ISzAllocPtr, void *address) {
+    if (address == nullptr) {
+        return;
+    }
+    {
+        const std::scoped_lock lock(held_lock);
+        if (const auto it = held.find(address); it != held.end()) {
+            held_bytes -= it->second;
+            held.erase(it);
+        }
+    }
     ISzAlloc_Free(Base, address);
 }
 } // namespace
@@ -35,18 +86,25 @@ extern const ISzAlloc g_SeedArc_DecAlignedAlloc = {capped_alloc<&g_AlignedAlloc>
                                                    capped_free<&g_AlignedAlloc>};
 
 namespace seedarc::experimental::foreign {
-void set_decoder_memory_limit(std::uint64_t bytes) noexcept {
+void set_decoder_memory_limit(std::uint64_t block, std::uint64_t total) noexcept {
     // The decoders add a little bookkeeping to the declared size (LZMA: 128 bytes), so a dictionary
     // exactly at the limit still passes.
     constexpr std::uint64_t slack = 4096;
-    const auto most = std::numeric_limits<std::uint64_t>::max();
-    cap.store(bytes > most - slack ? most : bytes + slack, std::memory_order_relaxed);
+    block_cap.store(block > unlimited - slack ? unlimited : block + slack,
+                    std::memory_order_relaxed);
+    total_cap.store(total, std::memory_order_relaxed);
 }
 
 DecoderRefusals decoder_refusals() noexcept {
     DecoderRefusals r;
     r.count = refused.load(std::memory_order_acquire);
     r.last_size = refused_size.load(std::memory_order_relaxed);
+    r.last_by_total = refused_by_total.load(std::memory_order_relaxed);
     return r;
+}
+
+std::uint64_t decoder_memory_in_use() noexcept {
+    const std::scoped_lock lock(held_lock);
+    return held_bytes;
 }
 } // namespace seedarc::experimental::foreign

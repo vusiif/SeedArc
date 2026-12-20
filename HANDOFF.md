@@ -74,8 +74,7 @@
 
 - 7-Zip 补丁 3、4、5 是否追加报告上游（#2748）；补丁 6 是本项目专用的属性，不适合报上游。
 - 为什么有缺口（2026-12-20 向用户解释过）：我们只搬了 7-Zip 的格式处理器和编解码器，写盘、属性、时间、问密码、找签名这层“外壳”是自己重写的，因为 7-Zip 的外壳达不到我们的安全规则：它会询问覆盖，我们一律不覆盖；它不拒绝只差大小写的重名；它按本机代码页解名字，各平台结果不同。剩下的缺口分三类：
-  - **7-Zip 外壳会做、我们还没补**：解压时的权限 / 可执行位与目录时间、`Zone.Identifier` 传递（要改安全输出层）、压缩加密。AES 编码器已在子集里，只是压缩接口没开放密码。
-  - **7-Zip 也不管、我们更严**：多线程解码的总内存。补丁 0007 只限单次分配，多线程 LZMA2 / xz 每个线程各分配一份。
+  - **7-Zip 外壳会做、原先没补**：解压时的可执行位与目录时间、`Zone.Identifier` 传递、压缩加密。**FMT-002（2026-12-20）已补上**，另加多线程解码的总内存上限；见 ADR-0023 文末 FMT-002 一节。仍不恢复：组 / 其他人的权限位、只读等 Windows 属性、RAR 的可执行位（unrarun 不给 host OS）。
   - **故意不照 7-Zip 做**：带前缀 / SFX 的 zip。7-Zip 会在文件中间找签名，我们只认开头的签名。往中间找会把许多尾部恰好带 zip 的文件当归档，要先定规则，开工前核对 `detect_foreign_archive` 的实际做法。还有 tar / 7z 里非 UTF-8 的名字（仍拒绝）和 cp437 等西文代码页。
 - 终端密码提示（`cli/password.cpp`）没有自动化测试，用户尚未亲手试；`dist/` 已是 `97582b7` 的构建，可用 `tests/foreign/fixtures/enc-aes.zip`（密码 `pw`）试。
 - 压缩的级别映射是本阶段提出的，用户可改（不进归档，随时能调）。
@@ -122,8 +121,10 @@
 
 ## 7. 未提交的改动
 
-无（`97582b7` 之后只改了本文件）。外来格式缺口（用户 2026-12-20 “先补外来格式缺口”）已提交并推送（用户同日“提交并推送吧”）：解码内存上限（补丁 0007、`core/foreign/decoder_alloc.*`、fixture `bigdict.xz`）、CLI 密码（`cli/password.*`、`--password-stdin`）、压缩流的列表进度，以及修好 `382304e` 里残缺的 ADR / HANDOFF 文字。Windows 46/46、WSL GCC / ASan+UBSan 44/44、TSan foreign 连跑 10 次都通过，0 warning、0 报告。细节见 ADR-0023“解码内存上限、CLI 密码与列表进度”。
+无。FMT-002 已提交并推送（用户 2026-12-21 "Commit and push"），涉及：安全输出层（`core/filesystem/safe_output*`、`safe_output.hpp`）、`core/foreign/*`、`foreign_archive.hpp`、`cli/{args,main}.*`、`gui/src/{pack_page,operation_runner}.*`、`tests/{foreign_archive_tests,safe_output_tests}.cpp`、`tests/check_cli.cmake`、`gui/tests/gui_controller_tests.cpp`、ADR-0023、STATUS、本文件。验证结果见 STATUS 的 FMT-002 行。
+
+此前：外来格式缺口（用户 2026-12-20 “先补外来格式缺口”）已提交并推送（用户同日“提交并推送吧”）：解码内存上限（补丁 0007、`core/foreign/decoder_alloc.*`、fixture `bigdict.xz`）、CLI 密码（`cli/password.*`、`--password-stdin`）、压缩流的列表进度，以及修好 `382304e` 里残缺的 ADR / HANDOFF 文字。Windows 46/46、WSL GCC / ASan+UBSan 44/44、TSan foreign 连跑 10 次都通过，0 warning、0 报告。细节见 ADR-0023“解码内存上限、CLI 密码与列表进度”。
 
 ## 8. 交接给谁
 
-- 主 Agent：FMT-001 已做完，缺口第一批（内存上限、CLI 密码、列表进度）也已补上，下一步由用户定。最近一次对话里，用户在问剩下的外来格式缺口，还没选做哪一项。候选：3.2 的 FMT-001 后续（权限与目录时间、`Zone.Identifier`、压缩加密、前缀 / SFX zip）、3.3 的安装包与右键集成（C 级，先确认）、3.1 报告第 3、4 批大重构（须用户先拍板）。
+- 主 Agent：FMT-001 已做完，缺口第一批（内存上限、CLI 密码、列表进度）与第二批 FMT-002（标记、可执行位、目录时间、总内存、压缩加密）也已补上并推送，下一步由用户定。之后的候选：3.2 剩下的前缀 / SFX zip、3.3 的安装包与右键集成（C 级，先确认）、3.1 报告第 3、4 批大重构（须用户先拍板）。

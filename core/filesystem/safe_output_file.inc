@@ -101,6 +101,37 @@ std::expected<void, Error> SafeOutputFile::set_modified_time(std::int64_t unix_n
 #endif
 }
 
+std::expected<void, Error> SafeOutputFile::set_executable(bool executable) {
+#ifdef _WIN32
+    if (!impl_ || impl_->finished) {
+        return std::unexpected(closed_session());
+    }
+    (void)executable; // no execute permission bit on Windows
+    return {};
+#else
+    (void)executable;
+    return std::unexpected(unsupported());
+#endif
+}
+
+std::expected<void, Error>
+SafeOutputFile::set_zone_identifier(std::span<const std::byte> contents) {
+#ifdef _WIN32
+    if (!impl_ || impl_->finished) {
+        return std::unexpected(closed_session());
+    }
+    if (contents.empty() || contents.size() > max_zone_identifier_bytes) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "Zone.Identifier must hold 1 to 64 KiB"});
+    }
+    impl_->zone.assign(contents.begin(), contents.end());
+    return {};
+#else
+    (void)contents;
+    return std::unexpected(unsupported());
+#endif
+}
+
 std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
                                                   std::stop_token stop) {
 #ifdef _WIN32
@@ -169,6 +200,12 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
     }
     if (faults != nullptr && faults->fail_commit) {
         return impl_->fail(win_error("commit without replacement", ERROR_DISK_FULL));
+    }
+    // Before the time: writing a stream changes the file's last-write time.
+    if (!impl_->zone.empty()) {
+        if (auto zoned = write_zone_stream(file, impl_->zone); !zoned) {
+            return impl_->fail(zoned.error());
+        }
     }
     if (impl_->modified) {
         FILETIME when{};

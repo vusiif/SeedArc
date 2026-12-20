@@ -39,6 +39,16 @@ struct ObjectId {
 
 class SafeOutputFile;
 
+// The largest Zone.Identifier stream (Windows' mark of the web) a file may be given.
+inline constexpr std::size_t max_zone_identifier_bytes = 64 * 1024;
+
+// What verify_owned_file expects of a file besides its bytes: what the session was given with
+// set_executable() and set_zone_identifier().
+struct OwnedFileExtras {
+    bool executable = false;
+    std::span<const std::byte> zone_identifier; // empty: no named stream at all
+};
+
 // Handle-relative output primitives. Each operation uses one basename below a pinned directory.
 class SafeOutputDirectory {
   public:
@@ -76,14 +86,21 @@ class SafeOutputDirectory {
     // opened with open_owned_child(). require_exact_children succeeds only if the directory holds
     // exactly these basenames (exact spelling) and no named data streams. verify_owned_file
     // re-reads a child with writers and deleters excluded and requires the recorded identity, one
-    // link, no named streams, `size` bytes and the CRC32C. With no CRC32C given it stops before
-    // the contents: everything else is still required, the bytes are not read. Mismatches are
-    // integrity_error.
+    // link, `size` bytes and the CRC32C, and what `extras` says: no named stream but exactly the
+    // Zone.Identifier given (Windows), the permissions set_executable() gave (Linux). With no
+    // CRC32C given it stops before the contents: everything else is still required, the file's
+    // bytes are not read. Mismatches are integrity_error.
     [[nodiscard]] std::expected<void, Error>
     require_exact_children(std::span<const std::string> basenames) const;
     [[nodiscard]] std::expected<void, Error>
     verify_owned_file(std::string_view basename, const ObjectId &expected, std::uint64_t size,
-                      std::optional<std::uint32_t> crc32c, std::stop_token stop = {}) const;
+                      std::optional<std::uint32_t> crc32c, std::stop_token stop = {},
+                      const OwnedFileExtras &extras = {}) const;
+
+    // The directory's last-write time, in nanoseconds since 1970-01-01 UTC (Windows keeps 100 ns
+    // steps; times before 1601 become 1601). Only for a directory this library created or opened
+    // with open_owned_child(); anything created in it later changes the time again.
+    [[nodiscard]] std::expected<void, Error> set_modified_time(std::int64_t unix_nanoseconds);
 
     // Rollback support. Both act on an existing child only if it is a non-reparse object of the
     // expected kind on the pinned volume whose identity equals `expected`; nothing is ever
@@ -129,6 +146,14 @@ class SafeOutputFile {
     // keeps 100 ns steps; times before 1601 become 1601). Set at commit after the last write;
     // without a call the file keeps the time it was written.
     [[nodiscard]] std::expected<void, Error> set_modified_time(std::int64_t unix_nanoseconds);
+    // Linux: the committed file may be run by its owner. Below a staging directory that makes it
+    // 0700 instead of 0600 (group and others get nothing there); elsewhere each read bit gets its
+    // execute bit. Windows has no such bit: accepted and ignored.
+    [[nodiscard]] std::expected<void, Error> set_executable(bool executable);
+    // Windows: a Zone.Identifier stream with exactly these bytes (1 to max_zone_identifier_bytes)
+    // is written at commit, before the time is set. Elsewhere unsupported_feature.
+    [[nodiscard]] std::expected<void, Error>
+    set_zone_identifier(std::span<const std::byte> contents);
     [[nodiscard]] std::expected<void, Error> commit(std::uint64_t expected_size,
                                                     std::stop_token stop = {});
 

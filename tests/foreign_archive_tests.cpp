@@ -7,6 +7,7 @@
 #include "test_fixture.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -18,6 +19,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -214,6 +216,15 @@ void decoder_memory_tests() {
         check(!fs::exists(target) && no_temporaries(), "bigdict.xz: nothing left behind");
         ForeignExtractOptions roomy;
         roomy.limits.max_dictionary_bytes = std::uint64_t{8} << 30;
+        roomy.limits.max_decoder_memory_bytes = std::uint64_t{8} << 30; // the 2 GiB total too
+        check(decoder_memory_refusal(extract("bigdict.xz", fresh_target(),
+                                             [] {
+                                                 ForeignExtractOptions o;
+                                                 o.limits.max_dictionary_bytes = std::uint64_t{8}
+                                                                                 << 30;
+                                                 return o;
+                                             }())),
+              "bigdict.xz: still refused by the 2 GiB total when only the dictionary cap rises");
         const auto t2 = fresh_target();
         const auto ok = extract("bigdict.xz", t2, roomy);
         // A cap above the declared size lets the allocation through; the allocation itself may
@@ -765,6 +776,271 @@ void create_tests() {
     }
     check(no_temporaries(), "no temporaries after the create cases");
 }
+
+// --- FMT-002: encryption when writing ---
+
+std::expected<ForeignCreateSummary, seedarc::Error>
+create_encrypted(const fs::path &output, ForeignLayers format, std::optional<std::string> password,
+                 bool names = false) {
+    ForeignCreateOptions options;
+    options.format = format;
+    options.threads = 1;
+    options.password = std::move(password);
+    options.encrypt_names = names;
+    return create_foreign_archive(std::vector<fs::path>{create_source() / "tree"}, output, options);
+}
+
+void encryption_tests() {
+    const ForeignLayers zip{ForeignFormat::zip, {}};
+    const ForeignLayers seven{ForeignFormat::seven_zip, {}};
+    const auto expected = read_tree(create_source() / "tree");
+    ForeignExtractOptions wrong;
+    wrong.password = "not it";
+    struct Case {
+        const char *name;
+        ForeignLayers format;
+        std::string password;
+        bool names;
+    };
+    const Case cases[] = {
+        {"enc.zip", zip, "Secret pw!", false},
+        {"enc.7z", seven, "\xE5\xAF\x86\xE7\xA0\x81 pw", false}, // "密码 pw": 7z takes UTF-8
+        {"enc-names.7z", seven, "Secret pw!", true},
+    };
+    for (const auto &c : cases) {
+        const std::string name = std::string{"encrypt "} + c.name;
+        const auto archive = work / c.name;
+        const auto r = create_encrypted(archive, c.format, c.password, c.names);
+        check(r && r->encrypted && r->names_encrypted == c.names, name + ": written, as asked");
+        if (!r) {
+            std::cerr << "  " << r.error().message << '\n';
+            continue;
+        }
+        const auto listed = list_foreign_archive(archive);
+        if (c.names) {
+            check(failed_with(listed, ErrorCode::invalid_argument) &&
+                      listed.error().message == foreign_password_needed,
+                  name + ": the listing needs the password");
+            ForeignListOptions with;
+            with.password = c.password;
+            const auto l = list_foreign_archive(archive, with);
+            check(l && l->entries.size() == 6, name + ": listed with the password");
+        } else {
+            check(listed && listed->entries.size() == 6 &&
+                      std::ranges::any_of(listed->entries,
+                                          [](const ForeignEntry &e) { return e.encrypted; }),
+                  name + ": names listed without the password, files marked encrypted");
+        }
+        {
+            const auto target = fresh_target();
+            const auto x = extract_foreign_archive(archive, target, {});
+            check(failed_with(x, ErrorCode::invalid_argument) && !fs::exists(target),
+                  name + ": refused without the password");
+        }
+        {
+            const auto target = fresh_target();
+            const auto x = extract_foreign_archive(archive, target, wrong);
+            // zip AES checks the password, and so does a 7z listing (its checksum); 7z contents
+            // carry no check, so a wrong key shows as damaged data, said to be maybe the password.
+            const bool as_wrong =
+                c.format == zip || c.names
+                    ? failed_with(x, ErrorCode::invalid_argument) &&
+                          x.error().message == foreign_wrong_password
+                    : failed_with_any(x,
+                                      {ErrorCode::malformed_archive, ErrorCode::integrity_error}) &&
+                          x.error().message.find("wrong password?") != std::string::npos;
+            if (!x) {
+                std::cerr << "  wrong password: " << x.error().message << '\n';
+            }
+            check(as_wrong && !fs::exists(target) && no_temporaries(),
+                  name + ": a wrong password is refused, and said to be one");
+        }
+        ForeignExtractOptions right;
+        right.password = c.password;
+        const auto target = fresh_target();
+        const auto x = extract_foreign_archive(archive, target, right);
+        if (!x) {
+            std::cerr << "  " << x.error().message << '\n';
+        }
+        check(x && read_tree(target) == expected, name + ": the same tree back with the password");
+    }
+
+    // Refusals, before anything is written.
+    const auto refuse = [&](ForeignLayers format, std::optional<std::string> password, bool names,
+                            const std::string &name) {
+        const auto output = work / ("refused-" + std::to_string(++counter) + ".out");
+        check(failed_with(create_encrypted(output, format, std::move(password), names),
+                          ErrorCode::invalid_argument) &&
+                  !fs::exists(output) && no_temporaries(),
+              "encrypt refused: " + name);
+    };
+    refuse({ForeignFormat::gzip, ForeignFormat::tar}, "pw", false, "tar.gz cannot be encrypted");
+    refuse({ForeignFormat::tar, {}}, "pw", false, "tar cannot be encrypted");
+    refuse(zip, "pw", true, "zip cannot encrypt names");
+    refuse(seven, std::nullopt, true, "names need a password");
+    refuse(seven, "", false, "an empty password");
+    refuse(zip, "\xE5\xAF\x86\xE7\xA0\x81", false, "a zip password that is not ASCII");
+    refuse(zip, std::string(100, 'x'), false, "a zip password over 99 characters");
+    refuse(seven, "\xFF\xFE", false, "a password that is not UTF-8");
+}
+
+// --- FMT-002: what extraction restores besides the bytes ---
+
+// A ustar archive by hand: `files` (name, mode, data), every entry at the fixtures' time.
+std::string ustar(const std::vector<std::tuple<std::string, unsigned, std::string>> &files) {
+    std::string out;
+    const auto octal = [](char *field, std::size_t width, std::uint64_t value) {
+        std::string digits(width - 1, '0');
+        for (std::size_t i = width - 1; i-- > 0 && value != 0; value >>= 3) {
+            digits[i] = static_cast<char>('0' + (value & 7));
+        }
+        std::copy(digits.begin(), digits.end(), field);
+        field[width - 1] = '\0';
+    };
+    for (const auto &[name, mode, data] : files) {
+        std::array<char, 512> h{};
+        std::copy(name.begin(), name.end(), h.data());
+        octal(h.data() + 100, 8, mode);
+        octal(h.data() + 108, 8, 0);
+        octal(h.data() + 116, 8, 0);
+        octal(h.data() + 124, 12, data.size());
+        octal(h.data() + 136, 12, 1577934245);
+        std::fill(h.begin() + 148, h.begin() + 156, ' ');
+        h[156] = '0';
+        std::copy_n("ustar", 6, h.data() + 257);
+        h[263] = '0';
+        h[264] = '0';
+        unsigned sum = 0;
+        for (const char c : h) {
+            sum += static_cast<unsigned char>(c);
+        }
+        octal(h.data() + 148, 7, sum);
+        h[155] = ' ';
+        out.append(h.data(), h.size());
+        out += data;
+        out.append((512 - data.size() % 512) % 512, '\0');
+    }
+    out.append(1024, '\0');
+    return out;
+}
+
+void metadata_tests() {
+    // Directory times (the fixtures' directories carry the same time as their files).
+    for (const auto *fixture : {"tree.tar", "tree.7z", "tree.rar"}) {
+        const auto target = fresh_target();
+        const auto r = extract(fixture, target);
+        check(r && modified_at_fixture_time(target / "dir") &&
+                  modified_at_fixture_time(target / "dir" / "sub" / "empty"),
+              std::string{fixture} + ": directories keep their modification times");
+    }
+
+    // The owner's execute bit, from the recorded Unix mode (Linux; Windows has none to set).
+    const auto tar = work / "modes.tar";
+    write_file(tar, ustar({{"run.sh", 0755, "#!/bin/sh\n"}, {"data.txt", 0644, "data\n"}}));
+    const auto listed = list_foreign_archive(tar);
+    check(listed && listed->entries.size() == 2 && listed->entries[0].posix_mode &&
+              (*listed->entries[0].posix_mode & 0777) == 0755,
+          "modes.tar: the Unix mode is listed");
+    {
+        const auto target = fresh_target();
+        const auto r = extract_foreign_archive(tar, target, {});
+        check(r && read_tree(target) == Tree{{"run.sh", "#!/bin/sh\n"}, {"data.txt", "data\n"}},
+              "modes.tar: extracts");
+#ifdef __linux__
+        using fs::perms;
+        const auto run = fs::status(target / "run.sh").permissions();
+        const auto data = fs::status(target / "data.txt").permissions();
+        check((run & perms::all) == (perms::owner_all), "modes.tar: run.sh is 0700");
+        check((data & perms::all) == (perms::owner_read | perms::owner_write),
+              "modes.tar: data.txt stays 0600");
+#endif
+    }
+
+    // The total decoder memory: a 1-byte limit refuses every capped decoder, as such.
+    ForeignExtractOptions tight;
+    tight.limits.max_decoder_memory_bytes = 1;
+    ForeignExtractOptions modest;
+    modest.limits.max_decoder_memory_bytes = std::uint64_t{64} << 20;
+    for (const auto fixture : {"tree.7z", "tree.tar.xz", "tree.tar.zst", "single.txt.xz"}) {
+        const auto target = fresh_target();
+        const auto r = extract(fixture, target, tight);
+        check(decoder_memory_refusal(r) && r.error().message.find("at once") != std::string::npos,
+              std::string{fixture} + ": refused under a 1-byte total");
+        if (!r && !decoder_memory_refusal(r)) {
+            std::cerr << "  " << r.error().message << '\n';
+        }
+        check(!fs::exists(target), std::string{fixture} + ": nothing left");
+        check(extract(fixture, fresh_target(), modest).has_value(),
+              std::string{fixture} + ": extracts under a 64 MiB total");
+    }
+    // A multithreaded xz (several blocks): the decoder takes fewer threads under a small total.
+    {
+        const auto big = work / "blocks-src";
+        std::string data;
+        for (int i = 0; data.size() < (std::size_t{6} << 20); ++i) {
+            data += std::to_string(i * 2654435761U) + '\n';
+        }
+        write_file(big / "big.txt", data);
+        ForeignCreateOptions o;
+        o.format = {ForeignFormat::xz, {}};
+        o.tier = "fastest";
+        o.threads = 4;
+        const auto xz = work / "blocks.xz";
+        const auto made = create_foreign_archive(std::vector<fs::path>{big / "big.txt"}, xz, o);
+        check(made.has_value(), "blocks.xz: written with four threads");
+        ForeignExtractOptions little;
+        little.limits.max_decoder_memory_bytes = std::uint64_t{24} << 20;
+        const auto target = fresh_target();
+        const auto r = extract_foreign_archive(xz, target, little);
+        if (!r) {
+            std::cerr << "  " << r.error().message << '\n';
+        }
+        // A single stream is named from the archive: blocks.xz holds "blocks".
+        check(r && read_file(target / "blocks") == data, "blocks.xz: extracts under 24 MiB total");
+    }
+
+#ifdef _WIN32
+    // The mark of the web: copied from the archive to every file, unless asked not to.
+    const auto zoned = work / "zoned.zip";
+    fs::copy_file(fixtures / "tree.zip", zoned);
+    const std::string mark = "[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.test/\r\n";
+    const auto stream = [](const fs::path &p) {
+        return fs::path{p.native() + L":Zone.Identifier"};
+    };
+    {
+        std::ofstream out(stream(zoned), std::ios::binary);
+        out << mark;
+    }
+    if (read_file(stream(zoned)) != mark) {
+        std::cout << "note: no alternate data streams in the work directory; zone test skipped\n";
+    } else {
+        const auto target = fresh_target();
+        const auto r = extract_foreign_archive(zoned, target, {});
+        if (!r) {
+            std::cerr << "  " << r.error().message << '\n';
+        }
+        check(r && r->zone_identifier, "zoned.zip: reports the mark passed on");
+        for (const auto *file : {"a.txt", "dir/\xE5\xAD\x90.txt", "\xC3\xA9.txt"}) {
+            check(read_file(stream(target / from_u8(file))) == mark,
+                  std::string{"zoned.zip: "} + file + " carries the archive's mark");
+        }
+        check(!fs::exists(stream(target / "dir")), "zoned.zip: directories get no mark");
+        ForeignExtractOptions off;
+        off.propagate_zone_identifier = false;
+        const auto plain = fresh_target();
+        const auto p = extract_foreign_archive(zoned, plain, off);
+        check(p && !p->zone_identifier && !fs::exists(stream(plain / "a.txt")),
+              "zoned.zip: no mark when turned off");
+    }
+    {
+        const auto target = fresh_target();
+        const auto r = extract("tree.zip", target);
+        check(r && !r->zone_identifier && !fs::exists(stream(target / "a.txt")),
+              "an unmarked archive gives no mark");
+    }
+#endif
+    check(no_temporaries(), "no temporaries after the metadata cases");
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -788,6 +1064,8 @@ int main(int argc, char **argv) {
         rar_tests();
         create_tests();
         create_progress_tests();
+        encryption_tests();
+        metadata_tests();
     } catch (const std::exception &e) {
         std::cerr << "FAIL: exception: " << e.what() << '\n';
         ++failures;

@@ -49,7 +49,7 @@ constexpr std::string_view help =
     "  seedarc compress <input>... -o <archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc compress <input>... -o <archive> --format <format> [--tier <name>] [--jobs N|auto]\n"
-    "                   [--max-files N]\n"
+    "                   [--max-files N] [--encrypt [--encrypt-names] [--password-stdin]]\n"
     "  seedarc append <archive> <input>... -o <new-archive>\n"
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
@@ -81,6 +81,11 @@ constexpr std::string_view help =
     "which was used); links and special files are skipped and listed. An encrypted archive asks\n"
     "for its password on the terminal (echo off, up to three tries); --password-stdin reads it\n"
     "from the first line of standard input instead. Passwords are never taken as arguments.\n"
+    "Files keep their modification times, and so do directories; on Linux a file whose recorded\n"
+    "Unix mode lets its owner run it gets the owner's execute bit (the extracted tree stays\n"
+    "readable by its owner only: 0600 / 0700). On Windows, an archive downloaded from the\n"
+    "internet (with a Zone.Identifier stream, its mark of the web) passes that mark on to every\n"
+    "file extracted, as Explorer does.\n"
     "\n"
     "compress also writes archives of other programs: --format zip, 7z, tar, tar.gz, tar.bz2,\n"
     "tar.xz, tar.zst, or gz, bz2, xz, zst for one file; without --format an output named .zip,\n"
@@ -89,7 +94,10 @@ constexpr std::string_view help =
     "named as for a SeedArc archive; files and directories are stored with their modification\n"
     "times and fixed permissions (0644, 0755), names in UTF-8. --tier picks the format's level\n"
     "(smallest .. fastest: 7-Zip levels 9 7 5 3 1, zstd 19 15 9 6 3); --jobs sets the encoder\n"
-    "threads (7z and xz bytes depend on it). RAR is never written; nothing is encrypted.\n"
+    "threads (7z and xz bytes depend on it). RAR is never written. --encrypt (zip and 7z) asks\n"
+    "for a password twice on the terminal (or reads it with --password-stdin) and encrypts with\n"
+    "AES-256; a zip password must be printable ASCII (at most 99 characters), and zip leaves the\n"
+    "names and sizes readable. --encrypt-names (7z) encrypts the listing too.\n"
     "\n"
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
     "recipe text or its 0x Seed value; a tier only names a recipe, and the archive records the\n"
@@ -257,6 +265,54 @@ void print_recipe(const seedarc::experimental::PackSummary &packed, const PackCh
               << '\n';
 }
 
+// The password to encrypt with: the first line of standard input with --password-stdin, else
+// asked twice on the terminal (echo off), which must agree. Never from the arguments.
+std::expected<std::string, Error> new_password(bool from_stdin, std::stop_token stop) {
+    if (from_stdin) {
+        auto password = seedarc::cli::password_from_stdin();
+        if (!password || password->empty()) {
+            if (password) {
+                seedarc::cli::wipe(*password);
+            }
+            return std::unexpected(Error{ErrorCode::invalid_argument,
+                                         "--password-stdin: standard input holds no password"});
+        }
+        return std::move(*password);
+    }
+    if (!seedarc::cli::stdin_is_terminal()) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument,
+                  "--encrypt asks for the password on a terminal; --password-stdin reads it from "
+                  "standard input"});
+    }
+    for (int tries = 0; tries < 3; ++tries) {
+        auto first = seedarc::cli::ask_password("new password: ", stop);
+        if (!first) {
+            break;
+        }
+        if (first->empty()) {
+            std::cerr << "seedarc: the password is empty\n";
+            continue;
+        }
+        auto again = seedarc::cli::ask_password("repeat the password: ", stop);
+        if (!again) {
+            seedarc::cli::wipe(*first);
+            break;
+        }
+        const bool same = *first == *again;
+        seedarc::cli::wipe(*again);
+        if (same) {
+            return std::move(*first);
+        }
+        seedarc::cli::wipe(*first);
+        std::cerr << "seedarc: the passwords differ\n";
+    }
+    if (stop.stop_requested()) {
+        return std::unexpected(Error{ErrorCode::cancelled, "cancelled"});
+    }
+    return std::unexpected(Error{ErrorCode::invalid_argument, "no password given"});
+}
+
 // ADR-0023 phase 4: compress into another program's format. --tier picks the format's level;
 // --jobs its encoder threads.
 int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLayers &format,
@@ -278,7 +334,26 @@ int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLaye
         options.threads = *o.jobs;
     }
     options.max_files = o.max_files.value_or(default_max_files);
+    if (o.encrypt) {
+        const bool zip = format == ForeignLayers{ForeignFormat::zip, std::nullopt};
+        const bool seven = format == ForeignLayers{ForeignFormat::seven_zip, std::nullopt};
+        if (!zip && !seven) {
+            return usage_error("--encrypt applies only to zip and 7z");
+        }
+        if (o.encrypt_names && !seven) {
+            return usage_error("--encrypt-names applies only to 7z (zip cannot encrypt names)");
+        }
+        auto password = new_password(o.password_stdin, stop);
+        if (!password) {
+            return report_error(password.error());
+        }
+        options.password = std::move(*password);
+        options.encrypt_names = o.encrypt_names;
+    }
     const auto made = create_foreign_archive(std::span{o.positional}, *o.output, options, stop);
+    if (options.password) {
+        seedarc::cli::wipe(*options.password);
+    }
     if (!made) {
         return report_error(made.error());
     }
@@ -289,6 +364,10 @@ int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLaye
         std::cout << " (level " << made->level << ", tier " << options.tier << ')';
     }
     std::cout << '\n';
+    if (made->encrypted) {
+        std::cout << "encrypted: AES-256"
+                  << (made->names_encrypted ? ", names too" : ", names readable") << '\n';
+    }
     return std::cout ? 0 : 5;
 }
 
@@ -310,6 +389,10 @@ int compress(const Operands &o, std::stop_token stop) {
     }
     if (foreign) {
         return compress_foreign(o, *foreign, stop);
+    }
+    if (o.encrypt || o.encrypt_names || o.password_stdin) {
+        return usage_error("--encrypt, --encrypt-names and --password-stdin apply only to zip "
+                           "and 7z output (SeedArc archives are not encrypted)");
     }
     PackOptions options;
     PackChoice choice;
@@ -841,6 +924,9 @@ int foreign_extract(const Operands &operands, const fs::path &archive,
               << r->bytes << " bytes, " << r->directories << " directories, " << r->skipped.size()
               << " skipped\n"
               << legacy_names_note(r->legacy_names, encoding);
+    if (r->zone_identifier) {
+        std::cout << "mark of the web: the archive's Zone.Identifier given to every file\n";
+    }
     return std::cout ? 0 : 5;
 }
 
@@ -943,8 +1029,17 @@ int run(const std::vector<Argument> &arguments) {
     if (!is_extract && !is(command, "list") && operands->name_encoding) {
         return usage_error("--name-encoding applies only to list and extract");
     }
-    if (!is_extract && !is(command, "list") && operands->password_stdin) {
-        return usage_error("--password-stdin applies only to list and extract");
+    if (!is_extract && !is(command, "list") && !is_compress && operands->password_stdin) {
+        return usage_error("--password-stdin applies only to list, extract and compress");
+    }
+    if (!is_compress && (operands->encrypt || operands->encrypt_names)) {
+        return usage_error("--encrypt and --encrypt-names apply only to compress");
+    }
+    if (is_compress && operands->encrypt_names && !operands->encrypt) {
+        return usage_error("--encrypt-names needs --encrypt");
+    }
+    if (is_compress && operands->password_stdin && !operands->encrypt) {
+        return usage_error("--password-stdin with compress needs --encrypt");
     }
     if (is_consolidate && operands->exact_times) {
         return usage_error("consolidate keeps the times the archive records; --exact-times "
@@ -964,7 +1059,7 @@ int run(const std::vector<Argument> &arguments) {
         }
         foreign = *d;
     }
-    if (operands->password_stdin && !foreign) {
+    if (operands->password_stdin && !foreign && !is_compress) {
         return usage_error("--password-stdin applies only to archives of other programs");
     }
     auto name_encoding = ForeignNameEncoding::automatic;

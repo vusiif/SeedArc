@@ -171,6 +171,13 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.password_stdin = true;
+        } else if (is(a, "--encrypt") || is(a, "--encrypt-names")) {
+            auto &flag = is(a, "--encrypt") ? operands.encrypt : operands.encrypt_names;
+            if (flag) {
+                error = printable(a) + " given twice";
+                return std::nullopt;
+            }
+            flag = true;
         } else if (is(a, "--no-recheck")) {
             if (operands.no_recheck) {
                 error = "--no-recheck given twice";

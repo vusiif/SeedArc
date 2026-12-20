@@ -3256,6 +3256,44 @@ void GuiControllerTests::foreignPackRoundTrips() {
     }
     QVERIFY(!fs::exists(toFsPath(work.filePath(QStringLiteral("r1.zip")))));
     QVERIFY(!fs::exists(toFsPath(work.filePath(QStringLiteral("r2.gz")))));
+
+    // FMT-002: zip and 7z encrypted with the password the pack page asked for; extracting needs
+    // it, and a 7z with encrypted names cannot even be listed without it.
+    const QString password = QStringLiteral("Secret pw!");
+    for (const bool names : {false, true}) {
+        const ForeignLayers format{names ? ForeignFormat::seven_zip : ForeignFormat::zip, {}};
+        const QString archive =
+            work.filePath(names ? QStringLiteral("e.7z") : QStringLiteral("e.zip"));
+        PackRequest req = makePackReq(fromFsPath(src), archive, QStringLiteral("faster"));
+        req.foreignFormat = format;
+        req.password = password;
+        req.encryptNames = names;
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startPack(req));
+            QVERIFY(waiter.wait());
+            QVERIFY2(waiter.foreignPackSummary.has_value(), qPrintable(archive));
+            QVERIFY(waiter.foreignPackSummary->encrypted);
+            QCOMPARE(waiter.foreignPackSummary->names_encrypted, names);
+        }
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startExtract(
+                foreignExtractReq(archive, work.filePath(QStringLiteral("e-none-%1").arg(++n)))));
+            QVERIFY(waiter.wait());
+            QVERIFY(waiter.failure.has_value());
+            QCOMPARE(waiter.failure->message,
+                     passwordMessage(seedarc::experimental::foreign_password_needed));
+        }
+        const QString target = work.filePath(QStringLiteral("e-out-%1").arg(++n));
+        {
+            OperationWaiter waiter(runner);
+            QVERIFY(runner.startExtract(foreignExtractReq(archive, target, password)));
+            QVERIFY(waiter.wait());
+            QVERIFY2(waiter.foreignExtractSummary.has_value(), qPrintable(archive));
+        }
+        QVERIFY(readBytes(toFsPath(target) / "dir" / "b.txt") == text);
+    }
     QVERIFY(!hasSeedarcTempLeftovers(toFsPath(work.path())));
 }
 QTEST_GUILESS_MAIN(GuiControllerTests)

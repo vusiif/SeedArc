@@ -85,6 +85,7 @@ struct SafeOutputFile::Impl {
     std::vector<std::byte> prefix;
     bool prefix_written = true;
     std::optional<std::int64_t> modified; // nanoseconds since 1970 to set at commit
+    bool executable = false;              // execute bits to add at commit
 
     // The temporary has no name, so it disappears when the descriptor closes. The explicit step
     // releases its space right away; if that fails the error says so.

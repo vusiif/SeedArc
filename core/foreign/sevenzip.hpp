@@ -105,9 +105,12 @@ class PeekInStream final : public ISequentialInStream, public CMyUnknownImp {
 [[nodiscard]] std::optional<ForeignFormat> sniff(std::span<const std::byte> head,
                                                  std::span<const ForeignFormat> allowed);
 
-// Zip and tar: names decoded as UTF-8 on every platform (ADR-0023 D5), so that the same archive
-// gives the same names everywhere.
-[[nodiscard]] HRESULT force_utf8_names(IInArchive *archive, ForeignFormat format);
+// The reading properties, in one call (a handler resets them on each): zip and tar decode names
+// as UTF-8 on every platform (ADR-0023 D5), so that the same archive gives the same names
+// everywhere; 7z, zip and xz plan their multithreaded decoding within `decoder_memory` bytes
+// (ForeignLimits::max_decoder_memory_bytes).
+[[nodiscard]] HRESULT set_read_properties(IInArchive *archive, ForeignFormat format,
+                                          std::uint64_t decoder_memory);
 
 // Properties, read leniently: absent or of an unexpected type gives nullopt.
 [[nodiscard]] std::optional<std::wstring> string_property(IInArchive *archive, UInt32 index,

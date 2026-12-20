@@ -303,7 +303,7 @@ SafeOutputDirectory::require_exact_children(std::span<const std::string> basenam
     if (std::ranges::adjacent_find(expected) != expected.end()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "duplicate expected child"});
     }
-    if (auto streams = require_no_named_streams(impl_->handle.get(), true); !streams) {
+    if (auto streams = require_streams(impl_->handle.get(), true); !streams) {
         return streams;
     }
     std::vector<std::max_align_t> buffer(65536 / sizeof(std::max_align_t));
@@ -372,7 +372,7 @@ SafeOutputDirectory::require_exact_children(std::span<const std::string> basenam
 std::expected<void, Error>
 SafeOutputDirectory::verify_owned_file(std::string_view basename, const ObjectId &expected,
                                        std::uint64_t size, std::optional<std::uint32_t> crc32c,
-                                       std::stop_token stop) const {
+                                       std::stop_token stop, const OwnedFileExtras &extras) const {
 #ifdef _WIN32
     if (!impl_ || impl_->discarded) {
         return std::unexpected(closed_directory());
@@ -412,7 +412,7 @@ SafeOutputDirectory::verify_owned_file(std::string_view basename, const ObjectId
         static_cast<std::uint64_t>(standard.EndOfFile.QuadPart) != size) {
         return std::unexpected(staged_changed("file size or links: " + ascii_for_message(*name)));
     }
-    if (auto streams = require_no_named_streams(raw, false); !streams) {
+    if (auto streams = require_streams(raw, false, extras.zone_identifier); !streams) {
         return streams;
     }
     if (!crc32c) {
@@ -443,6 +443,31 @@ SafeOutputDirectory::verify_owned_file(std::string_view basename, const ObjectId
     (void)size;
     (void)crc32c;
     (void)stop;
+    (void)extras;
+    return std::unexpected(unsupported());
+#endif
+}
+
+std::expected<void, Error> SafeOutputDirectory::set_modified_time(std::int64_t unix_nanoseconds) {
+#ifdef _WIN32
+    if (!impl_ || impl_->discarded) {
+        return std::unexpected(closed_directory());
+    }
+    // As SafeOutputFile::set_modified_time: 100 ns ticks since 1601, rounded down; 0 and -1 have
+    // special meanings to the call, so the time is at least 1.
+    constexpr std::int64_t epoch_ticks = 116'444'736'000'000'000;
+    auto ticks = unix_nanoseconds / 100;
+    if (unix_nanoseconds % 100 < 0) {
+        --ticks;
+    }
+    FILE_BASIC_INFO info{}; // zero: leave the other times and the attributes as they are
+    info.LastWriteTime.QuadPart = (std::max)(ticks + epoch_ticks, std::int64_t{1});
+    if (!SetFileInformationByHandle(impl_->handle.get(), FileBasicInfo, &info, sizeof(info))) {
+        return std::unexpected(win_error("set directory modification time"));
+    }
+    return {};
+#else
+    (void)unix_nanoseconds;
     return std::unexpected(unsupported());
 #endif
 }

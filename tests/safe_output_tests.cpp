@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -481,6 +482,86 @@ void staging_tests(const SafeOutputDirectory &directory, const fs::path &output)
     // The directory goes when the handle closes, at the end of this function (checked in main).
 }
 
+// FMT-002: a Zone.Identifier stream written with a file and verified as exactly that; a
+// directory's modification time set through its handle.
+void extras_tests(const SafeOutputDirectory &directory, const fs::path &output) {
+    using seedarc::ErrorCode;
+    using seedarc::experimental::OwnedFileExtras;
+    const auto crc = crc32c(abc);
+    auto staged = directory.create_staging_child("extras");
+    const auto name = staged ? staged->staging_name() : std::nullopt;
+    check(name.has_value(), "create the extras staging directory");
+    if (!name) {
+        return;
+    }
+    const auto staging_path = output / *name;
+    const std::string mark = "[ZoneTransfer]\r\nZoneId=3\r\n";
+    const auto mark_bytes = std::as_bytes(std::span{mark});
+    std::string other = mark;
+    other.back() = '\t';
+    ObjectId zoned_id;
+    ObjectId plain_id;
+    {
+        auto file = staged->begin_file("z");
+        check(file.has_value(), "begin the zoned file");
+        if (file) {
+            zoned_id = file->identity();
+            check_code(file->set_zone_identifier({}), ErrorCode::invalid_argument,
+                       "an empty zone identifier is refused");
+            const std::vector<std::byte> huge(seedarc::experimental::max_zone_identifier_bytes + 1);
+            check_code(file->set_zone_identifier(huge), ErrorCode::invalid_argument,
+                       "a zone identifier over 64 KiB is refused");
+            check(file->set_zone_identifier(mark_bytes).has_value() &&
+                      file->set_executable(true).has_value() && file->append(abc).has_value() &&
+                      file->commit(abc.size()).has_value(),
+                  "commit a file with a zone identifier");
+        }
+        auto plain = staged->begin_file("p");
+        check(plain && plain->append(abc).has_value() && plain->commit(abc.size()).has_value(),
+              "commit a plain file");
+        if (plain) {
+            plain_id = plain->identity();
+        }
+    }
+    check(read(fs::path{(staging_path / "z").wstring() + L":Zone.Identifier"}) == mark,
+          "the stream holds the zone identifier");
+    check(staged
+              ->verify_owned_file("z", zoned_id, abc.size(), crc, {},
+                                  OwnedFileExtras{true, mark_bytes})
+              .has_value(),
+          "a file with its zone identifier verifies");
+    check_code(staged->verify_owned_file("z", zoned_id, abc.size(), crc),
+               ErrorCode::integrity_error, "a zone identifier not expected is a stray stream");
+    check_code(staged->verify_owned_file("z", zoned_id, abc.size(), crc, {},
+                                         OwnedFileExtras{false, std::as_bytes(std::span{other})}),
+               ErrorCode::integrity_error, "a changed zone identifier is detected");
+    check_code(staged->verify_owned_file("p", plain_id, abc.size(), crc, {},
+                                         OwnedFileExtras{false, mark_bytes}),
+               ErrorCode::integrity_error, "a missing zone identifier is detected");
+    ObjectId dir_id;
+    {
+        auto child = staged->create_child("d");
+        check(child.has_value(), "create a staged directory");
+        if (child) {
+            dir_id = *child->identity();
+            // 2020-01-02 03:04:05 UTC, the foreign fixtures' time.
+            check(child->set_modified_time(std::int64_t{1577934245} * 1'000'000'000).has_value(),
+                  "set the directory's modification time");
+        }
+    }
+    {
+        using namespace std::chrono;
+        const auto t = clock_cast<system_clock>(fs::last_write_time(staging_path / "d"));
+        check(duration_cast<seconds>(t.time_since_epoch()).count() == 1577934245,
+              "the directory has the time set");
+    }
+    check(staged->remove_owned_child("z", zoned_id, false).has_value() &&
+              staged->remove_owned_child("p", plain_id, false).has_value() &&
+              staged->remove_owned_child("d", dir_id, true).has_value() &&
+              staged->discard_empty().has_value(),
+          "remove the extras staging directory");
+}
+
 // REV-002 2.5: reserve_prefix / write_prefix. The prefix is written later, left out of
 // checksum() and compared byte for byte at commit.
 void prefix_tests(const SafeOutputDirectory &directory, const fs::path &output) {
@@ -689,6 +770,7 @@ int main(int argc, char *argv[]) {
             staging_tests(*directory, output);
             check(!fs::exists(output / "final"), "published directory removed by identity");
             prefix_tests(*directory, output);
+            extras_tests(*directory, output);
         } catch (const std::exception &e) {
             std::cerr << "FAIL: exception in staging / prefix tests: " << e.what() << '\n';
             ++failures;

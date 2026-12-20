@@ -52,11 +52,10 @@ std::expected<std::vector<std::string>, Error> components_for(const std::string 
         if (c == 0xFFFD || (c >= 0xEF80 && c <= 0xEFFF)) {
             return std::unexpected(Error{
                 ErrorCode::unsafe_path,
-                run.legacy_names
-                    ? "file name does not decode as " +
-                          std::string{foreign_name_encoding_label(*run.legacy_names)} +
-                          " (choose another name encoding): " + shown()
-                    : "file name is not UTF-8: " + shown()});
+                run.legacy_names ? "file name does not decode as " +
+                                       std::string{foreign_name_encoding_label(*run.legacy_names)} +
+                                       " (choose another name encoding): " + shown()
+                                 : "file name is not UTF-8: " + shown()});
         }
     }
     if (!path.empty() && path.front() == '/') {
@@ -114,13 +113,23 @@ std::expected<void, Error> finish_file(Run &run, Writing &w) {
             return r;
         }
     }
+    if (w.executable) {
+        if (auto r = w.session.set_executable(true); !r) {
+            return r;
+        }
+    }
+    if (const auto zone = run.tree->zone_identifier(); !zone.empty()) {
+        if (auto r = w.session.set_zone_identifier(zone); !r) {
+            return r;
+        }
+    }
     const auto id = w.session.identity();
     const auto size = w.session.bytes_written();
     const auto crc = w.session.checksum();
     if (auto r = w.session.commit(size, run.stop); !r) {
         return r;
     }
-    run.tree->committed(w.node, id, size, crc);
+    run.tree->committed(w.node, id, size, crc, w.executable);
     ++run.summary.files;
     run.summary.bytes += size;
     return {};

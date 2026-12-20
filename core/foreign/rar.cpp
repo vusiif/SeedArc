@@ -208,7 +208,7 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run)
                 return halt(parts.error());
             }
             if (!parts->empty()) {
-                auto made = run.tree->make_directory(*parts);
+                auto made = run.tree->make_directory(*parts, e.modified);
                 if (!made) {
                     return halt(made.error());
                 }

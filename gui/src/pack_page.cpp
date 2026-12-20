@@ -7,7 +7,10 @@
 #include "ui_helpers.hpp"
 
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
@@ -16,6 +19,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
+#include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -38,6 +42,7 @@
 #include <QVBoxLayout>
 #include <QVariant>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <string>
@@ -104,6 +109,78 @@ bool isSingleStream(const seedarc::experimental::ForeignLayers &format) {
 
 QString formatLabel(const seedarc::experimental::ForeignLayers &format) {
     return QString::fromStdString(seedarc::experimental::foreign_format_label(format));
+}
+
+void wipe(QString &s) {
+    s.fill(QChar(u'\0'));
+    s.clear();
+}
+
+// Asks twice for the password to encrypt with; nullopt when the user cancels. zip takes
+// printable ASCII of at most 99 characters (as 7-Zip does), 7z any non-empty text.
+std::optional<QString> askNewPassword(QWidget *parent, bool zip) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QStringLiteral("设置密码"));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *note = new QLabel(zip ? QStringLiteral("zip 用 AES-256 加密内容；文件名与大小仍可见。\n"
+                                                 "密码只能用英文字母、数字和符号（至多 99 个）。")
+                                : QStringLiteral("7z 用 AES-256 加密。忘记密码将无法解压。"),
+                            &dialog);
+    note->setTextFormat(Qt::PlainText);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    auto *form = new QFormLayout();
+    auto *first = new QLineEdit(&dialog);
+    first->setEchoMode(QLineEdit::Password);
+    first->setAccessibleName(QStringLiteral("密码"));
+    auto *again = new QLineEdit(&dialog);
+    again->setEchoMode(QLineEdit::Password);
+    again->setAccessibleName(QStringLiteral("再次输入密码"));
+    form->addRow(QStringLiteral("密码"), first);
+    form->addRow(QStringLiteral("再次输入"), again);
+    layout->addLayout(form);
+    auto *problem = new QLabel(&dialog);
+    problem->setTextFormat(Qt::PlainText);
+    problem->setProperty("role", QStringLiteral("muted"));
+    problem->setWordWrap(true);
+    layout->addWidget(problem);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(QStringLiteral("确定"));
+    buttons->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
+    layout->addWidget(buttons);
+    const auto check = [&]() -> QString {
+        const QString a = first->text();
+        if (a.isEmpty()) {
+            return QStringLiteral("请输入密码。");
+        }
+        if (zip && (a.size() > 99 || std::ranges::any_of(a, [](QChar c) {
+                        return c.unicode() < 0x20 || c.unicode() >= 0x7F;
+                    }))) {
+            return QStringLiteral("zip 密码只能用英文字母、数字和符号，至多 99 个；"
+                                  "中文等字符请改用 7z。");
+        }
+        if (a != again->text()) {
+            return QStringLiteral("两次输入的密码不一致。");
+        }
+        return {};
+    };
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, [&]() {
+        const QString why = check();
+        if (why.isEmpty()) {
+            dialog.accept();
+        } else {
+            problem->setText(why);
+        }
+    });
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    std::optional<QString> out;
+    if (dialog.exec() == QDialog::Accepted) {
+        out = first->text();
+    }
+    // Best effort, as for the browse page's password: Qt does not zero what it frees.
+    first->clear();
+    again->clear();
+    return out;
 }
 
 } // namespace
@@ -214,6 +291,17 @@ QWidget *PackPage::createLeftControlPane() {
     formatHint_->setMinimumWidth(0);
     formatHint_->setVisible(false);
     outputGroup->addWidget(formatHint_);
+
+    // zip and 7z: AES-256 under a password asked when packing starts (never stored).
+    encryptCheck_ = new QCheckBox(QStringLiteral("加密（AES-256，开始时输入密码）"), ctrlTop);
+    encryptCheck_->setAccessibleName(QStringLiteral("加密输出归档"));
+    encryptCheck_->setVisible(false);
+    outputGroup->addWidget(encryptCheck_);
+    encryptNamesCheck_ =
+        new QCheckBox(QStringLiteral("同时加密文件名（无密码时无法列出内容）"), ctrlTop);
+    encryptNamesCheck_->setAccessibleName(QStringLiteral("加密文件名"));
+    encryptNamesCheck_->setVisible(false);
+    outputGroup->addWidget(encryptNamesCheck_);
     topLayout->addLayout(outputGroup);
 
     paneLayout->addWidget(ctrlTop, 0);
@@ -470,9 +558,11 @@ QWidget *PackPage::createLeftControlPane() {
             }
         }
         updateFormatHint();
+        updateEncryptionControls();
         updateActionStates();
         emit jobStateChanged();
     });
+    connect(encryptCheck_, &QCheckBox::toggled, this, [this]() { updateEncryptionControls(); });
     connect(startPackButton_, &QPushButton::clicked, this, &PackPage::onStartPackClicked);
     connect(openPackedButton_, &QPushButton::clicked, this, [this]() {
         if (!running_ && !lastPackedArchivePath_.isEmpty()) {
@@ -781,6 +871,8 @@ void PackPage::setRunning(bool running) {
     outputPathEdit_->setEnabled(!running);
     browseOutputButton_->setEnabled(!running);
     formatCombo_->setEnabled(!running);
+    encryptCheck_->setEnabled(!running);
+    encryptNamesCheck_->setEnabled(!running && encryptCheck_->isChecked());
     resetJobButton_->setEnabled(!running);
     strategyWidget_->setControlsEnabled(!running);
     packJobsCombo_->setEnabled(!running);
@@ -868,6 +960,24 @@ void PackPage::setResultLabels(bool seedArc) {
     if (resultWorkersKey_ != nullptr) {
         resultWorkersKey_->setText(seedArc ? QStringLiteral("工作线程") : QStringLiteral("Seed"));
     }
+}
+
+void PackPage::updateEncryptionControls() {
+    using seedarc::experimental::ForeignFormat;
+    const auto format = currentForeignFormat();
+    const bool zip = format && !format->inner && format->outer == ForeignFormat::zip;
+    const bool seven = format && !format->inner && format->outer == ForeignFormat::seven_zip;
+    encryptCheck_->setVisible(zip || seven);
+    encryptNamesCheck_->setVisible(seven);
+    encryptNamesCheck_->setEnabled(!running_ && encryptCheck_->isChecked());
+}
+
+bool PackPage::encryptionRequested() const {
+    using seedarc::experimental::ForeignFormat;
+    const auto format = currentForeignFormat();
+    return format && !format->inner &&
+           (format->outer == ForeignFormat::zip || format->outer == ForeignFormat::seven_zip) &&
+           encryptCheck_->isChecked();
 }
 
 std::optional<seedarc::experimental::ForeignLayers> PackPage::currentForeignFormat() const {
@@ -1400,8 +1510,19 @@ void PackPage::onStartPackClicked() {
     request.runtime = currentRuntimeConfig();
     request.runtime.maxFiles = *maxFilesOpt;
     request.foreignFormat = format;
+    if (encryptionRequested()) {
+        request.password =
+            askNewPassword(this, format->outer == seedarc::experimental::ForeignFormat::zip);
+        if (!request.password) {
+            return;
+        }
+        request.encryptNames = encryptNamesCheck_->isVisible() && encryptNamesCheck_->isChecked();
+    }
 
     emit packRequested(request);
+    if (request.password) {
+        wipe(*request.password);
+    }
 }
 
 } // namespace seedarc::gui

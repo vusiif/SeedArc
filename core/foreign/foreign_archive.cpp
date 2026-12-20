@@ -149,7 +149,11 @@ HRESULT password_for(Run &run, BSTR *password) {
     }
     const auto wide = to_wide(**run.password);
     *password = ::SysAllocString(wide.c_str());
-    return *password != nullptr ? S_OK : E_OUTOFMEMORY;
+    if (*password == nullptr) {
+        return E_OUTOFMEMORY;
+    }
+    run.password_given = true;
+    return S_OK;
 }
 
 class OpenCallback final : public IArchiveOpenCallback,
@@ -334,7 +338,7 @@ HRESULT ExtractCallback::entry(UInt32 index, ISequentialOutStream **out) {
         if (parts->empty()) {
             return S_OK; // the top directory itself
         }
-        auto made = run_.tree->make_directory(*parts);
+        auto made = run_.tree->make_directory(*parts, e.modified);
         if (!made) {
             run_.fail(made.error());
             return E_ABORT;
@@ -359,7 +363,7 @@ HRESULT ExtractCallback::entry(UInt32 index, ISequentialOutStream **out) {
         }
         run_.summary.directories += file->directories_made;
         current_ = std::make_shared<Writing>(
-            Writing{std::move(file->session), file->file, e.modified, e.size});
+            Writing{std::move(file->session), file->file, e.modified, e.size, owner_executable(e)});
         CMyComPtr<ISequentialOutStream> stream = new FileOutStream(run_, current_);
         *out = stream.Detach();
         return S_OK;
@@ -438,8 +442,9 @@ std::expected<CMyComPtr<IInArchive>, Error> open_file(ForeignFormat format, File
     if (!archive) {
         return std::unexpected(archive.error());
     }
-    if (const auto hr = force_utf8_names(*archive, format); hr != S_OK) {
-        return std::unexpected(hresult_error(hr, "set the name encoding"));
+    if (const auto hr = set_read_properties(*archive, format, run.limits.max_decoder_memory_bytes);
+        hr != S_OK) {
+        return std::unexpected(hresult_error(hr, "set the reading properties"));
     }
     if (const auto hr = static_cast<IInStream *>(file)->Seek(0, STREAM_SEEK_SET, nullptr);
         hr != S_OK) {
@@ -447,7 +452,14 @@ std::expected<CMyComPtr<IInArchive>, Error> open_file(ForeignFormat format, File
     }
     CMyComPtr<IArchiveOpenCallback> callback = new OpenCallback(run);
     const UInt64 max_start = 0; // the archive starts at the first byte
+    run.password_given = false;
     const auto hr = (*archive)->Open(file, &max_start, callback);
+    // Encrypted headers (7z -mhe) decrypted with a wrong key fail their checksum: 7-Zip reports
+    // that as a wrong password too. Only the open asks for the password, so nothing else did.
+    if (hr != S_OK && !run.error && run.password_given && !run.stop.stop_requested()) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, std::string{foreign_wrong_password}});
+    }
     if (hr == S_FALSE && !run.error) {
         return std::unexpected(
             malformed("not a valid " + std::string{foreign_format_name(format)} + " archive"));
@@ -613,8 +625,10 @@ std::expected<void, Error> read_tar(PeekInStream &peek, Run &run) {
     if (!tar) {
         return std::unexpected(tar.error());
     }
-    if (const auto hr = force_utf8_names(*tar, ForeignFormat::tar); hr != S_OK) {
-        return std::unexpected(hresult_error(hr, "set the name encoding"));
+    if (const auto hr =
+            set_read_properties(*tar, ForeignFormat::tar, run.limits.max_decoder_memory_bytes);
+        hr != S_OK) {
+        return std::unexpected(hresult_error(hr, "set the reading properties"));
     }
     CMyComPtr<IArchiveOpenSeq> sequential;
     (*tar)->QueryInterface(IID_IArchiveOpenSeq, reinterpret_cast<void **>(&sequential));
@@ -811,14 +825,19 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
 // turn the refusal into "out of memory", and the xz decoder even into a data error.
 std::expected<void, Error>
 with_decoder_cap(const Run &run, const std::function<std::expected<void, Error>()> &read) {
-    set_decoder_memory_limit(run.limits.max_dictionary_bytes);
+    set_decoder_memory_limit(run.limits.max_dictionary_bytes, run.limits.max_decoder_memory_bytes);
     const auto before = decoder_refusals().count;
     auto r = read();
     if (!r && r.error().code != ErrorCode::cancelled) {
         if (const auto after = decoder_refusals(); after.count != before) {
-            return std::unexpected(
-                Error{ErrorCode::resource_limit,
-                      "the archive needs " + std::to_string(after.last_size) +
+            return std::unexpected(Error{
+                ErrorCode::resource_limit,
+                after.last_by_total
+                    ? "the archive's decoders would hold more than " +
+                          std::to_string(run.limits.max_decoder_memory_bytes) +
+                          " bytes at once (the decoder memory limit; a block of " +
+                          std::to_string(after.last_size) + " bytes was refused)"
+                    : "the archive needs " + std::to_string(after.last_size) +
                           " bytes of decoder memory (dictionary, window or model); the limit is " +
                           std::to_string(run.limits.max_dictionary_bytes) + " bytes"});
         }
@@ -844,6 +863,54 @@ std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, 
 }
 
 Error out_of_memory() { return {ErrorCode::resource_limit, "out of memory"}; }
+
+// The archive file's own mark of the web (ForeignExtractOptions::propagate_zone_identifier):
+// empty when it has none. A stream that exists but cannot be read, or is larger than the cap,
+// gives the plain internet-zone mark instead, so that the files are never left unmarked.
+std::vector<std::byte> archive_zone_identifier(const std::filesystem::path &archive) {
+#ifdef _WIN32
+    constexpr std::string_view internet = "[ZoneTransfer]\r\nZoneId=3\r\n";
+    const auto marked = [&] {
+        const auto *b = reinterpret_cast<const std::byte *>(internet.data());
+        return std::vector<std::byte>(b, b + internet.size());
+    };
+    const std::wstring stream = archive.native() + L":Zone.Identifier";
+    const HANDLE h = ::CreateFileW(stream.c_str(), GENERIC_READ,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        const auto code = ::GetLastError();
+        // No stream (or a file system without streams): not marked. Refused access: it is there.
+        return code == ERROR_ACCESS_DENIED || code == ERROR_SHARING_VIOLATION
+                   ? marked()
+                   : std::vector<std::byte>{};
+    }
+    std::vector<std::byte> contents(max_zone_identifier_bytes + 1);
+    std::size_t got = 0;
+    bool failed = false;
+    while (got < contents.size()) {
+        DWORD done = 0;
+        if (!::ReadFile(h, contents.data() + got, static_cast<DWORD>(contents.size() - got), &done,
+                        nullptr)) {
+            failed = true;
+            break;
+        }
+        if (done == 0) {
+            break;
+        }
+        got += done;
+    }
+    ::CloseHandle(h);
+    if (failed || got > max_zone_identifier_bytes) {
+        return marked();
+    }
+    contents.resize(got);
+    return contents;
+#else
+    (void)archive;
+    return {};
+#endif
+}
 } // namespace
 } // namespace foreign
 
@@ -924,7 +991,8 @@ detect_foreign_archive(const std::filesystem::path &archive, std::stop_token sto
         std::vector<ForeignEntry> sink;
         Run run{Run::Mode::list, limits, stop};
         run.listing = &sink;
-        foreign::set_decoder_memory_limit(limits.max_dictionary_bytes);
+        foreign::set_decoder_memory_limit(limits.max_dictionary_bytes,
+                                          limits.max_decoder_memory_bytes);
         auto r = foreign::with_stream(
             *format, file->spec(), run, false,
             [&](foreign::PeekInStream &peek, const ForeignEntry &) -> std::expected<void, Error> {
@@ -1002,6 +1070,9 @@ extract_foreign_archive(const std::filesystem::path &archive,
             return std::unexpected(staging.error());
         }
         foreign::OutputTree tree(std::move(*staging), stop);
+        if (options.propagate_zone_identifier) {
+            tree.set_zone_identifier(foreign::archive_zone_identifier(archive));
+        }
         solid::ProgressReporter progress(options.on_progress);
         Run run{Run::Mode::extract, options.limits, stop};
         run.password = &options.password;
@@ -1024,6 +1095,7 @@ extract_foreign_archive(const std::filesystem::path &archive,
         }
         run.summary.layers = *layers;
         run.summary.legacy_names = run.legacy_names;
+        run.summary.zone_identifier = !tree.zone_identifier().empty();
         if (run.stripped_root) {
             run.summary.warnings.emplace_back("leading '/' removed from names");
         }

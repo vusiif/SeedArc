@@ -32,6 +32,10 @@ struct PackRequest {
     // SeedArc archive. Only the tier (it picks the level), the pack threads and the file limit
     // apply; a custom recipe or Seed is refused.
     std::optional<seedarc::experimental::ForeignLayers> foreignFormat;
+    // zip and 7z: encrypt with AES-256 under this password (typed by the user for this pack only,
+    // never stored); 7z with encryptNames also encrypts its listing.
+    std::optional<QString> password;
+    bool encryptNames = false;
 };
 
 struct ExtractRequest {

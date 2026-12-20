@@ -428,6 +428,10 @@ bool OperationRunner::startForeignPack(const PackRequest &request) {
     options.tier = request.compression.tierName.toStdString();
     options.threads = request.runtime.packJobs;
     options.max_files = request.runtime.maxFiles;
+    if (request.password) {
+        options.password = request.password->toUtf8().toStdString();
+        options.encrypt_names = request.encryptNames;
+    }
     // A custom recipe or Seed describes a SeedArc archive; it has no level for another format.
     const bool customRecipe = !request.compression.customRecipeOrSeed.trimmed().isEmpty();
 
@@ -457,6 +461,9 @@ bool OperationRunner::startForeignPack(const PackRequest &request) {
             } catch (...) {
                 result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
                                                         "unexpected non-standard exception"});
+            }
+            if (options.password) {
+                std::fill(options.password->begin(), options.password->end(), '\0');
             }
 
             finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {

@@ -91,11 +91,16 @@ std::expected<std::size_t, Error> OutputTree::directory(std::span<const std::str
 }
 
 std::expected<std::uint64_t, Error>
-OutputTree::make_directory(std::span<const std::string> components) {
+OutputTree::make_directory(std::span<const std::string> components,
+                           std::optional<std::int64_t> modified) {
     try {
         std::uint64_t made = 0;
-        if (auto k = directory(components, made); !k) {
+        auto k = directory(components, made);
+        if (!k) {
             return std::unexpected(k.error());
+        }
+        if (modified && *k != root) {
+            nodes_[*k].modified = modified;
         }
         return made;
     } catch (const std::bad_alloc &) {
@@ -142,12 +147,37 @@ OutputTree::begin_file(std::span<const std::string> components) {
 }
 
 void OutputTree::committed(std::size_t file, const ObjectId &id, std::uint64_t size,
-                           std::uint32_t crc32c) {
+                           std::uint32_t crc32c, bool executable) {
     auto &n = nodes_[file];
     n.id = id;
     n.size = size;
     n.crc32c = crc32c;
+    n.executable = executable;
     n.made = true;
+}
+
+// Deepest first: a directory's time is set after everything below it, so that nothing changes it
+// again. Setting a child's time does not change its parent's.
+std::expected<void, Error> OutputTree::set_directory_times() {
+    const auto order = preorder();
+    for (auto it = order.rbegin(); it != order.rend(); ++it) {
+        const auto &n = nodes_[*it];
+        if (!n.directory || !n.modified) {
+            continue;
+        }
+        if (stop_.stop_requested()) {
+            return std::unexpected(cancelled());
+        }
+        auto opened = open(*it);
+        if (!opened) {
+            return std::unexpected(opened.error());
+        }
+        auto handle = opened->get(); // shares the open handle
+        if (auto r = handle.set_modified_time(*n.modified); !r) {
+            return r;
+        }
+    }
+    return {};
 }
 
 std::vector<std::size_t> OutputTree::preorder() const {
@@ -184,6 +214,9 @@ std::expected<void, Error> OutputTree::publish(bool contents, solid::ProgressRep
         progress->begin(ProgressPhase::checking, total);
     }
     try {
+        if (auto r = set_directory_times(); !r) {
+            return r;
+        }
         // The chain may hold creating handles (with DELETE access); the checks open their own.
         chain_.clear();
         if (auto r = staging_.require_exact_children(names(top_)); !r) {
@@ -205,7 +238,7 @@ std::expected<void, Error> OutputTree::publish(bool contents, solid::ProgressRep
             if (!n.directory) {
                 if (auto r = parent->get().verify_owned_file(
                         n.name, n.id, n.size, contents ? std::optional{n.crc32c} : std::nullopt,
-                        stop_);
+                        stop_, OwnedFileExtras{n.executable, zone_});
                     !r) {
                     return r;
                 }

@@ -55,6 +55,19 @@ std::expected<void, Error> SafeOutputFile::set_modified_time(std::int64_t unix_n
     return {};
 }
 
+std::expected<void, Error> SafeOutputFile::set_executable(bool executable) {
+    if (!impl_ || impl_->finished) {
+        return std::unexpected(closed_session());
+    }
+    impl_->executable = executable;
+    return {};
+}
+
+std::expected<void, Error> SafeOutputFile::set_zone_identifier(std::span<const std::byte>) {
+    return std::unexpected(
+        Error{ErrorCode::unsupported_feature, "Zone.Identifier streams exist only on Windows"});
+}
+
 std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
                                                   std::stop_token stop) {
     if (!impl_ || impl_->finished) {
@@ -129,16 +142,17 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
     if (faults != nullptr && faults->fail_commit) {
         return impl_->fail(posix_error("commit without replacement", ENOSPC));
     }
-    if (impl_->modified) {
-        // Floor division: the nanoseconds field must lie in [0, 1e9).
-        auto seconds = *impl_->modified / 1'000'000'000;
-        auto nanoseconds = *impl_->modified % 1'000'000'000;
-        if (nanoseconds < 0) {
-            --seconds;
-            nanoseconds += 1'000'000'000;
+    if (impl_->executable) {
+        // In a staging tree the mode is 0600, so this gives 0700 (verify_owned_file expects it).
+        if (::fchmod(file, impl_->directory->private_tree
+                               ? private_executable_mode
+                               : (status->st_mode & 07777) | ((status->st_mode & 0444) >> 2)) !=
+            0) {
+            return impl_->fail(posix_error("set execute permission"));
         }
-        const timespec times[2] = {{0, UTIME_OMIT},
-                                   {static_cast<time_t>(seconds), static_cast<long>(nanoseconds)}};
+    }
+    if (impl_->modified) {
+        const timespec times[2] = {{0, UTIME_OMIT}, to_timespec(*impl_->modified)};
         if (::futimens(file, times) != 0) {
             return impl_->fail(posix_error("set modification time"));
         }

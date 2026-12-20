@@ -363,10 +363,21 @@ SafeOutputDirectory::require_exact_children(std::span<const std::string> basenam
     return {};
 }
 
+std::expected<void, Error> SafeOutputDirectory::set_modified_time(std::int64_t unix_nanoseconds) {
+    if (!impl_ || impl_->discarded) {
+        return std::unexpected(closed_directory());
+    }
+    const timespec times[2] = {{0, UTIME_OMIT}, to_timespec(unix_nanoseconds)};
+    if (::futimens(impl_->fd.get(), times) != 0) {
+        return std::unexpected(posix_error("set directory modification time"));
+    }
+    return {};
+}
+
 std::expected<void, Error>
 SafeOutputDirectory::verify_owned_file(std::string_view basename, const ObjectId &expected,
                                        std::uint64_t size, std::optional<std::uint32_t> crc32c,
-                                       std::stop_token stop) const {
+                                       std::stop_token stop, const OwnedFileExtras &extras) const {
     if (!impl_ || impl_->discarded) {
         return std::unexpected(closed_directory());
     }
@@ -397,8 +408,14 @@ SafeOutputDirectory::verify_owned_file(std::string_view basename, const ObjectId
         static_cast<std::uint64_t>(status->st_size) != size) {
         return std::unexpected(staged_changed("file size or links"));
     }
+    if (!extras.zone_identifier.empty()) {
+        return std::unexpected(
+            Error{ErrorCode::unsupported_feature, "Zone.Identifier streams exist only on Windows"});
+    }
     if (impl_->private_tree &&
-        (status->st_uid != ::geteuid() || (status->st_mode & 07777) != private_file_mode)) {
+        (status->st_uid != ::geteuid() ||
+         (status->st_mode & 07777) !=
+             (extras.executable ? private_executable_mode : private_file_mode))) {
         return std::unexpected(staged_changed("file owner or permissions"));
     }
     if (auto attributes = require_no_user_xattrs(file.get()); !attributes) {

@@ -5,10 +5,10 @@
 #pragma once
 
 #include "foreign/output_tree.hpp"
-#include "solid/progress.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "seedarc/safe_output.hpp"
+#include "solid/progress.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -35,6 +35,8 @@ struct Run {
     const ForeignLimits &limits;
     std::stop_token stop;
     const std::optional<std::string> *password = nullptr;
+    // A handler asked for the password and got it: an open that then fails means a wrong one.
+    bool password_given = false;
     OutputTree *tree = nullptr;                   // extract
     ForeignExtractSummary summary;                // extract
     std::vector<ForeignEntry> *listing = nullptr; // list
@@ -80,12 +82,20 @@ struct Writing {
     // The size the archive records for the entry, if any: writing past it is an error (ADR-0023
     // D5), whatever the library itself checks.
     std::optional<std::uint64_t> declared;
+    // The recorded Unix mode gives the owner the execute bit (restored on Linux).
+    bool executable = false;
 };
+
+// Whether an entry's recorded Unix mode lets its owner run it.
+[[nodiscard]] inline bool owner_executable(const ForeignEntry &e) noexcept {
+    return e.posix_mode && (*e.posix_mode & 0100U) != 0;
+}
 
 // Bytes for `w`: the declared-size check, the output limit, then the file itself.
 [[nodiscard]] std::expected<void, Error> append(Run &run, Writing &w,
                                                 std::span<const std::byte> data);
 
-// Sets the modification time, commits the file and records it in the tree and the summary.
+// Sets the modification time, the execute bit and the tree's zone identifier, commits the file
+// and records it in the tree and the summary.
 [[nodiscard]] std::expected<void, Error> finish_file(Run &run, Writing &w);
 } // namespace seedarc::experimental::foreign

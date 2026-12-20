@@ -1,6 +1,6 @@
 # ADR-0023：常规压缩格式经 7-Zip 源码子集接入
 
-- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，已实施：FMT-001 第 ② 阶段（解压）、第 ③ 阶段（GUI 浏览与整包解压）与第 ④ 阶段（压缩）都已实现，之后又补上旧编码 zip 文件名与进度报告，以及解码内存上限、CLI 密码与列表进度，见文末五节“实现记录”。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
+- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，已实施：FMT-001 第 ② 阶段（解压）、第 ③ 阶段（GUI 浏览与整包解压）与第 ④ 阶段（压缩）都已实现，之后又补上旧编码 zip 文件名与进度报告，解码内存上限、CLI 密码与列表进度，以及网络标记传递、可执行位、目录时间、总解码内存与压缩加密（FMT-002），见文末六节“实现记录”。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
 - 日期：2026-12-19
 - 起草：主 Agent（Claude）
 - 决定人：用户
@@ -113,7 +113,7 @@
   - 名字先转 NFC，再走归档路径规则（ADR-0005）：保留名、尾随点和空格、单个分量超过 255 字节、超过 64 层都拒绝。
   - 完全重名和只差大小写的名字都拒绝（`unsafe_path`），不取后一个覆盖前一个。
 - **D5 资源上限**：默认最多 1 000 000 个条目；总输出字节默认不设上限（CLI 的 `--max-output` 可设）。单条目写出超过它在包里登记的大小算 `malformed_archive`；实测 7-Zip 的处理器会先在登记的大小处停下、再报 CRC 错，所以这条检查目前只是第二道防线。
-- **D5 未做**：`Zone.Identifier` 的传递（`SafeOutputDirectory` 发布前会核对目录内容，不接受命名流，要先改安全输出层）；权限与可执行位；目录的修改时间。7z 的字典大小没有单独的内存上限（子集里没有处理器用 `IArchiveRequestMemoryUseCallback`），只受分配失败约束，已知限制（2026-12-20 已补上，见文末
+- **D5 未做**：`Zone.Identifier` 的传递（`SafeOutputDirectory` 发布前会核对目录内容，不接受命名流，要先改安全输出层）；权限与可执行位；目录的修改时间。7z 的字典大小没有单独的内存上限（子集里没有处理器用 `IArchiveRequestMemoryUseCallback`），只受分配失败约束，已知限制（2026-12-20 已补上，见文末“解码内存上限、CLI 密码与列表进度”一节）。前三项和多线程解码的总内存也已在 2026-12-20 补上，见文末“标记传递、权限、目录时间、总内存与压缩加密”一节。
 - **单流格式**：.gz / .bz2 / .xz / .zst 里不是 tar 时，解出一个文件，名字取压缩包文件名去掉最后一个扩展名（与 gunzip 相同），不用 gzip 头里记录的名字。
 - **D7 fuzz**：一个 libFuzzer 目标 `foreign` 覆盖全部格式（格式由输入字节识别），不是每种格式一个；语料是两个空包加 `tests/foreign/fixtures` 的全部样本。
 - **D7 对比**：样本由 `tests/foreign/make_fixtures.py`（Python 标准库，可逐字节重现）和官方 7-Zip 26.00（7z 与加密 zip / 7z，命令见 `tests/foreign/README.md`）生成；早先的手工样本由 GNU tar、gzip、bzip2、xz 生成，与 7z / zip 解出的文件逐个核对哈希和时间，一致。
@@ -149,7 +149,7 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
 - **条目**：文件与全部目录（含空目录）都写入，按归档路径排序，目录在其内容之前；目录也带修改时间（`Listing` 新增 `directory_times`，SeedArc 归档不用它）。权限固定为文件 0644、目录 0755（tar 的模式、zip 的外部属性高 16 位），不记录属主；Windows 属性只写目录 / 普通文件两种。名字一律 UTF-8：zip 设 `cu`（UTF-8 标志），tar 用 pax 格式。时间：7z、tar 是 UTC 的 100 ns / 秒精度；zip 的 DOS 时间是本地时间、2 秒精度（7-Zip 的做法），此外不写 NTFS 扩展字段。gz 头里不写文件名，只写修改时间。
 - **写出**：经安全输出层（`begin_output`）写临时文件，成功后不替换地改名；失败、取消都删除临时文件，不覆盖已有文件。zip 在顺序流模式下写（带数据描述符，不回写）；7z 需要回写开头 32 字节的签名头，用 `SafeOutputFile` 的前缀预留（`reserve_prefix` / `write_prefix`）实现，其余部分仍是顺序写；tar.* 用 7-Zip 的 `CStreamBinder` 管道：一个线程写 tar，主线程压缩，压缩或 tar 任一方失败都会让另一方停下。tar.zst / .zst 由项目已有的 libzstd 写（带校验和，大小已知时写入帧头），7-Zip 的 zstd 处理器只能读。
 - **线程**：`threads`（CLI `--jobs`，GUI 的打包线程数）传给 7-Zip 的 `mt`，不设时用 7-Zip 的默认（全部逻辑核）。实测（约 20 MB 输入）：相同输入、选项与线程数时各格式逐字节相同；zip、7z、gz、bz2 在 1 和 4 线程下也相同，xz 不同（多线程时分块）。7z 在这个大小下相同，输入超过一个 LZMA2 块时预计也会随线程数变化（未实测）。zstd 单线程。外来格式不在格式 v1 的“跨环境逐字节相同”承诺之内。
-- **不做**：不加密（库和 CLI 都没有密码参数）；不写 `Zone.Identifier`、ACL、扩展属性；不写链接（输入里的链接按上文拒绝）；不提供进度回调（2026-12-20 已补上，见下一节）。
+- **不做**：不加密（库和 CLI 都没有密码参数；2026-12-20 已为 zip / 7z 补上，见文末 FMT-002 一节）；不写 `Zone.Identifier`、ACL、扩展属性；不写链接（输入里的链接按上文拒绝）；不提供进度回调（2026-12-20 已补上，见下一节）。
 - **第三方源码**：未新增文件。tar 写入方新增本地补丁 `0005-tar-pax-utf8-path.diff`：名字含非 ASCII 字符时也写一条 pax `path` 记录。未打补丁时，Windows 自带的 `tar.exe`（bsdtar）按本地代码页读 ustar 字段，中文名解成乱码；补丁后 Windows tar、GNU tar、7-Zip 都读对。来源与哈希见 [UPSTREAM.md](../../third_party/7zip/UPSTREAM.md)。
 - **CLI**：`compress` 新增 `--format`（`sarc`、`zip`、`7z`、`tar`、`tar.gz`、`tar.bz2`、`tar.xz`、`tar.zst`、`gz`、`bz2`、`xz`、`zst`；也认 `tgz` 等别名）。不给 `--format` 时按输出名推断，`.sarc` 或认不出的名字仍写 SeedArc 归档；`--format sarc` 可以在任何名字下写 SeedArc 归档。外来格式只用 `--tier`、`--jobs`、`--max-files`；`--recipe`、约束、`--exact-times`、`--memory-budget` 给了就报用法错误。输出两行：`compressed: N files, M directories, X bytes -> Y bytes` 与 `format: zip (level 5, tier medium)`。
 - **GUI**：打包页在输出路径下新增“格式”下拉框（SeedArc 归档与上面 11 种，没有 RAR）。换格式时输出名的扩展名随之替换；手动输入带扩展名的路径时自动选中对应格式。下拉框下方提示档位对应的级别，并说明不记录 Seed、约束与内存预算等只用于 SeedArc 归档；自定义配方或 Seed 时提示改选档位并拒绝开始；单流格式在清单不是恰好一个文件时拒绝开始。结果卡与状态栏写格式与级别，不写 Seed。
@@ -209,6 +209,40 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
   - 新 fixture `bigdict.xz` 由 `make_fixtures.py` 生成（`xz_dict_prop`：改块头的字典字节并重算块头 CRC）；用 Python 的 liblzma 核对过，改后的数据仍能解开。
   - 终端提示本身没有自动化测试：测试里没有终端。
   - 平台：MSVC 2026 Release 完整 CTest 46/46；WSL GCC Release 44/44；Clang ASan+UBSan 44/44、0 报告；TSan 跑 `foreign` 相关的 3 项各 10 次，0 报告；均 0 warning。
+
+## 实现记录：标记传递、权限、目录时间、总内存与压缩加密（FMT-002，2026-12-20）
+
+用户 2026-12-20："补外来格式缺口"，四项全选：Zone.Identifier 传递、权限与可执行位与目录时间、压缩时加密、多线程解码的总内存上限。
+
+- **Zone.Identifier（Windows）**：
+  - 包文件带 `Zone.Identifier` 流（从网上下载的“网络标记”）时，解出的每个文件都得到一份逐字节相同的副本，与资源管理器相同；目录不加。`ForeignExtractOptions::propagate_zone_identifier`，默认开；`ForeignExtractSummary::zone_identifier` 报告是否传递了。CLI 在汇总后多打一行 `mark of the web: ...`。
+  - 包的流存在但读不了（拒绝访问、共享冲突、读错误）或超过 64 KiB 时，改给 `[ZoneTransfer] ZoneId=3`（互联网区域），不让文件漏掉标记。没有流、或文件系统不支持流时，不加标记。
+  - 安全输出层：`SafeOutputFile::set_zone_identifier`（1 字节到 64 KiB，否则 `invalid_argument`），提交时在临时文件上用相对句柄的 NT 打开创建 `:Zone.Identifier` 流再写入，然后才改名。发布前的核对从“不许有命名流”改为“只许有 `::$DATA`，以及要求时一个大小与内容都完全相同的 `:Zone.Identifier:$DATA`”；多了、少了、改了都报 `integrity_error`。流以 `FILE_SHARE_DELETE` 打开：临时文件的句柄带 DELETE 访问，不共享删除时 NTFS 拒绝打开它的命名流（实测 `STATUS_SHARING_VIOLATION`）。
+  - Linux 没有这个概念，选项被忽略；在 Linux 上要求流会报 `unsupported_feature`。
+- **权限与可执行位**：
+  - 列表新增 `ForeignEntry::posix_mode`：tar 总有；zip 和 7z 在 Unix 上做的包有（7-Zip 的 `kpidPosixAttrib`，或属性高 16 位加 0x8000 标志）；RAR 没有（unrarun 丢弃了 host OS，`headers.cpp:302`），所以 RAR 不恢复可执行位。
+  - Linux：记录的模式里**属主**有执行位（0100）时，文件得到 0700，否则照旧 0600。组与其他人的位、setuid / setgid / sticky、只读、属主和组一律不恢复：解出的树在发布前一直是只有属主能访问的私有树（ADR-0023 D5 原有做法），核对时按“预期 0700 或 0600”精确比较。目录仍为 0700。Windows：可执行位无意义，忽略；Windows 属性（只读、隐藏）也不恢复。
+- **目录时间**：目录条目的修改时间在发布前、核对之前由深到浅设置（Windows 用 `SetFileInformationByHandle` 只改 LastWriteTime，Linux 用目录句柄 `futimens`），设置时不再往里写东西，所以不会被后面的写入改掉。tar、7z、zip、RAR 都适用。新接口 `SafeOutputDirectory::set_modified_time`。
+- **总解码内存**：
+  - `ForeignLimits::max_decoder_memory_bytes`，默认 2 GiB：同一时刻所有解码器持有的内存之和。
+  - 两层：读取时把它作为 7-Zip 的 `memuse` 属性告诉 7z、zip、xz 处理器（与 `cp` 放在同一次 `SetProperties` 里，因为每次调用都会重置属性），多线程的 LZMA2 / xz 解码器据此少开线程；限额分配器同时按进程累计已分配的字节（加锁的地址→大小表），超过总额的那次分配被拒绝，报 `resource_limit`，消息说明是“同时持有”的上限。
+  - 同一进程里并发的读取共用这个总额，所以两个并发解压可能比单独跑更早被拒。
+  - 声明 4 GiB 字典的 `bigdict.xz` 现在单独调高字典上限也不够，还要调高总额（原测试相应修改）。
+- **压缩加密**（第 ④ 阶段原写“不加密”）：
+  - `ForeignCreateOptions::password`（UTF-8，非空，从不存储或记录）与 `encrypt_names`；`ForeignCreateSummary::encrypted`、`names_encrypted`。
+  - 只有 zip 和 7z 能加密，其他格式 `invalid_argument`。都用 AES-256：zip 走 WinZip AES（7-Zip 属性 `em=AES256`，不用 ZipCrypto），文件名、大小、时间仍可见；7z 加密数据，`encrypt_names`（属性 `he=on`）时连列表也加密。
+  - zip 的密码只能是可打印 ASCII、最多 99 个字符：7-Zip 的 zip 写入端只接受这样的密码（非 ASCII 在不同程序里会按不同代码页换算成不同的密钥），提前拒绝并说明，中文密码请用 7z。
+  - 密码经 `ICryptoGetTextPassword2` 交给处理器，宽字符副本用后清零。
+  - CLI：`compress --encrypt` 在终端无回显地问两次（必须一致，空密码重问，最多三轮），或 `--password-stdin` 读第一行；`--encrypt-names` 只用于 7z；用在其他格式、SeedArc 归档、其他命令上都是用法错误。
+  - GUI：打包页选 zip / 7z 时出现“加密”勾选框（7z 再多一个“同时加密文件名”）；开始时弹框输入两次密码，zip 在框里先检查 ASCII 规则；密码只放在这次请求里，用完清零（Qt 的释放内存不清零，与浏览页的密码一样是尽力而为）。
+- **错误密码的报告**：7z 的列表加密时，用错密码打开会因校验和不符失败；现在只要打开时交出了密码而打开失败，就报 `foreign_wrong_password`（与 7-Zip 的“密码错误？”相同），CLI 和 GUI 因而会重新询问。原先报“not a valid 7z archive”。7z 只加密内容时没有密码校验，错误密码仍表现为“data error in an encrypted file (wrong password?)”（`malformed_archive`），这一点不变。
+- **测试**：
+  - `foreign.archives`：加密 zip / 7z / 7z 加密名字各写一次，检查汇总、无密码列表（zip、7z 可列出且条目标为加密；7z 加密名字时无密码不能列出）、无密码与错误密码解压被拒且无残留、正确密码解出原树；八种非法组合被拒且无残留。目录时间（tree.tar、tree.7z、tree.rar）；手写的 ustar（0755 与 0644 两个文件）列出模式，Linux 上检查 0700 / 0600；1 字节总额下 tree.7z、tree.tar.xz、tree.tar.zst、single.txt.xz 被拒并说明是总额，64 MiB 下都能解开；4 线程写出的 6 MiB xz 在 24 MiB 总额下能解开（只说明能解开，没有直接验证线程数确实减少）；Windows 上带标记的 tree.zip 解出的三个文件都带相同的流、目录不带，关闭选项时都不带，无标记的包不带。
+  - `filesystem.safe_output`（Windows）：空的与超过 64 KiB 的标记被拒；带标记的文件按标记核对通过；没要求标记时有流、标记内容不同、要求标记却没有，都报 `integrity_error`；目录时间设置后可读回。
+  - `cli.foreign`：`--encrypt --password-stdin` 写出 zip 与 7z（加密名字），用 `--password-stdin` 解回原树；无密码时列出 7z、解压 zip 都要密码；各种用法错误。
+  - `gui.controller`：经 `OperationRunner` 写出加密 zip 与 7z（加密名字），无密码时报需要密码，有密码时解回原树。
+  - 终端两次输入和 GUI 的密码框没有自动化测试。
+  - 平台：MSVC 2026 Release 完整 CTest 46/46；WSL GCC Release 44/44；Clang ASan+UBSan 44/44、0 报告；TSan 跑 `foreign` 与 `safe_output` 相关的 4 项各 10 次，0 报告；均 0 warning。Windows 上 `filesystem.safe_output` 有一次以 0xC0000409 退出，之后单独连跑 10 次、完整 CTest 一次都通过，没能复现，原因未查明。
 ## 后果
 
 - 好处：

@@ -12,12 +12,17 @@
 // the conversions below, and the tree is checked again before it gets its final name. On any
 // failure nothing is published and what the run created is removed by identity.
 //
-// Names, the same on every platform: zip and tar names are decoded as UTF-8 (names in legacy
-// code pages are refused, not guessed); '\' counts as a separator like '/'; leading '/', empty
-// components and '.' are dropped; ".." refuses the archive; names are brought to NFC.
+// Names, the same on every platform: tar and 7z names and the zip names marked as Unicode are
+// UTF-8; other zip names are read in the encoding of ForeignNameEncoding; '\' counts as a
+// separator like '/'; leading '/', empty components and '.' are dropped; ".." refuses the
+// archive; names are brought to NFC.
 // Links, devices, FIFOs, alternate data streams and 7z anti-items are not written: they are
-// listed in ExtractSummary::skipped. File permissions, directory times and the Windows
-// Zone.Identifier stream are not restored yet (FMT-001 open items).
+// listed in ExtractSummary::skipped.
+// What else is restored: files' and directories' modification times; on Linux, the owner's
+// execute bit of files whose recorded Unix mode has it (tar, 7z, zip made on Unix; RAR not),
+// within the extracted tree's owner-only permissions (files 0600 or 0700, directories 0700);
+// on Windows, the archive's own Zone.Identifier stream (its mark of the web), given to every
+// file extracted. Owners, set-id bits, ACLs and Windows attributes are not.
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 
@@ -65,6 +70,9 @@ struct ForeignEntry {
     std::optional<std::uint64_t> size;
     std::optional<std::int64_t> modified; // nanoseconds since 1970-01-01 UTC
     bool encrypted = false;
+    // The Unix mode the archive records (type and permission bits), when it records one: tar
+    // always, zip and 7z when made on Unix; RAR never (unrarun does not tell).
+    std::optional<std::uint32_t> posix_mode;
 };
 
 struct ForeignLimits {
@@ -78,6 +86,11 @@ struct ForeignLimits {
     // the zstd window and the PPMd model. 1 GiB by default. For the 7-Zip formats the cap is
     // process-wide while a read runs (the last read started sets it).
     std::uint64_t max_dictionary_bytes = std::uint64_t{1} << 30;
+    // The 7-Zip formats' decoders together, every thread of a multithreaded LZMA2 / xz decoder
+    // included: 2 GiB by default. The decoders are told this and use fewer threads to stay below
+    // it; an allocation that would still pass it is refused (resource_limit). Process-wide like
+    // max_dictionary_bytes, and shared by reads that run at the same time.
+    std::uint64_t max_decoder_memory_bytes = std::uint64_t{2} << 30;
 };
 
 // How to read the names a zip does not mark as Unicode (no UTF-8 flag, no Info-ZIP Unicode Path
@@ -124,6 +137,10 @@ struct ForeignExtractOptions {
     std::optional<std::string> password;
     // Re-read every file against the CRC32C of the bytes written before publication.
     bool recheck_contents = true;
+    // Windows: when the archive file has a Zone.Identifier stream (it came from the internet),
+    // every file extracted gets a copy, as Explorer does. A stream over 64 KiB is not copied:
+    // the files get "[ZoneTransfer] ZoneId=3" (internet) instead. Ignored elsewhere.
+    bool propagate_zone_identifier = true;
     ForeignNameEncoding name_encoding = ForeignNameEncoding::automatic;
     // Optional; see ProgressCallback (solid_archive.hpp). Phase decoding: the bytes of the files
     // written, out of the sizes the archive records for them; for a compressed stream (.gz,
@@ -139,6 +156,8 @@ struct ForeignExtractSummary {
     std::uint64_t bytes = 0;
     // As in ForeignListing.
     std::optional<ForeignNameEncoding> legacy_names;
+    // The archive's Zone.Identifier was given to the files (Windows).
+    bool zone_identifier = false;
     std::vector<ForeignSkipped> skipped;
     // Not errors, e.g. data after the end of the archive.
     std::vector<std::string> warnings;
@@ -180,9 +199,9 @@ extract_foreign_archive(const std::filesystem::path &archive,
 // (one directory alone as its contents, a file or each of several inputs under its own name),
 // symbolic links and junctions refused, every file checked against what was enumerated while it
 // is read. Archives hold files and directories with their modification times and fixed
-// permissions (0644 files, 0755 directories); names are UTF-8 (zip sets its UTF-8 flag). The
-// output is written as a temporary next to it and renamed without replacing anything; on any
-// failure nothing is left.
+// permissions (0644 files, 0755 directories); names are UTF-8 (zip sets its UTF-8 flag). zip and
+// 7z can be encrypted with AES-256 (ForeignCreateOptions::password). The output is written as a
+// temporary next to it and renamed without replacing anything; on any failure nothing is left.
 
 // The format `output`'s name asks for, from its last extensions: .zip, .7z, .tar, .tar.gz / .tgz,
 // .tar.bz2 / .tbz2 / .tbz, .tar.xz / .txz, .tar.zst / .tzst, .gz, .bz2, .xz, .zst (any case);
@@ -212,11 +231,21 @@ struct ForeignCreateOptions {
     // Optional; see ProgressCallback (solid_archive.hpp). Phase preparing (listing the input,
     // total 0), then encoding: the input files' bytes read, out of their listed sizes.
     ProgressCallback on_progress;
+    // zip and 7z only (invalid_argument for the other formats): encrypt with AES-256 under this
+    // password (UTF-8, not empty; never stored or logged). zip uses WinZip's AES scheme, which
+    // leaves names, sizes and times readable, and takes printable ASCII of at most 99 characters
+    // (as 7-Zip does, so that every program derives the same key); 7z encrypts the data, and with
+    // encrypt_names its
+    // listing too, so that nothing can be listed without the password.
+    std::optional<std::string> password;
+    bool encrypt_names = false; // 7z with a password only
 };
 
 struct ForeignCreateSummary {
     ForeignLayers layers;
     int level = 0;
+    bool encrypted = false;
+    bool names_encrypted = false;
     std::uint64_t files = 0;
     std::uint64_t directories = 0;
     std::uint64_t input_bytes = 0;

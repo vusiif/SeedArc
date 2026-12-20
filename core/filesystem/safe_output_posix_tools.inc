@@ -2,6 +2,18 @@
 // Linux helpers, included inside safe_output_posix.cpp (moved verbatim, REF-003).
 constexpr mode_t private_directory_mode = 0700;
 constexpr mode_t private_file_mode = 0600;
+constexpr mode_t private_executable_mode = 0700; // SafeOutputFile::set_executable
+
+// The nanoseconds since 1970 as a timespec (floor division: tv_nsec lies in [0, 1e9)).
+timespec to_timespec(std::int64_t unix_nanoseconds) noexcept {
+    auto seconds = unix_nanoseconds / 1'000'000'000;
+    auto nanoseconds = unix_nanoseconds % 1'000'000'000;
+    if (nanoseconds < 0) {
+        --seconds;
+        nanoseconds += 1'000'000'000;
+    }
+    return {static_cast<time_t>(seconds), static_cast<long>(nanoseconds)};
+}
 constexpr unsigned long procfs_magic = 0x9FA0UL;
 constexpr std::size_t temporary_name_units = 9 + 32 + 4; // ".seedarc-" + 32 hex + ".tmp"
 

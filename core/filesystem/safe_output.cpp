@@ -196,6 +196,7 @@ struct SafeOutputFile::Impl {
     std::vector<std::byte> prefix;        // reserved leading bytes, excluded from crc
     bool prefix_written = true;           // false between reserve_prefix() and write_prefix()
     std::optional<std::int64_t> modified; // FILETIME ticks to set at commit
+    std::vector<std::byte> zone;          // Zone.Identifier stream to write at commit, if any
 
     Impl(std::shared_ptr<SafeOutputDirectory::Impl> parent, Handle handle, std::wstring temporary,
          std::wstring name, const ObjectId &identity)

@@ -13,6 +13,7 @@
 
 #include <optional>
 
+class QCheckBox;
 class QComboBox;
 class QDragEnterEvent;
 class QDragLeaveEvent;
@@ -57,6 +58,8 @@ class PackPage : public QWidget {
     [[nodiscard]] CompressionResolution currentCompressionResolution() const;
     [[nodiscard]] bool isCompressionOverridden() const;
     [[nodiscard]] bool isRuntimeOverridden() const;
+    // Whether packing will ask for a password (zip or 7z chosen with encryption on).
+    [[nodiscard]] bool encryptionRequested() const;
 
   signals:
     void packRequested(const seedarc::gui::PackRequest &request);
@@ -79,6 +82,8 @@ class PackPage : public QWidget {
     void maybeSuggestOutputPath();
     void selectFormatForName(const QString &path);
     void updateFormatHint();
+    // Shows the encryption choices for zip and 7z (names: 7z only), hides them otherwise.
+    void updateEncryptionControls();
     void setResultLabels(bool seedArc);
 
     void updateOverrideVisuals();
@@ -117,6 +122,8 @@ class PackPage : public QWidget {
     QPushButton *browseOutputButton_ = nullptr;
     QComboBox *formatCombo_ = nullptr;
     QLabel *formatHint_ = nullptr;
+    QCheckBox *encryptCheck_ = nullptr;      // zip and 7z: ask for a password when packing
+    QCheckBox *encryptNamesCheck_ = nullptr; // 7z: encrypt the listing too
     QPushButton *startPackButton_ = nullptr;
 
     // Left scroll cards

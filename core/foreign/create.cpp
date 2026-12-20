@@ -13,6 +13,7 @@
 // - A compressed tar: the tar handler writes into a CStreamBinder pipe on its own thread; this
 //   thread compresses the other end (7-Zip's gzip / bzip2 / xz handler, or libzstd).
 // - One compressed file: the same compressors, reading the file.
+#include "filesystem/unicode_profile.hpp"
 #include "foreign/run.hpp"
 #include "foreign/sevenzip.hpp"
 #include "seedarc/archive_path.hpp"
@@ -23,6 +24,7 @@
 #include "solid/pack.hpp"
 
 #include "7zip/Common/StreamBinder.h"
+#include "7zip/IPassword.h"
 #include "7zip/PropID.h"
 
 #include <zstd.h>
@@ -58,6 +60,8 @@ struct Create {
     std::stop_token stop;
     // The encoding phase: input bytes read, from any of 7-Zip's threads (the reporter locks).
     solid::ProgressReporter *progress = nullptr;
+    // zip and 7z: the password to encrypt with (ForeignCreateOptions), if any.
+    const std::optional<std::string> *password = nullptr;
     std::mutex mutex;
     std::optional<Error> error;
 
@@ -176,9 +180,11 @@ struct Item {
     std::size_t file = 0;      // into Listing::files, for a file
 };
 
-// The items of zip, 7z and tar.
-class ItemsCallback final : public IArchiveUpdateCallback, public CMyUnknownImp {
-    Z7_IFACES_IMP_UNK_1(IArchiveUpdateCallback)
+// The items of zip, 7z and tar; for zip and 7z also the password, when there is one.
+class ItemsCallback final : public IArchiveUpdateCallback,
+                            public ICryptoGetTextPassword2,
+                            public CMyUnknownImp {
+    Z7_IFACES_IMP_UNK_2(IArchiveUpdateCallback, ICryptoGetTextPassword2)
     Z7_IFACE_COM7_IMP(IProgress)
 
   public:
@@ -196,6 +202,25 @@ class ItemsCallback final : public IArchiveUpdateCallback, public CMyUnknownImp 
 
 Z7_COM7F_IMF(ItemsCallback::SetTotal(UInt64)) { return S_OK; }
 Z7_COM7F_IMF(ItemsCallback::SetCompleted(const UInt64 *)) { return run_.failed() ? E_ABORT : S_OK; }
+Z7_COM7F_IMF(ItemsCallback::CryptoGetTextPassword2(Int32 *passwordIsDefined, BSTR *password)) {
+    *passwordIsDefined = 0;
+    *password = nullptr;
+    if (run_.password == nullptr || !run_.password->has_value()) {
+        return S_OK;
+    }
+    try {
+        auto wide = to_wide(**run_.password);
+        *password = ::SysAllocString(wide.c_str());
+        std::fill(wide.begin(), wide.end(), L'\0'); // the handler wipes its own copy
+        if (*password == nullptr) {
+            return E_OUTOFMEMORY;
+        }
+        *passwordIsDefined = 1;
+        return S_OK;
+    } catch (...) {
+        return E_OUTOFMEMORY;
+    }
+}
 Z7_COM7F_IMF(ItemsCallback::GetUpdateItemInfo(UInt32 index, Int32 *newData, Int32 *newProps,
                                               UInt32 *indexInArchive)) {
     if (index >= items_.size()) {
@@ -570,9 +595,12 @@ writer(ForeignFormat format, std::span<const wchar_t *const> names,
     return out;
 }
 
-// The handler of `format` with the level, threads and name encoding the options ask for.
+// The handler of `format` with the level, threads and name encoding the options ask for; with
+// `encrypted`, zip uses AES-256 (not ZipCrypto) and 7z, with `encrypt_names`, its header too.
+// The password itself comes from the items callback (ICryptoGetTextPassword2).
 std::expected<CMyComPtr<IOutArchive>, Error>
-configured_writer(ForeignFormat format, int level, const std::optional<unsigned> &threads) {
+configured_writer(ForeignFormat format, int level, const std::optional<unsigned> &threads,
+                  bool encrypted = false, bool encrypt_names = false) {
     std::vector<const wchar_t *> names;
     std::vector<NWindows::NCOM::CPropVariant> values;
     try {
@@ -590,6 +618,14 @@ configured_writer(ForeignFormat format, int level, const std::optional<unsigned>
             if (format == ForeignFormat::zip) {
                 names.push_back(L"cu"); // UTF-8 names, flagged as such
                 values.emplace_back(true);
+                if (encrypted) {
+                    names.push_back(L"em");
+                    values.emplace_back(L"AES256");
+                }
+            }
+            if (format == ForeignFormat::seven_zip && encrypted) {
+                names.push_back(L"he");
+                values.emplace_back(encrypt_names);
             }
             if (threads && format != ForeignFormat::gzip) {
                 names.push_back(L"mt");
@@ -839,6 +875,38 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
     if (options.threads && (*options.threads == 0 || *options.threads > 256)) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "threads must be 1 to 256"});
     }
+    const bool encrypted = options.password.has_value();
+    if (encrypted) {
+        const auto &password = *options.password;
+        const bool zip = options.format == ForeignLayers{ForeignFormat::zip, std::nullopt};
+        const bool seven = options.format == ForeignLayers{ForeignFormat::seven_zip, std::nullopt};
+        if (!zip && !seven) {
+            return std::unexpected(
+                Error{ErrorCode::invalid_argument, "only zip and 7z archives can be encrypted"});
+        }
+        if (password.empty()) {
+            return std::unexpected(Error{ErrorCode::invalid_argument, "the password is empty"});
+        }
+        // WinZip AES takes the password as bytes; 7-Zip accepts only printable ASCII there (so
+        // that every program derives the same key), at most 99 characters.
+        if (zip && (password.size() > 99 ||
+                    !std::ranges::all_of(password, [](char c) { return c >= 0x20 && c < 0x7F; }))) {
+            return std::unexpected(Error{
+                ErrorCode::invalid_argument,
+                "a zip password must be printable ASCII of at most 99 characters (7z takes any)"});
+        }
+        if (!seven && options.encrypt_names) {
+            return std::unexpected(
+                Error{ErrorCode::invalid_argument, "only a 7z archive can encrypt its file names"});
+        }
+        if (seven && !internal::unicode::decode_utf8(password)) {
+            return std::unexpected(
+                Error{ErrorCode::invalid_argument, "the password is not valid UTF-8"});
+        }
+    } else if (options.encrypt_names) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "encrypting the file names needs a password"});
+    }
     // The output first: the listing leaves it out by identity when it lies inside the input.
     auto out = solid::begin_output(output);
     if (!out) {
@@ -863,6 +931,8 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
     ForeignCreateSummary summary;
     summary.layers = options.format;
     summary.level = *level;
+    summary.encrypted = encrypted;
+    summary.names_encrypted = encrypted && options.encrypt_names;
     std::vector<Item> items;
     try {
         if (listing->named) {
@@ -908,6 +978,7 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
 
     Create run{stop};
     run.progress = &progress;
+    run.password = &options.password;
     progress.begin(ProgressPhase::encoding, summary.input_bytes);
     const auto &format = options.format;
     std::expected<void, Error> written;
@@ -935,7 +1006,8 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
             written =
                 write_compressed_tar(format, *level, options.threads, callback, count, *out, run);
         } else if (format.outer == ForeignFormat::seven_zip) {
-            auto handler = configured_writer(format.outer, *level, options.threads);
+            auto handler = configured_writer(format.outer, *level, options.threads, encrypted,
+                                             options.encrypt_names);
             if (!handler) {
                 return std::unexpected(handler.error());
             }
@@ -946,7 +1018,7 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
                 written = sink->finish();
             }
         } else {
-            auto handler = configured_writer(format.outer, *level, options.threads);
+            auto handler = configured_writer(format.outer, *level, options.threads, encrypted);
             if (!handler) {
                 return std::unexpected(handler.error());
             }

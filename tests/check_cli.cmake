@@ -315,7 +315,7 @@ elseif(CASE STREQUAL "foreign")
     unset(CLI_STDIN)
     expect_cli(2 "" "--password-stdin: standard input holds no password"
         list "${fx}/enc-aes.zip" --password-stdin)
-    expect_cli(2 "" "--password-stdin applies only to list and extract"
+    expect_cli(2 "" "--password-stdin applies only to list, extract and compress"
         verify "${fx}/enc-aes.zip" --password-stdin)
     # FMT-001: zip names not marked as Unicode, guessed or as asked.
     expect_cli(0 "names not marked as Unicode read as gbk (guessed" "" list "${fx}/gbk.zip")
@@ -364,7 +364,36 @@ elseif(CASE STREQUAL "foreign")
         compress "${work}/in" -o "${work}/r3.zip" --exact-times)
     expect_cli(2 "" "--format applies only to compress" extract "${work}/w.zip" -o "${work}/r4" --format zip)
     expect_cli(5 "" "output name already exists" compress "${work}/in" -o "${work}/w.zip")
-    foreach(out IN ITEMS r1.gz r2.rar r3.zip r4)
+    # FMT-002: --encrypt, the password from standard input (a terminal would be asked twice).
+    set(CLI_STDIN "${work}/pw")
+    expect_cli(0 "encrypted: AES-256, names readable" ""
+        compress "${work}/in" -o "${work}/e.zip" --encrypt --password-stdin)
+    expect_cli(0 "encrypted: AES-256, names too" ""
+        compress "${work}/in" -o "${work}/e.7z" --encrypt --encrypt-names --password-stdin)
+    expect_cli(0 "extracted (zip): 6 files" "" extract "${work}/e.zip" -o "${work}/e-zip" --password-stdin)
+    expect_same_tree("${work}/in" "${work}/e-zip")
+    expect_cli(0 "extracted (7z): 6 files" "" extract "${work}/e.7z" -o "${work}/e-7z" --password-stdin)
+    expect_same_tree("${work}/in" "${work}/e-7z")
+    expect_cli(2 "" "--encrypt applies only to zip and 7z"
+        compress "${work}/in" -o "${work}/r5.tar.gz" --encrypt --password-stdin)
+    expect_cli(2 "" "--encrypt-names applies only to 7z"
+        compress "${work}/in" -o "${work}/r6.zip" --encrypt --encrypt-names --password-stdin)
+    expect_cli(2 "" "SeedArc archives are not encrypted"
+        compress "${work}/in" -o "${work}/r7.sarc" --encrypt --password-stdin)
+    unset(CLI_STDIN)
+    expect_cli(2 "" "a password is needed" list "${work}/e.7z")
+    expect_cli(2 "" "a password is needed" extract "${work}/e.zip" -o "${work}/r8")
+    expect_cli(2 "" "--encrypt asks for the password on a terminal"
+        compress "${work}/in" -o "${work}/r9.zip" --encrypt)
+    expect_cli(2 "" "--password-stdin: standard input holds no password"
+        compress "${work}/in" -o "${work}/r10.zip" --encrypt --password-stdin)
+    expect_cli(2 "" "--encrypt-names needs --encrypt" compress "${work}/in" -o "${work}/r11.7z" --encrypt-names)
+    expect_cli(2 "" "--password-stdin with compress needs --encrypt"
+        compress "${work}/in" -o "${work}/r12.zip" --password-stdin)
+    expect_cli(2 "" "--encrypt and --encrypt-names apply only to compress"
+        extract "${work}/e.zip" -o "${work}/r13" --encrypt)
+    foreach(out IN ITEMS r1.gz r2.rar r3.zip r4 r5.tar.gz r6.zip r7.sarc r8 r9.zip r10.zip r11.7z
+            r12.zip r13)
         if(EXISTS "${work}/${out}")
             message(FATAL_ERROR "${CASE}: ${out} exists after a refusal")
         endif()

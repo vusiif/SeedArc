@@ -302,8 +302,12 @@ std::optional<ForeignFormat> sniff(std::span<const std::byte> head,
     return std::nullopt;
 }
 
-HRESULT force_utf8_names(IInArchive *archive, ForeignFormat format) {
-    if (format != ForeignFormat::zip && format != ForeignFormat::tar) {
+HRESULT set_read_properties(IInArchive *archive, ForeignFormat format,
+                            std::uint64_t decoder_memory) {
+    const bool names = format == ForeignFormat::zip || format == ForeignFormat::tar;
+    const bool memory = format == ForeignFormat::seven_zip || format == ForeignFormat::zip ||
+                        format == ForeignFormat::xz;
+    if (!names && !memory) {
         return S_OK;
     }
     CMyComPtr<ISetProperties> set;
@@ -311,10 +315,19 @@ HRESULT force_utf8_names(IInArchive *archive, ForeignFormat format) {
     if (!set) {
         return E_NOINTERFACE;
     }
-    const wchar_t *names[] = {L"cp"};
-    NWindows::NCOM::CPropVariant values[1];
-    values[0] = static_cast<UInt32>(CP_UTF8);
-    return set->SetProperties(names, values, 1);
+    const wchar_t *keys[2] = {};
+    NWindows::NCOM::CPropVariant values[2];
+    UInt32 count = 0;
+    if (names) {
+        keys[count] = L"cp";
+        values[count++] = static_cast<UInt32>(CP_UTF8);
+    }
+    if (memory) {
+        // A size string without a suffix is bytes (HandlerOut.cpp ParseSizeString).
+        keys[count] = L"memuse";
+        values[count++] = std::to_wstring(decoder_memory).c_str();
+    }
+    return set->SetProperties(keys, values, count);
 }
 
 // ---- properties ----
@@ -485,6 +498,9 @@ ForeignEntry read_entry(IInArchive *archive, UInt32 index) {
     constexpr std::uint64_t reparse_point = 0x400;   // FILE_ATTRIBUTE_REPARSE_POINT
     if (!mode && attrib && (*attrib & unix_extension) != 0) {
         mode = (*attrib >> 16) & 0xFFFF;
+    }
+    if (mode && *mode <= 0xFFFF'FFFF) {
+        e.posix_mode = static_cast<std::uint32_t>(*mode);
     }
     const auto type = mode ? (*mode & 0170000) : 0;
     if (bool_property(archive, index, kpidIsAnti).value_or(false)) {

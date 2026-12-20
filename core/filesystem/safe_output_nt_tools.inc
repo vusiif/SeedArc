@@ -48,14 +48,15 @@ std::expected<void, Error> verify_object(HANDLE handle, std::uint64_t volume, bo
 }
 
 // Directories this library creates or owns are also opened with FILE_LIST_DIRECTORY so that the
-// staged tree can be enumerated before it is published; pre-existing parents need only traversal.
+// staged tree can be enumerated before it is published, and with FILE_WRITE_ATTRIBUTES for
+// SafeOutputDirectory::set_modified_time; pre-existing parents need only traversal.
 std::expected<Handle, Error> relative_open(HANDLE parent, std::uint64_t volume,
                                            const std::wstring &name, bool directory, bool create,
                                            bool owned = false,
                                            PSECURITY_DESCRIPTOR security = nullptr) {
     const ACCESS_MASK access =
         directory ? FILE_TRAVERSE | FILE_READ_ATTRIBUTES | SYNCHRONIZE | (create ? DELETE : 0) |
-                        (create || owned ? FILE_LIST_DIRECTORY : 0)
+                        (create || owned ? FILE_LIST_DIRECTORY | FILE_WRITE_ATTRIBUTES : 0)
                   : FILE_READ_DATA | FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | DELETE | SYNCHRONIZE |
                         (create ? FILE_WRITE_ATTRIBUTES : 0); // set_modified_time
     // Creation never opens a pre-existing object. Existing directories are opened as
@@ -245,11 +246,39 @@ Error staged_changed(std::string what) {
             "staged output changed before publication: " + std::move(what)};
 }
 
-// A staged file must carry only its unnamed data stream; a staged directory none at all.
-std::expected<void, Error> require_no_named_streams(HANDLE handle, bool directory) {
+// The named stream of SafeOutputFile::set_zone_identifier: opened relative to the file's handle.
+constexpr std::wstring_view zone_stream = L":Zone.Identifier";
+
+// Writes the Zone.Identifier stream of `file` (which must not have one yet).
+std::expected<void, Error> write_zone_stream(HANDLE file, std::span<const std::byte> contents) {
+    HANDLE raw = INVALID_HANDLE_VALUE;
+    const auto status =
+        nt_relative(file, zone_stream, FILE_WRITE_DATA | SYNCHRONIZE, FILE_SHARE_DELETE,
+                    FILE_CREATE, FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE,
+                    FILE_ATTRIBUTE_NORMAL, OBJ_CASE_INSENSITIVE, raw);
+    if (status < 0) {
+        return std::unexpected(nt_error("create Zone.Identifier stream", status));
+    }
+    const Handle stream{raw};
+    for (std::size_t offset = 0; offset < contents.size();) {
+        DWORD done = 0;
+        const auto count = static_cast<DWORD>(contents.size() - offset); // at most 64 KiB
+        if (!WriteFile(raw, contents.data() + offset, count, &done, nullptr) || done == 0 ||
+            done > count) {
+            return std::unexpected(win_error("write Zone.Identifier stream"));
+        }
+        offset += done;
+    }
+    return {};
+}
+
+// A staged file must carry its unnamed data stream and, when `zone` is not empty, a
+// Zone.Identifier stream holding exactly `zone`; nothing else. A staged directory carries none.
+std::expected<void, Error> require_streams(HANDLE handle, bool directory,
+                                           std::span<const std::byte> zone = {}) {
     std::array<std::max_align_t, 1024 / sizeof(std::max_align_t)> buffer{};
-    if (!GetFileInformationByHandleEx(handle, FileStreamInfo, buffer.data(),
-                                      static_cast<DWORD>(sizeof(buffer)))) {
+    constexpr auto bytes = static_cast<DWORD>(sizeof(buffer));
+    if (!GetFileInformationByHandleEx(handle, FileStreamInfo, buffer.data(), bytes)) {
         const auto code = GetLastError();
         if (directory && code == ERROR_HANDLE_EOF) {
             return {};
@@ -259,10 +288,74 @@ std::expected<void, Error> require_no_named_streams(HANDLE handle, bool director
         }
         return std::unexpected(win_error("query data streams", code));
     }
-    const auto *info = reinterpret_cast<const FILE_STREAM_INFO *>(buffer.data());
-    const std::wstring_view name{info->StreamName, info->StreamNameLength / sizeof(wchar_t)};
-    if (directory || info->NextEntryOffset != 0 || name != L"::$DATA") {
+    if (directory) {
         return std::unexpected(staged_changed("unexpected data streams"));
+    }
+    bool data = false;
+    bool zoned = false;
+    const auto *base = reinterpret_cast<const std::byte *>(buffer.data());
+    constexpr auto header = offsetof(FILE_STREAM_INFO, StreamName);
+    for (std::size_t offset = 0;;) {
+        if (offset > bytes || bytes - offset < header) {
+            return std::unexpected(Error{ErrorCode::io_error, "stream listing is malformed"});
+        }
+        const auto *info = reinterpret_cast<const FILE_STREAM_INFO *>(base + offset);
+        if (info->StreamNameLength > bytes - offset - header ||
+            info->StreamNameLength % sizeof(wchar_t) != 0) {
+            return std::unexpected(Error{ErrorCode::io_error, "stream listing is malformed"});
+        }
+        const std::wstring_view name{info->StreamName, info->StreamNameLength / sizeof(wchar_t)};
+        if (name == L"::$DATA" && !data) {
+            data = true;
+        } else if (!zone.empty() && !zoned && name.size() == zone_stream.size() + 6 &&
+                   name.starts_with(zone_stream) && name.ends_with(L":$DATA") &&
+                   info->StreamSize.QuadPart == static_cast<LONGLONG>(zone.size())) {
+            zoned = true;
+        } else {
+            return std::unexpected(staged_changed("unexpected data streams"));
+        }
+        if (info->NextEntryOffset == 0) {
+            break;
+        }
+        if (info->NextEntryOffset < header || info->NextEntryOffset % alignof(LARGE_INTEGER) != 0) {
+            return std::unexpected(Error{ErrorCode::io_error, "stream listing is malformed"});
+        }
+        offset += info->NextEntryOffset;
+    }
+    if (!data || zoned != !zone.empty()) {
+        return std::unexpected(staged_changed("data streams missing"));
+    }
+    if (!zoned) {
+        return {};
+    }
+    // Writers are excluded while the stream is compared.
+    HANDLE raw = INVALID_HANDLE_VALUE;
+    const auto status = nt_relative(handle, zone_stream, FILE_READ_DATA | SYNCHRONIZE,
+                                    FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_OPEN,
+                                    FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, 0,
+                                    OBJ_CASE_INSENSITIVE, raw);
+    if (status < 0) {
+        return std::unexpected(nt_error("open Zone.Identifier stream", status));
+    }
+    const Handle stream{raw};
+    std::vector<std::byte> read(zone.size() + 1);
+    std::size_t got = 0;
+    for (;;) {
+        DWORD done = 0;
+        if (!ReadFile(raw, read.data() + got, static_cast<DWORD>(read.size() - got), &done,
+                      nullptr)) {
+            return std::unexpected(win_error("read Zone.Identifier stream"));
+        }
+        if (done == 0) {
+            break;
+        }
+        got += done;
+        if (got == read.size()) {
+            break;
+        }
+    }
+    if (got != zone.size() || !std::ranges::equal(std::span{read}.first(got), zone)) {
+        return std::unexpected(staged_changed("Zone.Identifier stream"));
     }
     return {};
 }
