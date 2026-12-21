@@ -63,6 +63,13 @@ class FileInStream final : public IInStream, public IStreamGetSize, public CMyUn
     [[nodiscard]] static std::expected<FileRef, Error> open(const std::filesystem::path &path);
 
     [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
+    // From now on the stream is the file from byte `start` on (an archive with data in front of it,
+    // embedded.hpp): offsets, the size and reads all count from there. `start` <= size().
+    void start_at(std::uint64_t start) noexcept {
+        base_ += start;
+        size_ -= start;
+        position_ = 0;
+    }
     // Reads up to `out.size()` bytes from `offset` without moving the stream position.
     [[nodiscard]] std::expected<std::size_t, Error> read_at(std::uint64_t offset,
                                                             std::span<std::byte> out);
@@ -74,6 +81,7 @@ class FileInStream final : public IInStream, public IStreamGetSize, public CMyUn
     ~FileInStream() = default;
     solid::ProgressReporter *progress_ = nullptr;
     std::ifstream file_;
+    std::uint64_t base_ = 0; // the file offset of the stream's first byte
     std::uint64_t size_ = 0;
     std::uint64_t position_ = 0;
 };

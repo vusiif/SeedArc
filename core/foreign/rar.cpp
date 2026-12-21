@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <new>
 #include <optional>
 #include <stop_token>
@@ -107,6 +108,41 @@ ForeignEntry to_entry(const unrarun::EntryInfo &e) {
     return out;
 }
 
+// The file from byte `start` on, as unrarun sees a stream.
+class OffsetStream final : public unrarun::SeekableStream {
+  public:
+    OffsetStream(std::unique_ptr<unrarun::FileStream> file, std::uint64_t start)
+        : file_(std::move(file)), start_(start) {}
+    unrarun::Result<std::size_t> read(std::span<std::byte> out) override {
+        return file_->read(out);
+    }
+    unrarun::VoidResult seek(std::uint64_t offset) override {
+        if (offset > std::numeric_limits<std::uint64_t>::max() - start_) {
+            return std::unexpected(
+                unrarun::make_error(unrarun::ErrorCode::InvalidArgument, "seek past the end"));
+        }
+        return file_->seek(start_ + offset);
+    }
+    unrarun::Result<std::uint64_t> tell() const override {
+        auto at = file_->tell();
+        if (!at) {
+            return at;
+        }
+        return *at < start_ ? 0 : *at - start_; // seeks never go below start_
+    }
+    unrarun::Result<std::uint64_t> size() const override {
+        auto n = file_->size();
+        if (!n) {
+            return n;
+        }
+        return *n - start_; // read_rar checked start <= size
+    }
+
+  private:
+    std::unique_ptr<unrarun::FileStream> file_;
+    std::uint64_t start_;
+};
+
 class FileSink final : public unrarun::Sink {
   public:
     FileSink(Run &run, Writing &writing) : run_(run), writing_(writing) {}
@@ -143,7 +179,8 @@ RarSignature rar_signature(std::span<const std::byte> head) noexcept {
     return RarSignature::none;
 }
 
-std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run) {
+std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
+                                    std::uint64_t start) {
     std::atomic<bool> cancel{false};
     const std::stop_callback on_stop(run.stop, [&cancel] { cancel.store(true); });
 
@@ -156,11 +193,35 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run)
     // unrarun counts what it decodes (skipped solid members too); Run::count_bytes still checks
     // what is written. 0 means no limit to unrarun.
     open.limits.max_total_unpacked_bytes = run.limits.max_output_bytes.value_or(0);
-    open.allow_sfx = false;
+    open.allow_sfx = false; // only byte 0 of what unrarun is given
     open.open_volumes = true;
     open.cancel_flag = &cancel;
 
-    auto archive = unrarun::Archive::open(path, open);
+    auto archive = [&]() -> unrarun::Result<unrarun::Archive> {
+        if (start == 0) {
+            return unrarun::Archive::open(path, open);
+        }
+        // An archive further in (find_embedded): unrarun reads it from where it starts, through a
+        // view of the file, so that no earlier bytes that look like a signature can be taken for
+        // it. A view is one file: the other volumes of a set are not opened.
+        auto file = unrarun::FileStream::open(path);
+        if (!file) {
+            return std::unexpected(file.error());
+        }
+        auto size = (*file)->size();
+        if (!size) {
+            return std::unexpected(size.error());
+        }
+        if (start > *size) {
+            return std::unexpected(
+                unrarun::make_error(unrarun::ErrorCode::NotRarArchive, "start past the end"));
+        }
+        if (auto at = (*file)->seek(start); !at) { // the view starts positioned at its byte 0
+            return std::unexpected(at.error());
+        }
+        return unrarun::Archive::open(std::make_shared<OffsetStream>(std::move(*file), start),
+                                      open);
+    }();
     if (!archive) {
         return std::unexpected(to_error(archive.error()));
     }

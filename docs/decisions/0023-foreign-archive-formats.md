@@ -1,6 +1,6 @@
 # ADR-0023：常规压缩格式经 7-Zip 源码子集接入
 
-- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，已实施：FMT-001 第 ② 阶段（解压）、第 ③ 阶段（GUI 浏览与整包解压）与第 ④ 阶段（压缩）都已实现，之后又补上旧编码 zip 文件名与进度报告，解码内存上限、CLI 密码与列表进度，以及网络标记传递、可执行位、目录时间、总解码内存与压缩加密（FMT-002），见文末六节“实现记录”。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
+- 状态：**已接受（2026-12-19，用户"批准 ADR-0023，开始做解压"）**，已实施：FMT-001 第 ② 阶段（解压）、第 ③ 阶段（GUI 浏览与整包解压）与第 ④ 阶段（压缩）都已实现，之后又补上旧编码 zip 文件名与进度报告，解码内存上限、CLI 密码与列表进度，以及网络标记传递、可执行位、目录时间、总解码内存与压缩加密（FMT-002），带前缀的包（图种、自解压，FMT-003），以及 tar 的旧编码文件名与 cp437（FMT-004），见文末八节“实现记录”。属 **B 级**：引入新的随仓库第三方源码、新增公共 API 与 CLI / GUI 入口（AGENTS §3）。不改变 `.sarc` 格式 v1 和种子映射。
 - 日期：2026-12-19
 - 起草：主 Agent（Claude）
 - 决定人：用户
@@ -169,7 +169,7 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
   - 解码：`core/foreign/name_encoding.cpp` 用 unicode.org 的 Microsoft 代码页表（CP936 GBK、CP950 Big5、CP932 Shift-JIS、CP949 EUC-KR，[third_party/unicode-codepages](../../third_party/unicode-codepages/UPSTREAM.md)，Unicode License V3，用户同意下载）在 SeedArc 内解码，不依赖操作系统，Windows 与 Linux 结果相同。严格解码：表里没有的字节不替换、不做 best fit。逐对核对过，与 Windows `MultiByteToWideChar` 一致。
   - 猜测：整个包统一用一种编码。如果这类名字全是合法 UTF-8，就按 UTF-8 读。否则在四个代码页里，先选解码失败的名字最少的；同样少时，选打分最高的。打分规则从用户的乱码修复工具（lolicon-toolbox `CandidateScorer`，GPL-3.0，同一作者）改写为不依赖 Qt 的 C++（异常字符、生僻字、脚本惩罚、按长度归一，以及偏向简体中文的先验）。没有复制源码文件，所以 `third_party/` 里没有它的副本；出处写在源文件头和 unicode-codepages 的 UPSTREAM.md 里。这与 D5 原文“照搬时按 third_party 规范登记”不同：实际是重写，不是照搬。
   - 解码后，`\` 也当作分隔符（与 7-Zip 给出的名字一致），然后照常走 D5 的路径规则。GBK 的第二个字节可以是 0x5C：例如 `乗` 的字节是 `81 5C`，这个字节不会被拆成分隔符，fixture 里有这个例子。
-  - 选错编码时：解不开的名字在列表里显示 U+FFFD，解压时整包拒绝（`unsafe_path`，消息写明按哪种编码没解开，并提示换一种）；不会半解压。tar 和 7z 里的非 UTF-8 名字仍按原规则拒绝。cp437 等西文代码页不在候选里，`cp437.zip` 照旧拒绝。
+  - 选错编码时：解不开的名字在列表里显示 U+FFFD，解压时整包拒绝（`unsafe_path`，消息写明按哪种编码没解开，并提示换一种）；不会半解压。tar 和 7z 里的非 UTF-8 名字仍按原规则拒绝。cp437 等西文代码页不在候选里，`cp437.zip` 照旧拒绝。（tar 与 cp437 已由 FMT-004 支持，见后文。）
   - 接口：`ForeignNameEncoding`（automatic / utf8 / gbk / big5 / shift_jis / euc_kr），以及 `foreign_name_encoding_label`、`parse_foreign_name_encoding`。新增 `ForeignListOptions{limits, password, name_encoding}` 和对应的 `list_foreign_archive` 重载，原有两个重载保留。`ForeignExtractOptions::name_encoding`。`ForeignListing` 与 `ForeignExtractSummary` 新增 `legacy_names`：包里有不是纯 ASCII 的这类名字时，记录实际用的编码。
   - CLI：`list` / `extract` 新增 `--name-encoding auto|utf-8|gbk|big5|shift_jis|euc-kr`（也认 `cp936`、`sjis` 等别名），只对外来格式有效。用了旧编码时，在汇总行后多打一行 `names not marked as Unicode read as gbk (guessed; --name-encoding chooses)`。
   - GUI：浏览页的“其他程序的归档”卡新增“文件名编码”下拉框，只在包里有这类名字时（或用户改过之后）显示。第一项写“自动（猜测为 GBK）”；改选后用新编码重新列出，“全部解压”也用同一编码。换打开别的包时回到自动。解压结果的详情里写用了哪种编码。
@@ -242,7 +242,45 @@ GUI 交互按“不在本 ADR 内”的约定在实现时提议，内容如下�
   - `cli.foreign`：`--encrypt --password-stdin` 写出 zip 与 7z（加密名字），用 `--password-stdin` 解回原树；无密码时列出 7z、解压 zip 都要密码；各种用法错误。
   - `gui.controller`：经 `OperationRunner` 写出加密 zip 与 7z（加密名字），无密码时报需要密码，有密码时解回原树。
   - 终端两次输入和 GUI 的密码框没有自动化测试。
-  - 平台：MSVC 2026 Release 完整 CTest 46/46；WSL GCC Release 44/44；Clang ASan+UBSan 44/44、0 报告；TSan 跑 `foreign` 与 `safe_output` 相关的 4 项各 10 次，0 报告；均 0 warning。Windows 上 `filesystem.safe_output` 有一次以 0xC0000409 退出，之后单独连跑 10 次、完整 CTest 一次都通过，没能复现，原因未查明。
+  - 平台：MSVC 2026 Release 完整 CTest 46/46；WSL GCC Release 44/44；Clang ASan+UBSan 44/44、0 报告；TSan 跑 `foreign` 与 `safe_output` 相关的 4 项各 10 次，0 报告；均 0 warning。Windows 上 `filesystem.safe_output` 有一次以 0xC0000409 退出，之后单独连跑 10 次、完整 CTest 一次都通过，没能复现，原因未查明（已在 FMT-003 查明，见下节）。
+
+## 实现记录：带前缀的包（图种、自解压，FMT-003，2026-12-21）
+
+用户 2026-12-21："4得保留，我是图种用户，你把这个限死了图种怎么玩？"。此前的决定是“只认偏移 0 的签名，带前缀 / SFX 的包故意不照 7-Zip 做”（理由：往文件中间找签名，会把许多碰巧含有归档字节的文件当成归档）。现改为支持，规则如下，误认的顾虑靠头部校验与“不搜 SeedArc 归档”来压低。
+
+- **顺序**：先看偏移 0（原有识别，不变）；不是任何已知格式时，再找文件里更靠后的包（`core/foreign/embedded.*` 的 `find_embedded`，不含 7-Zip / unrarun 头文件，可单独测试）：
+  - **zip**：从文件末尾的 64 KiB + 22 字节里倒着找中央目录结束记录，记录必须正好结束在文件末尾（注释长度对得上）。由中央目录的实际位置减去记录里的偏移，得到包的第一个字节；那里必须是本地文件头（空包则是结束记录本身）。zip64 经定位器与 zip64 结束记录换算。分卷 zip（盘号非 0）不认。前缀多大都可以，只读末尾与几个头。偏移相对文件开头的 zip（`zip -A` 调整过的自解压包，算出的起点是 0）不认。
+  - **7z、RAR 5、更老的 RAR**：在前 `ForeignLimits::max_prefix_bytes`（默认 1 GiB）字节里按 1 MiB 一块顺序扫签名，取第一个通过头部校验的：7z 起始头的 CRC 正确、版本主号为 0、指向的尾部头在文件之内；RAR 5 主头的 CRC 正确且类型为 1；老 RAR 在标记后紧跟主头（类型 0x73）。老 RAR 照旧报 `unsupported_feature`。扫描每块检查一次取消。
+  - **SeedArc 归档不搜**：文件以 `SEEDARC1`（或研究格式的魔数）开头时直接认定不是外来格式，因为它的内容里可能正好存着别的包。
+  - tar 与 gzip / bzip2 / xz / zstd 不在前缀后面找（没有可靠的头部校验，图种也不这么用）。
+- **读取**：找到的起点之前的字节不属于包。7-Zip 的处理器看到的是从起点开始的视图（`FileInStream::start_at`：偏移、大小、读取都从起点算），所以处理器仍按“偏移 0、`max_start` 为 0”打开，和普通的包完全一样。RAR 经 unrarun 的流接口读同样的视图（`OffsetStream`），不用它自己的 SFX 扫描，以免图片里更早的一段像签名的字节被它拿去；代价是这样读的 RAR 不打开分卷的其余部分。
+- **报告**：`ForeignListing::archive_offset` 与 `ForeignExtractSummary::archive_offset` 给出包前面的字节数（普通包为 0）；解压时 `warnings` 多一条 “the archive starts at byte N: what comes before it was not extracted”。CLI `list` 多打一行 “the archive starts at byte N (an image or other data comes before it)”，`extract` 照常打出警告；帮助文字说明了这一点。GUI 浏览页的压缩率只按包自身的字节算；拖放不再看扩展名，任何文件都可以拖进来，由内容决定（不是归档的文件照旧报错）。
+- **测试**（`foreign.archives` 的 `embedded_tests`）：一张带诱饵的“图片”（本地文件头、CRC 错误的 7z 签名、没有主头的 RAR 5 与 RAR 4 签名），后面分别接 tree.zip、tree.7z、tree.rar：都识别对、列表条目与单独的包相同且 `archive_offset` 等于图片大小、解出原树并给出警告；扫描上限设为图片大小减 1 时 7z、RAR 找不到而 zip 照常找到。本程序写出的 zip 接在 PNG 后能解开。只有诱饵的图片不是归档；`SEEDARC1` 开头、后面带 7z 的文件不被认成 7z；图片后接真实 RAR 4 开头被识别为 rar、解压报 `unsupported_feature` 且无残留。CLI 手动核对过 jpg + 7z 的 `list` 与 `extract`。
+- **顺带查明 `filesystem.safe_output` 的 0xC0000409**：是测试的收尾，不是库。测试目录里偶尔短暂多出一个文件（实测为 `PREFIXED.tmp` 与 `.SEEDARC-<hex>.TMP.tmp`：测试刚写出的 `prefixed` 与临时文件的名字转成大写再加 `.tmp`，本程序不起这样的名字；几十毫秒后自行消失），或已删除的目录仍处于“删除待定”、查询时拒绝访问。推测是本机杀毒软件（卡巴斯基 avp 在运行）扫描刚写出的文件所致，没有直接证实。测试最后的 `fs::remove(output)` 因目录非空抛出异常，未捕获，`terminate` 以 0xC0000409 结束。连跑 400 次约 1% 出现。测试改为带 `error_code`、最多等 2 秒重试的删除，失败时列出残留而不抛出；“已发布目录按身份删除”的检查同样等删除待定结束。之后连跑 800 次全部通过。
+- **TreeFiles::append 双重 CRC、activeRemove* 未清空**：交接文档列的这两个小问题在 `918dcd6`（SLIM-001/002）里已经修好（`core/solid/input_source.hpp` 先核对头部 CRC 再接着算剩余部分；`main_window.cpp` 在取消与失败时清空），本次只更正文档。
+- **平台**：MSVC 2026 Release 完整 CTest 46/46（250 s，`-j 4`）；WSL GCC Release 44/44；Clang ASan+UBSan 44/44、0 报告；TSan 跑 `foreign` 与 `safe_output` 相关的 4 项各 10 次，0 报告；均 0 warning。`filesystem.safe_output` 本机连跑 800 次全过。GUI 拖放图种没有手动试。
+
+## 实现记录：tar 的旧编码文件名与 cp437（FMT-004，2026-12-21）
+
+用户 2026-12-21：“第5项按建议可以，我没有对应的老压缩包”。所以下面都用合成的包验证，没有真实的老包。
+
+- **tar**：不是来自 pax `path` 记录的名字，与 zip 里没标 Unicode 的名字同样处理。原始字节由 7-Zip 补丁 0008 给出。全部是合法 UTF-8 时按原来的方式读，也不报告编码（`legacy_names` 不设），正常的 tar 行为不变。pax `path` 按规范是 UTF-8，不参与猜测。
+- **压缩的 tar**（.tar.gz、.tar.xz 等）边解边读，看到第一个名字时还不知道后面的名字：
+  - 列表：先收集名字的字节，读完后统一猜、统一解码。
+  - 解压：遇到第一个不是 UTF-8 的名字就停下并清掉暂存目录，列一遍得出编码，再按这个编码从头解压。只有这种包会多解码最多两遍，进度的 decoding 阶段也会从头再来一次；指定了 `--name-encoding` 时一遍完成。名字全是 UTF-8 的包没有额外开销。
+- **cp437**：加入 `ForeignNameEncoding`（追加在末尾）、CLI（`cp437`，别名 `ibm437`）和 GUI 下拉框。它给每个字节都定了字符，永远不会解码失败，不能和四个 CJK 代码页比分数。自动猜测只在两个条件都满足时选它：
+  - 每个名字里的高位字节都是西文重音字母，且所在的词像西文：词长至少三个字母（或只有重音字母自己）；全小写、全大写或首字母大写；两个重音字母相连只允许 `éé` 或后接 `ß`；`ñ` 后面必须是元音；重音字母后不紧跟 `\`、`[` 这类可能是双字节后半的符号；
+  - CJK 的最佳猜测仍有名字解不开，或读出来没有任何两个相邻的非 ASCII 字符。
+  - 实测（最坏情形：整个包只有一个短名字；手写词表套 10 种文件名形式，不是真实语料）：四种 CJK 编码共 1 510 个名字，原来猜对 1 090 个，加入 cp437 后 1 087 个，少的 3 个是 `人abc.txt`、`新ABC.txt`、`山ABC.txt`（Shift-JIS，字节与 `Élabc` 这类写法相同）；cp437 的 500 个猜对 373 个，没猜对的多是人为拼接的形式（`KölnABC`），也有 `élève`、`où` 这样的真词。规则的第一版会多丢 34 个 CJK 名字，因此收紧成现在这样。
+  - 同一次测量还看到旧问题：只有一个韩文词的名字（`한국어.txt`）按 GBK 读也全是常用字，加上偏向简体中文的先验，会猜成 GBK（250 个全错，改动前后一样）；名字里有空格或 `/` 连接的多个韩文词时能猜对。本次没有改，需要时手选 euc-kr。
+  - 局限：很短的名字本来就有歧义，偏向 CJK。含制表符号、希腊字母的 cp437 名字不会自动选中；这些情况要手动指定。cp850、windows-1252 等其他西文代码页没有加。
+  - 码表写在 `core/foreign/name_encoding.cpp`，与 Windows `MultiByteToWideChar(437)` 逐项比较，128 项全部一致。
+- **混合编码的包 v1 不做，留到 v2**（用户 2026-12-21：“太少见了，而且那是我的toolbox的特色功能……我们更多是压缩解压软件，而不是乱码修复工具”；随后：“乱码问题留到v2吧，v2我打算功能做花哨一些”）：整个包仍只用一种编码；逐个名字猜编码、修复已经乱码的名字v1 里都交给用户的 lolicon-toolbox；v2 要做时从它的 `ZipArchiveRecovery` / `FilenameRecovery` 参考。
+- **7z**：不做。7z 的名字按格式总是 UTF-16。RAR 5 / 7 的名字总是 UTF-8。
+- **行为变化**：`cp437.zip`（`caf\x82.txt`）从拒绝变为解出 `café.txt`；非 UTF-8 名字的 tar 从拒绝变为按猜测的编码解出。解不开的名字仍整包拒绝。
+- **测试**：`foreign.archives` 的 `legacy_tar_tests`，18 组名字（cp437 5 组、Shift-JIS 6 组、Big5 3 组、GBK 2 组、EUC-KR 与 UTF-8 各 1 组），每组都从 .tar 和 .tar.gz 各读一次，核对编码、列表和解出的文件；指定 cp437 读 GBK 名字照做；指定 UTF-8 时拒绝且无残留。`cli.foreign` 加了 `cp437.zip` 的猜测提示行。
+- **平台**：MSVC 2026 Release 完整 CTest 46/46；WSL GCC Release 44/44；TSan 跑 `foreign` 与 `safe_output` 相关的 4 项各 10 次、0 报告；Clang ASan+UBSan 完整 44 项中 43 项通过，`codec.boundary` 在三套构建同时跑时撞上 60 秒上限（超时，不是断言或报告），随后单独重跑 9.86 秒通过，全程 0 报告。均 0 warning。`vendor.py --check` 0 处不同，补丁 0008 打在上游原文件上得到相同字节。
+
 ## 后果
 
 - 好处：

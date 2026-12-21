@@ -26,4 +26,4 @@
 
 ## 猜编码的规则来源
 
-`core/foreign/name_encoding.cpp` 的打分规则按用户自己的乱码修复工具（lolicon-toolbox，`tools/encoding/mojibake/CandidateScorer.cpp`，提交 `3e49340`，GPL-3.0，同一作者）改写为不依赖 Qt 的 C++：异常字符计数（私用区、控制字符、不在 GB2312 / Big5 / JIS X 0208 一级字和 KS X 1001 韩文音节里的 CJK 字、半角片假名、兼容字母）、脚本惩罚（中文代码页读出假名、EUC-KR 读出汉字、汉字-空格-汉字）、按长度归一的 0..100 分数和偏向简体中文的先验。没有复制源码文件，所以不另存副本；工具里针对 Latin-1 / Windows-1252 误读和多步修复路径的规则这里用不到，没有移植。
+`core/foreign/name_encoding.cpp` 的打分规则按用户自己的乱码修复工具（lolicon-toolbox，`tools/encoding/mojibake/CandidateScorer.cpp`，提交 `3e49340`，GPL-3.0，同一作者）改写为不依赖 Qt 的 C++：异常字符计数（私用区、控制字符、不在 GB2312 / Big5 / JIS X 0208 一级字和 KS X 1001 韩文音节里的 CJK 字、半角片假名、兼容字母）、脚本惩罚（中文代码页读出假名、EUC-KR 读出汉字、汉字-空格-汉字）、按长度归一的 0..100 分数和偏向简体中文的先验。没有复制源码文件，所以不另存副本；工具里针对 Latin-1 / Windows-1252 误读和多步修复路径的规则这里用不到，没有移植。cp437（FMT-004）的 128 项码表不来自这里：直接写在 `name_encoding.cpp`，由 Python 的 `cp437` 编解码器导出，并与 Windows 逐项核对一致；它的选用规则是新写的。

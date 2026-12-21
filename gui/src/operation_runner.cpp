@@ -606,7 +606,10 @@ bool OperationRunner::startInspect(const QString &archivePath,
                 if (listing) {
                     std::error_code ec;
                     const auto size = std::filesystem::file_size(archiveFs, ec);
-                    foreign = ForeignResult{std::move(*listing), ec ? 0 : size};
+                    // Bytes in front of the archive (an image) are not part of it.
+                    const auto offset = listing->archive_offset;
+                    foreign =
+                        ForeignResult{std::move(*listing), ec || size < offset ? 0 : size - offset};
                 } else {
                     foreign = std::unexpected(listing.error());
                 }

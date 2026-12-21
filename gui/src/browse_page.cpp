@@ -89,17 +89,9 @@ QString foreignArchivePatterns() {
     return patterns.join(QLatin1Char(' '));
 }
 
-bool isOpenableArchiveName(const QString &path) {
-    if (fsPathIsDirectory(path)) {
-        return false;
-    }
-    if (path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
-        return true;
-    }
-    return std::ranges::any_of(kForeignSuffixes, [&](const char *suffix) {
-        return path.endsWith(QString::fromLatin1(suffix), Qt::CaseInsensitive);
-    });
-}
+// A dropped file is opened whatever its name: an archive may follow an image in a .jpg, or a
+// self-extractor in an .exe, and the bytes decide (a file that holds none says so).
+bool isOpenableArchiveName(const QString &path) { return !fsPathIsDirectory(path); }
 
 // A foreign entry's name as the file table shows it: separators kept, empty and "." components
 // dropped (as extraction drops them). Other checks, ".." included, come only at extraction.
@@ -743,7 +735,8 @@ QWidget *BrowsePage::createLeftControlPane() {
     foreignNoteLabel_->setProperty("role", QStringLiteral("muted"));
     foreignNoteLabel_->setFont(uiFont());
     foreignNoteLabel_->setWordWrap(true);
-    // FMT-001: zip names the archive does not mark as Unicode; shown only for such an archive.
+    // FMT-001: zip and tar names the archive does not mark as Unicode; shown only for such an
+    // archive.
     foreignNameRow_ = new QWidget(foreignCard_);
     auto *nameRow = new QHBoxLayout(foreignNameRow_);
     nameRow->setContentsMargins(0, 0, 0, 0);
@@ -764,6 +757,7 @@ QWidget *BrowsePage::createLeftControlPane() {
             {"Big5（繁体中文）", ForeignNameEncoding::big5},
             {"Shift-JIS（日文）", ForeignNameEncoding::shift_jis},
             {"EUC-KR（韩文）", ForeignNameEncoding::euc_kr},
+            {"CP437（西欧 DOS）", ForeignNameEncoding::cp437},
         };
         for (const auto &[shown, encoding] : choices) {
             foreignNameCombo_->addItem(QString::fromUtf8(shown), static_cast<int>(encoding));

@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新：2026-12-20，FMT-001（常规压缩格式）第 ②～⑤ 阶段全部完成：解压 zip / 7z / tar / gz / bz2 / xz / zst / RAR 5·7，GUI 浏览与整包解压，压缩成 zip / 7z / tar.* / gz 等（不写 RAR）；之后补上旧编码 zip 文件名（GBK / Big5 / Shift-JIS / EUC-KR，自动猜测、可手选）和外来格式解压 / 压缩的进度报告（`382304e`）；再补上解码内存上限、CLI 密码输入和压缩流的列表进度（`97582b7`）。基线 `main` = `origin/main` = `97582b7`，工作树干净。新会话的 Agent 从这里开始读。
+更新：2026-12-21，FMT-001（常规压缩格式）第 ②～⑤ 阶段全部完成：解压 zip / 7z / tar / gz / bz2 / xz / zst / RAR 5·7，GUI 浏览与整包解压，压缩成 zip / 7z / tar.* / gz 等（不写 RAR）；之后补上旧编码 zip 文件名（GBK / Big5 / Shift-JIS / EUC-KR，自动猜测、可手选）和外来格式解压 / 压缩的进度报告（`382304e`）；再补上解码内存上限、CLI 密码输入和压缩流的列表进度（`97582b7`）。之后又补上网络标记、可执行位、目录时间、总解码内存与压缩加密（FMT-002，`afa99ce`），图种 / 自解压（FMT-003），tar 旧编码名字与 cp437（FMT-004）。`main` = `origin/main`，工作树干净。新会话的 Agent 从这里开始读。
 
 **当前进度的唯一入口仍是 [STATUS.md](STATUS.md)**。本文件只是交接快照，不是任务台账：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照：`git show 6fdc98c:HANDOFF.md`（2026-12-18，SLIM-001 审查时）。
 
@@ -68,14 +68,15 @@
 - **2026-12-18 用户决定**：`<format>` 已去掉（SLIM-005，CLI −204,800 B）；**`rules.json` 预编译不做**（会碰修订 6 的分组行为，收益不抵风险与维护），不要再提；zstd 旧格式暂缓。
 - **只是估算、未实测**：LTO、冷路径 `/O1`、GUI / `core/solid` 重构的行数收益、`core/kind` 预编规则表的 ~180 KB。`/O1`、LTO、zstd overlay port（关 `ZSTD_LEGACY_SUPPORT`）属 B 级，先测再定。`zstd.lib` 里确有 v01–v07 旧格式对象，是否真链进 exe 未确认（需要 map 文件）。
 - **大块重构先别动**：报告第 3、4 批（GUI 抽组件、`OperationRunner` 去模板、合并 `splice` / `remove` / `extract` 管线、`safe_output` / `input_tree` 跨平台抽公共）牵动面大。用户路线是"先把 v1 优化到好用"，做不做、做多少由用户决定，不要自行开工。
-- 其余可小步做的：`TreeFiles::append` 对开头 64 KiB 算了两次 CRC（`input_source.hpp:174-179`）；删除操作失败 / 取消后 `activeRemove*` 未清空（下次开始时被覆盖，无可见影响）。
+- 其余可小步做的：原列的 `TreeFiles::append` 双重 CRC 与 `activeRemove*` 未清空，2026-12-21 核对时发现早在 `918dcd6`（SLIM-001/002）里就已修好，此条作废。
 
 ### 3.2 FMT-001 的后续（都未排期，做之前问用户）
 
-- 7-Zip 补丁 3、4、5 是否追加报告上游（#2748）；补丁 6 是本项目专用的属性，不适合报上游。
+- 7-Zip 补丁 3、4、5 报上游（#2748）的事：补丁 6、7、8 是本项目专用的，不适合报上游。3、4 是未对齐访问的未定义行为（与已报的补丁 2 同类），5 是写 pax tar 时的互通改进；已向用户解释；用户 2026-12-21 决定“先不报”，不要自行发帖。
 - 为什么有缺口（2026-12-20 向用户解释过）：我们只搬了 7-Zip 的格式处理器和编解码器，写盘、属性、时间、问密码、找签名这层“外壳”是自己重写的，因为 7-Zip 的外壳达不到我们的安全规则：它会询问覆盖，我们一律不覆盖；它不拒绝只差大小写的重名；它按本机代码页解名字，各平台结果不同。剩下的缺口分三类：
   - **7-Zip 外壳会做、原先没补**：解压时的可执行位与目录时间、`Zone.Identifier` 传递、压缩加密。**FMT-002（2026-12-20）已补上**，另加多线程解码的总内存上限；见 ADR-0023 文末 FMT-002 一节。仍不恢复：组 / 其他人的权限位、只读等 Windows 属性、RAR 的可执行位（unrarun 不给 host OS）。
-  - **故意不照 7-Zip 做**：带前缀 / SFX 的 zip。7-Zip 会在文件中间找签名，我们只认开头的签名。往中间找会把许多尾部恰好带 zip 的文件当归档，要先定规则，开工前核对 `detect_foreign_archive` 的实际做法。还有 tar / 7z 里非 UTF-8 的名字（仍拒绝）和 cp437 等西文代码页。
+  - **带前缀的包（图种、自解压）**：原先故意只认偏移 0；用户 2026-12-21 是图种用户，要求支持。**FMT-003 已做**：zip 从末尾的结束记录倒推起点（前缀多大都行），7z / RAR 在前 1 GiB 里找签名并校验头部 CRC，SeedArc 归档不搜；见 ADR-0023 文末 FMT-003 一节。仍不支持：偏移相对文件开头的 zip（`zip -A`）、前缀后的 tar 与单流压缩、带前缀 RAR 的其余分卷。
+  - **tar 的旧编码名字与 cp437**：用户 2026-12-21 同意，**FMT-004 已做**；见 ADR-0023 文末 FMT-004 一节。7z 不需要（名字总是 UTF-16）；cp850 / windows-1252 没有加。混合编码的包与乱码修复留到 v2（用户 2026-12-21 决定），v1 不做。
 - 终端密码提示（`cli/password.cpp`）没有自动化测试，用户尚未亲手试；`dist/` 已是 `97582b7` 的构建，可用 `tests/foreign/fixtures/enc-aes.zip`（密码 `pw`）试。
 - 压缩的级别映射是本阶段提出的，用户可改（不进归档，随时能调）。
 - 外来格式压缩没有 fuzz 目标（输入是本机文件，不是不可信数据）；第 ④ 阶段没做远端长测。
@@ -121,10 +122,16 @@
 
 ## 7. 未提交的改动
 
-无。FMT-002 已提交并推送（用户 2026-12-21 "Commit and push"），涉及：安全输出层（`core/filesystem/safe_output*`、`safe_output.hpp`）、`core/foreign/*`、`foreign_archive.hpp`、`cli/{args,main}.*`、`gui/src/{pack_page,operation_runner}.*`、`tests/{foreign_archive_tests,safe_output_tests}.cpp`、`tests/check_cli.cmake`、`gui/tests/gui_controller_tests.cpp`、ADR-0023、STATUS、本文件。验证结果见 STATUS 的 FMT-002 行。
+无。最近两批 FMT-003、FMT-004 已一起提交并推送（用户 2026-12-21 “提交并推送吧”）。
+
+FMT-004（2026-12-21）：`core/foreign/{foreign_archive,name_encoding,run}.*`、`foreign_archive.hpp`、`third_party/7zip/`（`TarHandler.cpp`、补丁 0008、`vendor.py`、UPSTREAM.md）、`cli/main.cpp`、`gui/src/browse_page.cpp`、`tests/{foreign_archive_tests.cpp,check_cli.cmake}`、ADR-0023、STATUS、本文件。与下面的 FMT-003 改到同一批文件，所以一起提交。
+
+FMT-003（2026-12-21）：`core/foreign/embedded.*`（新）、`core/foreign/{foreign_archive,rar,sevenzip,run}.*`、`core/include/seedarc/foreign_archive.hpp`、`core/CMakeLists.txt`、`cli/main.cpp`、`gui/src/{browse_page,operation_runner}.cpp`、`tests/{foreign_archive_tests,safe_output_tests}.cpp`、ADR-0023、ADR-0024、STATUS、本文件。验证见 STATUS 的 FMT-003 行。
+
+上一批：FMT-002 已提交并推送（用户 2026-12-21 "Commit and push"），涉及：安全输出层（`core/filesystem/safe_output*`、`safe_output.hpp`）、`core/foreign/*`、`foreign_archive.hpp`、`cli/{args,main}.*`、`gui/src/{pack_page,operation_runner}.*`、`tests/{foreign_archive_tests,safe_output_tests}.cpp`、`tests/check_cli.cmake`、`gui/tests/gui_controller_tests.cpp`、ADR-0023、STATUS、本文件。验证结果见 STATUS 的 FMT-002 行。
 
 此前：外来格式缺口（用户 2026-12-20 “先补外来格式缺口”）已提交并推送（用户同日“提交并推送吧”）：解码内存上限（补丁 0007、`core/foreign/decoder_alloc.*`、fixture `bigdict.xz`）、CLI 密码（`cli/password.*`、`--password-stdin`）、压缩流的列表进度，以及修好 `382304e` 里残缺的 ADR / HANDOFF 文字。Windows 46/46、WSL GCC / ASan+UBSan 44/44、TSan foreign 连跑 10 次都通过，0 warning、0 报告。细节见 ADR-0023“解码内存上限、CLI 密码与列表进度”。
 
 ## 8. 交接给谁
 
-- 主 Agent：FMT-001 已做完，缺口第一批（内存上限、CLI 密码、列表进度）与第二批 FMT-002（标记、可执行位、目录时间、总内存、压缩加密）也已补上并推送，下一步由用户定。之后的候选：3.2 剩下的前缀 / SFX zip、3.3 的安装包与右键集成（C 级，先确认）、3.1 报告第 3、4 批大重构（须用户先拍板）。
+- 主 Agent：FMT-001 已做完，缺口第一批（内存上限、CLI 密码、列表进度）与第二批 FMT-002（标记、可执行位、目录时间、总内存、压缩加密）也已补上并推送；FMT-003（图种 / 自解压）与 FMT-004（tar 旧编码名字、cp437）已提交并推送；补丁 3、4、5 用户决定先不报上游。之后的候选：3.3 的安装包与右键集成（C 级，先确认）、3.1 报告第 3、4 批大重构（须用户先拍板）。

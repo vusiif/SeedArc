@@ -18,6 +18,7 @@
 #include <span>
 #include <stop_token>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace seedarc::experimental::foreign {
@@ -44,11 +45,19 @@ struct Run {
     std::uint64_t written = 0;
     std::optional<Error> error;
     bool stripped_root = false;
-    // Names a zip does not mark as Unicode: how to read them, then what was used (if any was
+    // Bytes in front of the archive in its file (embedded.hpp).
+    std::uint64_t archive_offset = 0;
+    // Names a zip or tar does not mark as Unicode: how to read them, then what was used (if any was
     // not ASCII) and, by item index, the paths decoded from their bytes.
     ForeignNameEncoding name_encoding = ForeignNameEncoding::automatic;
     std::optional<ForeignNameEncoding> legacy_names;
     std::vector<std::optional<std::string>> legacy_paths;
+    // A tar read as a stream shows its names one by one. Listing with a guess collects them (the
+    // index in `listing` and the bytes) and decodes them at the end; extraction stops at the first
+    // one that is not UTF-8 and sets names_needed: the caller finds the encoding and starts over.
+    bool streamed_tar = false;
+    std::vector<std::pair<std::size_t, std::string>> streamed_names;
+    bool names_needed = false;
     // extract: the progress reports; while counting_output, each byte written counts (else the
     // reader counts the archive's bytes it reads).
     solid::ProgressReporter *progress = nullptr;

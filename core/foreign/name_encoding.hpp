@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Names a zip does not mark as Unicode (ADR-0023 D5, FMT-001): decoding them in a legacy code page
-// (the unicode.org tables of third_party/unicode-codepages) and guessing which one. The guess
-// follows the scoring of the user's mojibake tool (lolicon-toolbox, CandidateScorer, GPL-3.0),
-// rewritten without Qt; see name_encoding.cpp.
+// Names a zip or tar does not mark as Unicode (ADR-0023 D5, FMT-001, FMT-004): decoding them in a
+// legacy code page (the unicode.org tables of third_party/unicode-codepages) and guessing which
+// one. The guess follows the scoring of the user's mojibake tool (lolicon-toolbox, CandidateScorer,
+// GPL-3.0), rewritten without Qt; see name_encoding.cpp.
 #pragma once
 
 #include "seedarc/foreign_archive.hpp"
@@ -22,7 +22,8 @@ namespace seedarc::experimental::foreign {
 
 // The encoding of `names` (as stored): utf8 when every name is valid UTF-8, otherwise the legacy
 // code page whose decoding fails for the fewest names and, among those, reads most like ordinary
-// text; ties go to gbk, big5, shift_jis, euc_kr in that order. Deterministic: the same names give
-// the same answer on every platform.
+// text; ties go to gbk, big5, shift_jis, euc_kr in that order. cp437 only when every name reads as
+// western words in it and the CJK reading fails or gives nothing but lone characters.
+// Deterministic: the same names give the same answer on every platform.
 [[nodiscard]] ForeignNameEncoding guess_name_encoding(std::span<const std::string> names);
 } // namespace seedarc::experimental::foreign

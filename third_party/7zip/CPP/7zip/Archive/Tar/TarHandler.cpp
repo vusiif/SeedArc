@@ -513,6 +513,19 @@ Z7_COM7F_IMF(CHandler::GetProperty(UInt32 index, PROPID propID, PROPVARIANT *val
 
   switch (propID)
   {
+    /* SeedArc patch 0008: the name's bytes as stored, one byte per UTF-16 unit (U+0000..U+00FF),
+       so that the caller can decode a legacy code page itself; nothing (VT_EMPTY) for a name from
+       a pax "path" record, which is UTF-8. */
+    case kpidUserDefined + 0x5341:
+    {
+      if (item->pax_path_WasUsed)
+        break;
+      UString raw;
+      for (unsigned i = 0; i < item->Name.Len(); i++)
+        raw += (wchar_t)(Byte)item->Name[i];
+      prop = raw;
+      break;
+    }
     case kpidPath: TarStringToUnicode(item->Name, prop, true); break;
     case kpidIsDir: prop = item->IsDir(); break;
     case kpidSize: prop = item->Get_UnpackSize(); break;

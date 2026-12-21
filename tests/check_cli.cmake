@@ -323,6 +323,7 @@ elseif(CASE STREQUAL "foreign")
     if(NOT EXISTS "${work}/gbk/报告.txt")
         message(FATAL_ERROR "${CASE}: gbk.zip did not give 报告.txt")
     endif()
+    expect_cli(0 "names not marked as Unicode read as cp437 (guessed" "" list "${fx}/cp437.zip")
     expect_cli(0 "read as big5\n" "" list "${fx}/big5.zip" --name-encoding big5)
     expect_cli(5 "" "does not decode as shift_jis"
         extract "${fx}/gbk.zip" -o "${work}/o9" --name-encoding shift_jis)

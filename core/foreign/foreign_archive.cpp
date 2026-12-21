@@ -13,6 +13,7 @@
 #include "seedarc/foreign_archive.hpp"
 #include "filesystem/unicode_profile.hpp"
 #include "foreign/decoder_alloc.hpp"
+#include "foreign/embedded.hpp"
 #include "foreign/name_encoding.hpp"
 #include "foreign/output_tree.hpp"
 #include "foreign/rar.hpp"
@@ -181,8 +182,8 @@ Z7_COM7F_IMF(OpenCallback::CryptoGetTextPassword(BSTR *password)) {
     }
 }
 
-// The SeedArc property of the zip handler (third_party/7zip patch 0006): a name's bytes as stored,
-// one per UTF-16 unit, when the archive does not mark it as Unicode.
+// The SeedArc property of the zip and tar handlers (third_party/7zip patches 0006 and 0008): a
+// name's bytes as stored, one per UTF-16 unit, when the archive does not mark it as Unicode.
 constexpr PROPID kpid_raw_name = kpidUserDefined + 0x5341;
 
 // Item `index` of `archive`, with the path decoded from its bytes when Run has one for it.
@@ -194,32 +195,60 @@ ForeignEntry entry_at(IInArchive *archive, UInt32 index, const Run &run) {
     return e;
 }
 
-// For a zip: reads the names not marked as Unicode as bytes and, when any of them is not plain
-// ASCII, decodes them all in the encoding asked for or guessed (one for the whole archive).
-std::expected<void, Error> decode_legacy_names(IInArchive *archive, UInt32 items, Run &run) {
+// The stored bytes of item `index`'s name when it is not marked as Unicode and not plain ASCII.
+std::expected<std::optional<std::string>, Error> legacy_name(IInArchive *archive, UInt32 index) {
+    const auto units = string_property(archive, index, kpid_raw_name);
+    if (!units) {
+        return std::nullopt;
+    }
+    std::string bytes;
+    bytes.reserve(units->size());
+    bool high = false;
+    for (const auto u : *units) {
+        if (static_cast<std::make_unsigned_t<wchar_t>>(u) > 0xFF) {
+            return std::unexpected(malformed("unexpected raw name"));
+        }
+        bytes += static_cast<char>(static_cast<unsigned char>(u));
+        high = high || static_cast<unsigned char>(u) >= 0x80;
+    }
+    if (!high) {
+        return std::nullopt;
+    }
+    return bytes;
+}
+
+// A stored name as an entry path in `encoding`; U+FFFD where it does not decode, which extraction
+// refuses. As in read_entry, '\' counts as a separator and a directory's trailing '/' goes.
+std::string legacy_path(ForeignNameEncoding encoding, std::string_view bytes) {
+    auto path = decode_name(encoding, bytes).value_or(std::string{});
+    if (path.empty()) {
+        path = decode_name_lossy(encoding, bytes);
+    }
+    std::ranges::replace(path, '\\', '/');
+    while (path.size() > 1 && path.back() == '/') {
+        path.pop_back();
+    }
+    return path;
+}
+
+// For a zip or a tar with its items known: reads the names not marked as Unicode as bytes and,
+// when any of them is not plain ASCII, decodes them all in the encoding asked for or guessed (one
+// for the whole archive).
+std::expected<void, Error> decode_legacy_names(IInArchive *archive, ForeignFormat format,
+                                               UInt32 items, Run &run) {
     std::vector<std::optional<std::string>> raw(items);
     std::vector<std::string> wide_names;
     for (UInt32 i = 0; i < items; ++i) {
         if (run.stopped()) {
             return std::unexpected(*run.error);
         }
-        const auto units = string_property(archive, i, kpid_raw_name);
-        if (!units) {
-            continue;
+        auto bytes = legacy_name(archive, i);
+        if (!bytes) {
+            return std::unexpected(bytes.error());
         }
-        std::string bytes;
-        bytes.reserve(units->size());
-        bool high = false;
-        for (const auto u : *units) {
-            if (static_cast<std::make_unsigned_t<wchar_t>>(u) > 0xFF) {
-                return std::unexpected(malformed("unexpected raw zip name"));
-            }
-            bytes += static_cast<char>(static_cast<unsigned char>(u));
-            high = high || static_cast<unsigned char>(u) >= 0x80;
-        }
-        if (high) {
-            wide_names.push_back(bytes);
-            raw[i] = std::move(bytes);
+        if (*bytes) {
+            wide_names.push_back(**bytes);
+            raw[i] = std::move(**bytes);
         }
     }
     if (wide_names.empty()) {
@@ -228,24 +257,61 @@ std::expected<void, Error> decode_legacy_names(IInArchive *archive, UInt32 items
     const auto encoding = run.name_encoding == ForeignNameEncoding::automatic
                               ? guess_name_encoding(wide_names)
                               : run.name_encoding;
+    if (format == ForeignFormat::tar && run.name_encoding == ForeignNameEncoding::automatic &&
+        encoding == ForeignNameEncoding::utf8) {
+        return {}; // the normal tar: as the handler reads it
+    }
     run.legacy_names = encoding;
     run.legacy_paths.assign(items, std::nullopt);
     for (UInt32 i = 0; i < items; ++i) {
-        if (!raw[i]) {
-            continue;
+        if (raw[i]) {
+            run.legacy_paths[i] = legacy_path(encoding, *raw[i]);
         }
-        auto path = decode_name(encoding, *raw[i]).value_or(std::string{});
-        if (path.empty()) {
-            path = decode_name_lossy(encoding, *raw[i]); // U+FFFD: refused when extracted
-        }
-        // As read_entry: '\' counts as a separator; a directory's trailing '/' goes.
-        std::ranges::replace(path, '\\', '/');
-        while (path.size() > 1 && path.back() == '/') {
-            path.pop_back();
-        }
-        run.legacy_paths[i] = std::move(path);
     }
     return {};
+}
+
+// The name of the entry a streamed tar is at (Run::streamed_tar); false: stop, Run has the error.
+bool streamed_name(IInArchive *archive, UInt32 index, ForeignEntry &entry, Run &run) {
+    auto bytes = legacy_name(archive, index);
+    if (!bytes) {
+        run.fail(bytes.error());
+        return false;
+    }
+    if (!*bytes) {
+        return true;
+    }
+    if (run.name_encoding != ForeignNameEncoding::automatic) {
+        run.legacy_names = run.name_encoding;
+        entry.path = legacy_path(run.name_encoding, **bytes);
+    } else if (run.mode == Run::Mode::list) {
+        run.streamed_names.emplace_back(run.listing->size(), std::move(**bytes));
+    } else if (!decode_name(ForeignNameEncoding::utf8, **bytes)) {
+        run.names_needed = true;
+        run.fail(Error{ErrorCode::unsafe_path, "file name is not UTF-8: " + entry.path});
+        return false;
+    }
+    return true;
+}
+
+// After listing a streamed tar: decodes the names it collected, as decode_legacy_names does.
+void decode_streamed_names(Run &run) {
+    std::vector<std::string> names;
+    names.reserve(run.streamed_names.size());
+    for (const auto &[at, bytes] : run.streamed_names) {
+        names.push_back(bytes);
+    }
+    if (names.empty()) {
+        return;
+    }
+    const auto encoding = guess_name_encoding(names);
+    if (encoding == ForeignNameEncoding::utf8) {
+        return;
+    }
+    run.legacy_names = encoding;
+    for (const auto &[at, bytes] : run.streamed_names) {
+        (*run.listing)[at].path = legacy_path(encoding, bytes);
+    }
 }
 
 // The sizes the archive records for the files it writes: the total of the decoding phase.
@@ -322,6 +388,9 @@ HRESULT ExtractCallback::entry(UInt32 index, ISequentialOutStream **out) {
     encrypted_ = e.encrypted;
     if (auto r = run_.count_entry(); !r) {
         run_.fail(r.error());
+        return E_ABORT;
+    }
+    if (run_.streamed_tar && !streamed_name(archive_, index, e, run_)) {
         return E_ABORT;
     }
     if (run_.mode == Run::Mode::list) {
@@ -640,6 +709,7 @@ std::expected<void, Error> read_tar(PeekInStream &peek, Run &run) {
         return std::unexpected(hr == S_FALSE ? malformed("not a valid tar archive")
                                              : call_error(run, hr, "open tar"));
     }
+    run.streamed_tar = true;
     CMyComPtr<IArchiveExtractCallback> callback = new ExtractCallback(run, *tar);
     const auto hr =
         (*tar)->Extract(nullptr, all_items, run.mode == Run::Mode::list ? 1 : 0, callback);
@@ -649,9 +719,55 @@ std::expected<void, Error> read_tar(PeekInStream &peek, Run &run) {
     if (hr != S_OK) {
         return std::unexpected(call_error(run, hr, "read tar"));
     }
+    decode_streamed_names(run);
     auto checked = check_archive(*tar, ForeignFormat::tar, run);
     (*tar)->Close();
     return checked;
+}
+
+// What a file holds and where it starts: a format at byte 0 (`head`), else an archive further in
+// (find_embedded). nullopt: neither.
+struct Located {
+    ForeignFormat format = ForeignFormat::zip;
+    std::uint64_t start = 0;
+    bool old_rar = false; // RAR 4 or older: recognised, not read
+};
+
+std::expected<std::optional<Located>, Error> locate(FileInStream &file,
+                                                    std::span<const std::byte> head,
+                                                    std::uint64_t max_prefix,
+                                                    std::stop_token stop) {
+    switch (rar_signature(head)) {
+    case RarSignature::rar5:
+        return Located{ForeignFormat::rar, 0, false};
+    case RarSignature::old:
+        return Located{ForeignFormat::rar, 0, true};
+    case RarSignature::none:
+        break;
+    }
+    if (const auto format = sniff(head, all_formats)) {
+        return Located{*format, 0, false};
+    }
+    auto found = find_embedded(
+        [&file](std::uint64_t at, std::span<std::byte> out) { return file.read_at(at, out); },
+        file.size(), head, max_prefix, std::move(stop));
+    if (!found) {
+        return std::unexpected(found.error());
+    }
+    if (!*found) {
+        return std::nullopt;
+    }
+    switch ((*found)->kind) {
+    case Embedded::Kind::zip:
+        return Located{ForeignFormat::zip, (*found)->start, false};
+    case Embedded::Kind::seven_zip:
+        return Located{ForeignFormat::seven_zip, (*found)->start, false};
+    case Embedded::Kind::rar5:
+        return Located{ForeignFormat::rar, (*found)->start, false};
+    case Embedded::Kind::rar_old:
+        return Located{ForeignFormat::rar, (*found)->start, true};
+    }
+    return std::nullopt;
 }
 
 // Everything of `path` through `run` (list or extract); returns the layers it found.
@@ -666,24 +782,28 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
         return std::unexpected(got.error());
     }
     head.resize(*got);
-    switch (rar_signature(head)) {
-    case RarSignature::rar5:
-        if (auto r = read_rar(path, run); !r) {
-            return std::unexpected(r.error());
-        }
-        return ForeignLayers{ForeignFormat::rar, std::nullopt};
-    case RarSignature::old:
-        return std::unexpected(Error{ErrorCode::unsupported_feature,
-                                     "RAR 4 and older archives are not supported yet"});
-    case RarSignature::none:
-        break;
+    auto where = locate(**file, head, run.limits.max_prefix_bytes, run.stop);
+    if (!where) {
+        return std::unexpected(where.error());
     }
-    const auto format = sniff(head, all_formats);
-    if (!format) {
+    if (!*where) {
         return std::unexpected(Error{ErrorCode::unsupported_feature,
                                      "not an archive SeedArc can read (zip, 7z, tar, gzip, bzip2, "
                                      "xz, zstd, rar)"});
     }
+    run.archive_offset = (*where)->start;
+    if ((*where)->old_rar) {
+        return std::unexpected(Error{ErrorCode::unsupported_feature,
+                                     "RAR 4 and older archives are not supported yet"});
+    }
+    if ((*where)->format == ForeignFormat::rar) {
+        if (auto r = read_rar(path, run, (*where)->start); !r) {
+            return std::unexpected(r.error());
+        }
+        return ForeignLayers{ForeignFormat::rar, std::nullopt};
+    }
+    (*file)->start_at((*where)->start);
+    const std::optional<ForeignFormat> format = (*where)->format;
     ForeignLayers layers{*format, std::nullopt};
     if (!is_stream(*format)) {
         auto archive = open_file(*format, file->spec(), run);
@@ -699,8 +819,8 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
                                          "archive has more than " +
                                              std::to_string(run.limits.max_entries) + " entries"});
         }
-        if (*format == ForeignFormat::zip) {
-            if (auto r = decode_legacy_names(*archive, items, run); !r) {
+        if (*format == ForeignFormat::zip || *format == ForeignFormat::tar) {
+            if (auto r = decode_legacy_names(*archive, *format, items, run); !r) {
                 return std::unexpected(r.error());
             }
         }
@@ -930,6 +1050,8 @@ std::string_view foreign_name_encoding_label(ForeignNameEncoding encoding) noexc
         return "shift_jis";
     case ForeignNameEncoding::euc_kr:
         return "euc-kr";
+    case ForeignNameEncoding::cp437:
+        return "cp437";
     }
     return "auto";
 }
@@ -954,7 +1076,9 @@ std::optional<ForeignNameEncoding> parse_foreign_name_encoding(std::string_view 
                                  Alias{"sjis", ForeignNameEncoding::shift_jis},
                                  Alias{"cp932", ForeignNameEncoding::shift_jis},
                                  Alias{"euc-kr", ForeignNameEncoding::euc_kr},
-                                 Alias{"cp949", ForeignNameEncoding::euc_kr}};
+                                 Alias{"cp949", ForeignNameEncoding::euc_kr},
+                                 Alias{"cp437", ForeignNameEncoding::cp437},
+                                 Alias{"ibm437", ForeignNameEncoding::cp437}};
     for (const auto &a : aliases) {
         if (a.name == key) {
             return a.encoding;
@@ -976,25 +1100,27 @@ detect_foreign_archive(const std::filesystem::path &archive, std::stop_token sto
             return std::unexpected(got.error());
         }
         head.resize(*got);
-        if (foreign::rar_signature(head) != foreign::RarSignature::none) {
-            return ForeignLayers{ForeignFormat::rar, std::nullopt}; // RAR 4: refused when read
+        const ForeignLimits limits;
+        auto where = foreign::locate(**file, head, limits.max_prefix_bytes, stop);
+        if (!where) {
+            return std::unexpected(where.error());
         }
-        const auto format = foreign::sniff(head, foreign::all_formats);
-        if (!format) {
+        if (!*where) {
             return std::nullopt;
         }
-        ForeignLayers layers{*format, std::nullopt};
-        if (!foreign::is_stream(*format)) {
+        // RAR 4 is refused when read; an archive further in is a zip, 7z or RAR, never a stream.
+        const auto format = (*where)->format;
+        ForeignLayers layers{format, std::nullopt};
+        if (!foreign::is_stream(format)) {
             return layers;
         }
-        const ForeignLimits limits;
         std::vector<ForeignEntry> sink;
         Run run{Run::Mode::list, limits, stop};
         run.listing = &sink;
         foreign::set_decoder_memory_limit(limits.max_dictionary_bytes,
                                           limits.max_decoder_memory_bytes);
         auto r = foreign::with_stream(
-            *format, file->spec(), run, false,
+            format, file->spec(), run, false,
             [&](foreign::PeekInStream &peek, const ForeignEntry &) -> std::expected<void, Error> {
                 if (const auto hr = peek.fill(foreign::peek_size); hr != S_OK) {
                     return std::unexpected(foreign::call_error(run, hr, "decompress"));
@@ -1045,61 +1171,101 @@ std::expected<ForeignListing, Error> list_foreign_archive(const std::filesystem:
         }
         listing.layers = *layers;
         listing.legacy_names = run.legacy_names;
+        listing.archive_offset = run.archive_offset;
         return listing;
     } catch (const std::bad_alloc &) {
         return std::unexpected(foreign::out_of_memory());
     }
 }
 
+namespace {
+// One extraction. `names_needed`: it stopped, leaving nothing, at a name of a streamed tar whose
+// encoding has to be guessed from all the names first (Run::names_needed).
+std::expected<ForeignExtractSummary, Error>
+extract_once(const std::filesystem::path &archive, const std::filesystem::path &new_directory,
+             const ForeignExtractOptions &options, ForeignNameEncoding name_encoding,
+             solid::ProgressReporter &progress, bool &names_needed, std::stop_token stop) {
+    names_needed = false;
+    std::error_code ec;
+    const auto target = std::filesystem::absolute(new_directory, ec);
+    if (ec || !target.has_filename()) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "bad target directory"});
+    }
+    auto parent = SafeOutputDirectory::open_existing(target.parent_path());
+    if (!parent) {
+        return std::unexpected(parent.error());
+    }
+    auto staging = parent->create_staging_child(foreign::utf8(target.filename()));
+    if (!staging) {
+        return std::unexpected(staging.error());
+    }
+    foreign::OutputTree tree(std::move(*staging), stop);
+    if (options.propagate_zone_identifier) {
+        tree.set_zone_identifier(foreign::archive_zone_identifier(archive));
+    }
+    Run run{Run::Mode::extract, options.limits, stop};
+    run.password = &options.password;
+    run.name_encoding = name_encoding;
+    run.tree = &tree;
+    run.progress = &progress;
+    auto layers = foreign::read_all(archive, run);
+    std::expected<void, Error> r;
+    if (!layers) {
+        r = std::unexpected(layers.error());
+    } else {
+        r = tree.publish(options.recheck_contents, &progress);
+    }
+    if (!r) {
+        auto e = r.error();
+        if (const auto left = tree.rollback(); !left.empty()) {
+            e.message += "; " + left;
+        } else {
+            names_needed = run.names_needed;
+        }
+        return std::unexpected(std::move(e));
+    }
+    run.summary.layers = *layers;
+    run.summary.legacy_names = run.legacy_names;
+    run.summary.zone_identifier = !tree.zone_identifier().empty();
+    run.summary.archive_offset = run.archive_offset;
+    if (run.archive_offset != 0) {
+        run.summary.warnings.push_back("the archive starts at byte " +
+                                       std::to_string(run.archive_offset) +
+                                       ": what comes before it was not extracted");
+    }
+    if (run.stripped_root) {
+        run.summary.warnings.emplace_back("leading '/' removed from names");
+    }
+    return std::move(run.summary);
+}
+} // namespace
+
 std::expected<ForeignExtractSummary, Error>
 extract_foreign_archive(const std::filesystem::path &archive,
                         const std::filesystem::path &new_directory,
                         const ForeignExtractOptions &options, std::stop_token stop) {
     try {
-        std::error_code ec;
-        const auto target = std::filesystem::absolute(new_directory, ec);
-        if (ec || !target.has_filename()) {
-            return std::unexpected(Error{ErrorCode::invalid_argument, "bad target directory"});
-        }
-        auto parent = SafeOutputDirectory::open_existing(target.parent_path());
-        if (!parent) {
-            return std::unexpected(parent.error());
-        }
-        auto staging = parent->create_staging_child(foreign::utf8(target.filename()));
-        if (!staging) {
-            return std::unexpected(staging.error());
-        }
-        foreign::OutputTree tree(std::move(*staging), stop);
-        if (options.propagate_zone_identifier) {
-            tree.set_zone_identifier(foreign::archive_zone_identifier(archive));
-        }
         solid::ProgressReporter progress(options.on_progress);
-        Run run{Run::Mode::extract, options.limits, stop};
-        run.password = &options.password;
-        run.name_encoding = options.name_encoding;
-        run.tree = &tree;
-        run.progress = &progress;
-        auto layers = foreign::read_all(archive, run);
-        std::expected<void, Error> r;
-        if (!layers) {
-            r = std::unexpected(layers.error());
-        } else {
-            r = tree.publish(options.recheck_contents, &progress);
+        bool names_needed = false;
+        auto r = extract_once(archive, new_directory, options, options.name_encoding, progress,
+                              names_needed, stop);
+        if (r || !names_needed) {
+            return r;
         }
-        if (!r) {
-            auto e = r.error();
-            if (const auto left = tree.rollback(); !left.empty()) {
-                e.message += "; " + left;
-            }
-            return std::unexpected(std::move(e));
+        // A compressed tar with names in a legacy encoding: list it to guess which, from all the
+        // names, then extract again in that one. Only such an archive is decoded more than once.
+        ForeignListOptions names;
+        names.limits = options.limits;
+        names.password = options.password;
+        const auto listing = list_foreign_archive(archive, names, stop);
+        if (!listing) {
+            return std::unexpected(listing.error());
         }
-        run.summary.layers = *layers;
-        run.summary.legacy_names = run.legacy_names;
-        run.summary.zone_identifier = !tree.zone_identifier().empty();
-        if (run.stripped_root) {
-            run.summary.warnings.emplace_back("leading '/' removed from names");
+        if (!listing->legacy_names) {
+            return r; // the file changed in between: the first refusal stands
         }
-        return std::move(run.summary);
+        return extract_once(archive, new_directory, options, *listing->legacy_names, progress,
+                            names_needed, stop);
     } catch (const std::bad_alloc &) {
         return std::unexpected(foreign::out_of_memory());
     }

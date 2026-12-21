@@ -46,9 +46,9 @@ std::expected<std::vector<std::string>, Error> components_for(const std::string 
             Error{ErrorCode::unsafe_path, "file name does not decode: " + shown()});
     }
     for (const auto c : *decoded) {
-        // U+FFFD: a code unit that did not convert, or a zip name that did not decode in the
-        // encoding used; U+EF80..U+EFFF: 7-Zip's escapes for bytes that are not UTF-8 (a tar or
-        // 7z name in a legacy code page, which only zip names can be read in).
+        // U+FFFD: a code unit that did not convert, or a name that did not decode in the
+        // encoding used; U+EF80..U+EFFF: 7-Zip's escapes for bytes that are not UTF-8 (a pax
+        // path or 7z name that is not UTF-8, which those formats do not allow).
         if (c == 0xFFFD || (c >= 0xEF80 && c <= 0xEFFF)) {
             return std::unexpected(Error{
                 ErrorCode::unsafe_path,

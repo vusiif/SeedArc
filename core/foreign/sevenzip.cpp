@@ -150,7 +150,7 @@ std::expected<std::size_t, Error> FileInStream::read_at(std::uint64_t offset,
         out.size(),
         std::min<std::uint64_t>(size_ - offset, std::numeric_limits<std::streamsize>::max())));
     auto *buf = file_.rdbuf();
-    if (buf->pubseekpos(static_cast<std::streamoff>(offset), std::ios::in) ==
+    if (buf->pubseekpos(static_cast<std::streamoff>(base_ + offset), std::ios::in) ==
         std::streampos(std::streamoff(-1))) {
         return std::unexpected(Error{ErrorCode::io_error, "cannot seek in archive"});
     }

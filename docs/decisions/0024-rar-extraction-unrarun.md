@@ -67,6 +67,7 @@ ADR-0023 的 D5 与它的实现记录全部适用（新目录、暂存、核对�
 - **资源上限**：`ForeignLimits.max_entries` → `max_entries`；`max_output_bytes` → `max_total_unpacked_bytes`；KDF 轮数沿用格式上限 2²⁴；其余沿用 unrarun 默认值。**字典上限**默认 1 GiB（用户按推荐决定），超过报 `resource_limit`，库接口可调。
 - **分卷**：从任一卷打开时，unrarun 按命名规则在同一目录里只读打开其他卷，受 `max_volumes` 限制。缺卷报 `io_error`。
 - **SFX**：`allow_sfx = false`，只认偏移 0，与 ADR-0023 对 zip 的处理一致（带前缀或自解压的包暂不支持）。
+  - **2026-12-21 修订（FMT-003，用户要求支持图种）**：偏移 0 不是任何格式时，由 SeedArc 自己在前 1 GiB 里找 RAR 签名并校验主头 CRC（ADR-0023“带前缀的包”一节），再把从该处开始的文件视图交给 unrarun 的流接口；`allow_sfx` 仍为 `false`，不用 unrarun 自己的 SFX 扫描。这样读的 RAR 不打开分卷的其余部分。
 - **密码**：`ForeignExtractOptions.password` 传给 `OpenOptions.password`，不保存、不记录；加密头的包没有密码时列不出来（与 7z `-mhe` 相同）。校验和（CRC32 / BLAKE2sp）始终核对。
 
 ### D5 压缩
@@ -99,7 +100,7 @@ ADR-0023 的 D5 与它的实现记录全部适用（新目录、暂存、核对�
 ## 不在本 ADR 内
 
 - RAR 1.5–4.x（unrarun v2）：实现后前移固定提交，补样本与测试，必要时补一条实现记录，不另写 ADR，除非安全规则要变。
-- 恢复记录与修复、注释、带前缀或自解压的 RAR。
+- 恢复记录与修复、注释。（带前缀或自解压的 RAR 自 2026-12-21 起支持，见“SFX”一条的修订。）
 - GUI 浏览页（FMT-001 第 ③ 阶段统一处理）。
 
 ## 用户的决定（2026-12-19，均按推荐）

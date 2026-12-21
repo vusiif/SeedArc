@@ -40,6 +40,36 @@ std::string read(const fs::path &path) {
     return {std::istreambuf_iterator<char>{stream}, std::istreambuf_iterator<char>{}};
 }
 
+// Removes an empty directory, waiting up to two seconds for files that another program (an
+// on-access scanner) is still removing; reports what stays instead of throwing.
+bool remove_empty_directory(const fs::path &directory) {
+    std::error_code ec;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        if (fs::remove(directory, ec) || (!ec && !fs::exists(directory, ec))) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    }
+    std::cerr << "cleanup: " << directory.string() << ": " << ec.message() << '\n';
+    for (fs::directory_iterator it(directory, ec), end; !ec && it != end; it.increment(ec)) {
+        std::cerr << "  left: " << it->path().filename().string() << '\n';
+    }
+    return false;
+}
+
+// Whether `path` is gone, waiting up to two seconds: while a scanner still holds a deleted entry
+// open it stays "delete pending" and asking about it is refused (access denied).
+bool gone(const fs::path &path) {
+    std::error_code ec;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        if (!fs::exists(path, ec) && !ec) {
+            return true;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds{20});
+    }
+    return false;
+}
+
 bool no_temporaries(const fs::path &directory) {
     for (const auto &item : fs::directory_iterator(directory)) {
         if (item.path().filename().wstring().starts_with(L".seedarc-")) {
@@ -768,7 +798,7 @@ int main(int argc, char *argv[]) {
         depth_limit_test(*directory, output);
         try { // the fixtures use std::filesystem, which throws; report it as a failure
             staging_tests(*directory, output);
-            check(!fs::exists(output / "final"), "published directory removed by identity");
+            check(gone(output / "final"), "published directory removed by identity");
             prefix_tests(*directory, output);
             extras_tests(*directory, output);
         } catch (const std::exception &e) {
@@ -823,21 +853,26 @@ int main(int argc, char *argv[]) {
         CloseHandle(writer);
     }
     // Non-recursive cleanup after all pinned handles have closed; reparse links removed as links.
+    std::error_code ignored; // a file still held by a scanner is left for the checks below
     const auto mutation_attrs = GetFileAttributesW((output / "mutation").c_str());
     if (mutation_attrs != INVALID_FILE_ATTRIBUTES &&
         (mutation_attrs & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
-        fs::remove(output / "mutation" / "escape");
+        fs::remove(output / "mutation" / "escape", ignored);
     }
     RemoveDirectoryW((output / "mutation").c_str());
     RemoveDirectoryW((output / "junction").c_str());
     for (const auto name :
          {"new", "empty", "existing", "hardlink", "moved-in", "short-writes", "other-thread"}) {
-        fs::remove(output / name);
+        fs::remove(output / name, ignored);
     }
-    fs::remove(outside / "sentinel");
-    fs::remove(outside / "movable"); // only present if the move-in check failed
-    fs::remove(output);
-    fs::remove(outside);
-    check(fs::remove(root), "remove only owned empty test root");
+    fs::remove(outside / "sentinel", ignored);
+    fs::remove(outside / "movable", ignored); // only present if the move-in check failed
+    // Another program (most likely an on-access scanner) may briefly add a copy such as
+    // "PREFIXED.tmp" next to a file just written, so a directory can still be non-empty for a
+    // moment: retry, bounded, and never let the cleanup throw (it once ended the test with
+    // 0xC0000409 through terminate).
+    check(remove_empty_directory(output), "remove the emptied output directory");
+    check(remove_empty_directory(outside), "remove the emptied outside directory");
+    check(remove_empty_directory(root), "remove only owned empty test root");
     return failures == 0 ? 0 : 1;
 }

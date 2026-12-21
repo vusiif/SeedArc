@@ -91,17 +91,23 @@ struct ForeignLimits {
     // it; an allocation that would still pass it is refused (resource_limit). Process-wide like
     // max_dictionary_bytes, and shared by reads that run at the same time.
     std::uint64_t max_decoder_memory_bytes = std::uint64_t{2} << 30;
+    // An archive need not start at the first byte of its file (an image with an archive appended,
+    // a self-extractor): a zip is found from its end, whatever is in front of it; a 7z or RAR is
+    // looked for in the first this many bytes, 1 GiB by default (detect_foreign_archive always
+    // uses the default).
+    std::uint64_t max_prefix_bytes = std::uint64_t{1} << 30;
 };
 
-// How to read the names a zip does not mark as Unicode (no UTF-8 flag, no Info-ZIP Unicode Path
-// field). Names marked as Unicode, and those of every other format, are always UTF-8.
+// How to read the names an archive does not mark as Unicode: in a zip, those without the UTF-8
+// flag and an Info-ZIP Unicode Path field; in a tar (compressed or not), those without a pax path
+// record. Names marked as Unicode, and those of every other format, are always UTF-8.
 // automatic: UTF-8 when every such name is valid UTF-8, otherwise a guess among the legacy code
 // pages below from all those names together (the same guess on every platform). The code pages are
-// Windows' CP936, CP950, CP932 and CP949 as unicode.org publishes them.
-enum class ForeignNameEncoding { automatic, utf8, gbk, big5, shift_jis, euc_kr };
+// Windows' CP936, CP950, CP932 and CP949 as unicode.org publishes them, and CP437 (western DOS).
+enum class ForeignNameEncoding { automatic, utf8, gbk, big5, shift_jis, euc_kr, cp437 };
 
-// "auto", "utf-8", "gbk", "big5", "shift_jis", "euc-kr"; the parser takes these in any case, with
-// '-' or '_', and "utf8", "cp936", "cp950", "cp932", "sjis", "cp949".
+// "auto", "utf-8", "gbk", "big5", "shift_jis", "euc-kr", "cp437"; the parser takes these in any
+// case, with '-' or '_', and "utf8", "cp936", "cp950", "cp932", "sjis", "cp949", "ibm437".
 [[nodiscard]] std::string_view foreign_name_encoding_label(ForeignNameEncoding encoding) noexcept;
 [[nodiscard]] std::optional<ForeignNameEncoding> parse_foreign_name_encoding(std::string_view name);
 
@@ -110,8 +116,12 @@ struct ForeignListing {
     std::vector<ForeignEntry> entries;
     // Set when the archive has names that it does not mark as Unicode and that are not plain
     // ASCII: the encoding they were read in (the one asked for, or the guess). A name that does
-    // not decode in it shows U+FFFD and is refused at extraction.
+    // not decode in it shows U+FFFD and is refused at extraction. A tar whose names are all valid
+    // UTF-8, as tar names normally are, leaves it unset unless an encoding was asked for.
     std::optional<ForeignNameEncoding> legacy_names;
+    // Where the archive starts in its file: 0, or the number of bytes in front of it, which are
+    // not part of it (ForeignLimits::max_prefix_bytes).
+    std::uint64_t archive_offset = 0;
 };
 
 struct ForeignListOptions {
@@ -146,6 +156,8 @@ struct ForeignExtractOptions {
     // written, out of the sizes the archive records for them; for a compressed stream (.gz,
     // .tar.xz and the like), whose size is not recorded, the archive's own bytes read out of its
     // size instead. Then checking (with recheck_contents): the files' bytes as each is re-read.
+    // A compressed tar with names in a legacy encoding, name_encoding automatic: the names are
+    // known only once it is decoded, so it is read again and phase decoding starts over once.
     ProgressCallback on_progress;
 };
 
@@ -158,13 +170,16 @@ struct ForeignExtractSummary {
     std::optional<ForeignNameEncoding> legacy_names;
     // The archive's Zone.Identifier was given to the files (Windows).
     bool zone_identifier = false;
+    // As in ForeignListing; a warning says so too.
+    std::uint64_t archive_offset = 0;
     std::vector<ForeignSkipped> skipped;
     // Not errors, e.g. data after the end of the archive.
     std::vector<std::string> warnings;
 };
 
 // Which format `archive` is, from its first bytes (and, for a compressed stream, the first bytes
-// of what it holds); nullopt when it is none of the formats above.
+// of what it holds), or else a zip, 7z or RAR further in (ForeignLimits::max_prefix_bytes);
+// nullopt when it is none of these. A SeedArc archive is not searched.
 [[nodiscard]] std::expected<std::optional<ForeignLayers>, Error>
 detect_foreign_archive(const std::filesystem::path &archive, std::stop_token stop = {});
 

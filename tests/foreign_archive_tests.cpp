@@ -265,6 +265,7 @@ void legacy_name_tests() {
         {"euckr.zip", ForeignNameEncoding::euc_kr,
          "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4 \xEB\xAC\xB8\xEC\x84\x9C.txt"},
         {"utf8-noflag.zip", ForeignNameEncoding::utf8, "na\xC3\xAFve-\xE4\xB8\xAD\xE6\x96\x87.txt"},
+        {"cp437.zip", ForeignNameEncoding::cp437, "caf\xC3\xA9.txt"},
         // Info-ZIP Unicode Path field: the name is Unicode, its GBK bytes are not used.
         {"izunicode.zip", std::nullopt, "\xE7\xBB\x9F\xE4\xB8\x80\xE7\xA0\x81.txt"},
     };
@@ -315,7 +316,8 @@ void legacy_name_tests() {
     // Labels.
     for (const auto e :
          {ForeignNameEncoding::automatic, ForeignNameEncoding::utf8, ForeignNameEncoding::gbk,
-          ForeignNameEncoding::big5, ForeignNameEncoding::shift_jis, ForeignNameEncoding::euc_kr}) {
+          ForeignNameEncoding::big5, ForeignNameEncoding::shift_jis, ForeignNameEncoding::euc_kr,
+          ForeignNameEncoding::cp437}) {
         check(parse_foreign_name_encoding(foreign_name_encoding_label(e)) == e,
               "name encoding label round-trips: " + std::string{foreign_name_encoding_label(e)});
     }
@@ -413,7 +415,6 @@ void refusal_tests() {
     refused("dup.zip", ErrorCode::unsafe_path);
     refused("case.zip", ErrorCode::unsafe_path);
     refused("reserved.zip", ErrorCode::unsafe_path);
-    refused("cp437.zip", ErrorCode::unsafe_path);
     refused("crc.zip", ErrorCode::integrity_error);
     refused("trunc.tar.gz", ErrorCode::malformed_archive);
     refused("crc.txt.gz", ErrorCode::integrity_error);
@@ -1041,6 +1042,268 @@ void metadata_tests() {
 #endif
     check(no_temporaries(), "no temporaries after the metadata cases");
 }
+
+// Tar names in a legacy code page (FMT-004): read from the tar itself, where all the names are
+// known at once, and from a .tar.gz, where they come one by one; the same result both ways.
+void legacy_tar_tests() {
+    struct Case {
+        ForeignNameEncoding encoding;
+        std::vector<std::pair<std::string, std::string>> names; // as stored, in UTF-8
+    };
+    const Case cases[] = {
+        {ForeignNameEncoding::cp437,
+         {{"Gr\x94\xE1"
+           "e.txt",
+           "Gr\xC3\xB6\xC3\x9F"
+           "e.txt"}}}, // Größe.txt
+        {ForeignNameEncoding::cp437,
+         {{"K\x94ln/Fran\x87"
+           "ais.txt",
+           "K\xC3\xB6ln/Fran\xC3\xA7"
+           "ais.txt"},
+          {"r\x82sum\x82.txt", "r\xC3\xA9sum\xC3\xA9.txt"}}}, // Köln/Français.txt résumé.txt
+        {ForeignNameEncoding::cp437,
+         {{"cr\x82\x82"
+           "e.txt",
+           "cr\xC3\xA9\xC3\xA9"
+           "e.txt"},
+          {"\x82t\x82.txt", "\xC3\xA9t\xC3\xA9.txt"}}}, // créée.txt été.txt
+        {ForeignNameEncoding::cp437,
+         {{"\x9A"
+           "berblick.txt",
+           "\xC3\x9C"
+           "berblick.txt"},
+          {"ni\xA4o.txt", "ni\xC3\xB1o.txt"}}}, // Überblick.txt niño.txt
+        {ForeignNameEncoding::cp437,
+         {{"Lettre \x85 \x90lise.txt", "Lettre \xC3\xA0 \xC3\x89lise.txt"}}}, // Lettre à Élise.txt
+        {ForeignNameEncoding::shift_jis,
+         {{"\x83"
+           "e\x83X\x83g.txt",
+           "\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88.txt"}}}, // テスト.txt
+        {ForeignNameEncoding::shift_jis,
+         {{"report_\x83"
+           "e\x83X\x83g.txt",
+           "report_\xE3\x83\x86\xE3\x82\xB9\xE3\x83\x88.txt"}}},                // report_テスト.txt
+        {ForeignNameEncoding::shift_jis, {{"\x95\\.txt", "\xE8\xA1\xA8.txt"}}}, // 表.txt
+        {ForeignNameEncoding::shift_jis,
+         {{"\x91\xE6"
+           "1\x98"
+           "b.txt",
+           "\xE7\xAC\xAC"
+           "1\xE8\xA9\xB1.txt"},
+          {"\x83\\.txt", "\xE3\x82\xBD.txt"}}},                           // 第1話.txt ソ.txt
+        {ForeignNameEncoding::big5, {{"\xA4j.txt", "\xE5\xA4\xA7.txt"}}}, // 大.txt
+        {ForeignNameEncoding::big5,
+         {{"\xC1"
+           "c\xC5\xE9\xA4\xA4\xA4\xE5\xBB\xA1\xA9\xFA.txt",
+           "\xE7\xB9\x81\xE9\xAB\x94\xE4\xB8\xAD\xE6\x96\x87\xE8\xAA\xAA\xE6\x98\x8E.txt"},
+          {"\xA4p/a.txt", "\xE5\xB0\x8F/a.txt"}}}, // 繁體中文說明.txt 小/a.txt
+        {ForeignNameEncoding::gbk,
+         {{"\xC4\xA7/\xCB\xB5\xC3\xF7\xCE\xC4\xBC\xFE.txt",
+           "\xE9\xAD\x94/\xE8\xAF\xB4\xE6\x98\x8E\xE6\x96\x87\xE4\xBB\xB6.txt"},
+          {"\xC4\xA7.txt", "\xE9\xAD\x94.txt"}}}, // 魔/说明文件.txt 魔.txt
+        {ForeignNameEncoding::gbk,
+         {{"v2\xB0\xE6\xB1\xBE.txt", "v2\xE7\x89\x88\xE6\x9C\xAC.txt"}}}, // v2版本.txt
+        {ForeignNameEncoding::euc_kr,
+         {{"\xC7\xD1\xB1\xB9\xBE\xEE \xB9\xAE\xBC\xAD.txt",
+           "\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4 \xEB\xAC\xB8\xEC\x84\x9C.txt"}}}, // 한국어
+                                                                                   // 문서.txt
+        // One short CJK name whose bytes also look like letters of code page 437.
+        {ForeignNameEncoding::big5,
+         {{"\xA4jabc.txt", "\xE5\xA4\xA7"
+                           "abc.txt"}}},                                              // 大abc.txt
+        {ForeignNameEncoding::shift_jis, {{"abc\x95\\.txt", "abc\xE8\xA1\xA8.txt"}}}, // abc表.txt
+        {ForeignNameEncoding::shift_jis,
+         {{"\x82\xA0"
+           "abc.txt",
+           "\xE3\x81\x82"
+           "abc.txt"}}}, // あabc.txt
+        {ForeignNameEncoding::utf8,
+         {{"na\xC3\xAFve-\xE4\xB8\xAD\xE6\x96\x87.txt",
+           "na\xC3\xAFve-\xE4\xB8\xAD\xE6\x96\x87.txt"}}}, // naïve-中文.txt
+    };
+    const auto gzipped = [](const std::string &tar) {
+        const auto file = work / ("legacy-" + std::to_string(++counter) + ".tar");
+        write_file(file, tar);
+        auto gz = file;
+        gz += ".gz";
+        ForeignCreateOptions o;
+        o.format = ForeignLayers{ForeignFormat::gzip, std::nullopt};
+        check(create_foreign_archive(std::vector<fs::path>{file}, gz, o).has_value(), "gzip a tar");
+        return std::pair{file, gz};
+    };
+    for (const auto &c : cases) {
+        const auto label = std::string{foreign_name_encoding_label(c.encoding)} + " tar, " +
+                           c.names.front().second;
+        std::vector<std::tuple<std::string, unsigned, std::string>> files;
+        // An ASCII name first: a stream has written it before the first legacy name shows up.
+        files.emplace_back("first.txt", 0644U, "first");
+        std::vector<std::string> expected{"first.txt"};
+        for (const auto &[stored, shown] : c.names) {
+            files.emplace_back(stored, 0644U, shown);
+            expected.push_back(shown);
+        }
+        // UTF-8 is what tar names are: nothing to report then.
+        const auto reported = c.encoding == ForeignNameEncoding::utf8
+                                  ? std::optional<ForeignNameEncoding>{}
+                                  : std::optional{c.encoding};
+        const auto [tar, gz] = gzipped(ustar(files));
+        for (const auto &archive : {tar, gz}) {
+            const auto which = label + (archive == gz ? " (gz)" : "");
+            const auto l = list_foreign_archive(archive, ForeignListOptions{});
+            std::vector<std::string> listed;
+            if (l) {
+                for (const auto &e : l->entries) {
+                    listed.push_back(e.path);
+                }
+            }
+            check(l && l->legacy_names == reported, which + ": encoding found");
+            check(listed == expected, which + ": names listed");
+            const auto target = fresh_target();
+            const auto r = extract_foreign_archive(archive, target, {});
+            check(r && r->legacy_names == reported && r->files == expected.size(),
+                  which + ": extracts");
+            if (!r) {
+                std::cerr << "  " << r.error().message << '\n';
+                continue;
+            }
+            const auto tree = read_tree(target);
+            check(std::ranges::all_of(c.names,
+                                      [&tree](const auto &n) {
+                                          const auto at = tree.find(n.second);
+                                          return at != tree.end() && at->second == n.second;
+                                      }),
+                  which + ": files named as expected");
+        }
+    }
+    // An encoding asked for is used as it is, and one the names do not decode in refuses them.
+    const auto [tar, gz] = gzipped(ustar({{"\xB1\xA8\xB8\xE6.txt", 0644U, "x"}})); // 报告 in GBK
+    for (const auto &archive : {tar, gz}) {
+        ForeignExtractOptions o;
+        o.name_encoding = ForeignNameEncoding::cp437;
+        const auto target = fresh_target();
+        const auto r = extract_foreign_archive(archive, target, o);
+        check(
+            r && r->legacy_names == ForeignNameEncoding::cp437 &&
+                read_tree(target).contains("\xE2\x96\x92\xC2\xBF\xE2\x95\x95\xC2\xB5.txt"), // ▒¿╕µ
+            "a tar read in the encoding asked for");
+        o.name_encoding = ForeignNameEncoding::utf8;
+        const auto refused_target = fresh_target();
+        check(failed_with(extract_foreign_archive(archive, refused_target, o),
+                          ErrorCode::unsafe_path) &&
+                  !fs::exists(refused_target),
+              "a GBK tar asked for as UTF-8: refused, nothing written");
+    }
+    check(no_temporaries(), "no temporaries after the legacy tar cases");
+}
+
+// An archive after other data (FMT-003): an image with an archive appended (图种), a
+// self-extractor. The image holds decoys: a zip local header, a 7z signature whose start header
+// fails its CRC, RAR 5 and RAR 4 signatures without their headers.
+void embedded_tests() {
+    std::string image{"\xFF\xD8\xFF\xE0\x00\x10JFIF\x00", 11};
+    image += repeat("pixels ", 3000);
+    image += std::string{"PK\x03\x04", 4} + "not a zip";
+    image += std::string{"7z\xBC\xAF\x27\x1C\x00\x04", 8} + std::string(24, '\x11');
+    image += std::string{"Rar!\x1A\x07\x01\x00", 8} + std::string(16, '\x22');
+    image += std::string{"Rar!\x1A\x07\x00", 7} + "xy\x10";
+    image += "\xFF\xD9";
+    const fs::path pictures = work / "pictures";
+    fs::create_directories(pictures);
+
+    struct Case {
+        std::string_view fixture;
+        ForeignFormat format;
+    };
+    for (const auto &c :
+         {Case{"tree.zip", ForeignFormat::zip}, Case{"tree.7z", ForeignFormat::seven_zip},
+          Case{"tree.rar", ForeignFormat::rar}}) {
+        const std::string name{c.fixture};
+        const auto picture = pictures / (name + ".jpg");
+        write_file(picture, image + read_file(fixtures / c.fixture));
+        const auto d = detect_foreign_archive(picture);
+        check(d && *d && (*d)->outer == c.format && !(*d)->inner,
+              name + " after an image: detected");
+        const auto plain = list_foreign_archive(fixtures / c.fixture);
+        const auto l = list_foreign_archive(picture);
+        check(l && plain && l->archive_offset == image.size() &&
+                  l->entries.size() == plain->entries.size(),
+              name + " after an image: listed, with its offset");
+        check(plain && plain->archive_offset == 0, name + ": no offset on its own");
+        const auto target = fresh_target();
+        const auto r = extract_foreign_archive(picture, target, {});
+        check(r && r->archive_offset == image.size() && read_tree(target) == expected_tree &&
+                  std::ranges::any_of(r->warnings,
+                                      [](const std::string &w) {
+                                          return w.find("starts at byte") != std::string::npos;
+                                      }),
+              name + " after an image: extracts the tree and says where it started");
+        if (!r) {
+            std::cerr << "  " << r.error().message << '\n';
+        }
+        // The 7z and RAR are looked for within max_prefix_bytes; a zip, from its end, always.
+        ForeignLimits short_scan;
+        short_scan.max_prefix_bytes = image.size() - 1;
+        const auto s = list_foreign_archive(picture, short_scan);
+        check(c.format == ForeignFormat::zip ? s.has_value()
+                                             : failed_with(s, ErrorCode::unsupported_feature),
+              name + " after an image: the scan limit holds");
+    }
+
+    // A zip made here, appended twice over to different data (the offsets count from the zip).
+    {
+        const auto source = work / "embedded-source";
+        fs::create_directories(source);
+        write_file(source / "note.txt", "inside the picture\n");
+        const auto zip = work / "embedded.zip";
+        ForeignCreateOptions o;
+        o.format = ForeignLayers{ForeignFormat::zip, std::nullopt};
+        check(
+            create_foreign_archive(std::vector<fs::path>{source / "note.txt"}, zip, o).has_value(),
+            "zip to embed");
+        const auto picture = pictures / "made.png";
+        write_file(picture,
+                   std::string("\x89PNG\r\n\x1A\n", 8) + repeat("IDAT", 20000) + read_file(zip));
+        const auto target = fresh_target();
+        const auto r = extract_foreign_archive(picture, target, {});
+        check(r && read_file(target / "note.txt") == "inside the picture\n",
+              "a zip made here, after a PNG, extracts");
+    }
+
+    // Decoys alone are no archive; nor is a 7z inside a SeedArc archive, which is not searched.
+    {
+        const auto decoys = pictures / "decoys.jpg";
+        write_file(decoys, image);
+        const auto d = detect_foreign_archive(decoys);
+        check(d && !*d, "an image with decoys only: not an archive");
+        check(failed_with(list_foreign_archive(decoys), ErrorCode::unsupported_feature),
+              "an image with decoys only: listing refused");
+        const auto sarc = pictures / "inside.sarc";
+        write_file(sarc, std::string{"SEEDARC1"} + image + read_file(fixtures / "tree.7z"));
+        const auto s = detect_foreign_archive(sarc);
+        check(s && !*s, "a SeedArc archive is not searched for others");
+    }
+
+    // An older RAR after an image is found, and refused as RAR 4 is.
+    {
+        const auto old = pictures / "old.jpg";
+        // The start of a real RAR 4: the marker, then the main header (type 0x73, 13 bytes).
+        write_file(
+            old,
+            image +
+                std::string{"Rar!\x1A\x07\x00\xCF\x90\x73\x00\x00\x0D\x00\x00\x00\x00\x00\x00\x00",
+                            20} +
+                std::string(64, '\0'));
+        const auto d = detect_foreign_archive(old);
+        check(d && *d && (*d)->outer == ForeignFormat::rar, "RAR 4 after an image: detected");
+        const auto target = fresh_target();
+        check(
+            failed_with(extract_foreign_archive(old, target, {}), ErrorCode::unsupported_feature) &&
+                !fs::exists(target),
+            "RAR 4 after an image: refused, nothing written");
+    }
+    check(no_temporaries(), "no temporaries after the embedded cases");
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1066,6 +1329,8 @@ int main(int argc, char **argv) {
         create_progress_tests();
         encryption_tests();
         metadata_tests();
+        embedded_tests();
+        legacy_tar_tests();
     } catch (const std::exception &e) {
         std::cerr << "FAIL: exception: " << e.what() << '\n';
         ++failures;

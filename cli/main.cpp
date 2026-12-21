@@ -75,10 +75,11 @@ constexpr std::string_view help =
     "and zstd files, also tar inside one (.tar.gz and the like), and RAR 5 / RAR 7, a\n"
     "multi-volume set from any of its parts (RAR 4 and older are refused; RAR is never written).\n"
     "They are extracted whole (no <path> selection, no --jobs or --memory-budget); names are\n"
-    "checked as for SeedArc archives and must be UTF-8, except zip names that the archive does\n"
-    "not mark as Unicode: --name-encoding auto (default: UTF-8 if they all are, otherwise a guess\n"
-    "from all of them), utf-8, gbk, big5, shift_jis or euc-kr reads them (list and extract say\n"
-    "which was used); links and special files are skipped and listed. An encrypted archive asks\n"
+    "checked as for SeedArc archives and must be UTF-8, except zip and tar names that the archive\n"
+    "does not mark as Unicode: --name-encoding auto (default: UTF-8 if they all are, otherwise a\n"
+    "guess from all of them), utf-8, gbk, big5, shift_jis, euc-kr or cp437 reads them (list and\n"
+    "extract say which was used); links and special files are skipped and listed. An\n"
+    "encrypted archive asks\n"
     "for its password on the terminal (echo off, up to three tries); --password-stdin reads it\n"
     "from the first line of standard input instead. Passwords are never taken as arguments.\n"
     "Files keep their modification times, and so do directories; on Linux a file whose recorded\n"
@@ -86,6 +87,8 @@ constexpr std::string_view help =
     "readable by its owner only: 0600 / 0700). On Windows, an archive downloaded from the\n"
     "internet (with a Zone.Identifier stream, its mark of the web) passes that mark on to every\n"
     "file extracted, as Explorer does.\n"
+    "An archive appended to another file (an image with a zip, 7z or RAR after it, a\n"
+    "self-extractor) is found too: a zip from its end, a 7z or RAR within the first 1 GiB.\n"
     "\n"
     "compress also writes archives of other programs: --format zip, 7z, tar, tar.gz, tar.bz2,\n"
     "tar.xz, tar.zst, or gz, bz2, xz, zst for one file; without --format an output named .zip,\n"
@@ -778,7 +781,7 @@ std::string layers_name(const seedarc::experimental::ForeignLayers &layers) {
     return out;
 }
 
-// The line that says how a zip's legacy names were read, if any were.
+// The line that says how legacy names were read, if any were.
 std::string legacy_names_note(const std::optional<seedarc::experimental::ForeignNameEncoding> &used,
                               seedarc::experimental::ForeignNameEncoding asked) {
     using seedarc::experimental::ForeignNameEncoding;
@@ -881,6 +884,10 @@ int foreign_list(const fs::path &archive, seedarc::experimental::ForeignNameEnco
               << " files, " << bytes << " bytes, " << directories << " directories"
               << " (* encrypted)\n"
               << legacy_names_note(l->legacy_names, encoding);
+    if (l->archive_offset != 0) {
+        std::cout << "the archive starts at byte " << l->archive_offset
+                  << " (an image or other data comes before it)\n";
+    }
     return std::cout ? 0 : 5;
 }
 
@@ -1067,7 +1074,8 @@ int run(const std::vector<Argument> &arguments) {
         const auto name = ascii(*operands->name_encoding);
         const auto parsed = name ? parse_foreign_name_encoding(*name) : std::nullopt;
         if (!parsed) {
-            return usage_error("--name-encoding takes auto, utf-8, gbk, big5, shift_jis or euc-kr");
+            return usage_error("--name-encoding takes auto, utf-8, gbk, big5, shift_jis, euc-kr or "
+                               "cp437");
         }
         if (!foreign) {
             return usage_error("--name-encoding applies only to archives of other programs");

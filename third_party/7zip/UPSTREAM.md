@@ -26,7 +26,8 @@
   5. `0005-tar-pax-utf8-path.diff`（`CPP/7zip/Archive/Tar/TarOut.cpp`，2026-12-20，FMT-001 第 ④ 阶段）：pax 模式下，名字含非 ASCII 字符时也写一条 pax `path` 记录（libarchive 的做法），ustar 字段里仍是同样的字节。原先只有名字放不进头部时才写，Windows 的 `tar.exe`（bsdtar）便按本地代码页读 ustar 字段，中文名解成乱码（实测 `子目录` 变成 `瀛愮洰褰`）。补丁只影响写 tar，不影响读，也不影响 LZMA2 编码器。
   6. `0006-zip-raw-legacy-name.diff`（`CPP/7zip/Archive/Zip/ZipHandler.cpp`，2026-12-20，FMT-001）：zip 处理器多出一个属性 `kpidUserDefined + 0x5341`，名字没有 UTF-8 标志、也没有有效的 Info-ZIP Unicode Path 字段时，给出名字存储的原始字节（每字节一个 UTF-16 单元）。7-Zip 自己在 Windows 上按本机 OEM 代码页解码这类名字，在 Linux 上按 UTF-8 加转义解码，两边结果不同，且转义区和真实的 U+EF80..U+EFFF 分不开；SeedArc 取原始字节后自己按码表解码（`core/foreign/name_encoding.cpp`，码表见 `third_party/unicode-codepages`）。只加属性，不改原有属性和解码。
   7. `0007-capped-decoder-alloc.diff`（`CPP/7zip/Compress/` 下的 `LzmaDecoder.cpp`、`Lzma2Decoder.cpp`、`XzDecoder.cpp`、`ZstdDecoder.cpp`、`PpmdDecoder.cpp`、`PpmdZip.cpp` 的解码器部分，以及 `CPP/7zip/Archive/XzHandler.cpp`，2026-12-20，FMT-001）：这些解码器的内存改由 SeedArc 的限额分配器分配（`g_SeedArc_Dec*`，定义在 `core/foreign/decoder_alloc.cpp`，编进 `seedarc_7zip`）。它们按包里声明的字典、窗口或模型大小分配，限额分配器拒绝超过 `ForeignLimits::max_dictionary_bytes`（默认 1 GiB）的单次分配，解码器随之报内存不足，SeedArc 再改写成说明限额的错误。编码器和 C 目录不动，配方的 SDK 编码器与 .sarc 的 liblzma 解码都不受影响。
-  - 补丁 3、4、5、6、7 未向上游报告（补丁 6、7 是 SeedArc 自用的接口，不宜上报；3、4、5 待用户决定是否追加到 #2748）。MSVC 下金样本不变（编码器字节不变）。
+  8. `0008-tar-raw-legacy-name.diff`（`CPP/7zip/Archive/Tar/TarHandler.cpp`，2026-12-21，FMT-004）：tar 处理器多出与补丁 6 相同的属性 `kpidUserDefined + 0x5341`，名字不是来自 pax `path` 记录时给出存储的原始字节。7-Zip 把 tar 名字按 UTF-8 加转义解码，转义区和真实的 U+EF80..U+EFFF 分不开，所以不能从解码结果还原字节。只加属性，不改原有属性和解码。
+  - 补丁 3、4、5、6、7、8 未向上游报告（补丁 6、7、8 是 SeedArc 自用的接口，不宜上报；3、4、5 用户 2026-12-21 决定先不报）。MSVC 下金样本不变（编码器字节不变）。
 - **构建集成**（`core/CMakeLists.txt`）：
   - `seedarc_7zip_c`：`sources.txt` 里的 C 文件，静态库；非 Windows 定义 `_REENTRANT`、`_FILE_OFFSET_BITS=64`、`_LARGEFILE_SOURCE`，GCC / Clang 下加 `-fno-strict-aliasing`；Windows 上定义 `UNICODE`、`_UNICODE`（7-Zip 是 UNICODE 程序，VS 生成器默认的 `_MBCS` 会让 `g_IsNT` 无法解析）。
   - `seedarc_7zip`：C++ 文件加 `core/foreign/sevenzip_guids.cpp`（在一个翻译单元里定义全部接口 GUID），C++17。
@@ -47,7 +48,7 @@
 
 ## 打过补丁的文件（SHA256）
 
-改过的 13 个文件：
+改过的 14 个文件：
 
 | 文件 | 上游 26.06 | 本目录（打过补丁） |
 | --- | --- | --- |
@@ -55,6 +56,7 @@
 | C/LzFindMt.c | `3dcf0383ad5d3d35a96f33d847348c7d76ddf3e03f66232be87183eddd809318` | `951b82b6dac87c6fdafcb899a77a75755e5d22b63e3d92dcf995fb66913fe44c` |
 | C/LzFindOpt.c | `1bc3b1d789e310e0f2e8436a112245808e28f05b8c4a8813919215e9c4552ae4` | `acf32a378336203c91dc2553a0cd25a2fb010c1c32f14b48b19c23f6f7e8e28a` |
 | C/ZstdDec.c（补丁 4） | `f9a05dd5762794ac6fce79595ce4ba7faec15e39220235ff832207b43f29e022` | `ec4e4f49d30ecefdf403a2e97e520bdcd2f4f525e762cf04b7370f124de8206a` |
+| CPP/7zip/Archive/Tar/TarHandler.cpp（补丁 8） | `3f619b6fd247633b4272d81affabda25b3c6839a43e87fea4c22df9c1e05ae73` | `d0e2ea1254e125b189713949d0a0ed5d8f071b5ee8dbcfd4494468f8f88ba734` |
 | CPP/7zip/Archive/Tar/TarOut.cpp（补丁 5） | `87bbf8968f5b501767ddfcc10cbcdc44f3265fad634e9f758e44a9c8de248d23` | `a651edb8436281e8550100e5a917e129094b241ac1725cef0043816ba7545f6f` |
 | CPP/7zip/Archive/Zip/ZipHandler.cpp（补丁 6） | `e8bc3f388df7742ae06eead59338aa8b8b9caa1b1d38be90f36e55e53590c5d6` | `59e7322244abef8c4231c0f6ca66d45b55109cf35d56c9c92acd6891ab65e421` |
 | CPP/7zip/Archive/XzHandler.cpp（补丁 7） | `6b1348c8f4e77bee00e3a6873ddb001159f7612a6b1fc9553ec9988bf8c627bd` | `725c5c6b8ad6ebba50e48302808d8287866161497836d11b2baf05c7ba94cf73` |

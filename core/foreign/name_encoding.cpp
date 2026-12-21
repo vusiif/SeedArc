@@ -26,8 +26,40 @@ namespace seedarc::experimental::foreign {
 namespace {
 struct Table {
     const std::uint16_t *single; // 256
-    const std::uint16_t *pairs;  // (lead - lead_first) * trails + (trail - trail_first)
+    // (lead - lead_first) * trails + (trail - trail_first); nullptr: no two-byte characters
+    const std::uint16_t *pairs;
 };
+
+// Code page 437, the original IBM PC set that western DOS and early Windows zip programs used:
+// ASCII below 0x80, these 128 characters above it. Every byte has a character.
+constexpr std::array<std::uint16_t, 128> cp437_high{
+    // clang-format off
+    0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7,
+    0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
+    0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9,
+    0x00FF, 0x00D6, 0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x20A7, 0x0192,
+    0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA, 0x00BA,
+    0x00BF, 0x2310, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB,
+    0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556,
+    0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510,
+    0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F,
+    0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x2567,
+    0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B,
+    0x256A, 0x2518, 0x250C, 0x2588, 0x2584, 0x258C, 0x2590, 0x2580,
+    0x03B1, 0x00DF, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0x00B5, 0x03C4,
+    0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229,
+    0x2261, 0x00B1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00F7, 0x2248,
+    0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
+    // clang-format on
+};
+constexpr auto cp437_single = [] {
+    std::array<std::uint16_t, 256> t{};
+    for (unsigned b = 0; b < 256; ++b) {
+        t[b] = b < 0x80 ? static_cast<std::uint16_t>(b) : cp437_high[b - 0x80];
+    }
+    return t;
+}();
+
 constexpr unsigned trails = codepages::trail_last - codepages::trail_first + 1;
 
 std::optional<Table> table_of(ForeignNameEncoding e) {
@@ -40,6 +72,8 @@ std::optional<Table> table_of(ForeignNameEncoding e) {
         return Table{codepages::cp932_single, codepages::cp932_double};
     case ForeignNameEncoding::euc_kr:
         return Table{codepages::cp949_single, codepages::cp949_double};
+    case ForeignNameEncoding::cp437:
+        return Table{cp437_single.data(), nullptr};
     default:
         return std::nullopt;
     }
@@ -214,6 +248,97 @@ unsigned prior(ForeignNameEncoding codec) {
         return 50;
     }
 }
+
+// ---- code page 437 ----
+//
+// It gives every byte a character, so it can never fail and the scoring above cannot weigh it
+// against the CJK code pages. It is chosen only when the names look like western words: see
+// western_words and only_lone_characters.
+
+bool ascii_lower(unsigned char b) { return b >= 'a' && b <= 'z'; }
+bool ascii_upper(unsigned char b) { return b >= 'A' && b <= 'Z'; }
+// The accented capitals of code page 437: C-cedilla, A-umlaut, A-ring, E-acute, AE, O-umlaut,
+// U-umlaut, N-tilde.
+bool accented_upper(unsigned char b) {
+    return b == 0x80 || b == 0x8E || b == 0x8F || b == 0x90 || b == 0x92 || b == 0x99 ||
+           b == 0x9A || b == 0xA5;
+}
+// Its other accented letters, and sharp s.
+bool accented_lower(unsigned char b) {
+    return !accented_upper(b) &&
+           ((b >= 0x81 && b <= 0x98) || (b >= 0xA0 && b <= 0xA4) || b == 0xE1);
+}
+
+// Whether a word of ASCII and accented letters, at least one of them accented, is spelled like a
+// western one. The rules are chosen to turn down CJK characters misread in code page 437 (one
+// byte or both as accented letters, the second one often as an ASCII letter):
+//  - at least three letters, or the accented letter on its own;
+//  - all small, all capitals, or a capital and then small letters;
+//  - two accented letters in a row only as e-acute twice or before a sharp s;
+//  - n-tilde only before a vowel (0xA4 begins the commonest Big5 characters).
+bool western_word(std::string_view word) {
+    const auto at = [word](std::size_t i) { return static_cast<unsigned char>(word[i]); };
+    if (word.size() == 2) {
+        return false;
+    }
+    std::size_t capitals = 0;
+    for (std::size_t i = 0; i < word.size(); ++i) {
+        const auto b = at(i);
+        capitals += ascii_upper(b) || accented_upper(b) ? 1 : 0;
+        const bool last = i + 1 == word.size();
+        if (b >= 0x80 && !last && at(i + 1) >= 0x80 && at(i + 1) != 0xE1 &&
+            !(b == 0x82 && at(i + 1) == 0x82)) {
+            return false;
+        }
+        if ((b == 0xA4 || b == 0xA5) &&
+            (last || std::string_view{"aeiouAEIOU"}.find(word[i + 1]) == std::string_view::npos)) {
+            return false;
+        }
+    }
+    return capitals == 0 || capitals == word.size() ||
+           (capitals == 1 && (ascii_upper(at(0)) || accented_upper(at(0))));
+}
+
+// Whether every byte above 0x7F belongs to such a word.
+bool western_words(std::string_view name) {
+    const auto at = [name](std::size_t i) { return static_cast<unsigned char>(name[i]); };
+    for (std::size_t begin = 0; begin < name.size();) {
+        std::size_t end = begin;
+        bool accented = false;
+        for (; end < name.size(); ++end) {
+            const bool accent = accented_upper(at(end)) || accented_lower(at(end));
+            if (!accent && !ascii_upper(at(end)) && !ascii_lower(at(end))) {
+                break;
+            }
+            accented = accented || accent;
+        }
+        if (end < name.size() && at(end) >= 0x80) {
+            return false; // a line, a Greek letter, a symbol
+        }
+        if (accented) {
+            // After an accented letter, a sign that can be the second byte of a pair ('\\', '['):
+            // more likely that. '_' is common after a word, so it counts only after a lone letter.
+            const bool pair_like = end < name.size() && at(end) >= 0x40 && at(end - 1) >= 0x80 &&
+                                   (at(end) != '_' || end - begin == 1);
+            if (pair_like || !western_word(name.substr(begin, end - begin))) {
+                return false;
+            }
+        }
+        begin = std::max(end, begin + 1);
+    }
+    return true;
+}
+
+// Whether no name, read in `codec`, has two characters beyond ASCII next to each other: real CJK
+// names nearly always do, an accented letter misread together with its neighbour does not.
+bool only_lone_characters(std::span<const std::string> names, ForeignNameEncoding codec) {
+    return std::ranges::none_of(names, [codec](const std::string &n) {
+        const auto d = decode32(codec, n);
+        return d && std::ranges::adjacent_find(*d, [](char32_t a, char32_t b) {
+                        return a >= 0x80 && b >= 0x80;
+                    }) != d->end();
+    });
+}
 } // namespace
 
 std::optional<std::string> decode_name(ForeignNameEncoding encoding, std::string_view bytes) {
@@ -266,6 +391,10 @@ ForeignNameEncoding guess_name_encoding(std::span<const std::string> names) {
             best_failed = failed;
             best_value = value;
         }
+    }
+    if ((best_failed != 0 || only_lone_characters(names, best)) &&
+        std::ranges::all_of(names, western_words)) {
+        return ForeignNameEncoding::cp437;
     }
     return best;
 }
