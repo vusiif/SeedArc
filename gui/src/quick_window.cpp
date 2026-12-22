@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "quick_window.hpp"
 
-#include "compression_strategy_widget.hpp"
+#include "compress_dialog.hpp"
 #include "extract_target_dialog.hpp"
 #include "path_utils.hpp"
 #include "seedarc/foreign_archive.hpp"
@@ -9,20 +9,16 @@
 #include "ui_helpers.hpp"
 
 #include <QCloseEvent>
-#include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLatin1StringView>
-#include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QShowEvent>
-#include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -30,23 +26,12 @@
 #include <filesystem>
 #include <utility>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <dwmapi.h>
-#include <windows.h>
-#endif
-
 namespace seedarc::gui {
 
 namespace {
 
 constexpr int kWindowWidth = 520;
-constexpr int kContentWidth = kWindowWidth - 2 * metrics::kSpace4;
+constexpr int kContentWidth = kWindowWidth - 2 * metrics::kSpace6;
 constexpr int kProgressScale = 1000;
 constexpr int kElapsedIntervalMs = 250;
 constexpr int kMaxRenames = 20;
@@ -61,14 +46,6 @@ QString fileNameOf(const QString &path) { return fromFsPath(toFsPath(path).filen
 std::optional<seedarc::experimental::ForeignLayers> formatOf(const QString &name) {
     // "sarc" is not a foreign format: nullopt.
     return seedarc::experimental::parse_foreign_format(name.toStdString());
-}
-
-QVBoxLayout *makePageLayout(QWidget *page) {
-    auto *layout = new QVBoxLayout(page);
-    layout->setContentsMargins(metrics::kSpace4, metrics::kSpace4, metrics::kSpace4,
-                               metrics::kSpace4);
-    layout->setSpacing(metrics::kSpace3);
-    return layout;
 }
 
 // One line that fits the window; the whole text is in the tool tip.
@@ -92,18 +69,11 @@ QuickWindow::QuickWindow(ShellAction action, const QStringList &paths, const App
     : QWidget(parent, Qt::Window), action_(action),
       paths_(isExtraction(action) ? withoutFollowingVolumes(paths) : paths), settings_(settings),
       store_(store), runner_(new OperationRunner(this)), elapsedTimer_(new QTimer(this)) {
-    setObjectName(QStringLiteral("CanvasPane")); // the window background of the theme
+    setObjectName(QStringLiteral("QuickWindow"));
     setAttribute(Qt::WA_StyledBackground, true);
-    setWindowTitle(isExtraction(action) ? QStringLiteral("SeedArc — 解压")
-                                        : QStringLiteral("SeedArc — 压缩"));
+    setWindowTitle(isExtraction(action) ? QStringLiteral("解压") : QStringLiteral("压缩"));
     setMinimumWidth(kWindowWidth);
-
-    auto *layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    stack_ = new QStackedWidget(this);
-    layout->addWidget(stack_);
-    progressPage_ = createProgressPage();
-    stack_->addWidget(progressPage_);
+    createPage();
 
     elapsedTimer_->setInterval(kElapsedIntervalMs);
     connect(elapsedTimer_, &QTimer::timeout, this,
@@ -111,27 +81,36 @@ QuickWindow::QuickWindow(ShellAction action, const QStringList &paths, const App
     connectRunner();
 }
 
-QWidget *QuickWindow::createProgressPage() {
-    auto *page = new QWidget(stack_);
-    auto *layout = makePageLayout(page);
+QuickWindow::~QuickWindow() {
+    if (compressDialog_ != nullptr) {
+        compressDialog_->disconnect(this);
+        delete compressDialog_;
+    }
+}
 
-    heading_ = makeTextLabel(page, "cardTitle");
+void QuickWindow::createPage() {
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(metrics::kSpace6, metrics::kSpace4, metrics::kSpace6,
+                               metrics::kSpace4);
+    layout->setSpacing(metrics::kSpace3);
+
+    heading_ = makeTextLabel(this, "cardTitle");
     layout->addWidget(heading_);
 
-    bar_ = new QProgressBar(page);
+    bar_ = new QProgressBar(this);
     bar_->setTextVisible(false);
     bar_->setRange(0, 0);
     bar_->setAccessibleName(QStringLiteral("进度"));
     layout->addWidget(bar_);
 
     auto *row = new QHBoxLayout();
-    phase_ = makeTextLabel(page, "secondary");
-    elapsed_ = makeTextLabel(page, "muted");
+    phase_ = makeTextLabel(this, "secondary");
+    elapsed_ = makeTextLabel(this, "muted");
     row->addWidget(phase_, 1);
     row->addWidget(elapsed_);
     layout->addLayout(row);
 
-    result_ = new QPlainTextEdit(page);
+    result_ = new QPlainTextEdit(this);
     result_->setReadOnly(true);
     result_->setAccessibleName(QStringLiteral("结果"));
     result_->setMinimumHeight(140);
@@ -140,97 +119,15 @@ QWidget *QuickWindow::createProgressPage() {
 
     auto *buttons = new QHBoxLayout();
     buttons->addStretch(1);
-    cancelButton_ = new QPushButton(QStringLiteral("取消"), page);
+    cancelButton_ = new QPushButton(QStringLiteral("取消"), this);
     connect(cancelButton_, &QPushButton::clicked, this, &QuickWindow::cancel);
     buttons->addWidget(cancelButton_);
-    closeButton_ = new QPushButton(QStringLiteral("关闭"), page);
+    closeButton_ = new QPushButton(QStringLiteral("关闭"), this);
     closeButton_->setProperty("variant", QStringLiteral("primary"));
     closeButton_->setVisible(false);
     connect(closeButton_, &QPushButton::clicked, this, &QWidget::close);
     buttons->addWidget(closeButton_);
     layout->addLayout(buttons);
-    return page;
-}
-
-QWidget *QuickWindow::createForm() {
-    auto *page = new QWidget(stack_);
-    auto *layout = makePageLayout(page);
-
-    auto *title = makeTextLabel(page, "cardTitle");
-    const QString what = paths_.size() == 1 ? QStringLiteral("压缩 ") +
-                                                  (fileNameOf(paths_.front()).isEmpty()
-                                                       ? QDir::toNativeSeparators(paths_.front())
-                                                       : fileNameOf(paths_.front()))
-                                            : QStringLiteral("压缩选中的 %1 项").arg(paths_.size());
-    setElidedText(title, what);
-    layout->addWidget(title);
-
-    formNote_ = makeTextLabel(page, "secondary");
-    formNote_->setWordWrap(true);
-    layout->addWidget(formNote_);
-
-    formatCombo_ = makeComboBox(page);
-    formatCombo_->setAccessibleName(QStringLiteral("输出格式"));
-    formatCombo_->addItem(QStringLiteral("SeedArc (.sarc)"), QStringLiteral("sarc"));
-    formatCombo_->addItem(QStringLiteral("zip"), QStringLiteral("zip"));
-    formatCombo_->addItem(QStringLiteral("7z"), QStringLiteral("7z"));
-    formatCombo_->setCurrentIndex(
-        std::max(0, formatCombo_->findData(settings_.shell.archiveFormat)));
-    layout->addLayout(makeFieldGroup(QStringLiteral("格式"), formatCombo_, page));
-
-    auto *outputRow = new QWidget(page);
-    auto *outputLayout = new QHBoxLayout(outputRow);
-    outputLayout->setContentsMargins(0, 0, 0, 0);
-    outputLayout->setSpacing(metrics::kSpace2);
-    outputEdit_ = new ElidedPathEdit(outputRow);
-    outputEdit_->setAccessibleName(QStringLiteral("输出归档路径"));
-    auto *browse = new QPushButton(QStringLiteral("浏览…"), outputRow);
-    outputLayout->addWidget(outputEdit_, 1);
-    outputLayout->addWidget(browse);
-    layout->addLayout(makeFieldGroup(QStringLiteral("保存为"), outputRow, page));
-
-    strategy_ = new CompressionStrategyWidget(true, page);
-    strategy_->applyThemeColors(activeThemeTokens());
-    strategy_->setConfig(shellCompression(settings_));
-    layout->addWidget(strategy_);
-
-    formHint_ = makeTextLabel(page, "secondary");
-    formHint_->setWordWrap(true);
-    layout->addWidget(formHint_);
-    layout->addStretch(1);
-
-    auto *buttons = new QHBoxLayout();
-    buttons->addStretch(1);
-    auto *cancelForm = new QPushButton(QStringLiteral("取消"), page);
-    connect(cancelForm, &QPushButton::clicked, this, &QWidget::close);
-    buttons->addWidget(cancelForm);
-    startButton_ = new QPushButton(QStringLiteral("开始压缩"), page);
-    startButton_->setProperty("variant", QStringLiteral("primary"));
-    startButton_->setDefault(true);
-    connect(startButton_, &QPushButton::clicked, this, &QuickWindow::onStartClicked);
-    buttons->addWidget(startButton_);
-    layout->addLayout(buttons);
-
-    connect(browse, &QPushButton::clicked, this, &QuickWindow::onBrowseClicked);
-    connect(strategy_, &CompressionStrategyWidget::configChanged, this, &QuickWindow::updateForm);
-    connect(outputEdit_, &QLineEdit::textChanged, this, &QuickWindow::updateForm);
-    // A name typed with another archive extension picks that format, as on the pack page.
-    connect(outputEdit_, &QLineEdit::textEdited, this, [this](const QString &text) {
-        const int index = formatCombo_->findData(QFileInfo(text.trimmed()).suffix().toLower());
-        if (index >= 0) {
-            formatCombo_->setCurrentIndex(index);
-        }
-    });
-    connect(formatCombo_, &QComboBox::currentIndexChanged, this, [this]() {
-        const QString path = outputEdit_->text().trimmed();
-        const QString renamed =
-            withArchiveExtension(path, formatOf(formatCombo_->currentData().toString()));
-        if (renamed != path) {
-            outputEdit_->setText(renamed);
-        }
-        updateForm();
-    });
-    return page;
 }
 
 void QuickWindow::connectRunner() {
@@ -288,8 +185,11 @@ void QuickWindow::connectRunner() {
 void QuickWindow::start() {
     clock_.start();
     if (action_ == ShellAction::ExtractDialog) {
-        setHeading(QStringLiteral("解压到…"));
-        phase_->setText(QStringLiteral("等待选择位置…"));
+        if (paths_.size() > 1) { // the system's folder dialog needs a window to belong to
+            setHeading(QStringLiteral("解压 %1 个压缩包").arg(paths_.size()));
+            phase_->setText(QStringLiteral("等待选择位置…"));
+            present();
+        }
         // From the event loop: the dialog runs its own.
         QTimer::singleShot(0, this, &QuickWindow::askTarget);
         return;
@@ -303,18 +203,16 @@ void QuickWindow::start() {
     const auto place = compressOutputPlace(paths_);
     if (!place && paths_.size() > 1) {
         setHeading(QStringLiteral("无法压缩"));
-        addProblem(QStringLiteral("选中的项目里有整个盘符，不能和其他项目压成一个包。"));
+        addProblem(QStringLiteral("选中的项目里有整个盘，不能和其他项目压成一个包。"));
         finish();
         return;
     }
-    place_ = place.value_or(OutputPlace{QDir::homePath(), QStringLiteral("归档")});
-    extension_ = QLatin1Char('.') + settings_.shell.archiveFormat;
-    if (action_ == ShellAction::CompressDialog || !place) {
-        showForm(place ? QString()
-                       : QStringLiteral("选中的是整个盘符，旁边没有位置放归档，请选择保存位置"
-                                        "（不要放在这个盘里）。"));
+    if (action_ == ShellAction::CompressDialog || !place) { // a whole drive has no place next to it
+        askHow();
         return;
     }
+    place_ = *place;
+    extension_ = QLatin1Char('.') + settings_.shell.archiveFormat;
 
     pack_.outputArchive = freeOutputPath(place_, extension_);
     pack_.compression = shellCompression(settings_);
@@ -322,92 +220,54 @@ void QuickWindow::start() {
     startPack();
 }
 
-void QuickWindow::showForm(const QString &note) {
-    form_ = createForm();
-    stack_->addWidget(form_);
-    stack_->setCurrentWidget(form_);
-    formNote_->setText(note);
-    formNote_->setVisible(!note.isEmpty());
-    outputEdit_->setText(freeOutputPath(place_, extension_));
-    updateForm();
-    startButton_->setFocus();
-}
-
-QString QuickWindow::formOutputPath() const {
-    const QString path = QDir::fromNativeSeparators(withArchiveExtension(
-        outputEdit_->text(), formatOf(formatCombo_->currentData().toString())));
-    const QFileInfo info(path);
-    if (path.isEmpty() || !info.isAbsolute() || !fsPathIsDirectory(info.absolutePath())) {
-        return {};
-    }
-    const QString stem = stripArchiveExtension(info.fileName());
-    return freeOutputPath({info.absolutePath(), stem}, info.fileName().sliced(stem.size()));
-}
-
-void QuickWindow::updateForm() {
-    const QString output = formOutputPath();
-    const bool foreign = formatOf(formatCombo_->currentData().toString()).has_value();
-    QString problem;
-    if (output.isEmpty()) {
-        problem = QStringLiteral("请填写完整的保存路径，所在文件夹须已存在。");
-    } else if (!strategy_->isValid()) {
-        problem = strategy_->lastResolution().errorMessage;
-    } else if (foreign && !strategy_->config().customRecipeOrSeed.trimmed().isEmpty()) {
-        problem = QStringLiteral("自定义配方或 Seed 只用于 SeedArc 归档，请改选一个档位。");
-    }
-    QString text = problem;
-    const QString typed = QDir::toNativeSeparators(outputEdit_->text().trimmed());
-    if (problem.isEmpty() && output.compare(typed, Qt::CaseInsensitive) != 0) {
-        text = QStringLiteral("将保存为 ") + fileNameOf(output);
-    }
-    formHint_->setProperty("role", problem.isEmpty() ? QStringLiteral("secondary")
-                                                     : QStringLiteral("errorHint"));
-    repolish(formHint_);
-    formHint_->setText(text);
-    formHint_->setVisible(!text.isEmpty());
-    startButton_->setEnabled(problem.isEmpty());
-}
-
-void QuickWindow::onBrowseClicked() {
-    const QString selected = QFileDialog::getSaveFileName(
-        this, QStringLiteral("选择保存位置"), outputEdit_->text().trimmed(),
-        QStringLiteral("归档 (*.%1)").arg(formatCombo_->currentData().toString()), nullptr,
-        QFileDialog::DontConfirmOverwrite);
-    if (!selected.isEmpty()) {
-        outputEdit_->setText(QDir::toNativeSeparators(
-            withArchiveExtension(selected, formatOf(formatCombo_->currentData().toString()))));
+void QuickWindow::present() {
+    if (!isVisible()) {
+        show();
+        raise();
+        activateWindow();
     }
 }
 
-void QuickWindow::onStartClicked() {
-    updateForm(); // the folder may have changed since
-    const QString output = formOutputPath();
-    if (!startButton_->isEnabled() || output.isEmpty()) {
-        return;
+void QuickWindow::leave() {
+    if (isVisible()) {
+        close();
+    } else {
+        emit closed();
     }
-    const QFileInfo info(output);
-    place_ = {info.absolutePath(), stripArchiveExtension(info.fileName())};
-    extension_ = info.fileName().sliced(place_.stem.size());
-    pack_.outputArchive = output;
-    pack_.compression = strategy_->config();
-    pack_.foreignFormat = formatOf(formatCombo_->currentData().toString());
-    stack_->setCurrentWidget(progressPage_);
-    form_->hide();
-    startPack();
+}
+
+void QuickWindow::askHow() {
+    AppSettings start = settings_;
+    start.compression = shellCompression(settings_);
+    compressDialog_ = new CompressDialog(paths_, start, nullptr, settings_.shell.archiveFormat);
+    compressDialog_->setAttribute(Qt::WA_DeleteOnClose, true);
+    connect(compressDialog_, &CompressDialog::packRequested, this,
+            [this](const PackRequest &request) {
+                pack_ = request;
+                const QFileInfo output(QDir::fromNativeSeparators(request.outputArchive));
+                place_ = {output.absolutePath(), stripArchiveExtension(output.fileName())};
+                extension_ = output.fileName().sliced(place_.stem.size());
+                startPack();
+            });
+    connect(compressDialog_, &QDialog::rejected, this, &QuickWindow::onCancelled);
+    compressDialog_->show();
+    compressDialog_->raise();
+    compressDialog_->activateWindow();
 }
 
 void QuickWindow::startPack() {
     if (pack_.outputArchive.isEmpty()) {
         setHeading(QStringLiteral("无法压缩"));
-        addProblem(QStringLiteral("同名的归档太多，找不到可用的新名字。"));
+        addProblem(QStringLiteral("同名的压缩包太多，找不到可用的新名字。"));
         finish();
         return;
     }
-    setHeading(QStringLiteral("正在压缩到 ") + fileNameOf(pack_.outputArchive));
+    setHeading(QStringLiteral("正在压缩成 ") + fileNameOf(pack_.outputArchive));
     pack_.inputPaths = paths_;
     pack_.runtime = settings_.runtime;
     clock_.start();
     elapsedTimer_->start();
+    present();
     runner_->startPack(pack_);
 }
 
@@ -415,15 +275,17 @@ void QuickWindow::askTarget() {
     const OutputPlace suggested = extractOutputPlace(paths_.front());
     if (paths_.size() == 1) {
         const QString free = freeOutputPath(suggested, {});
-        ExtractTargetDialog dialog(QStringLiteral("解压到…"), suggested.directory,
-                                   free.isEmpty() ? suggested.stem : fileNameOf(free), this);
+        ExtractTargetDialog dialog(QStringLiteral("解压“%1”").arg(fileNameOf(paths_.front())),
+                                   suggested.directory,
+                                   free.isEmpty() ? suggested.stem : fileNameOf(free));
         if (dialog.exec() == QDialog::Accepted) {
             const std::filesystem::path target = toFsPath(dialog.targetDirectory());
             chosen_ = OutputPlace{fromFsPath(target.parent_path()), fromFsPath(target.filename())};
         }
     } else {
         const QString directory = QFileDialog::getExistingDirectory(
-            this, QStringLiteral("选择位置：%1 个归档各解压到其中的同名文件夹").arg(paths_.size()),
+            this,
+            QStringLiteral("选择位置：%1 个压缩包各解压到其中的同名文件夹").arg(paths_.size()),
             suggested.directory);
         if (!directory.isEmpty()) {
             chosen_ = OutputPlace{directory, {}};
@@ -439,6 +301,7 @@ void QuickWindow::askTarget() {
 }
 
 void QuickWindow::startNextArchive() {
+    present();
     renames_ = 0;
     const QString archive = paths_[archiveIndex_];
     QString heading = QStringLiteral("正在解压 ") + fileNameOf(archive);
@@ -598,7 +461,15 @@ void QuickWindow::forgetPassword() {
     }
 }
 
+void QuickWindow::forgetPackPassword() {
+    if (pack_.password) {
+        pack_.password->fill(QChar(u'\0'));
+        pack_.password.reset();
+    }
+}
+
 void QuickWindow::finish() {
+    forgetPackPassword();
     elapsedTimer_->stop();
     elapsed_->setText(formatElapsedMs(clock_.elapsed()));
     forgetPassword();
@@ -610,7 +481,7 @@ void QuickWindow::finish() {
     }
     succeeded_ = !failed_ && !cancelled_;
     if (closing_ || messages_.isEmpty()) {
-        QMetaObject::invokeMethod(this, &QWidget::close, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, &QuickWindow::leave, Qt::QueuedConnection);
         return;
     }
 
@@ -625,16 +496,7 @@ void QuickWindow::finish() {
     closeButton_->setVisible(true);
     closeButton_->setFocus();
     adjustSize();
-}
-
-void QuickWindow::showEvent(QShowEvent *event) {
-    QWidget::showEvent(event);
-#ifdef _WIN32
-    const BOOL dark = activeThemeTokens().darkMode ? TRUE : FALSE;
-    constexpr DWORD kUseImmersiveDarkMode = 20;
-    DwmSetWindowAttribute(reinterpret_cast<HWND>(winId()), kUseImmersiveDarkMode, &dark,
-                          sizeof(dark));
-#endif
+    present();
 }
 
 // While something runs, closing asks first, then cancels and closes once the worker has cleaned
@@ -643,6 +505,7 @@ void QuickWindow::closeEvent(QCloseEvent *event) {
     if (!runner_->isRunning()) {
         cancelled_ = cancelled_ || !succeeded_;
         event->accept();
+        emit closed();
         return;
     }
     event->ignore();

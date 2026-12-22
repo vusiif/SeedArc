@@ -2,6 +2,8 @@
 #include "theme.hpp"
 
 #include <QApplication>
+#include <QGuiApplication>
+#include <QStyleHints>
 
 namespace seedarc::gui {
 
@@ -1289,6 +1291,22 @@ QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled {
     padding: 3px 8px;
 }
 
+#QuickWindow {
+    background-color: @BG_OVERLAY@;
+}
+
+#QuickWindow QProgressBar {
+    border: none;
+    border-radius: 2px;
+    min-height: 4px;
+    max-height: 4px;
+}
+
+#QuickWindow QProgressBar::chunk {
+    background-color: @ACCENT@;
+    border-radius: 2px;
+}
+
 #TaskBanner QProgressBar {
     background-color: @TEXT_MUTED@;
     border: none;
@@ -1371,6 +1389,10 @@ void applyTheme(QApplication &app, PaletteId id, bool darkMode) {
     setActiveThemeTokens(tokens);
     app.setPalette(buildApplicationPalette(tokens));
     app.setStyleSheet(buildApplicationStyleSheet(tokens));
+}
+
+bool systemIsDark() {
+    return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 }
 
 void applyAppTheme(QApplication &app, bool darkMode) {

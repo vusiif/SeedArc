@@ -409,8 +409,7 @@ void AppWindow::connectRunner() {
 
 void AppWindow::applyAppearance() {
     const AppearanceConfig &look = settings_.appearance;
-    const bool system = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
-    const bool dark = darkOverride_.value_or(look.followSystem ? system : look.darkMode);
+    const bool dark = darkOverride_.value_or(look.followSystem ? systemIsDark() : look.darkMode);
     applyAppTheme(*qApp, dark);
     applyFrameTheme();
     home_->applyColors();

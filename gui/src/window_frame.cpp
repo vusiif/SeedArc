@@ -5,6 +5,7 @@
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
+#include <QApplication>
 #include <QColor>
 #include <QComboBox>
 #include <QEvent>
@@ -120,6 +121,33 @@ bool FramelessWindow::eventFilter(QObject *watched, QEvent *event) {
     }
     return QWidget::eventFilter(watched, event);
 }
+
+namespace {
+
+class TitleBars final : public QObject {
+  public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject *watched, QEvent *event) override {
+#ifdef _WIN32
+        // A new theme arrives as a new style sheet.
+        if (event->type() == QEvent::Show || event->type() == QEvent::StyleChange) {
+            if (auto *widget = qobject_cast<QWidget *>(watched);
+                widget != nullptr && widget->isWindow() && widget->isVisible()) {
+                const BOOL dark = activeThemeTokens().darkMode ? TRUE : FALSE;
+                constexpr DWORD kUseImmersiveDarkMode = 20;
+                DwmSetWindowAttribute(reinterpret_cast<HWND>(widget->winId()),
+                                      kUseImmersiveDarkMode, &dark, sizeof(dark));
+            }
+        }
+#endif
+        return QObject::eventFilter(watched, event);
+    }
+};
+
+} // namespace
+
+void themeTitleBars(QApplication &app) { app.installEventFilter(new TitleBars(&app)); }
 
 void FramelessWindow::applyFrameTheme() {
     updateCaptionIcons();

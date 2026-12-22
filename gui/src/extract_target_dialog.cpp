@@ -1,36 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "extract_target_dialog.hpp"
 
+#include "form_fields.hpp"
 #include "path_utils.hpp"
+#include "shell_request.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
 
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <filesystem>
 
 namespace seedarc::gui {
 
 namespace {
 
-constexpr int kExtractDialogMinWidth = 540;
+constexpr int kHeadingChars = 60;
 constexpr int kMaxSuggestedSuffix = 200;
-
-void showThemedWarning(QWidget *parent, const QString &title, const QString &text) {
-    QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::Ok, parent);
-    box.setTextFormat(Qt::PlainText);
-    styleThemedMessageBox(&box, box.button(QMessageBox::Ok));
-    box.exec();
-}
 
 } // namespace
 
@@ -58,167 +52,111 @@ QString suggestExtractFolderName(const QString &parentDir, const QString &archiv
 ExtractTargetDialog::ExtractTargetDialog(const QString &title, const QString &defaultParentDir,
                                          const QString &suggestedName, QWidget *parent)
     : QDialog(parent) {
-    setWindowTitle(title);
-    setWindowIcon(makeAppIcon());
-    setMinimumWidth(kExtractDialogMinWidth);
+    setWindowTitle(QStringLiteral("解压"));
+    auto *column = new QVBoxLayout(this);
+    column->setContentsMargins(metrics::kSpace6, metrics::kSpace4, metrics::kSpace6,
+                               metrics::kSpace4);
+    column->setSpacing(metrics::kSpace3);
 
-    const ThemeTokens &tokens = activeThemeTokens();
+    auto *heading = new QLabel(this);
+    heading->setTextFormat(Qt::PlainText);
+    heading->setProperty("role", QStringLiteral("cardTitle"));
+    heading->ensurePolished();
+    const int widest = heading->fontMetrics().averageCharWidth() * kHeadingChars;
+    heading->setText(heading->fontMetrics().elidedText(title, Qt::ElideMiddle, widest));
+    heading->setToolTip(plainToolTip(title));
+    column->addWidget(heading);
 
-    auto *rootLayout = new QVBoxLayout(this);
-    rootLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace4, metrics::kSpace4,
-                                   metrics::kSpace4);
-    rootLayout->setSpacing(metrics::kSpace3);
+    name_ = new QLineEdit(suggestedName, this);
+    name_->setAccessibleName(QStringLiteral("文件夹名称"));
+    column->addLayout(makeFieldGroup(QStringLiteral("文件夹名称"), name_, this));
 
-    auto *hintLabel = new QLabel(this);
-    hintLabel->setProperty("role", QStringLiteral("secondary"));
-    hintLabel->setWordWrap(true);
-    setProseText(
-        hintLabel,
-        QStringLiteral("为保证安全，SeedArc 只会解压到尚不存在的新目录，绝不覆盖已有文件。"));
-    rootLayout->addWidget(hintLabel);
+    auto *row = new QWidget(this);
+    auto *rowLayout = new QHBoxLayout(row);
+    rowLayout->setContentsMargins(0, 0, 0, 0);
+    rowLayout->setSpacing(metrics::kSpace2);
+    parent_ = new ElidedPathEdit(row);
+    parent_->setText(QDir::toNativeSeparators(defaultParentDir));
+    parent_->setAccessibleName(QStringLiteral("保存到"));
+    auto *browse = new QPushButton(QStringLiteral("更改…"), row);
+    browse->setAutoDefault(false);
+    rowLayout->addWidget(parent_, 1);
+    rowLayout->addWidget(browse);
+    column->addLayout(makeFieldGroup(QStringLiteral("保存到"), row, this));
 
-    parentEdit_ = new QLineEdit(QDir::toNativeSeparators(defaultParentDir), this);
-    parentEdit_->setFont(monoFont());
-    parentEdit_->setPlaceholderText(QStringLiteral("选择已存在的上级目录…"));
-    parentEdit_->setAccessibleName(QStringLiteral("解压上级目录"));
-    configureLineEditClearIcon(parentEdit_, tokens);
-    auto *browseParentButton = new QPushButton(QStringLiteral("浏览…"), this);
+    hint_ = addHint(column, this);
+    column->addStretch(1);
+    auto *buttons = new QHBoxLayout();
+    auto *cancel = new QPushButton(QStringLiteral("取消"), this);
+    cancel->setAutoDefault(false);
+    start_ = new QPushButton(QStringLiteral("开始解压"), this);
+    start_->setProperty("variant", QStringLiteral("primary"));
+    start_->setDefault(true);
+    buttons->addStretch(1);
+    buttons->addWidget(cancel);
+    buttons->addWidget(start_);
+    column->addLayout(buttons);
 
-    auto *parentGroup = new QVBoxLayout();
-    parentGroup->setContentsMargins(0, 0, 0, 0);
-    parentGroup->setSpacing(metrics::kSpace1);
-    parentGroup->addWidget(makeFieldLabel(QStringLiteral("上级目录"), this, parentEdit_));
-
-    auto *parentRow = new QHBoxLayout();
-    parentRow->setContentsMargins(0, 0, 0, 0);
-    parentRow->setSpacing(metrics::kSpace2);
-    parentRow->addWidget(parentEdit_, 1);
-    parentRow->addWidget(browseParentButton, 0);
-    parentGroup->addLayout(parentRow);
-    rootLayout->addLayout(parentGroup);
-
-    folderNameEdit_ = new QLineEdit(suggestedName, this);
-    folderNameEdit_->setFont(monoFont());
-    folderNameEdit_->setPlaceholderText(QStringLiteral("输入新的目标文件夹名称…"));
-    folderNameEdit_->setAccessibleName(QStringLiteral("新建解压目标目录名"));
-    configureLineEditClearIcon(folderNameEdit_, tokens);
-    rootLayout->addLayout(makeFieldGroup(QStringLiteral("解压目录名"), folderNameEdit_, this));
-
-    previewLabel_ = makeRecipeLineLabel(this);
-    previewLabel_->setTextFormat(Qt::PlainText);
-    rootLayout->addLayout(makeFieldGroup(QStringLiteral("最终解压路径"), previewLabel_, this));
-
-    validationLabel_ = new QLabel(this);
-    validationLabel_->setTextFormat(Qt::PlainText);
-    validationLabel_->setWordWrap(true);
-    rootLayout->addWidget(validationLabel_);
-
-    auto *buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    auto *okBtn = buttonBox->button(QDialogButtonBox::Ok);
-    okBtn->setText(QStringLiteral("开始解压"));
-    okBtn->setProperty("variant", QStringLiteral("primary"));
-    repolish(okBtn);
-    buttonBox->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("取消"));
-    rootLayout->addWidget(buttonBox);
-
-    connect(browseParentButton, &QPushButton::clicked, this, [this]() {
-        const QString startDir =
-            parentEdit_->text().trimmed().isEmpty() ? QDir::homePath() : parentEdit_->text();
-        const QString chosen =
-            QFileDialog::getExistingDirectory(this, QStringLiteral("选择上级目录"), startDir);
+    connect(browse, &QPushButton::clicked, this, [this]() {
+        const QString chosen = QFileDialog::getExistingDirectory(this, QStringLiteral("保存到"),
+                                                                 parent_->text().trimmed());
         if (!chosen.isEmpty()) {
-            parentEdit_->setText(QDir::toNativeSeparators(chosen));
+            parent_->setText(QDir::toNativeSeparators(chosen));
         }
     });
-    connect(parentEdit_, &QLineEdit::textChanged, this, [this]() { updatePreviewAndValidation(); });
-    connect(folderNameEdit_, &QLineEdit::textChanged, this,
-            [this]() { updatePreviewAndValidation(); });
-    connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(buttonBox, &QDialogButtonBox::accepted, this, [this]() { validateAndAccept(); });
+    for (QLineEdit *edit : {name_, parent_}) {
+        connect(edit, &QLineEdit::textChanged, this, &ExtractTargetDialog::refresh);
+    }
+    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+    connect(start_, &QPushButton::clicked, this, &QDialog::accept);
 
-    setTabOrder(parentEdit_, browseParentButton);
-    setTabOrder(browseParentButton, folderNameEdit_);
-    setTabOrder(folderNameEdit_, buttonBox);
-
-    folderNameEdit_->setFocus();
-    folderNameEdit_->selectAll();
-    updatePreviewAndValidation();
+    configureLineEditClearIcon(name_, activeThemeTokens());
+    setMinimumWidth(widest + 2 * metrics::kSpace6);
+    resize(minimumWidth(), 0);
+    refresh();
+    name_->setFocus();
+    name_->selectAll();
 }
 
-QString ExtractTargetDialog::composeTargetPath() const {
-    const QString parentText = parentEdit_->text().trimmed();
-    const QString folderName = folderNameEdit_->text().trimmed();
-    if (parentText.isEmpty() || folderName.isEmpty()) {
-        return {};
+void ExtractTargetDialog::refresh() {
+    const QString name = name_->text().trimmed();
+    const QFileInfo folder(QDir::fromNativeSeparators(parent_->text().trimmed()));
+    const bool noFolder = !folder.isAbsolute() || !fsPathIsDirectory(folder.filePath());
+    const bool badName = !name.isEmpty() && !isValidNewFileName(name);
+    markInvalid(name_, badName);
+    markInvalid(parent_, noFolder);
+
+    target_.clear();
+    QString text;
+    if (name.isEmpty()) {
+        text = QStringLiteral("请填写文件夹名称。");
+    } else if (badName) {
+        text = QStringLiteral("这个名称不能用。名称里不能有 \\ / : * ? \" < > |，不能以句点结尾，"
+                              "也不能是 CON、NUL 这类系统保留的名字。");
+    } else if (noFolder) {
+        text = QStringLiteral("找不到要保存到的文件夹。");
+    } else {
+        target_ = freeOutputPath({folder.filePath(), name}, {});
+        const QString free = fromFsPath(toFsPath(target_).filename());
+        if (target_.isEmpty()) {
+            text = QStringLiteral("同名的文件夹太多了，请换一个名称。");
+        } else if (free != name) {
+            text = QStringLiteral("已经有同名的，会解压到“%1”。").arg(free);
+        }
     }
-    const std::filesystem::path fullPath = toFsPath(parentText) / toFsPath(folderName);
-    return QDir::toNativeSeparators(fromFsPath(fullPath));
+    setHint(hint_, text, target_.isEmpty() && !name.isEmpty());
+    start_->setEnabled(!target_.isEmpty());
+    // A hint of two lines needs more room than the window has.
+    layout()->activate();
+    const int wide = std::max(width(), minimumWidth());
+    resize(wide, std::max(height(), layout()->totalHeightForWidth(wide)));
 }
 
-void ExtractTargetDialog::setValidation(const QString &text, const char *role, bool folderInvalid) {
-    validationLabel_->setText(text);
-    validationLabel_->setProperty("role", QLatin1StringView(role));
-    repolish(validationLabel_);
-    folderNameEdit_->setProperty("invalid", folderInvalid);
-    repolish(folderNameEdit_);
-}
-
-void ExtractTargetDialog::updatePreviewAndValidation() {
-    const QString parentText = parentEdit_->text().trimmed();
-    const QString folderName = folderNameEdit_->text().trimmed();
-    const QString composed = composeTargetPath();
-    previewLabel_->setText(composed.isEmpty() ? QStringLiteral("—") : composed);
-
-    if (parentText.isEmpty() || !fsPathIsDirectory(parentText)) {
-        setValidation(QStringLiteral("请选择一个已存在的上级目录。"), "warnHint", false);
-        return;
+void ExtractTargetDialog::accept() {
+    refresh(); // the folder may have changed since
+    if (!target_.isEmpty()) {
+        QDialog::accept();
     }
-    if (!isValidNewFileName(folderName)) {
-        setValidation(
-            QStringLiteral(
-                "请输入合法的新目录名（不能包含非法字符、尾随句点或 Windows 保留设备名）。"),
-            "warnHint", true);
-        return;
-    }
-    if (fsPathExists(composed)) {
-        setValidation(QStringLiteral("目标目录已存在，为防止覆盖请修改目录名。"), "errorHint",
-                      true);
-        return;
-    }
-    setValidation(QStringLiteral("路径可用，将创建该新目录并安全解压。"), "secondary", false);
-}
-
-void ExtractTargetDialog::validateAndAccept() {
-    const QString parentText = parentEdit_->text().trimmed();
-    const QString folderName = folderNameEdit_->text().trimmed();
-    if (parentText.isEmpty() || !fsPathIsDirectory(parentText)) {
-        showThemedWarning(this, QStringLiteral("上级目录无效"),
-                          QStringLiteral("请选择一个已存在的上级目录。"));
-        parentEdit_->setFocus();
-        return;
-    }
-    if (!isValidNewFileName(folderName)) {
-        showThemedWarning(
-            this, QStringLiteral("目录名称无效"),
-            QStringLiteral("请输入合法的新目录名（不能为空，不能包含 / \\ : * ? \" < > | "
-                           "或控制字符，不能以句点结尾，也不能使用 . / .. 或 Windows 保留名）。"));
-        folderNameEdit_->setFocus();
-        return;
-    }
-    const QString composed = composeTargetPath();
-    if (fsPathExists(composed)) {
-        showThemedWarning(
-            this, QStringLiteral("目标目录已存在"),
-            QStringLiteral(
-                "目标目录已存在：\n%1\n\nSeedArc 不会覆盖已有目录，请更换一个新的目录名称。")
-                .arg(composed));
-        folderNameEdit_->setFocus();
-        folderNameEdit_->selectAll();
-        updatePreviewAndValidation();
-        return;
-    }
-    targetPath_ = composed;
-    accept();
 }
 
 } // namespace seedarc::gui

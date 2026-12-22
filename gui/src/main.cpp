@@ -6,6 +6,7 @@
 #include "shell_request.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
+#include "window_frame.hpp"
 
 #include <QApplication>
 #include <QCommandLineOption>
@@ -21,13 +22,13 @@ namespace {
 
 // Explorer's right-click commands (SHELL-001): a small window of its own, no main window.
 int runShellAction(QApplication &app, const QString &actionName, const QString &listFile,
-                   const QString &paletteKey, std::optional<bool> darkOverride) {
+                   std::optional<bool> darkOverride) {
     using namespace seedarc::gui;
     const SettingsStore store;
     const AppSettings settings = store.load();
-    applyTheme(app,
-               paletteFromKey(paletteKey.isEmpty() ? settings.appearance.paletteId : paletteKey),
-               darkOverride.value_or(settings.appearance.darkMode));
+    const AppearanceConfig &look = settings.appearance;
+    applyAppTheme(app, darkOverride.value_or(look.followSystem ? systemIsDark() : look.darkMode));
+    themeTitleBars(app);
 
     const auto action = parseShellAction(actionName);
     const ShellList list =
@@ -42,9 +43,10 @@ int runShellAction(QApplication &app, const QString &actionName, const QString &
     }
 
     QuickWindow window(*action, list.paths, settings, store);
-    window.show();
-    window.raise();
-    window.activateWindow();
+    // Not when the last window closes: between the dialog and the progress there may be none.
+    QApplication::setQuitOnLastWindowClosed(false);
+    QObject::connect(&window, &QuickWindow::closed, &app, &QCoreApplication::quit,
+                     Qt::QueuedConnection);
     window.start();
     app.exec();
     return window.exitCode();
@@ -105,11 +107,11 @@ int main(int argc, char *argv[]) {
         darkOverride = false;
     }
     if (parser.isSet(shellOpt)) {
-        return runShellAction(app, parser.value(shellOpt), parser.value(listOpt), paletteKey,
-                              darkOverride);
+        return runShellAction(app, parser.value(shellOpt), parser.value(listOpt), darkOverride);
     }
 
     if (parser.isSet(newUiOpt)) {
+        seedarc::gui::themeTitleBars(app);
         seedarc::gui::AppWindow window{seedarc::gui::SettingsStore{}, darkOverride};
         window.show();
         const QString path = parser.value(openOpt).trimmed();

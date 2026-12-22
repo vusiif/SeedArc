@@ -8,7 +8,12 @@
 
 class QPushButton;
 
+class QApplication;
+
 namespace seedarc::gui {
+
+// From now on the system's title bar of every window and dialog is light or dark as the theme is.
+void themeTitleBars(QApplication &app);
 
 class FramelessWindow : public QWidget {
     Q_OBJECT

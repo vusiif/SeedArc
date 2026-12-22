@@ -43,7 +43,7 @@ SeedArc 轻量桌面界面（任务 `GUI-001`、`GUI-002` 阶段 A / B 与 `GUI-
   - `--open=<archive.sarc>`（启动后直接切换至浏览页并打开指定归档）
 - 新窗口里打开着 `.sarc` 时，拖入文件、按“添加”或“删除”会直接改这个包：先写好新包再替换，旧包进回收站，可以撤销（[ADR-0025](../docs/decisions/0025-change-open-archive.md)）。
 - `--new-ui`：打开重做中的新窗口（GUI-006，见[实施计划](../docs/gui-redesign-plan.md)），可与 `--open`、`--theme` 同用；旧界面仍是默认。新窗口只用一套配色，外观可跟随系统，设置窗口从首页的齿轮或“更多”菜单打开，与旧界面共用设置和最近打开的记录。`gui.app_window` 测试设了环境变量 `SEEDARC_GUI_SHOTS=<目录>` 时，会把各个状态存成图片。
-- 供资源管理器右键使用的快捷模式（SHELL-001，不建主窗口）：`--shell <compress-quick|compress-dialog|extract-quick|extract-dialog> --list <参数文件>`。参数文件为 UTF-8、每行一个绝对路径，必须直接放在 `%TEMP%\SeedArc\` 下，读完即删；输出重名时改成 `名字 (2)`，从不覆盖。退出码：0 完成，1 失败或取消，2 参数有误。
+- 供资源管理器右键使用的快捷模式（SHELL-001，不建主窗口）：`--shell <compress-quick|compress-dialog|extract-quick|extract-dialog> --list <参数文件>`。参数文件为 UTF-8、每行一个绝对路径，必须直接放在 `%TEMP%\SeedArc\` 下，读完即删；输出重名时改成 `名字 (2)`，从不覆盖。样式随新窗口（只有一套配色，`--palette` 在这里不起作用，`--theme` 可用）。退出码：0 完成，1 失败或取消，2 参数有误。
 
 ## 架构边界与安全约束
 

@@ -67,7 +67,7 @@ void wipe(QString &text) {
 } // namespace
 
 CompressDialog::CompressDialog(const QStringList &paths, const AppSettings &settings,
-                               QWidget *parent)
+                               QWidget *parent, const QString &format)
     : QDialog(parent), paths_(paths), settings_(settings), inputs_(new PackQueueModel(this)) {
     setObjectName(QStringLiteral("CompressDialog"));
     setWindowTitle(QStringLiteral("压缩"));
@@ -116,8 +116,9 @@ CompressDialog::CompressDialog(const QStringList &paths, const AppSettings &sett
 
     const auto place = compressOutputPlace(paths_);
     name_->setText(place ? place->stem : QStringLiteral("归档"));
-    // A whole drive has no place next to it.
+    wholeDrive_ = !place;
     folder_->setText(QDir::toNativeSeparators(place ? place->directory : QDir::homePath()));
+    format_->setCurrentIndex(std::max(0, format_->findData(format)));
     const auto tiers = seedarc::experimental::tiers();
     const auto known = [&tiers](const QString &name) {
         const std::string wanted = name.toStdString();
@@ -479,6 +480,8 @@ void CompressDialog::refresh() {
         const QString output = fileNameOf(outputPath());
         if (output != name + QLatin1Char('.') + format) {
             text = QStringLiteral("已经有同名的，会存成“%1”。").arg(output);
+        } else if (wholeDrive_ && !folder_->isModified()) {
+            text = QStringLiteral("选中的是整个盘，旁边放不下压缩包，请看看要保存到哪里。");
         }
     }
     setHint(hint_, text, found.wrong);
@@ -509,11 +512,11 @@ void CompressDialog::start() {
         request.password = password_->text();
         request.encryptNames = format == QStringLiteral("7z") && encryptNames_->isChecked();
     }
-    accept();
     emit packRequested(request);
     if (request.password) {
         wipe(*request.password);
     }
+    accept();
 }
 
 void CompressDialog::done(int result) {

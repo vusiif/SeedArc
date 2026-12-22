@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // The small window behind Explorer's right-click commands (SHELL-001): one compression, or one or
-// more extractions, with progress and a cancel button, and no main window. It closes by itself
-// when all went well and there is nothing to tell; otherwise it stays with the result.
+// more extractions, with progress and a cancel button, and no main window. It shows itself when the
+// work begins, after the dialog of the commands that ask. It closes by itself when all went well
+// and there is nothing to tell; otherwise it stays with the result.
 
 #include "operation_runner.hpp"
 #include "settings_store.hpp"
@@ -17,20 +18,16 @@
 #include <optional>
 
 class QCloseEvent;
-class QComboBox;
 class QLabel;
-class QLineEdit;
 class QMessageBox;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
-class QShowEvent;
-class QStackedWidget;
 class QTimer;
 
 namespace seedarc::gui {
 
-class CompressionStrategyWidget;
+class CompressDialog;
 
 class QuickWindow final : public QWidget {
     Q_OBJECT
@@ -40,28 +37,28 @@ class QuickWindow final : public QWidget {
     // among the recent ones.
     QuickWindow(ShellAction action, const QStringList &paths, const AppSettings &settings,
                 const SettingsStore &store, QWidget *parent = nullptr);
+    ~QuickWindow() override;
 
-    // Starts the work, or for the dialog actions asks first. Call once, after show().
+    // Starts the work, or for the dialog actions asks first. Call once, instead of show().
     void start();
 
     // 0 when everything asked for was done, else 1 (failed or cancelled).
     [[nodiscard]] int exitCode() const noexcept { return succeeded_ ? 0 : 1; }
 
+  signals:
+    // Over and gone from the screen, or given up in the dialog before it ever showed.
+    void closed();
+
   protected:
     void closeEvent(QCloseEvent *event) override;
-    void showEvent(QShowEvent *event) override;
 
   private:
-    QWidget *createForm();
-    QWidget *createProgressPage();
+    void createPage();
     void connectRunner();
 
-    void showForm(const QString &note);
-    void updateForm();
-    void onStartClicked();
-    void onBrowseClicked();
-    // The output the form asks for, renamed when it exists; empty when none can be used.
-    [[nodiscard]] QString formOutputPath() const;
+    void present(); // on the screen and in front, if it is not there yet
+    void leave();   // off the screen
+    void askHow();
 
     void startPack();
     void askTarget();
@@ -80,6 +77,7 @@ class QuickWindow final : public QWidget {
     void addProblem(const QString &text);
     void finish();
     void forgetPassword();
+    void forgetPackPassword();
 
     ShellAction action_;
     QStringList paths_;
@@ -107,19 +105,9 @@ class QuickWindow final : public QWidget {
     bool succeeded_ = false;
     bool closing_ = false;
 
+    QPointer<CompressDialog> compressDialog_; // a window of its own, with a taskbar button
     QPointer<QMessageBox> expansionDialog_;
     QPointer<QMessageBox> closeDialog_;
-
-    QStackedWidget *stack_ = nullptr;
-    QWidget *form_ = nullptr;
-    QWidget *progressPage_ = nullptr;
-
-    QLabel *formNote_ = nullptr;
-    QLabel *formHint_ = nullptr;
-    QComboBox *formatCombo_ = nullptr;
-    QLineEdit *outputEdit_ = nullptr;
-    CompressionStrategyWidget *strategy_ = nullptr;
-    QPushButton *startButton_ = nullptr;
 
     QLabel *heading_ = nullptr;
     QLabel *phase_ = nullptr;

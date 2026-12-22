@@ -156,6 +156,8 @@ enum class IconKind : std::uint8_t {
 void applyTheme(QApplication &app, PaletteId id, bool darkMode);
 // PaletteId::Plain and the new window's own rules on top of the common style sheet.
 void applyAppTheme(QApplication &app, bool darkMode);
+// What the system is set to.
+[[nodiscard]] bool systemIsDark();
 
 // Shared storage for custom painted widgets (combo chevrons, checkbox ticks, hover delegate).
 [[nodiscard]] const ThemeTokens &activeThemeTokens() noexcept;

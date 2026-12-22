@@ -28,9 +28,9 @@ class CompressDialog final : public QDialog {
     Q_OBJECT
 
   public:
-    // `paths` not empty, and no drive among several.
-    CompressDialog(const QStringList &paths, const AppSettings &settings,
-                   QWidget *parent = nullptr);
+    // `paths` not empty, and no drive among several. `format`: the one to start with.
+    CompressDialog(const QStringList &paths, const AppSettings &settings, QWidget *parent = nullptr,
+                   const QString &format = QStringLiteral("sarc"));
 
     // Something else is running: it can be filled in, not started.
     void setBusy(bool busy);
@@ -38,7 +38,8 @@ class CompressDialog final : public QDialog {
     void done(int result) override; // forgets the password
 
   signals:
-    // The output did not exist a moment ago. A password in it is the receiver's to wipe.
+    // The dialog closes right after this. The output did not exist a moment ago. A password in it
+    // is the receiver's to wipe.
     void packRequested(const seedarc::gui::PackRequest &request);
 
   private:
@@ -69,6 +70,7 @@ class CompressDialog final : public QDialog {
     AppSettings settings_;
     PackQueueModel *inputs_ = nullptr; // counts them in the background
     bool busy_ = false;
+    bool wholeDrive_ = false; // has no place next to it
 
     QScrollArea *scroll_ = nullptr;
     QWidget *content_ = nullptr;

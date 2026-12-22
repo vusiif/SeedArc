@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Explorer's right-click commands (SHELL-001): the list file, the output names, and the quick
 // window from the selected paths to the files on disk.
-#include "compression_strategy_widget.hpp"
+#include "compress_dialog.hpp"
 #include "extract_target_dialog.hpp"
 #include "operation_runner.hpp"
 #include "path_utils.hpp"
@@ -11,10 +11,11 @@
 #include "settings_store.hpp"
 #include "shell_request.hpp"
 #include "test_support.hpp"
+#include "theme.hpp"
 
 #include <QApplication>
 #include <QComboBox>
-#include <QDialogButtonBox>
+#include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QInputDialog>
@@ -61,11 +62,12 @@ struct Quick {
         settings.compression.tierName = QStringLiteral("fastest");
         window = std::make_unique<QuickWindow>(action, paths, settings, store);
         runner = window->findChild<OperationRunner *>();
-        window->show();
+        QObject::connect(window.get(), &QuickWindow::closed, window.get(),
+                         [this]() { closed = true; });
     }
 
     [[nodiscard]] bool waitClosed() const {
-        return QTest::qWaitFor([this]() { return !window->isVisible(); }, kTimeoutMs);
+        return QTest::qWaitFor([this]() { return closed; }, kTimeoutMs) && !window->isVisible();
     }
     // The text it stays open with.
     [[nodiscard]] QString waitResult() const {
@@ -78,7 +80,41 @@ struct Quick {
     SettingsStore store;
     std::unique_ptr<QuickWindow> window;
     OperationRunner *runner = nullptr;
+    bool closed = false;
 };
+
+// Saved below SEEDARC_GUI_SHOTS when that is set, to be looked at.
+void shot(QWidget *widget, const char *name) {
+    const QString directory = qEnvironmentVariable("SEEDARC_GUI_SHOTS");
+    if (!directory.isEmpty()) {
+        QCoreApplication::processEvents();
+        QVERIFY(widget->grab().save(QDir(directory).filePath(QString::fromUtf8(name) + ".png")));
+    }
+}
+
+// The dialog the window asks with; it is a window of its own.
+CompressDialog *compressDialog() {
+    CompressDialog *found = nullptr;
+    (void)QTest::qWaitFor([&found]() {
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+            if (auto *dialog = qobject_cast<CompressDialog *>(w);
+                dialog != nullptr && dialog->isVisible()) {
+                found = dialog;
+            }
+        }
+        return found != nullptr;
+    });
+    return found;
+}
+
+template <typename T> T *named(const QWidget &root, const QString &name) {
+    for (T *w : root.findChildren<T *>()) {
+        if (w->accessibleName() == name) {
+            return w;
+        }
+    }
+    return nullptr;
+}
 
 // Runs `act` on the next dialog of type T, once it is visible.
 template <typename T> void onDialog(QObject *context, std::function<void(T *)> act) {
@@ -118,6 +154,7 @@ class GuiShellTests final : public QObject {
     Q_OBJECT
 
   private slots:
+    void initTestCase();
     void listFileIsReadOnceAndDeleted();
     void listFileRefusals();
     void outputNames();
@@ -129,18 +166,22 @@ class GuiShellTests final : public QObject {
     void cancelLeavesNothing();
     void closingAsksThenCancels();
     void compressDialogRenamesAndStarts();
+    void compressDialogStartsFromTheSettings();
     void driveRootAsksForAPlace();
     void extractRoundTripAndRename();
     void extractSeveralKeepsGoingAfterAFailure();
     void extractAsksForThePassword();
     void extractAnswersTheExpansionWarning();
     void extractDialogAsksWhereTo();
+    void extractDialogExplains();
     void settingsPageStoresTheFormat();
     void quickCompressUsesItsOwnSeed();
 
   private:
     QString gotRecipe_;
 };
+
+void GuiShellTests::initTestCase() { applyAppTheme(*qApp, false); }
 
 void GuiShellTests::listFileIsReadOnceAndDeleted() {
     ScopedTempDir temp;
@@ -326,6 +367,7 @@ void GuiShellTests::compressCollidingItemsFails() {
             temp);
     q.window->start();
     QVERIFY(!q.waitResult().isEmpty());
+    shot(q.window.get(), "quick-failed");
     QCOMPARE(q.window->exitCode(), 1);
     QVERIFY(!QFile::exists(temp.filePath(QStringLiteral("p/p.sarc"))));
     QVERIFY(!hasSeedarcTempLeftovers(temp.fsChild(QStringLiteral("p"))));
@@ -360,6 +402,7 @@ void GuiShellTests::cancelLeavesNothing() {
             [&](seedarc::experimental::ProgressPhase phase) {
                 if (phase == seedarc::experimental::ProgressPhase::encoding && !clicked) {
                     clicked = true;
+                    shot(q.window.get(), "quick-running");
                     button(*q.window, QStringLiteral("取消"))->click();
                 }
             });
@@ -395,29 +438,63 @@ void GuiShellTests::compressDialogRenamesAndStarts() {
     const QString file = temp.filePath(QStringLiteral("a.txt"));
     QVERIFY(writeUtf8Text(toFsPath(file), "dialog"));
     QVERIFY(writeUtf8Text(temp.fsChild(QStringLiteral("b.7z")), "taken"));
+    {
+        Quick q(ShellAction::CompressDialog, {file}, temp);
+        q.window->start();
+        CompressDialog *dialog = compressDialog();
+        QVERIFY(dialog != nullptr);
+        QVERIFY(!q.runner->isRunning() && !q.window->isVisible()); // waits for the user
+        auto *name = named<QLineEdit>(*dialog, QStringLiteral("名称"));
+        QCOMPARE(name->text(), QStringLiteral("a.txt"));
+        name->selectAll();
+        QTest::keyClicks(name, QStringLiteral("b.7z")); // picks 7z; the name is taken
+        button(*dialog, QStringLiteral("开始压缩"))->click();
+        QVERIFY(q.window->isVisible());
+        QVERIFY(q.waitClosed());
+        QCOMPARE(q.window->exitCode(), 0);
+        QVERIFY(
+            seedarc::experimental::list_foreign_archive(temp.fsChild(QStringLiteral("b (2).7z")))
+                .has_value());
+    }
+    // Giving up writes nothing and shows no other window.
     Quick q(ShellAction::CompressDialog, {file}, temp);
     q.window->start();
-    QVERIFY(!q.runner->isRunning()); // waits for the user
-    QLineEdit *output = nullptr;
-    for (QLineEdit *edit : q.window->findChildren<QLineEdit *>()) {
-        if (edit->accessibleName() == QStringLiteral("输出归档路径")) {
-            output = edit;
-        }
-    }
-    QVERIFY(output != nullptr);
-    QVERIFY(output->text().endsWith(QStringLiteral("a.txt.sarc")));
-    QPushButton *startButton = button(*q.window, QStringLiteral("开始压缩"));
-
-    output->setText(QStringLiteral("a.sarc")); // no folder
-    QVERIFY(!startButton->isEnabled());
-    output->clear();
-    QTest::keyClicks(output, temp.filePath(QStringLiteral("b.7z"))); // picks 7z; the name is taken
-    QVERIFY(startButton->isEnabled());
-    startButton->click();
+    CompressDialog *dialog = compressDialog();
+    QVERIFY(dialog != nullptr);
+    dialog->close();
     QVERIFY(q.waitClosed());
-    QCOMPARE(q.window->exitCode(), 0);
-    QVERIFY(seedarc::experimental::list_foreign_archive(temp.fsChild(QStringLiteral("b (2).7z")))
-                .has_value());
+    QCOMPARE(q.window->exitCode(), 1);
+    QVERIFY(!QFile::exists(temp.filePath(QStringLiteral("a.txt.sarc"))));
+}
+
+// The format and the Seed of the right-click commands, which 直接压缩 uses unasked.
+void GuiShellTests::compressDialogStartsFromTheSettings() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString file = temp.filePath(QStringLiteral("a.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "dialog"));
+    AppSettings settings;
+    settings.shell.archiveFormat = QStringLiteral("zip");
+    {
+        Quick q(ShellAction::CompressDialog, {file}, temp, settings);
+        q.window->start();
+        CompressDialog *dialog = compressDialog();
+        QVERIFY(dialog != nullptr);
+        QCOMPARE(named<QComboBox>(*dialog, QStringLiteral("格式"))->currentText(),
+                 QStringLiteral(".zip"));
+    } // the dialog goes with the window
+    for (const QWidget *w : QApplication::topLevelWidgets()) {
+        QVERIFY(qobject_cast<const CompressDialog *>(w) == nullptr);
+    }
+
+    settings.shell.archiveFormat = QStringLiteral("sarc");
+    settings.shell.recipeOrSeed = QStringLiteral("0x00048565");
+    Quick q(ShellAction::CompressDialog, {file}, temp, settings);
+    q.window->start();
+    CompressDialog *dialog = compressDialog();
+    QVERIFY(dialog != nullptr);
+    QCOMPARE(named<QLineEdit>(*dialog, QStringLiteral("Seed 或配方"))->text(),
+             QStringLiteral("0x00048565"));
 }
 
 void GuiShellTests::driveRootAsksForAPlace() {
@@ -426,9 +503,11 @@ void GuiShellTests::driveRootAsksForAPlace() {
     Quick one(ShellAction::CompressQuick, {QStringLiteral("C:/")}, temp);
     one.window->start();
     QVERIFY(!one.runner->isRunning());
-    QVERIFY(button(*one.window, QStringLiteral("开始压缩")) != nullptr);
-    one.window->close();
-    QVERIFY(!one.window->isVisible());
+    CompressDialog *dialog = compressDialog();
+    QVERIFY(dialog != nullptr);
+    shot(dialog, "quick-drive");
+    dialog->close();
+    QVERIFY(one.waitClosed());
     QCOMPARE(one.window->exitCode(), 1);
 
     Quick several(ShellAction::CompressQuick, {QStringLiteral("C:/"), QStringLiteral("D:/")}, temp);
@@ -566,14 +645,14 @@ void GuiShellTests::extractDialogAsksWhereTo() {
         Quick q(ShellAction::ExtractDialog, {archive}, temp);
         onDialog<QDialog>(q.window.get(), [&temp](QDialog *dialog) {
             for (QLineEdit *edit : dialog->findChildren<QLineEdit *>()) {
-                if (edit->accessibleName() == QStringLiteral("解压上级目录")) {
+                if (edit->accessibleName() == QStringLiteral("保存到")) {
                     edit->setText(temp.filePath(QStringLiteral("elsewhere")));
                 } else {
                     QCOMPARE(edit->text(), QStringLiteral("tree (2)"));
                     edit->setText(QStringLiteral("新"));
                 }
             }
-            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+            button(*dialog, QStringLiteral("开始解压"))->click();
         });
         q.window->start();
         QVERIFY(q.waitClosed());
@@ -607,6 +686,39 @@ void GuiShellTests::extractDialogAsksWhereTo() {
         QVERIFY(QFile::exists(temp.filePath(QStringLiteral("elsewhere/tree/a.txt"))));
         QVERIFY(QFile::exists(temp.filePath(QStringLiteral("elsewhere/b/a.txt"))));
     }
+}
+
+void GuiShellTests::extractDialogExplains() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    fs::create_directory(temp.fsChild(QStringLiteral("有了")));
+    ExtractTargetDialog dialog(QStringLiteral("解压“照片.zip”"), temp.path(),
+                               QStringLiteral("照片"));
+    dialog.show();
+    QPushButton *go = button(dialog, QStringLiteral("开始解压"));
+    auto *name = named<QLineEdit>(dialog, QStringLiteral("文件夹名称"));
+    auto *folder = named<QLineEdit>(dialog, QStringLiteral("保存到"));
+    QVERIFY(go->isEnabled());
+    shot(&dialog, "extract-dialog");
+    for (const char *bad : {"", "a/b", "..", "CON", "x."}) {
+        name->setText(QString::fromUtf8(bad));
+        QVERIFY2(!go->isEnabled(), bad);
+        dialog.accept();
+        QVERIFY2(dialog.isVisible(), bad);
+        QCoreApplication::processEvents(); // the explanation squeezes nothing
+        QVERIFY2(folder->height() >= folder->sizeHint().height(), bad);
+        QVERIFY2(folder->parentWidget()->height() >= folder->height(), bad);
+    }
+    shot(&dialog, "extract-dialog-wrong");
+    // A taken name is stepped over, never written into.
+    name->setText(QStringLiteral("有了"));
+    QVERIFY(go->isEnabled());
+    QCOMPARE(dialog.targetDirectory(),
+             QDir::toNativeSeparators(temp.filePath(QStringLiteral("有了 (2)"))));
+    folder->setText(temp.filePath(QStringLiteral("没有")));
+    QVERIFY(!go->isEnabled());
+    folder->setText(QStringLiteral("not absolute"));
+    QVERIFY(!go->isEnabled());
 }
 
 // The Seed set for 直接压缩 is what the archive records, not the default tier's.

@@ -6,6 +6,7 @@
 
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QWidget;
 
 namespace seedarc::gui {
@@ -13,24 +14,27 @@ namespace seedarc::gui {
 [[nodiscard]] QString suggestExtractFolderName(const QString &parentDir,
                                                const QString &archivePath);
 
+// Asks for the new folder to extract to. A taken name is not refused: the next free one is used.
 class ExtractTargetDialog final : public QDialog {
+    Q_OBJECT
+
   public:
     ExtractTargetDialog(const QString &title, const QString &defaultParentDir,
                         const QString &suggestedName, QWidget *parent = nullptr);
 
-    [[nodiscard]] QString targetDirectory() const { return targetPath_; }
+    // Did not exist a moment ago; native separators.
+    [[nodiscard]] QString targetDirectory() const { return target_; }
+
+    void accept() override;
 
   private:
-    [[nodiscard]] QString composeTargetPath() const;
-    void setValidation(const QString &text, const char *role, bool folderInvalid);
-    void updatePreviewAndValidation();
-    void validateAndAccept();
+    void refresh();
 
-    QLineEdit *parentEdit_ = nullptr;
-    QLineEdit *folderNameEdit_ = nullptr;
-    QLabel *previewLabel_ = nullptr;
-    QLabel *validationLabel_ = nullptr;
-    QString targetPath_;
+    QLineEdit *name_ = nullptr;
+    QLineEdit *parent_ = nullptr;
+    QLabel *hint_ = nullptr;
+    QPushButton *start_ = nullptr;
+    QString target_; // empty while something is wrong
 };
 
 } // namespace seedarc::gui
