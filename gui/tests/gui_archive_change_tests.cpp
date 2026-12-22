@@ -11,6 +11,7 @@
 #include <QAbstractButton>
 #include <QDropEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
@@ -59,6 +60,12 @@ class GuiArchiveChangeTests final : public QObject {
     void undoNeedsBothFilesUntouched();
     void realRecycleBin();
 
+    void removesAndGoesBack();
+    void removingReportsFirst();
+    void badRemovalsChangeNothing();
+    void failedRemovalsChangeNothing();
+
+    void deleteKeyRemoves();
     void droppedFilesAreAdded();
     void windowAsksAboutSameNames();
     void windowAsksWithoutRecycleBin();
@@ -74,6 +81,13 @@ class GuiArchiveChangeTests final : public QObject {
     [[nodiscard]] std::expected<ChangeOutcome, seedarc::Error> add(const ChangeRequest &r,
                                                                    const ChangeSystem &s) const {
         return addToArchive(r, {}, {}, s);
+    }
+    [[nodiscard]] ChangeRequest removal(const QStringList &paths) const {
+        ChangeRequest r;
+        r.archive = archive_;
+        r.remove = paths;
+        r.removeConfirmed = true;
+        return r;
     }
     std::unique_ptr<AppWindow> openWindow(const QString &path);
     void drop(AppWindow &window, const QStringList &paths);
@@ -452,6 +466,99 @@ void GuiArchiveChangeTests::realRecycleBin() {
     QCOMPARE(recycled.size(), 2);
 }
 
+// ---- removing -----------------------------------------------------------------------------------
+
+void GuiArchiveChangeTests::removesAndGoesBack() {
+    // Two generations, and from both of them.
+    QVERIFY(add(request({folder_}, QStringLiteral("照片")), system()).has_value());
+    const auto both = readBytes(toFsPath(archive_));
+    const auto done = removeFromArchive(
+        removal({QStringLiteral("a.txt"), QStringLiteral("照片/旅行/d")}), {}, {}, system());
+    QVERIFY2(done.has_value(), done ? "" : done.error().message.c_str());
+    QCOMPARE(done->removed, std::uint64_t{2});
+    QVERIFY(!done->plan.has_value());
+    const Files expected{{QStringLiteral("照片/b.txt"), bytesOf("old b")},
+                         {QStringLiteral("照片/旅行/c.txt"), bytesOf("new c")}};
+    QVERIFY(contents(archive_) == expected);
+    QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
+    QVERIFY(done->undo.has_value());
+    QVERIFY(undoChange(*done->undo, system()).has_value());
+    QVERIFY(readBytes(toFsPath(archive_)) == both);
+
+    ChangeRequest other = removal({QStringLiteral("a.txt")});
+    other.saveAs = temp_->filePath(QStringLiteral("work/另存.sarc"));
+    QVERIFY(removeFromArchive(other, {}, {}, system()).has_value());
+    QVERIFY(readBytes(toFsPath(archive_)) == both);
+    QCOMPARE(contents(other.saveAs).size(), std::size_t{3});
+}
+
+void GuiArchiveChangeTests::removingReportsFirst() {
+    ChangeRequest r = removal({QStringLiteral("照片")});
+    r.removeConfirmed = false;
+    const auto asked = removeFromArchive(r, {}, {}, system());
+    QVERIFY(asked.has_value() && asked->plan.has_value());
+    QCOMPARE(asked->plan->removed_files, std::uint64_t{1});
+    QCOMPARE(asked->plan->removed_bytes, std::uint64_t{5});
+    QVERIFY(readBytes(toFsPath(archive_)) == before_);
+    QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
+}
+
+void GuiArchiveChangeTests::badRemovalsChangeNothing() {
+    for (const QStringList &paths :
+         {QStringList{QStringLiteral("a.txt"), QStringLiteral("照片")}, // all there is
+          QStringList{QStringLiteral("not there")}, QStringList{QString()}}) {
+        const auto done = removeFromArchive(removal(paths), {}, {}, system());
+        QVERIFY(!done.has_value());
+        QCOMPARE(QString::fromStdString(done.error().message).contains(QStringLiteral("空的")),
+                 paths.size() == 2);
+        QVERIFY(readBytes(toFsPath(archive_)) == before_);
+        QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
+    }
+}
+
+void GuiArchiveChangeTests::failedRemovalsChangeNothing() {
+    const ChangeRequest r = removal({QStringLiteral("a.txt")});
+    const auto same = [this]() {
+        return readBytes(toFsPath(archive_)) == before_ &&
+               present() == QStringList{QStringLiteral("备份.sarc")};
+    };
+    // Room for the new archive, but not for the files unpacked meanwhile.
+    ChangeSystem s = system();
+    s.freeBytes = [this](const QString &) { return std::optional<std::uint64_t>(before_.size()); };
+    QVERIFY(!removeFromArchive(r, {}, {}, s).has_value());
+    QVERIFY(same());
+    // Cancelled as late as possible.
+    std::stop_source stop;
+    const auto cancelled = removeFromArchive(
+        r,
+        [&stop](const seedarc::experimental::Progress &p) {
+            if (p.phase == seedarc::experimental::ProgressPhase::checking) {
+                stop.request_stop();
+            }
+        },
+        stop.get_token(), system());
+    QVERIFY(!cancelled.has_value());
+    QCOMPARE(cancelled.error().code, seedarc::ErrorCode::cancelled);
+    QVERIFY(same());
+    // Halfway through the replacement.
+    s = system();
+    s.replace = [](const QString &target, const QString &, const QString &backup) {
+        return windowsChangeSystem().move(target, backup)
+                   ? std::uint32_t{ERROR_UNABLE_TO_MOVE_REPLACEMENT_2}
+                   : std::uint32_t{1};
+    };
+    QVERIFY(!removeFromArchive(r, {}, {}, s).has_value());
+    QVERIFY(same());
+    // Open in another program.
+    const HANDLE held = CreateFileW(toFsPath(archive_).c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                    nullptr, OPEN_EXISTING, 0, nullptr);
+    QVERIFY(held != INVALID_HANDLE_VALUE);
+    const auto done = removeFromArchive(r, {}, {}, system());
+    CloseHandle(held);
+    QVERIFY(!done.has_value());
+    QVERIFY(same());
+}
+
 // ---- the window ---------------------------------------------------------------------------------
 
 std::unique_ptr<AppWindow> GuiArchiveChangeTests::openWindow(const QString &path) {
@@ -512,6 +619,54 @@ void GuiArchiveChangeTests::shot(QWidget &widget, const char *name) {
             QStringLiteral("%1-%2.png")
                 .arg(QString::fromUtf8(name), QString::fromUtf8(QTest::currentTestFunction())))));
     }
+}
+
+void GuiArchiveChangeTests::deleteKeyRemoves() {
+    const auto window = openWindow(archive_);
+    QVERIFY(window != nullptr);
+    auto *table = window->findChild<QTableView *>(QStringLiteral("FileList"));
+    QPushButton *button = nullptr;
+    for (QPushButton *b : window->findChildren<QPushButton *>()) {
+        if (b->text() == QStringLiteral("删除")) {
+            button = b;
+        }
+    }
+    QVERIFY(button != nullptr && button->isVisible());
+    QVERIFY(!button->isEnabled()); // nothing selected
+    window->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(window.get()));
+    table->setFocus();
+    table->selectRow(1); // a.txt
+    QVERIFY(button->isEnabled());
+    shot(*window, "change-selected");
+    QTest::keyClick(table, Qt::Key_Delete);
+    press(*window, QStringLiteral("取消"));
+    QVERIFY(!window->isBusy());
+    QVERIFY(readBytes(toFsPath(archive_)) == before_);
+
+    table->selectRow(1);
+    button->click();
+    press(*window, QStringLiteral("删除"));
+    auto *banner = window->findChild<TaskBanner *>();
+    QTRY_VERIFY_WITH_TIMEOUT(banner->text().contains(QStringLiteral("已删除 1 个文件")), 30'000);
+    QCOMPARE(table->model()->rowCount(), 1);
+    shot(*window, "change-removed");
+    QCOMPARE(contents(archive_).size(), std::size_t{1});
+    for (QPushButton *b : banner->findChildren<QPushButton *>()) {
+        if (b->text() == QStringLiteral("撤销")) {
+            b->click();
+            break;
+        }
+    }
+    QTRY_VERIFY_WITH_TIMEOUT(banner->text().contains(QStringLiteral("已撤销")), 30'000);
+    QVERIFY(readBytes(toFsPath(archive_)) == before_);
+
+    // In the search field the key deletes letters.
+    table->selectRow(1);
+    auto *search = window->findChild<QLineEdit *>(QStringLiteral("SearchEdit"));
+    search->setFocus();
+    QTest::keyClick(search, Qt::Key_Delete);
+    QVERIFY(!window->isBusy());
 }
 
 void GuiArchiveChangeTests::droppedFilesAreAdded() {
@@ -597,7 +752,8 @@ void GuiArchiveChangeTests::otherFormatsCannotBeAddedTo() {
     const auto window = openWindow(zip);
     QVERIFY(window != nullptr);
     for (const QPushButton *b : window->findChildren<QPushButton *>()) {
-        QVERIFY(b->text() != QStringLiteral("添加") || !b->isVisible());
+        QVERIFY((b->text() != QStringLiteral("添加") && b->text() != QStringLiteral("删除")) ||
+                !b->isVisible());
     }
     drop(*window, {input_});
     press(*window, QStringLiteral("取消"));

@@ -348,9 +348,13 @@ QWidget *ArchiveView::createTools() {
     addMenu->addAction(QStringLiteral("添加文件夹…"), this, &ArchiveView::addFolderRequested);
     addButton_->setMenu(addMenu);
     addButton_->setProperty("noArrow", true);
+    removeButton_ = new QPushButton(QStringLiteral("删除"), tools);
+    removeButton_->setToolTip(QStringLiteral("从压缩包里删除选中的项（Delete）"));
+    connect(removeButton_, &QPushButton::clicked, this,
+            [this]() { emit removeRequested(selectedPaths()); });
     moreMenu_ = new QMenu(moreButton_);
     undoAction_ =
-        moreMenu_->addAction(QStringLiteral("撤销上次添加"), this, &ArchiveView::undoRequested);
+        moreMenu_->addAction(QStringLiteral("撤销上次修改"), this, &ArchiveView::undoRequested);
     verifyAction_ =
         moreMenu_->addAction(QStringLiteral("测试压缩包"), this, &ArchiveView::verifyRequested);
     infoAction_ =
@@ -359,6 +363,7 @@ QWidget *ArchiveView::createTools() {
     row->addWidget(extractButton_);
     row->addWidget(extractToButton_);
     row->addWidget(addButton_);
+    row->addWidget(removeButton_);
     row->addStretch(1);
     previewButton_ = makeIconButton(QStringLiteral("预览栏"), tools);
     previewButton_->setCheckable(true);
@@ -490,6 +495,9 @@ void ArchiveView::createShortcuts() {
     auto *back = new QShortcut(Qt::Key_Backspace, table_);
     back->setContext(Qt::WidgetShortcut); // in the search field it deletes a letter
     connect(back, &QShortcut::activated, this, &ArchiveView::goUp);
+    auto *remove = new QShortcut(Qt::Key_Delete, table_);
+    remove->setContext(Qt::WidgetShortcut); // likewise
+    connect(remove, &QShortcut::activated, removeButton_, &QPushButton::click);
 }
 
 bool ArchiveView::eventFilter(QObject *watched, QEvent *event) {
@@ -561,6 +569,7 @@ void ArchiveView::applyColors() {
     extractButton_->setIcon(makeIcon(IconKind::Pack, tokens.accentText, 16));
     extractToButton_->setIcon(makeIcon(IconKind::ExtractTo, tokens.textSecondary, 16));
     addButton_->setIcon(makeIcon(IconKind::Plus, tokens.textSecondary, 16));
+    removeButton_->setIcon(makeIcon(IconKind::Remove, tokens.textSecondary, 16));
     undoAction_->setIcon(makeIcon(IconKind::History, tokens.textSecondary, 16));
     verifyAction_->setIcon(makeIcon(IconKind::Check, tokens.textSecondary, 16));
     infoAction_->setIcon(makeIcon(IconKind::Info, tokens.textSecondary, 16));
@@ -764,6 +773,8 @@ void ArchiveView::updateActions() {
     verifyAction_->setVisible(!foreign_);
     addButton_->setVisible(!foreign_);
     addButton_->setEnabled(!running_);
+    removeButton_->setVisible(!foreign_);
+    removeButton_->setEnabled(some && !running_ && !foreign_);
     undoAction_->setVisible(!foreign_);
     undoAction_->setEnabled(undoable_ && !running_);
     encodingCombo_->setEnabled(!running_);
@@ -814,6 +825,11 @@ void ArchiveView::showContextMenu(const QPoint &at) {
     menu.addAction(extractToButton_->text(), this,
                    [this, paths]() { emit extractToRequested(paths); })
         ->setEnabled(extractToButton_->isEnabled());
+    if (!foreign_) {
+        menu.addAction(QStringLiteral("从压缩包删除…"), this,
+                       [this, paths]() { emit removeRequested(paths); })
+            ->setEnabled(removeButton_->isEnabled());
+    }
     menu.addSeparator();
     menu.addAction(QStringLiteral("复制包内路径"), this, [paths]() {
         QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));

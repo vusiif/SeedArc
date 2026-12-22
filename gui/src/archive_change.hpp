@@ -39,6 +39,10 @@ struct ChangeRequest {
     QString into;       // the archive's folder they go to; empty: the top
     // Files of the archive that have the same names go; otherwise they are only reported.
     bool replaceSameNames = false;
+    // Instead of adding: paths of the archive to remove, a folder with everything in it. Until
+    // `removeConfirmed` this only reports what would happen.
+    QStringList remove;
+    bool removeConfirmed = false;
     bool keepOldBeside = false; // instead of the recycle bin
     QString saveAs;             // write this new archive and leave the old one alone
     RuntimeConfig runtime;
@@ -56,6 +60,9 @@ struct ChangeOutcome {
     QStringList sameNames; // not empty: they are in the archive already, and nothing was done
     std::uint64_t added = 0;
     std::uint64_t replaced = 0;
+    std::uint64_t removed = 0;
+    std::optional<seedarc::experimental::RemovePlan> plan; // nothing was removed yet
+    QString leftover; // a temporary folder that could not be removed, in the core's words
     std::uint64_t oldBytes = 0;
     QString leftBeside; // the archive that was replaced, when it is not in the recycle bin
     std::optional<ChangeUndo> undo;
@@ -79,6 +86,11 @@ struct ChangeSystem {
 [[nodiscard]] std::expected<ChangeOutcome, seedarc::Error>
 addToArchive(const ChangeRequest &request, const seedarc::experimental::ProgressCallback &progress,
              const std::stop_token &stop, const ChangeSystem &system = windowsChangeSystem());
+
+[[nodiscard]] std::expected<ChangeOutcome, seedarc::Error>
+removeFromArchive(const ChangeRequest &request,
+                  const seedarc::experimental::ProgressCallback &progress,
+                  const std::stop_token &stop, const ChangeSystem &system = windowsChangeSystem());
 
 // The archive as it was before; the changed one goes to the recycle bin or stays beside it.
 [[nodiscard]] std::expected<ChangeOutcome, seedarc::Error>

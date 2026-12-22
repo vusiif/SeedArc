@@ -70,6 +70,7 @@ class ArchiveView final : public QWidget {
     void dragRequested(); // of the selected rows, with the mouse button still down
     void addFilesRequested();
     void addFolderRequested();
+    void removeRequested(const QStringList &paths);
     void undoRequested();
     void previewToggled(bool shown);
     void verifyRequested();
@@ -111,6 +112,7 @@ class ArchiveView final : public QWidget {
     QPushButton *extractButton_ = nullptr;
     QPushButton *extractToButton_ = nullptr;
     QPushButton *addButton_ = nullptr;
+    QPushButton *removeButton_ = nullptr;
     QPushButton *previewButton_ = nullptr;
     QPushButton *moreButton_ = nullptr;
     QMenu *moreMenu_ = nullptr;

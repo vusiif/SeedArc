@@ -8,9 +8,12 @@
 #include <QHash>
 #include <QStorageInfo>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <functional>
+#include <set>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -220,6 +223,91 @@ void putAway(const QString &archive, const QString &backup, const FileStamp &sta
     }
 }
 
+std::expected<FileStamp, Error> beginChange(const ChangeRequest &request) {
+    const auto stamp = fileStamp(request.archive);
+    if (!stamp) {
+        return failure(ErrorCode::io_error,
+                       QStringLiteral("读不了“%1”。").arg(nameOf(request.archive)));
+    }
+    if (request.saveAs.isEmpty() && !QFileInfo(request.archive).isWritable()) {
+        return failure(ErrorCode::io_error,
+                       QStringLiteral("“%1”是只读的，改不了。").arg(nameOf(request.archive)));
+    }
+    return *stamp;
+}
+
+std::expected<void, Error> checkSpace(const ChangeRequest &request, const ChangeSystem &system,
+                                      std::uint64_t needed) {
+    const QString &target = request.saveAs.isEmpty() ? request.archive : request.saveAs;
+    const auto free = system.freeBytes(QFileInfo(target).absolutePath());
+    if (free && *free < needed) {
+        return failure(ErrorCode::io_error,
+                       QStringLiteral("磁盘空间不够：要先写好新的压缩包，至少还要 %1。")
+                           .arg(formatBytes(needed)));
+    }
+    return {};
+}
+
+QString newFileName(const ChangeRequest &request) {
+    return request.saveAs.isEmpty() ? freeNameBeside(request.archive, QStringLiteral("修改后"))
+                                    : request.saveAs;
+}
+
+bool leavesNothing(const fs::path &archive, const std::vector<std::string> &paths) {
+    const auto listing = seedarc::experimental::list_archive(archive);
+    if (!listing) {
+        return false;
+    }
+    const std::set<std::string, std::less<>> chosen(paths.begin(), paths.end());
+    const auto goes = [&chosen](std::string_view path) {
+        for (auto end = path.size(); end != std::string_view::npos && end != 0;
+             end = path.rfind('/', end - 1)) {
+            if (chosen.contains(path.substr(0, end))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    return std::ranges::all_of(listing->files, goes, &seedarc::experimental::ListedFile::path) &&
+           std::ranges::all_of(listing->empty_directories, goes);
+}
+
+// `fresh` is written: it takes the place of the old archive, unless it was to be another one.
+std::expected<ChangeOutcome, Error> finishChange(const ChangeRequest &request,
+                                                 const FileStamp &before, OwnFile &fresh,
+                                                 const std::stop_token &stop,
+                                                 const ChangeSystem &system, ChangeOutcome out) {
+    if (!request.saveAs.isEmpty()) {
+        return out;
+    }
+    fresh.written();
+    if (stop.stop_requested()) {
+        return failure(ErrorCode::cancelled, QStringLiteral("cancelled"));
+    }
+    const QString backup = freeNameBeside(request.archive, QStringLiteral("修改前"));
+    if (backup.isEmpty() || !fresh.stamp()) {
+        return failure(ErrorCode::io_error, QStringLiteral("替换不了原来的压缩包，它没有变。"));
+    }
+    if (auto placed = putInPlace(request.archive, before, fresh.path(), backup, system); !placed) {
+        if (fileStamp(request.archive) == before) {
+            return std::unexpected(placed.error()); // all as it was; `fresh` goes
+        }
+        fresh.release();
+        std::error_code ec;
+        if (placed.error().code == ErrorCode::output_conflict &&
+            fs::exists(toFsPath(fresh.path()), ec)) {
+            placed.error().message += QStringLiteral("改好的那一份叫“%1”。")
+                                          .arg(nameOf(fresh.path()))
+                                          .toUtf8()
+                                          .toStdString();
+        }
+        return std::unexpected(placed.error());
+    }
+    fresh.release();
+    putAway(request.archive, backup, before, request.keepOldBeside, system, out);
+    return out;
+}
+
 } // namespace
 
 std::expected<ChangeOutcome, Error>
@@ -240,23 +328,13 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
         return failure(ErrorCode::invalid_argument, QStringLiteral("没有选文件。"));
     }
     const fs::path archive = toFsPath(request.archive);
-    const auto before = fileStamp(request.archive);
+    const auto before = beginChange(request);
     if (!before) {
-        return failure(ErrorCode::io_error,
-                       QStringLiteral("读不了“%1”。").arg(nameOf(request.archive)));
+        return std::unexpected(before.error());
     }
-    const bool inPlace = request.saveAs.isEmpty();
-    if (inPlace && !QFileInfo(request.archive).isWritable()) {
-        return failure(ErrorCode::io_error,
-                       QStringLiteral("“%1”是只读的，改不了。").arg(nameOf(request.archive)));
-    }
-    const auto free =
-        system.freeBytes(QFileInfo(inPlace ? request.archive : request.saveAs).absolutePath());
     const std::uint64_t copies = request.replaceSameNames ? 2 : 1;
-    if (free && *free / copies < before->size) {
-        return failure(ErrorCode::io_error,
-                       QStringLiteral("磁盘空间不够：要先写好新的压缩包，至少还要 %1。")
-                           .arg(formatBytes(before->size * copies)));
+    if (auto ok = checkSpace(request, system, copies * before->size); !ok) {
+        return std::unexpected(ok.error());
     }
 
     const auto adding = pathsToAdd(inputs, request.into, request.runtime.maxFiles, stop);
@@ -297,8 +375,7 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
                              : request.into;
     options.into = into.normalized(QString::NormalizationForm_C).toUtf8().toStdString();
 
-    OwnFile fresh(inPlace ? freeNameBeside(request.archive, QStringLiteral("修改后"))
-                          : request.saveAs);
+    OwnFile fresh(newFileName(request));
     if (fresh.path().isEmpty()) {
         return failure(ErrorCode::output_conflict, QStringLiteral("找不到可用的临时文件名。"));
     }
@@ -333,6 +410,7 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
                 return std::unexpected(removed.error());
             }
             without->written();
+            out.leftover = QString::fromUtf8(removed->leftover);
         }
         const auto appended = append_tree(without ? toFsPath(without->path()) : archive, sources,
                                           toFsPath(fresh.path()), options, stop);
@@ -342,35 +420,60 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
         out.added = appended->added.files;
     }
     out.replaced = same.size();
-    if (!inPlace) {
+    return finishChange(request, *before, fresh, stop, system, std::move(out));
+}
+
+std::expected<ChangeOutcome, Error>
+removeFromArchive(const ChangeRequest &request,
+                  const seedarc::experimental::ProgressCallback &progress,
+                  const std::stop_token &stop, const ChangeSystem &system) {
+    using namespace seedarc::experimental;
+    const auto before = beginChange(request);
+    if (!before) {
+        return std::unexpected(before.error());
+    }
+    const fs::path archive = toFsPath(request.archive);
+    std::vector<std::string> paths;
+    for (const QString &path : request.remove) {
+        paths.push_back(path.toUtf8().toStdString());
+    }
+    OwnFile fresh(newFileName(request));
+    if (fresh.path().isEmpty()) {
+        return failure(ErrorCode::output_conflict, QStringLiteral("找不到可用的临时文件名。"));
+    }
+    auto plan = check_remove(archive, paths, toFsPath(fresh.path()), stop);
+    if (!plan.ok()) {
+        if (plan.issues.front().code == ErrorCode::invalid_argument &&
+            leavesNothing(archive, paths)) {
+            return failure(ErrorCode::invalid_argument,
+                           QStringLiteral("这样包里就什么都不剩了，压缩包不能是空的。整个都不要的"
+                                          "话，请直接删除压缩包文件。"));
+        }
+        return std::unexpected(Error{plan.issues.front().code, plan.issues.front().message});
+    }
+    // The new archive is hardly larger than the old one; rebuilding unpacks files beside it.
+    const auto needed = before->size > UINT64_MAX - plan.staging_bytes
+                            ? UINT64_MAX
+                            : before->size + plan.staging_bytes;
+    if (auto ok = checkSpace(request, system, needed); !ok) {
+        return std::unexpected(ok.error());
+    }
+    ChangeOutcome out;
+    if (!request.removeConfirmed) {
+        out.plan = std::move(plan);
         return out;
     }
-    fresh.written();
-    if (stop.stop_requested()) {
-        return failure(ErrorCode::cancelled, QStringLiteral("cancelled"));
+    RemoveOptions options;
+    options.jobs = request.runtime.packJobs;
+    options.memory_budget = request.runtime.memoryBudgetBytes;
+    options.on_progress = progress;
+    const auto removed = remove_from_archive(archive, paths, toFsPath(fresh.path()), options, stop);
+    if (!removed) {
+        return std::unexpected(removed.error());
     }
-    const QString backup = freeNameBeside(request.archive, QStringLiteral("修改前"));
-    if (backup.isEmpty() || !fresh.stamp()) {
-        return failure(ErrorCode::io_error, QStringLiteral("替换不了原来的压缩包，它没有变。"));
-    }
-    if (auto placed = putInPlace(request.archive, *before, fresh.path(), backup, system); !placed) {
-        if (fileStamp(request.archive) == before) {
-            return std::unexpected(placed.error()); // all as it was; `fresh` goes
-        }
-        fresh.release();
-        std::error_code ec;
-        if (placed.error().code == ErrorCode::output_conflict &&
-            fs::exists(toFsPath(fresh.path()), ec)) {
-            placed.error().message += QStringLiteral("加好文件的那一份叫“%1”。")
-                                          .arg(nameOf(fresh.path()))
-                                          .toUtf8()
-                                          .toStdString();
-        }
-        return std::unexpected(placed.error());
-    }
-    fresh.release();
-    putAway(request.archive, backup, *before, request.keepOldBeside, system, out);
-    return out;
+    out.removed = removed->removed_files;
+    out.leftover = QString::fromUtf8(removed->leftover);
+    return finishChange(request, *before, fresh, stop, system, std::move(out));
 }
 
 std::expected<ChangeOutcome, Error> undoChange(const ChangeUndo &undo, const ChangeSystem &system) {

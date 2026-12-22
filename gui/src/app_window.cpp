@@ -149,6 +149,24 @@ QImage dragImage(const QStringList &paths, bool folder, qreal ratio) {
     return image;
 }
 
+// Without the words of the format, unlike progressPhaseText.
+QString phaseText(seedarc::experimental::ProgressPhase phase, OperationKind kind) {
+    using seedarc::experimental::ProgressPhase;
+    if (kind == OperationKind::Remove) {
+        switch (phase) {
+        case ProgressPhase::preparing:
+            return QStringLiteral("准备中…");
+        case ProgressPhase::decoding:
+            return QStringLiteral("核对留下的文件…");
+        case ProgressPhase::encoding:
+            return QStringLiteral("重新压缩留下的文件…");
+        case ProgressPhase::checking:
+            return QStringLiteral("检查新的压缩包…");
+        }
+    }
+    return progressPhaseText(phase, kind);
+}
+
 } // namespace
 
 AppWindow::AppWindow(const SettingsStore &store, std::optional<bool> darkOverride, QWidget *parent)
@@ -279,6 +297,7 @@ void AppWindow::connectViews() {
         }
     });
     connect(archive_, &ArchiveView::undoRequested, this, &AppWindow::undoLastChange);
+    connect(archive_, &ArchiveView::removeRequested, this, &AppWindow::removeFromOpen);
     connect(archive_, &ArchiveView::previewToggled, this, [this](bool shown) {
         settings_.appearance.previewPane = shown;
         store_.save(settings_);
@@ -310,8 +329,7 @@ void AppWindow::connectRunner() {
     connect(runner_, &OperationRunner::runningChanged, this, &AppWindow::onRunningChanged);
     connect(runner_, &OperationRunner::progressChanged, this,
             [this](seedarc::experimental::ProgressPhase phase, quint64 done, quint64 total) {
-                banner_->setProgress(progressPhaseText(phase, runner_->currentOperation()), done,
-                                     total);
+                banner_->setProgress(phaseText(phase, runner_->currentOperation()), done, total);
             });
     connect(runner_, &OperationRunner::expansionConfirmationRequired, this,
             &AppWindow::onExpansionPrompt);
@@ -320,10 +338,11 @@ void AppWindow::connectRunner() {
         pendingPath_.clear();
         reload_.reset();
         if (!closing_) {
-            banner_->showResult(
-                kind == OperationKind::Extract  ? QStringLiteral("已取消，没有留下文件")
-                : kind == OperationKind::Append ? QStringLiteral("已取消，压缩包没有改动")
-                                                : QStringLiteral("已取消"));
+            banner_->showResult(kind == OperationKind::Extract
+                                    ? QStringLiteral("已取消，没有留下文件")
+                                : kind == OperationKind::Append || kind == OperationKind::Remove
+                                    ? QStringLiteral("已取消，压缩包没有改动")
+                                    : QStringLiteral("已取消"));
         }
     });
 
@@ -616,21 +635,77 @@ QMessageBox *AppWindow::question(const QString &what, const QString &why) {
     return box;
 }
 
-void AppWindow::addToOpen(const QStringList &paths, const QString &into) {
+bool AppWindow::beginChange() {
     if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || foreign_) {
-        return;
+        return false;
     }
     if (const auto drag = drag_.lock(); drag && drag->isBusy()) {
-        banner_->showResult(QStringLiteral("拖出的文件还没复制完，等一下再添加"));
-        return;
+        banner_->showResult(QStringLiteral("拖出的文件还没复制完，等一下再改压缩包"));
+        return false;
     }
     change_ = {};
     change_.archive = archivePath_;
-    change_.inputs = paths;
-    change_.into = into;
+    change_.into = archive_->currentFolder();
     change_.runtime = settings_.runtime;
-    const auto now = fileStamp(archivePath_);
-    if (now && !runner_->changeSystem().recycles(archivePath_, now->size)) {
+    return true;
+}
+
+void AppWindow::addToOpen(const QStringList &paths, const QString &into) {
+    if (beginChange()) {
+        change_.inputs = paths;
+        change_.into = into;
+        startOrAsk();
+    }
+}
+
+void AppWindow::removeFromOpen(const QStringList &paths) {
+    if (!paths.isEmpty() && beginChange()) {
+        change_.remove = paths;
+        startChange(); // reports first what would go
+    }
+}
+
+void AppWindow::askRemove(const seedarc::experimental::RemovePlan &plan) {
+    const QString what =
+        change_.remove.size() == 1
+            ? QStringLiteral("从压缩包删除“%1”？")
+                  .arg(change_.remove.first().section(QLatin1Char('/'), -1))
+            : QStringLiteral("从压缩包删除选中的 %1 项？").arg(change_.remove.size());
+    QString why = plan.removed_files == 0 ? QStringLiteral("里面没有文件。")
+                                          : QStringLiteral("共 %1 个文件，%2。")
+                                                .arg(plan.removed_files)
+                                                .arg(formatBytes(plan.removed_bytes));
+    why += QStringLiteral("电脑上的原文件不受影响，删除后还可以撤销。");
+    std::uint64_t again = 0; // what shares a block with the removed files is compressed again
+    for (const auto &generation : plan.generations) {
+        if (generation.action == seedarc::experimental::RemoveAction::rebuild) {
+            again += generation.kept_bytes;
+        }
+    }
+    constexpr std::uint64_t worthSaying = 64ULL << 20;
+    if (again >= worthSaying) {
+        why += QStringLiteral("\n\n包里另有 %1 的文件要重新压缩，可能要等一会儿，期间约需 %2 "
+                              "临时空间。")
+                   .arg(formatBytes(again), formatBytes(plan.staging_bytes));
+    }
+    QMessageBox *box = question(what, what + QStringLiteral("\n\n") + why);
+    QPushButton *go = box->addButton(QStringLiteral("删除"), QMessageBox::DestructiveRole);
+    QPushButton *no = box->addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+    box->setDefaultButton(no);
+    box->setEscapeButton(no);
+    styleThemedMessageBox(box, nullptr, go);
+    connect(box, &QMessageBox::finished, this, [this, box, go]() {
+        if (box->clickedButton() == go) {
+            change_.removeConfirmed = true;
+            startOrAsk();
+        }
+    });
+    box->open();
+}
+
+void AppWindow::startOrAsk() {
+    const auto now = fileStamp(change_.archive);
+    if (now && !runner_->changeSystem().recycles(change_.archive, now->size)) {
         askWithoutRecycleBin();
     } else {
         startChange();
@@ -705,7 +780,13 @@ void AppWindow::onChanged(const ChangeOutcome &outcome) {
         askSameNames(outcome.sameNames);
         return;
     }
-    QString text = QStringLiteral("已添加 %1 个文件").arg(outcome.added);
+    if (outcome.plan) {
+        askRemove(*outcome.plan);
+        return;
+    }
+    QString text = change_.remove.isEmpty() ? QStringLiteral("已添加 %1 个文件").arg(outcome.added)
+                   : outcome.removed == 0 ? QStringLiteral("已删除空文件夹")
+                                          : QStringLiteral("已删除 %1 个文件").arg(outcome.removed);
     if (outcome.replaced != 0) {
         text += QStringLiteral("，其中 %1 个换掉了同名的").arg(outcome.replaced);
     }
@@ -715,6 +796,9 @@ void AppWindow::onChanged(const ChangeOutcome &outcome) {
         return;
     }
     undo_ = outcome.undo;
+    if (!outcome.leftover.isEmpty()) {
+        showProblem(QStringLiteral("压缩包改好了，但有临时文件没删干净"), outcome.leftover);
+    }
     text += outcome.leftBeside.isEmpty()
                 ? QStringLiteral("。原来的包（%1）在回收站").arg(formatBytes(outcome.oldBytes))
                 : QStringLiteral("。原来的包留在旁边，叫“%1”").arg(outcome.leftBeside);
@@ -1084,6 +1168,7 @@ void AppWindow::onRunningChanged(bool running) {
             (kind == OperationKind::Extract ? QStringLiteral("正在解压 ")
              : kind == OperationKind::Append
                  ? (undoing_ ? QStringLiteral("正在撤销 ") : QStringLiteral("正在添加到 "))
+             : kind == OperationKind::Remove ? QStringLiteral("正在删除 ")
              : kind == OperationKind::Verify ? QStringLiteral("正在测试 ")
                                              : QStringLiteral("正在打开 ")) +
             file);
@@ -1129,6 +1214,7 @@ void AppWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QStr
     const QString what = kind == OperationKind::Extract ? QStringLiteral("没有解压")
                          : kind == OperationKind::Append
                              ? (undoing_ ? QStringLiteral("没有撤销") : QStringLiteral("没有添加"))
+                         : kind == OperationKind::Remove ? QStringLiteral("没有删除")
                          : kind == OperationKind::Verify ? QStringLiteral("压缩包有问题")
                                                          : QStringLiteral("打不开这个压缩包");
     showProblem(what, message.isEmpty() ? title : title + QStringLiteral("\n\n") + message);

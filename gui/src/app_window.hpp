@@ -94,6 +94,10 @@ class AppWindow final : public FramelessWindow {
     void placeDropHint();
     // Into the open archive, below its folder `into`.
     void addToOpen(const QStringList &paths, const QString &into);
+    void removeFromOpen(const QStringList &paths);
+    [[nodiscard]] bool beginChange(); // resets change_; false when nothing can be changed now
+    void askRemove(const seedarc::experimental::RemovePlan &plan);
+    void startOrAsk(); // about the recycle bin first, if need be
     void startChange();
     void askWithoutRecycleBin();
     void askSameNames(const QStringList &names);
