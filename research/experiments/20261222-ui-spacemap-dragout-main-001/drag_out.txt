@@ -1,0 +1,41 @@
+== ask
+     0 ms  data asked for (text/uri-list) during DragEnter
+     6 ms  data asked for (text/uri-list) during DragEnter
+     9 ms  DragEnter 00000000 effect 1
+     9 ms  20 x DragOver, asked 2 times so far
+     9 ms  data asked for (text/uri-list) during Drop
+    11 ms  data asked for (text/uri-list) during Drop
+    16 ms  data asked for (text/uri-list) during Drop
+    25 ms  data asked for (text/uri-list) during Drop
+    31 ms  data asked for (text/uri-list) during Drop
+    33 ms  data asked for (text/uri-list) during Drop
+    38 ms  data asked for (text/uri-list) during Drop
+    38 ms  data asked for (text/uri-list) during Drop
+   105 ms  Drop 00000000 effect 1
+   105 ms  copied: yes, asked 10 times in all
+exit 0
+== late
+     0 ms  data asked for (text/uri-list) during DragEnter
+     0 ms  data asked for (text/uri-list) during DragEnter
+     5 ms  DragEnter 00000000 effect 1
+     5 ms  20 x DragOver, asked 0 times so far
+     5 ms  data asked for (text/uri-list) during Drop
+     8 ms  data asked for (text/uri-list) during Drop
+    13 ms  data asked for (text/uri-list) during Drop
+    25 ms  data asked for (text/uri-list) during Drop
+    30 ms  data asked for (text/uri-list) during Drop
+    33 ms  data asked for (text/uri-list) during Drop
+    38 ms  data asked for (text/uri-list) during Drop
+    39 ms  data asked for (text/uri-list) during Drop
+   107 ms  Drop 00000000 effect 1
+   107 ms  copied: yes, asked 8 times in all
+exit 0
+== virtual
+     0 ms  name asked for during DragEnter
+     3 ms  DragEnter 00000000 effect 1
+     3 ms  20 x DragOver, asked 0 times so far
+    52 ms  name asked for during Drop
+    52 ms  CONTENTS asked for during Drop
+    54 ms  Drop 00000000 effect 1
+    54 ms  copied: yes, asked 0 times in all
+exit 0

@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SeedArc 界面原型</title>
+<!-- 可点击的草稿：数据是编的，不读写任何文件，不联网。 -->
+<style>
+:root{--r:8px;font-family:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;font-size:14px;color-scheme:light}
+:root[data-mode=dark]{color-scheme:dark}
+/* A：冷白 + 靛蓝 */
+body:is([data-v=a],[data-v=m]){--desk:#d5dbe6;--win:#fff;--side:#f5f7fa;--line:#e3e7ee;--ink:#1b2230;--dim:#5b6578;--acc:#3056d3;--on:#fff;--tint:#e8edfc;--hover:#f1f4f9;--bad:#b4232f}
+[data-mode=dark] body:is([data-v=a],[data-v=m]){--desk:#0c0f15;--win:#181c25;--side:#1f2430;--line:#2c3341;--ink:#e8ecf4;--dim:#9aa5b8;--acc:#7f9cff;--on:#0e1530;--tint:#28345c;--hover:#222836;--bad:#ff8a92}
+/* B：灰绿 + 深松石 */
+body[data-v=b]{--desk:#c9d6d2;--win:#fbfdfc;--side:#eef4f2;--line:#dbe5e1;--ink:#172522;--dim:#556863;--acc:#0b6b5c;--on:#fff;--tint:#d6ebe5;--hover:#e9f1ee;--bad:#a92f25}
+[data-mode=dark] body[data-v=b]{--desk:#0a1110;--win:#141c1a;--side:#1a2422;--line:#293633;--ink:#e4eeeb;--dim:#93a7a1;--acc:#5fcab5;--on:#06231d;--tint:#1d4139;--hover:#202c29;--bad:#ff9a8d}
+/* C：石墨 + 琥珀 */
+body[data-v=c]{--desk:#cfccd6;--win:#faf9fc;--side:#f0eef4;--line:#dfdbe6;--ink:#211d2b;--dim:#645e72;--acc:#8a4b00;--on:#fff;--tint:#f8e6cc;--hover:#ebe8f0;--bad:#b02a37}
+[data-mode=dark] body[data-v=c]{--desk:#0d0c11;--win:#17151d;--side:#1f1c27;--line:#312d3c;--ink:#eeebf5;--dim:#a39db3;--acc:#f3b35c;--on:#2b1800;--tint:#46331a;--hover:#272331;--bad:#ff909a}
+
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--desk);color:var(--ink);overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+svg.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.grow{flex:1;min-width:0}.dim{color:var(--dim)}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.num{font-variant-numeric:tabular-nums}
+
+#strip{display:flex;align-items:center;gap:14px;padding:8px 16px;background:#12141a;color:#e9ebf0;flex:none}
+#strip .seg{display:flex;background:#262a34;border-radius:8px;padding:3px}
+#strip .seg button{padding:5px 14px;border-radius:6px;color:#b9bfcc}
+#strip .seg button[aria-pressed=true]{background:#e9ebf0;color:#12141a;font-weight:600}
+#strip p{margin:0;flex:1;min-width:0;color:#b9bfcc}
+#strip .t{padding:5px 12px;border-radius:8px;background:#262a34;white-space:nowrap}
+#strip :focus-visible{outline-color:#fff}
+#stage{flex:1;min-height:0;display:grid;place-items:center;padding:20px}
+#win{position:relative;width:min(1120px,100%);height:min(720px,100%);background:var(--win);border-radius:12px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 50px rgb(0 0 0/.24)}
+#app{flex:1;min-height:0;display:flex;flex-direction:column}
+
+.bar{display:flex;align-items:center;gap:6px;height:46px;padding-left:12px;flex:none}
+.bar .ttl{font-weight:600}
+.cap{display:flex;align-self:stretch;margin-left:6px}
+.cap i{width:44px;display:grid;place-items:center;color:var(--dim)}
+.cap svg{width:12px;height:12px}
+.btn{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:var(--r);border:1px solid var(--line);background:var(--win);white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn.pri{background:var(--acc);color:var(--on);border-color:transparent;font-weight:600}
+.btn.pri:hover{filter:brightness(1.08)}
+.btn.bad{color:var(--bad)}
+.btn:disabled{opacity:.45;cursor:default}
+.ib{width:36px;height:36px;border-radius:var(--r);display:grid;place-items:center;flex:none}
+.ib:hover{background:var(--hover)}
+.find{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:var(--r);background:var(--side);border:1px solid var(--line);width:220px;color:var(--dim)}
+.find input{border:0;background:none;outline:0;width:100%;color:var(--ink)}
+.find:focus-within{border-color:var(--acc)}
+
+.home{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:20px 32px 32px}
+.drop{width:min(680px,100%);flex:1;min-height:250px;max-height:360px;border-radius:16px;background:var(--side);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;border:2px dashed transparent}
+.drop>svg{width:44px;height:44px;color:var(--acc);stroke-width:1.3;margin-bottom:8px}
+.drop h1{font-size:24px;font-weight:600;margin:0}.drop p{margin:0 0 18px;color:var(--dim)}
+.over .drop,.over #app::after{border-color:var(--acc);background:var(--tint)}
+.recent{width:min(680px,100%);margin-top:20px}.recent h2{font-size:13px;font-weight:400;color:var(--dim);margin:0 0 6px 12px}
+.recent button{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;border-radius:var(--r);text-align:left}
+.recent button:hover{background:var(--hover)}
+
+.crumb{display:flex;align-items:center;gap:2px;min-width:0;color:var(--dim)}
+.crumb button{padding:5px 8px;border-radius:6px}.crumb button:hover{background:var(--hover)}
+.crumb button:last-child{color:var(--ink);font-weight:600}.crumb svg{width:14px;height:14px}
+.list{flex:1;min-height:0;overflow:auto;padding:0 8px 8px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 100px 150px;align-items:center;gap:12px;height:40px;padding:0 12px;border-radius:var(--r);user-select:none;cursor:default}
+.row:hover{background:var(--hover)}.row[aria-selected=true]{background:var(--tint)}
+.row .n{display:flex;align-items:center;gap:12px;min-width:0}.row>:nth-child(2){text-align:right}
+.head{position:sticky;top:0;background:var(--win);height:34px;border-radius:0;z-index:1;font-size:13px;color:var(--dim)}
+.head:hover{background:var(--win)}.head button{text-align:left}.head button:nth-child(2){text-align:right}.head button:hover{color:var(--ink)}
+.foot{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 20px;font-size:13px;color:var(--dim);border-top:1px solid var(--line);flex:none}
+.none{padding:60px 20px;text-align:center;color:var(--dim)}
+.k-dir{color:#c98a12}.k-img{color:#2a8f5b}.k-vid{color:#8651d6}.k-doc{color:#2d72c4}.k-aud{color:#c4487d}.k-etc{color:#7a8292}
+[data-mode=dark] :is(.k-dir){color:#e9b550}[data-mode=dark] .k-img{color:#67c896}[data-mode=dark] .k-vid{color:#b793f2}[data-mode=dark] .k-doc{color:#7db3f0}[data-mode=dark] .k-aud{color:#ef8db5}[data-mode=dark] .k-etc{color:#a9b0be}
+
+.tools{display:flex;align-items:center;gap:8px;padding:2px 16px 12px;flex:none}
+
+.where{display:flex;align-items:center;gap:6px;padding:0 16px 8px 12px;flex:none}
+.views{display:flex;background:var(--side);border-radius:var(--r);padding:3px;margin-right:6px}.views button{width:36px;height:30px;display:grid;place-items:center;border-radius:6px;color:var(--dim)}
+.views button[aria-pressed=true]{background:var(--win);color:var(--acc);box-shadow:0 1px 3px rgb(0 0 0/.16)}[data-mode=dark] .views button[aria-pressed=true]{background:var(--tint)}
+.ib[aria-pressed=true]{color:var(--acc);background:var(--tint)}
+.duo{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 260px}.duo.solo{grid-template-columns:minmax(0,1fr)}.duo .map{margin-bottom:12px}
+.three{flex:1;min-height:0;display:grid;grid-template-columns:200px minmax(0,1fr) 280px}
+.tree{background:var(--side);padding:8px;overflow:auto}
+.tree button{display:flex;align-items:center;gap:8px;width:100%;height:34px;border-radius:var(--r);text-align:left;padding-right:8px}
+.tree button:hover{background:var(--hover)}.tree button[aria-current=true]{background:var(--tint);font-weight:600}
+.mid{display:flex;flex-direction:column;min-width:0;min-height:0}
+.grid{flex:1;min-height:0;overflow:auto;padding:4px 16px 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(124px,1fr));gap:8px;align-content:start}
+.tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 8px;border-radius:12px;text-align:center;user-select:none;cursor:default;min-width:0}
+.tile:hover{background:var(--hover)}.tile[aria-selected=true]{background:var(--tint)}
+.th{width:100%;height:76px;border-radius:8px;display:grid;place-items:center}.th svg{width:34px;height:34px;stroke-width:1.4}
+.tile .cut{width:100%}.tile small{color:var(--dim)}
+.pane{background:var(--side);padding:16px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+.pane .th{height:160px;background:var(--win)}.pane .th svg{width:56px;height:56px}
+.pane h2{margin:0;font-size:17px;overflow-wrap:anywhere}
+.pane dl,.dlg dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 16px}.pane dt,.dlg dt{color:var(--dim)}.pane dd,.dlg dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.pane .btn{justify-content:center}
+.txt{height:160px;border-radius:8px;background:var(--win);padding:14px;white-space:pre-wrap;line-height:1.7;overflow:hidden;font-size:13px}
+
+.map{position:relative;flex:1;min-height:0;margin:0 16px}
+.cell{position:absolute;padding:2px}
+.cell button{width:100%;height:100%;border-radius:6px;padding:9px 11px;text-align:left;display:flex;flex-direction:column;overflow:hidden;color:#fff;border:2px solid transparent;transition:filter .12s}
+.cell button:hover{filter:brightness(1.12)}.cell button[aria-selected=true]{border-color:var(--ink);box-shadow:inset 0 0 0 2px var(--win)}
+.cell b{font-weight:600;max-width:100%}.cell small{opacity:.92}
+.sub{position:relative;flex:1;width:100%;margin-top:9px;min-height:0;display:block}.sub i{position:absolute;border-radius:4px;font-style:normal;font-size:13px;padding:6px 8px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.m-dir{background:#59513f}.sub .m-dir{background:#7a6a43}.m-img{background:#28694a}.m-vid{background:#5f4696}.m-doc{background:#2d5689}.m-aud{background:#8a365c}.m-etc{background:#575d6b}
+.time{display:flex;align-items:stretch;gap:0;padding:14px 16px 12px;flex:none}
+.time button{flex:1;text-align:left;padding:12px 10px 4px 0;border-top:3px solid var(--line);position:relative}
+.time button::before{content:"";position:absolute;top:-8px;left:0;width:13px;height:13px;border-radius:50%;background:var(--line)}
+.time button.on{border-color:var(--acc)}.time button.on::before{background:var(--acc)}
+.time button.last{border-color:var(--line)}.time button[aria-pressed=true] b{color:var(--acc)}
+.time b,.time span{display:block}.time span{color:var(--dim);font-size:13px}
+.legend{display:flex;gap:14px;font-size:13px;color:var(--dim)}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.dock{display:flex;align-items:center;gap:8px;padding:10px 16px;background:var(--side);flex:none}
+
+.menu{position:absolute;z-index:5;min-width:210px;padding:6px;border-radius:12px;background:var(--win);border:1px solid var(--line);box-shadow:0 12px 32px rgb(0 0 0/.22)}
+.menu button{display:flex;align-items:center;gap:12px;width:100%;height:36px;padding:0 12px;border-radius:6px;text-align:left}.menu button:hover{background:var(--hover)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:6px}
+.veil{position:absolute;inset:0;background:rgb(10 12 18/.42);display:grid;place-items:center;z-index:6;padding:16px}
+.dlg{width:min(460px,100%);max-height:100%;overflow:auto;background:var(--win);border-radius:14px;padding:22px 24px;box-shadow:0 20px 60px rgb(0 0 0/.35)}
+.dlg h2{margin:0 0 4px;font-size:19px;font-weight:600}.dlg>p{margin:0 0 18px;color:var(--dim)}
+.f{display:block;margin-bottom:16px}.f>span{display:block;color:var(--dim);margin-bottom:6px}
+.in{height:36px;width:100%;border:1px solid var(--line);border-radius:var(--r);background:var(--side);padding:0 10px;min-width:0}
+.two{display:flex;gap:8px}.two select{width:110px;flex:none}
+input[type=range]{width:100%;accent-color:var(--acc);margin:4px 0}input[type=checkbox]{accent-color:var(--acc);width:16px;height:16px;margin:0 8px 0 0;vertical-align:-3px}
+.ends{display:flex;justify-content:space-between;font-size:13px;color:var(--dim)}
+details{margin-bottom:18px}summary{cursor:pointer;color:var(--dim);margin-bottom:10px}details label{display:block;margin:10px 0}
+.acts{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.toast{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);z-index:7;width:min(420px,calc(100% - 32px));background:var(--ink);color:var(--win);border-radius:12px;padding:12px 16px}
+.toast>div{display:flex;align-items:center;gap:12px}.toast button{font-weight:600;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.pb{height:4px;border-radius:2px;background:color-mix(in srgb,var(--win) 28%,transparent);margin-top:10px;overflow:hidden}.pb i{display:block;height:100%;background:var(--win)}
+@media(max-width:900px){.three{grid-template-columns:150px minmax(0,1fr) 230px}#strip p{display:none}#strip{justify-content:space-between}.find{width:150px}}
+@media(max-width:700px){.three,.duo{grid-template-columns:minmax(0,1fr)}.tree,.pane,.legend{display:none}#stage{padding:0}#win{border-radius:0}.tools,.dock{flex-wrap:wrap}.row{grid-template-columns:minmax(0,1fr) 80px}.row>:nth-child(3){display:none}}
+</style>
+</head>
+<body>
+<div id="strip">
+  <div class="seg" role="group" aria-label="选择原型">
+    <button data-v="m">合一</button><button data-v="a">A 顺手</button><button data-v="b">B 预览</button><button data-v="c">C 空间图</button>
+  </div>
+  <p id="note" class="cut"></p>
+  <button class="t" id="mode"></button>
+</div>
+<div id="stage"><div id="win"><div id="app"></div><div id="layer"></div></div></div>
+
+<script>
+'use strict';
+const P={
+ box:'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8',back:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',find:'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5',
+ out:'M12 3v11M7 10l5 5 5-5M4 20h16',to:'M3 7V5h6l2 2h10v12H3zM12 10v6M9 13l3 3 3-3',add:'M12 5v14M5 12h14',del:'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',more:'M5 12h.01M12 12h.01M19 12h.01',
+ gear:'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',ok:'M5 12l5 5L20 7',time:'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2',info:'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 11v5M12 8h.01',join:'M4 6h5l5 6h6M4 18h5l5-6M17 9l3 3-3 3',split:'M4 12h5l5-6h6M9 12l5 6h6',tidy:'M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h16',
+ dir:'M3 6h6l2 2h10v11H3z',img:'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 4M15 9h.01',vid:'M4 5h16v14H4zM10 9l5 3-5 3z',doc:'M6 3h8l4 4v14H6zM9 12h6M9 16h6M14 3v4h4',aud:'M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z',etc:'M6 3h8l4 4v14H6zM14 3v4h4',
+ rows:'M4 6h16M4 12h16M4 18h16',tiles:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',blocks:'M4 4h16v16H4zM12 4v16M12 13h8',side:'M4 5h16v14H4zM14 5v14',
+ min:'M4 12h16',max:'M5 5h14v14H5z',x:'M5 5l14 14M19 5L5 19'};
+const ic=n=>`<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const $=s=>document.querySelector(s);
+
+let uid=0;
+const F=(name,mb,date,gen=0)=>({id:++uid,name,mb,date,gen});
+const D=(name,kids)=>({id:++uid,name,kids});
+const root=D('照片备份',[
+ D('旅行',[D('海边',[F('日落.jpg',8.4,'2026-10-02 18:12'),F('海浪.mp4',318,'2026-10-02 17:40'),F('沙滩.jpg',7.1,'2026-10-02 16:05'),F('贝壳.jpg',5.8,'2026-10-02 15:31')]),
+  F('灯塔.mp4',236,'2026-10-03 09:41'),F('山路.jpg',9.2,'2026-10-04 11:20'),F('行程.txt',.002,'2026-09-28 21:05')]),
+ D('家人',[F('生日.mp4',402,'2026-11-15 20:18',1),F('合影.jpg',11.3,'2026-11-15 19:02',1),F('蛋糕.jpg',6.4,'2026-11-15 19:44',1),F('录音.m4a',24,'2026-11-15 20:40',1)]),
+ D('文档',[F('账单.xlsx',1.2,'2026-12-01 10:15',2),F('说明书.pdf',38,'2026-12-01 10:22',2),F('保修卡.pdf',4.6,'2026-12-01 10:23',2)]),
+ F('全家福.png',46,'2026-11-16 08:30',1),F('配乐.flac',72,'2026-12-05 22:10',2),F('读我.txt',.001,'2026-09-28 21:00')]);
+const GENS=[{d:'10月5日',t:'第一次压缩'},{d:'11月16日',t:'添加了家人'},{d:'12月6日',t:'添加了文档'}];
+const RECENT=[['照片备份.sarc','今天'],['课程资料.7z','昨天'],['游戏存档.zip','12月18日'],['旧电脑.rar','12月2日']];
+const NOTE={m:'A 的操作，加上 B 的缩略图与预览、C 的空间图与历史；不用时都能收起。',a:'常规压缩软件的样子：上面一排常用按钮，下面整幅文件列表。',b:'左边文件夹，中间缩略图，右边不用解压就能看内容。',c:'一眼看出什么占地方；下方时间线可以回到以前的样子。'};
+const LEVEL=['最快','较快','均衡','较小','最小'];
+
+const S={v:'m',view:'list',pane:true,hist:false,mode:'light',open:false,file:'照片备份.sarc',path:[root],sel:new Set(),q:'',sort:'name',dir:1,gen:2,menu:null,dlg:null,job:null,toast:null,level:2,names:[]};
+try{const h=new URLSearchParams(location.hash.slice(1));if(NOTE[h.get('v')])S.v=h.get('v');if(h.get('mode')==='dark')S.mode='dark';if(h.get('open'))S.open=true}catch{}
+
+const kind=f=>f.kids?'dir':({jpg:'img',png:'img',mp4:'vid',txt:'doc',pdf:'doc',xlsx:'doc',m4a:'aud',flac:'aud'})[f.name.split('.').pop()]||'etc';
+const sarc=()=>S.file.endsWith('.sarc');
+const past=()=>S.gen<2&&(S.v==='c'||S.v==='m'&&S.hist);
+const shown=f=>f.kids?f.kids.some(shown):!past()||f.gen<=S.gen;
+const size=f=>f.kids?f.kids.filter(shown).reduce((a,k)=>a+size(k),0):f.mb;
+const count=f=>f.kids?f.kids.filter(shown).reduce((a,k)=>a+count(k),0):1;
+const date=f=>f.kids?f.kids.map(date).sort().pop()||'':f.date;
+const fmt=mb=>mb>=1024?(mb/1024).toFixed(1)+' GB':mb>=1?(mb>=100?Math.round(mb):mb.toFixed(1))+' MB':Math.max(1,Math.round(mb*1024))+' KB';
+const cur=()=>S.path.at(-1);
+const walk=(n,f)=>{f(n);(n.kids||[]).forEach(k=>walk(k,f))};
+function art(f){let h=0;for(const c of f.name)h=(h*31+c.codePointAt(0))>>>0;
+ const [sky,sun,far,near]=[['#f4a26b','#fff0c2','#b5566a','#4a2f52'],['#a9d3ea','#fff6d8','#5f93ab','#2f5d62'],['#f0d9b5','#ffffff','#c99f6c','#7b5a3c'],['#30406b','#f6e7b0','#25305a','#141b38']][h%4],x=30+h%90,y=22+h%24;
+ return `<svg viewBox="0 0 160 100" preserveAspectRatio="xMidYMid slice" style="width:100%;height:100%;border-radius:8px;display:block" aria-hidden="true"><path fill="${sky}" d="M0 0h160v100H0z"/><circle cx="${x}" cy="${y}" r="11" fill="${sun}"/><path fill="${far}" d="M0 68L${x} 44l34 22 30-14L160 70v30H0z"/><path fill="${near}" d="M0 84q40-14 80-3t80-5v24H0z"/>${kind(f)==='vid'?'<circle cx="80" cy="50" r="17" fill="#000" fill-opacity=".55"/><path fill="#fff" d="M75 41l14 9-14 9z"/>':''}</svg>`}
+const pic=f=>'img vid'.includes(kind(f))?art(f):ic(kind(f));
+const byId=id=>{let r;walk(root,n=>{if(n.id===id)r=n});return r};
+function items(){
+ let a;const q=S.q.trim().toLowerCase();
+ if(q){a=[];walk(root,n=>{if(n!==root&&shown(n)&&n.name.toLowerCase().includes(q))a.push(n)})}else a=cur().kids.filter(shown);
+ const key={name:f=>f.name,size,date}[S.sort];
+ return a.slice().sort((x,y)=>(!!y.kids-!!x.kids)||S.dir*(S.sort==='size'?key(x)-key(y):key(x).localeCompare(key(y),'zh')));
+}
+const picked=()=>[...S.sel].map(byId).filter(Boolean);
+const what=()=>{const p=picked();return p.length===0?'全部':p.length===1?p[0].name:p.length+' 项'};
+
+const cap=`<div class="cap" aria-hidden="true"><i>${ic('min')}</i><i>${ic('max')}</i><i>${ic('x')}</i></div>`;
+const btn=(act,icon,text,cls='',dis=false)=>`<button class="btn ${cls}" data-act="${act}" ${dis?'disabled':''}>${icon?ic(icon):''}${text}</button>`;
+const ib=(act,icon,label)=>`<button class="ib" data-act="${act}" aria-label="${label}" title="${label}">${ic(icon)}</button>`;
+const find=()=>`<label class="find">${ic('find')}<input id="q" placeholder="搜索" aria-label="搜索压缩包" value="${esc(S.q)}"></label>`;
+const crumb=()=>S.q?`<div class="crumb"><button data-act="clearq">“${esc(S.q)}”的结果</button></div>`:`<nav class="crumb" aria-label="位置">${S.path.map((p,i)=>`${i?ic('next'):''}<button data-act="crumb" data-i="${i}">${esc(p.name)}</button>`).join('')}</nav>`;
+const pick=f=>`data-item="${f.id}" tabindex="0" aria-selected="${S.sel.has(f.id)}"`;
+const foot=(extra='')=>{const p=picked();return `<div class="foot num"><span>${p.length?`已选 ${p.length} 项，${fmt(p.reduce((a,f)=>a+size(f),0))}`:`${items().length} 项`}</span><span class="grow"></span>${extra}<span class="grow"></span><span>原大小 ${fmt(size(root))}，压缩后 ${fmt(size(root)*.78)}</span></div>`};
+const none=()=>`<div class="none">${S.q?'没有找到匹配的文件':'这个文件夹是空的'}</div>`;
+
+function home(){return `<div class="bar"><span class="ttl">SeedArc</span><span class="grow"></span>${ib('settings','gear','设置')}${cap}</div>
+<div class="home"><div class="drop">${ic('box')}<h1>把文件拖进来</h1><p>压缩包会打开，其他文件会压缩</p><div class="two">${btn('open','','打开压缩包','pri')}${btn('compress','','压缩文件')}</div></div>
+<section class="recent"><h2>最近打开</h2>${RECENT.map(([n,d])=>`<button data-act="open" data-name="${n}"><span class="dim">${ic('box')}</span><span class="grow cut">${n}</span><span class="dim">${d}</span></button>`).join('')}</section></div>`}
+const top_=extra=>`<div class="bar">${ib('home','back','返回首页')}<span class="ttl cut">${esc(S.file)}</span><span class="grow"></span>${extra||''}${find()}${cap}</div>`;
+
+function listBody(){const it=items(),h=(k,t)=>`<button data-act="sort" data-k="${k}">${t}${S.sort===k?(S.dir>0?' ↑':' ↓'):''}</button>`;
+return `<div class="list" role="listbox" aria-multiselectable="true" aria-label="文件"><div class="row head">${h('name','名称')}${h('size','大小')}${h('date','修改时间')}</div>
+${it.map(f=>`<div class="row" role="option" ${pick(f)}><span class="n"><span class="k-${kind(f)}" style="display:grid">${ic(kind(f))}</span><span class="cut">${esc(f.name)}</span></span><span class="dim num">${fmt(size(f))}</span><span class="dim num">${date(f)}</span></div>`).join('')||none()}</div>`}
+function viewA(){return top_()+`<div class="tools">${btn('extract','out',S.sel.size?'解压所选':'全部解压','pri')}${btn('extractto','to','解压到…')}${btn('add','add','添加')}${btn('delete','del','删除','',!S.sel.size)}<span class="grow"></span>${ib('menu','more','更多')}</div>
+<div style="padding:0 12px 6px">${crumb()}</div>`+listBody()+foot()}
+
+function gridBody(){const it=items();return `<div class="grid" role="listbox" aria-multiselectable="true" aria-label="文件">${it.map(f=>`<div class="tile" role="option" ${pick(f)}><div class="th k-${kind(f)}" style="background:color-mix(in srgb,currentColor 13%,transparent)">${pic(f)}</div><span class="cut">${esc(f.name)}</span><small class="num">${fmt(size(f))}</small></div>`).join('')||none()}</div>`}
+function paneBody(){const p=picked(),one=p.length===1?p[0]:null;
+const prev=one&&one.name.endsWith('.txt')?`<div class="txt">${one.name==='行程.txt'?'10 月 2 日  海边，看日落\n10 月 3 日  早起去灯塔\n10 月 4 日  走山路回家':'这个压缩包里是全家的照片和录像。'}</div>`:`<div class="th k-${one?kind(one):'dir'}">${one?pic(one):ic('box')}</div>`;
+return one?`${prev}<h2>${esc(one.name)}</h2><dl class="num"><dt>大小</dt><dd>${fmt(size(one))}</dd>${one.kids?`<dt>包含</dt><dd>${count(one)} 个文件</dd>`:`<dt>修改时间</dt><dd>${date(one)}</dd>`}</dl>${btn('openone','',one.kids?'进入文件夹':'打开')}${S.v==='m'?'':btn('delete','del','删除','bad')}`
+ :`<div class="th k-dir">${ic('box')}</div><h2>${p.length?`已选 ${p.length} 项`:esc(S.file)}</h2><dl class="num"><dt>${p.length?'大小':'原大小'}</dt><dd>${fmt(p.length?p.reduce((a,f)=>a+size(f),0):size(root))}</dd>${p.length?'':`<dt>压缩后</dt><dd>${fmt(size(root)*.78)}</dd><dt>文件</dt><dd>${count(root)} 个</dd>`}</dl>${p.length&&S.v!=='m'?btn('delete','del','删除','bad'):''}`;
+}
+function viewB(){const p=picked(),tree=(n,d)=>`<button data-act="goto" data-id="${n.id}" aria-current="${n===cur()&&!S.q}" style="padding-left:${8+d*16}px"><span class="k-dir" style="display:grid">${ic(d?'dir':'box')}</span><span class="cut">${esc(n.name)}</span></button>`+n.kids.filter(k=>k.kids).map(k=>tree(k,d+1)).join('');
+return top_(ib('menu','more','更多'))+`<div class="three"><nav class="tree" aria-label="文件夹">${tree(root,0)}</nav>
+<div class="mid"><div class="tools" style="padding-bottom:8px">${crumb()}<span class="grow"></span>${btn('add','add','添加')}</div>
+${gridBody()}</div>
+<aside class="pane" aria-label="详情">${paneBody()}<span class="grow"></span>${btn('extract','out',p.length?'解压所选':'全部解压','pri')}${btn('extractto','to','解压到…')}</aside></div>`}
+
+function layout(a,x,y,w,h,out){if(!a.length)return;if(a.length===1){out.push([a[0],x,y,w,h]);return}
+ const tot=a.reduce((s,i)=>s+i.a,0);let s=0,i=0;while(i<a.length-1&&(i===0||s+a[i].a/2<tot/2)){s+=a[i].a;i++}
+ const r=s/tot,l=a.slice(0,i),m=a.slice(i);if(w*1.5>=h){layout(l,x,y,w*r,h,out);layout(m,x+w*r,y,w*(1-r),h,out)}else{layout(l,x,y,w,h*r,out);layout(m,x,y+h*r,w,h*(1-r),out)}}
+function inside(n){const k=n.kids.filter(shown),o=[],tot=size(n)||1;layout(k.map(f=>({f,a:Math.max(size(f),tot*.03)})).sort((x,y)=>y.a-x.a),0,0,100,100,o);
+ return `<span class="sub">${o.map(([c,x,y,w,h])=>`<i class="m-${kind(c.f)}" style="left:${x}%;top:${y}%;width:calc(${w}% - 3px);height:calc(${h}% - 3px)">${w>24&&h>16?esc(c.f.name):''}</i>`).join('')}</span>`}
+function mapBody(){const it=items(),tot=it.reduce((a,f)=>a+size(f),0)||1,out=[];
+ layout(it.map(f=>({f,a:Math.max(size(f),tot*.022)})).sort((x,y)=>y.a-x.a),0,0,100,62,out);
+ return `<div class="map" role="listbox" aria-multiselectable="true" aria-label="文件，面积表示大小">${out.map(([o,x,y,w,h])=>`<div class="cell" style="left:${x}%;top:${y/62*100}%;width:${w}%;height:${h/62*100}%"><button role="option" class="m-${kind(o.f)}" ${pick(o.f)} title="${esc(o.f.name)}，${fmt(size(o.f))}"><b class="cut">${esc(o.f.name)}</b><small class="num cut">${fmt(size(o.f))}${o.f.kids&&w>16?`，${count(o.f)} 个文件`:''}</small>${o.f.kids&&w>14&&h>16?inside(o.f):''}</button></div>`).join('')||none()}</div>`}
+const legend=()=>`<div class="legend">${Object.entries({dir:'文件夹',vid:'视频',img:'图片',aud:'音频',doc:'文档'}).filter(([k])=>items().some(f=>kind(f)===k)).map(([k,t])=>`<span><i class="m-${k}"></i>${t}</span>`).join('')}</div>`;
+function viewC(){const p=picked();
+return top_(ib('menu','more','更多'))+`<div style="display:flex;align-items:center;padding:0 16px 8px 12px;gap:12px">${crumb()}<span class="grow"></span>${legend()}</div>
+${mapBody()}
+${timeBody()}
+<div class="dock">${btn('extract','out',p.length?'解压所选':S.gen<2?'解压当时的样子':'全部解压','pri')}${btn('extractto','to','解压到…')}${btn('add','add','添加')}${btn('delete','del','删除','',!p.length||S.gen<2)}<span class="grow"></span><span class="dim num">${p.length?`已选 ${p.length} 项，${fmt(p.reduce((a,f)=>a+size(f),0))}`:`共 ${fmt(size(root))}`}</span></div>`}
+
+const timeBody=()=>`<div class="time" role="group" aria-label="历史">${GENS.map((g,i)=>`<button data-act="gen" data-i="${i}" class="${i<=S.gen?'on':''} ${i===S.gen?'last':''}" aria-pressed="${i===S.gen}"><b>${g.d}</b><span>${g.t}</span></button>`).join('')}</div>`;
+function viewM(){const n=S.sel.size,tg=(act,icon,text,on)=>`<button class="ib" data-act="${act}" aria-pressed="${on}" aria-label="${text}" title="${text}">${ic(icon)}</button>`;
+return top_()+`<div class="tools">${btn('extract','out',n?'解压所选':past()?'解压当时的样子':'全部解压','pri')}${btn('extractto','to','解压到…')}${btn('add','add','添加','',past())}${btn('delete','del','删除','',!n||past())}<span class="grow"></span>${ib('menu','more','更多')}</div>
+<div class="where">${crumb()}<span class="grow"></span><div class="views" role="group" aria-label="查看方式">${[['list','rows','列表'],['grid','tiles','缩略图'],['map','blocks','空间图']].map(([k,i,x])=>`<button data-act="view" data-k="${k}" aria-pressed="${S.view===k}" aria-label="${x}" title="${x}">${ic(i)}</button>`).join('')}</div>${tg('pane','side','预览栏',S.pane)}${sarc()?tg('hist','time','历史',S.hist):''}</div>
+<div class="duo ${S.pane?'':'solo'}"><div class="mid">${{list:listBody,grid:gridBody,map:mapBody}[S.view]()}</div>${S.pane?`<aside class="pane" aria-label="预览">${paneBody()}</aside>`:''}</div>${S.hist&&sarc()?timeBody():''}`+foot(S.view==='map'?legend():'')}
+
+function dialog(){const d=S.dlg;if(!d)return'';let b='';
+ if(d==='compress')b=`<h2>压缩${S.names.length===1?`“${esc(S.names[0])}”`:` ${S.names.length||3} 个项目`}</h2><p>${S.names.length?'':'共 1.9 GB'}</p>
+  <label class="f"><span>名称</span><div class="two"><input class="in" id="cn" value="${esc((S.names[0]||'照片备份').replace(/\.[^.]+$/,''))}"><select class="in" aria-label="格式"><option>.sarc</option><option>.zip</option><option>.7z</option><option>.tar.zst</option></select></div></label>
+  <div class="f"><span>保存到</span><div class="two"><input class="in" readonly value="D:\\图片" aria-label="保存位置">${btn('mock','','更改')}</div></div>
+  <label class="f"><span style="display:flex"><span class="grow">压缩程度</span><b id="lv" style="color:var(--ink)">${LEVEL[S.level]}</b></span><input type="range" id="lr" min="0" max="4" value="${S.level}"><div class="ends"><span>更快</span><span>更小</span></div></label>
+  <details><summary>更多选项</summary><label><input type="checkbox">用密码加密（.zip 和 .7z）</label><label><input type="checkbox">压缩后删除原文件</label><label class="f"><span>Seed</span><input class="in" value="0x00048565"></label></details>
+  <div class="acts">${btn('close','','取消')}${btn('docompress','','开始压缩','pri')}</div>`;
+ if(d==='extractto')b=`<h2>解压${esc(what())}</h2><p>${S.sel.size?'':'共 '+fmt(size(root))}</p><div class="f"><span>解压到</span><div class="two"><input class="in" id="ep" value="D:\\图片\\照片备份" aria-label="解压位置">${btn('mock','','更改')}</div></div><label class="f"><span>已有同名文件时</span><select class="in"><option>每次问我</option><option>两个都保留</option><option>跳过</option></select></label><label><input type="checkbox" checked>完成后打开文件夹</label><div class="acts">${btn('close','','取消')}${btn('extract','','解压','pri')}</div>`;
+ if(d==='delete')b=`<h2>从压缩包删除${S.sel.size===1?'“'+esc(what())+'”':' '+S.sel.size+' 项'}？</h2><p>电脑上的原文件不受影响。</p><div class="acts">${btn('close','','取消')}${btn('dodelete','','删除','bad')}</div>`;
+ if(d==='info')b=`<h2>压缩包信息</h2><p>${esc(S.file)}</p><dl class="num"><dt>原大小</dt><dd>${fmt(size(root))}</dd><dt>压缩后</dt><dd>${fmt(size(root)*.78)}</dd><dt>文件</dt><dd>${count(root)} 个</dd><dt>压缩程度</dt><dd>均衡</dd><dt>Seed</dt><dd>0x00048565</dd></dl><div class="acts">${btn('copyseed','','复制 Seed')}${btn('close','','关闭','pri')}</div>`;
+ if(d==='history')b=`<h2>历史</h2><p>每次添加都会留下一笔</p><dl>${GENS.map(g=>`<dt>${g.d}</dt><dd>${g.t}</dd>`).join('')}</dl><div class="acts">${btn('close','','关闭','pri')}</div>`;
+ if(d==='settings')b=`<h2>设置</h2><p></p><label class="f"><span>默认格式</span><select class="in"><option>.sarc</option><option>.zip</option><option>.7z</option></select></label><label class="f"><span>内存用量</span><select class="in"><option>自动</option><option>最多 2 GB</option><option>最多 4 GB</option></select></label><label><input type="checkbox" checked>解压后检查文件是否完好</label><div class="acts">${btn('close','','完成','pri')}</div>`;
+ return `<div class="veil" data-act="veil"><div class="dlg" role="dialog" aria-modal="true">${b}</div></div>`}
+const menu=()=>S.menu?`<div class="menu" role="menu" style="right:${S.menu.r}px;top:${S.menu.t}px">${[['test','ok','测试压缩包'],...(sarc()?[['history','time','历史']]:[]),['info','info','压缩包信息'],0,['tidy','tidy','重新压缩，变得更小'],['join','join','与其他压缩包合并'],['split','split','拆分成几个包']].map(m=>m?`<button role="menuitem" data-act="${m[0]}">${ic(m[1])}${m[2]}</button>`:'<hr>').join('')}</div>`:'';
+const toast=()=>S.job?`<div class="toast" role="status"><div><span class="grow cut">${esc(S.job.t)}</span><span class="num">${Math.round(S.job.p)}%</span><button data-act="cancel">取消</button></div><div class="pb"><i style="width:${S.job.p}%"></i></div></div>`:S.toast?`<div class="toast" role="status"><div><span class="grow">${esc(S.toast.t)}</span>${S.toast.b?`<button data-act="${S.toast.a}">${S.toast.b}</button>`:''}</div></div>`:'';
+
+function draw(){
+ const r=document.documentElement;r.dataset.mode=S.mode;document.body.dataset.v=S.v;
+ document.querySelectorAll('#strip [data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.v));
+ $('#note').textContent=NOTE[S.v];$('#mode').textContent=S.mode==='dark'?'换成浅色':'换成深色';
+ const f=document.activeElement,id=f&&f.dataset&&f.dataset.item,q=f&&f.id==='q'?f.selectionStart:-1,sc=$('.list,.grid')?.scrollTop||0;
+ $('#app').innerHTML=S.open?{m:viewM,a:viewA,b:viewB,c:viewC}[S.v]():home();
+ const l=$('.list,.grid');if(l)l.scrollTop=sc;
+ if(q>=0){const n=$('#q');n?.focus();n?.setSelectionRange(q,q)}else if(id)$(`[data-item="${id}"]`)?.focus({preventScroll:true});
+ over()}
+function over(){$('#layer').innerHTML=menu()+dialog()+toast()}
+let timer=0,hide=0;
+function say(t,b,a){clearTimeout(hide);S.toast={t,b,a};over();hide=setTimeout(()=>{S.toast=null;over()},5000)}
+function run(t,done){clearInterval(timer);clearTimeout(hide);S.toast=null;S.dlg=null;S.menu=null;S.job={t,p:0};draw();timer=setInterval(()=>{S.job.p=Math.min(100,S.job.p+3+Math.random()*5);if(S.job.p>=100){clearInterval(timer);S.job=null;done();}else over()},70)}
+function show(d){S.menu=null;S.dlg=d;over();$('.dlg input:not([readonly]),.dlg .btn')?.focus()}
+function enter(f){if(f.kids){const p=[];(function go(n,a){if(n===f){p.push(...a,n);return true}return(n.kids||[]).some(k=>go(k,[...a,n]))})(root,[]);S.path=p;S.sel.clear();S.q='';draw()}else say(`用默认程序打开“${f.name}”`)}
+let undo=null;
+const ACT={
+ home(){S.open=false;S.sel.clear();S.q='';S.path=[root];draw()},open(b){S.file=b.dataset.name||'照片备份.sarc';S.open=true;S.path=[root];S.sel.clear();S.gen=2;draw()},
+ compress(){S.names=[];show('compress')},settings(){show('settings')},extractto(){show('extractto')},info(){show('info')},history(){if(S.v==='m'){S.menu=null;S.hist=true;draw()}else show('history')},delete(){show('delete')},
+ close(){S.dlg=null;over()},veil(b,e){if(e.target===b)ACT.close()},
+ crumb(b){S.path=S.path.slice(0,+b.dataset.i+1);S.sel.clear();draw()},clearq(){S.q='';draw()},goto(b){enter(byId(+b.dataset.id))},openone(){enter(picked()[0])},
+ sort(b){const k=b.dataset.k;S.dir=S.sort===k?-S.dir:1;S.sort=k;draw()},gen(b){S.gen=+b.dataset.i;S.sel.clear();if(!shown(cur()))S.path=[root];draw()},
+ view(b){S.view=b.dataset.k;draw()},pane(){S.pane=!S.pane;draw()},hist(){S.hist=!S.hist;S.gen=2;if(!shown(cur()))S.path=[root];draw()},
+ menu(b){if(S.menu){S.menu=null}else{const w=$('#win').getBoundingClientRect(),r=b.getBoundingClientRect();S.menu={r:w.right-r.right,t:r.bottom-w.top+4}}over()},
+ extract(){const w=what();run(`正在解压${w}`,()=>say(`已解压${w}`,'打开文件夹','folder'))},folder(){say('这里会打开解压出来的文件夹')},
+ add(){run('正在添加文件',()=>{cur().kids.push(F(`新照片 ${uid}.jpg`,12,'2026-12-22 20:00',2));say('已添加 1 个文件');draw()})},
+ dodelete(){const ids=new Set(S.sel),was=[];walk(root,n=>{if(n.kids){was.push([n,n.kids]);n.kids=n.kids.filter(k=>!ids.has(k.id))}});undo=()=>was.forEach(([n,k])=>n.kids=k);const c=ids.size;S.sel.clear();S.dlg=null;say(`已删除 ${c} 项`,'撤销','undo');draw()},
+ undo(){undo?.();undo=null;S.toast=null;draw()},docompress(){const n=$('#cn').value.trim()||'未命名';run(`正在压缩${n}`,()=>say(`已压缩${n}`,'打开压缩包','open'))},
+ test(){run('正在测试压缩包',()=>say('压缩包完好'))},tidy(){run('正在重新压缩',()=>say('已重新压缩，小了 38 MB'))},
+ join(){S.menu=null;say('这里会选择要合并的压缩包')},split(){S.menu=null;say('这里会选择拆分方式')},mock(){say('这里会打开系统的文件夹选择窗口')},copyseed(){say('已复制 Seed')},
+ cancel(){clearInterval(timer);S.job=null;say('已取消')}};
+document.addEventListener('click',e=>{
+ const v=e.target.closest('#strip [data-v]');if(v){S.v=v.dataset.v;S.menu=null;S.gen=2;location.hash=`v=${S.v}&mode=${S.mode}`;draw();return}
+ if(e.target.closest('#mode')){S.mode=S.mode==='dark'?'light':'dark';draw();return}
+ const a=e.target.closest('[data-act]');if(S.menu&&!a){S.menu=null;over()}
+ if(a){ACT[a.dataset.act](a,e);return}
+ const t=e.target.closest('[data-item]');
+ if(t){const id=+t.dataset.item;if(e.detail>=2){enter(byId(id));return}
+  if(e.ctrlKey||e.metaKey){S.sel.has(id)?S.sel.delete(id):S.sel.add(id)}
+  else if(e.shiftKey&&S.sel.size){const ids=items().map(f=>f.id),i=ids.indexOf([...S.sel][0]),j=ids.indexOf(id);S.sel=new Set([ids[i],...ids.slice(Math.min(i,j),Math.max(i,j)+1)].filter(Boolean))}
+  else S.sel=new Set([id]);draw();return}
+ if(e.target.closest('.list,.grid,.map')&&S.sel.size){S.sel.clear();draw()}});
+document.addEventListener('input',e=>{if(e.target.id==='q'){if(e.isComposing)return;S.q=e.target.value;S.sel.clear();draw()}if(e.target.id==='lr'){S.level=+e.target.value;$('#lv').textContent=LEVEL[S.level]}});
+document.addEventListener('compositionend',e=>{if(e.target.id==='q'){S.q=e.target.value;draw()}});
+document.addEventListener('keydown',e=>{const it=e.target.closest?.('[data-item]'),typing=e.target.matches?.('input,select');
+ if(e.key==='Escape'){if(S.dlg||S.menu){S.dlg=S.menu=null;over()}else if(S.sel.size){S.sel.clear();draw()}return}
+ if(S.dlg)return;
+ if(it&&e.key==='Enter'){e.preventDefault();enter(byId(+it.dataset.item))}
+ if(it&&e.key===' '){e.preventDefault();S.sel=new Set([+it.dataset.item]);draw()}
+ if(typing||!S.open)return;
+ if(it&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();const a=[...document.querySelectorAll('[data-item]')],n=a[a.indexOf(it)+(e.key==='ArrowDown'?1:-1)];if(n){n.focus();S.sel=new Set([+n.dataset.item]);draw()}}
+ if(e.key==='Delete'&&S.sel.size&&!past())show('delete');
+ if(e.key==='Backspace'&&S.path.length>1){S.path.pop();S.sel.clear();draw()}
+ if(e.key==='a'&&e.ctrlKey){e.preventDefault();S.sel=new Set(items().map(f=>f.id));draw()}
+ if(e.key==='f'&&e.ctrlKey){e.preventDefault();$('#q')?.focus()}});
+let depth=0;
+addEventListener('dragenter',e=>{e.preventDefault();depth++;$('#win').classList.add('over')});
+addEventListener('dragleave',()=>{if(--depth<=0){depth=0;$('#win').classList.remove('over')}});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();depth=0;$('#win').classList.remove('over');const n=[...e.dataTransfer.files].map(f=>f.name);if(!n.length)return;
+ if(S.open)ACT.add();else if(n.length===1&&/\.(sarc|zip|7z|rar|tar|gz|xz|zst|bz2)$/i.test(n[0])){ACT.open({dataset:{name:n[0]}})}else{S.names=n;show('compress')}});
+draw();
+</script>
+</body>
+</html>

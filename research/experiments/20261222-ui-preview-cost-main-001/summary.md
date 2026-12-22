@@ -1,0 +1,27 @@
+| 档 | 文件 | 文件大小 KiB | 要解 MiB | 中位秒 | 最慢秒 | 逐字节相同 |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| smallest | small | 0.1 | 298.0 | 2.717 | 2.833 | True |
+| smallest | median | 1.6 | 298.0 | 2.692 | 2.700 | True |
+| smallest | largest | 53637.3 | 298.0 | 2.816 | 2.827 | True |
+| smallest | least_decode | 1685.3 | 298.0 | 2.699 | 2.725 | True |
+| smallest | most_decode | 103.5 | 298.0 | 2.711 | 2.762 | True |
+| smaller | small | 0.1 | 91.6 | 0.886 | 0.913 | True |
+| smaller | median | 1.6 | 91.6 | 0.889 | 0.898 | True |
+| smaller | largest | 53637.3 | 91.6 | 1.006 | 1.018 | True |
+| smaller | least_decode | 53637.3 | 91.6 | 1.010 | 1.034 | True |
+| smaller | most_decode | 192.3 | 206.3 | 1.841 | 1.869 | True |
+| medium | small | 0.1 | 30.5 | 0.231 | 0.260 | True |
+| medium | median | 1.6 | 8.8 | 0.081 | 0.087 | True |
+| medium | largest | 53637.3 | 52.4 | 0.629 | 0.816 | True |
+| medium | least_decode | 13.6 | 8.8 | 0.088 | 0.101 | True |
+| medium | most_decode | 53637.3 | 52.4 | 0.640 | 0.693 | True |
+| faster | small | 0.1 | 30.5 | 0.121 | 0.128 | True |
+| faster | median | 1.6 | 8.8 | 0.059 | 0.065 | True |
+| faster | largest | 53637.3 | 52.4 | 0.292 | 0.620 | True |
+| faster | least_decode | 13.6 | 8.8 | 0.055 | 0.057 | True |
+| faster | most_decode | 53637.3 | 52.4 | 0.245 | 0.308 | True |
+| fastest | small | 0.1 | 30.5 | 0.090 | 0.111 | True |
+| fastest | median | 1.6 | 8.8 | 0.050 | 0.055 | True |
+| fastest | largest | 53637.3 | 52.4 | 0.230 | 0.262 | True |
+| fastest | least_decode | 13.6 | 8.8 | 0.049 | 0.051 | True |
+| fastest | most_decode | 53637.3 | 52.4 | 0.251 | 0.443 | True |
