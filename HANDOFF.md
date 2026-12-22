@@ -2,7 +2,7 @@
 
 更新：2026-12-22。**下一个任务是资源管理器右键集成（SHELL-001）**，用户 2026-12-22：“之后做右键集成，你先写一个交接文档”。新会话的 Agent 从这里开始读。
 
-**第一步已完成（2026-12-22）**，结果与未验证项见 STATUS 的 SHELL-001 一行；第 3 节留作背景。下一步是第 4 节的 `DropTarget` 原型。第二步要调用的接口：把选中项的绝对路径按 UTF-8、每行一个写进 `%TEMP%\SeedArc\<随机名>`，再启动 `seedarc_gui.exe --shell compress-quick|compress-dialog|extract-quick|extract-dialog --list <该文件>`；GUI 读完就删。
+**第一步已完成（2026-12-22）**，结果与未验证项见 STATUS 的 SHELL-001 一行；第 3 节留作背景。**第二步也已完成（同日）**：`shell/` 的 `DropTarget` 方案在沙盒里实测成立，下一步是第三步安装包，登记要点见第 4 节。两个程序之间的接口：把选中项的绝对路径按 UTF-8、每行一个写进 `%TEMP%\SeedArc\<随机名>`，再启动 `seedarc_gui.exe --shell compress-quick|compress-dialog|extract-quick|extract-dialog --list <该文件>`；GUI 读完就删。由 `seedarc_shell.exe` 负责写和启动，两个 exe 必须在同一目录。
 
 **当前进度的唯一入口是 [STATUS.md](STATUS.md)**，本文件只是快照：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照（FMT 系列、精简审查的细节）：`git show 06292ce:HANDOFF.md`。
 
@@ -22,7 +22,7 @@ cmake --build --preset msvc-vs2026-gui-release --parallel
 ctest --test-dir build/msvc-vs2026-gui-release -C Release -R "^gui\."
 ```
 
-全量 CTest 共 47 项，`-j 4` 约 2～4 分钟。
+全量 CTest 共 48 项，`-j 4` 约 2～4 分钟。
 
 ---
 
@@ -100,8 +100,11 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release -R "^gui\."
 
 ## 4. 第二、三步要先知道的
 
-- **`DropTarget` 方案尚未实测。** 计划推荐它（一次拿到全部选中项，不往资源管理器注入 DLL），但只是查资料得出的。第二步先做最小原型，验证选中 1、15、16、1 000 项时 `Drop` 都只来一次、路径齐全，再写完整程序。不成立就回到计划第 2 节重选。
-- 由 COM 服务器启动的 GUI 可能拿不到前台焦点，小窗会被压在后面；原型阶段一起验证。COM 服务器空闲后要自己退出，否则升级时文件被占用。
+- **`DropTarget` 方案已实测成立（2026-12-22，沙盒）**：选中 1、15、16、1 000 项都只调用一次 `Drop`，路径齐全。登记写法：`CLSID\{…}\LocalServer32` 指向 `seedarc_shell.exe`（CLSID 见 `shell/shell_verbs.hpp`），`*\shell\<动词>` 与 `Directory\shell\<动词>` 下写 `MUIVerb`、`MultiSelectModel=Player`、`NeverDefault`（空字符串）和子键 `DropTarget` 的 `CLSID`，不需要 `command` 子键。
+- **`NeverDefault` 不能省**：不写时，混选的菜单里我们的项成了加粗的默认项。写了之后，选中超过 15 个文件时第一项仍会加粗，但实测按回车不会触发；加 `Position=Bottom` 能去掉加粗，代价是菜单项排到底部。
+- 菜单项按动词键名的字母序排列，所以键名要带序号。
+- 小窗能到前台（沙盒里 3 次都是，含冷启动）。COM 服务器在最后一个对象释放后退出，没有客户时最多留 30 秒。
+- 在沙盒里自动试：`.wsb` 映射一个只读输入目录和一个输出目录，`LogonCommand` 跑 PowerShell 5.1 脚本（含中文要存成带 BOM 的 UTF-8）；选中用 `Shell.Application` 的 `SelectItem`，菜单用 `SendKeys` 发 Shift+F10 与助记键。每次发键前先把窗口设到前台，Ctrl+A 不可靠。
 - **Windows 沙盒已由用户启用（2026-12-22）**。登记注册表只在沙盒里做，不要写本机的，除非用户另外同意。
 - **Inno Setup 6 已装**（`C:\Program Files (x86)\Inno Setup 6\ISCC.exe`，不在 PATH）。
 - **VC 运行库**：两个 exe 都动态链接 `MSVCP140.dll`、`MSVCP140_ATOMIC_WAIT.dll`、`VCRUNTIME140.dll`、`VCRUNTIME140_1.dll`，干净机器上可能没有，安装包必须解决。
