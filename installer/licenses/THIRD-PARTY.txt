@@ -3,12 +3,15 @@ SeedArc is free software under the GNU General Public License, version 3 or late
 
 The programs installed with it contain or use the following. The full texts are in this folder.
 
-Qt 6.12.0 (Qt6Core.dll, Qt6Gui.dll, Qt6Widgets.dll, platforms\qwindows.dll)
+Qt 6.12.0 (Qt6Core.dll, Qt6Gui.dll, Qt6Widgets.dll, platforms\qwindows.dll,
+imageformats\qgif.dll, imageformats\qico.dll, imageformats\qjpeg.dll)
     GNU Lesser General Public License, version 3 (LGPL-3.0.txt, which builds on
     SeedArc-GPL-3.0.txt). Unmodified, as published by The Qt Company, and linked dynamically:
     the DLLs can be replaced by other builds of the same version.
     Source: https://download.qt.io/official_releases/qt/6.12/6.12.0/
     The third-party code inside Qt and its copyright notices: Qt-qtbase-6.12.0.spdx
+    qjpeg.dll contains libjpeg-turbo 3.2.0: this software is based in part on the work of the
+    Independent JPEG Group.
 
 7-Zip 26.06, a subset with local patches (reading and writing of other archive formats, LZMA2)
     GNU LGPL 2.1 or later, parts under the BSD licenses; the LZMA SDK is in the public domain

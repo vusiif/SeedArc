@@ -30,17 +30,23 @@ $wsb = "$OutputDir/test.wsb"
 <LogonCommand><Command>powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\in\sandbox-run.ps1</Command></LogonCommand>
 </Configuration>
 "@ | Set-Content $wsb
-Start-Process "$env:SystemRoot/System32/WindowsSandbox.exe" -ArgumentList "`"$((Resolve-Path $wsb).Path)`""
+$sandbox = Start-Process -PassThru "$env:SystemRoot/System32/WindowsSandbox.exe" -ArgumentList "`"$((Resolve-Path $wsb).Path)`""
 $log = "$out/log.txt"
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $done = $false
-while (-not $done -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+while (-not $done -and -not $sandbox.HasExited -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     Start-Sleep 2
     # Unreadable for the moment while the sandbox writes to it: looked at again next time.
     $done = (Test-Path $log) -and (Select-String -Quiet '^done' $log -ErrorAction SilentlyContinue)
 }
-# None ran before this script, so these are the ones started here.
-Get-Process WindowsSandbox* -ErrorAction SilentlyContinue | Stop-Process
+# Only the one started here: another may have been opened meanwhile.
+$ended = $sandbox.HasExited
+if (-not $ended) {
+    Get-CimInstance Win32_Process -Filter "Name='WindowsSandboxClient.exe' and ParentProcessId=$($sandbox.Id)" |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
+    Stop-Process -Id $sandbox.Id -ErrorAction SilentlyContinue
+}
 if (Test-Path $log) { Get-Content $log -Encoding utf8 }
+if (-not $done -and $ended) { throw 'The sandbox did not start, or was closed before the end.' }
 if (-not $done) { throw "Stopped by the limit of $TimeoutSeconds s." }
 if (Select-String -Quiet '^(FAIL|ERROR)' $log) { exit 1 }

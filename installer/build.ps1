@@ -27,12 +27,16 @@ if (-not $crt) { throw 'The Visual C++ redistributable files were not found.' }
 
 $stage = "$OutputDir/stage"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-New-Item -ItemType Directory -Force "$stage/platforms", "$stage/licenses" | Out-Null
+New-Item -ItemType Directory -Force "$stage/platforms", "$stage/imageformats", "$stage/licenses" | Out-Null
 
 Copy-Item "$BuildDir/gui/Release/seedarc_gui.exe", "$BuildDir/shell/Release/seedarc_shell.exe",
     "$BuildDir/cli/Release/seedarc.exe" $stage
 Copy-Item "$QtRoot/bin/Qt6Core.dll", "$QtRoot/bin/Qt6Gui.dll", "$QtRoot/bin/Qt6Widgets.dll" $stage
 Copy-Item "$QtRoot/plugins/platforms/qwindows.dll" "$stage/platforms"
+# For the preview; Qt itself reads PNG and BMP only.
+foreach ($format in 'qjpeg', 'qgif', 'qico') {
+    Copy-Item "$QtRoot/plugins/imageformats/$format.dll" "$stage/imageformats"
+}
 foreach ($dll in 'msvcp140', 'msvcp140_1', 'msvcp140_2', 'msvcp140_atomic_wait', 'vcruntime140', 'vcruntime140_1') {
     Copy-Item "$crt/$dll.dll" $stage
 }

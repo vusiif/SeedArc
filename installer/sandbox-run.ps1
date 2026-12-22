@@ -59,6 +59,18 @@ function Compare-Registry($what, $before) {
     $changes = @(Compare-Object @($before) @(Get-Registry) | Where-Object { $_.InputObject -and $_.InputObject -notmatch '\\Local Settings' })
     Test-That $what ($changes.Count -eq 0) (($changes | Select-Object -First 8 | ForEach-Object { "$($_.SideIndicator)$($_.InputObject)" }) -join ' ; ')
 }
+# How much of the screen has about this colour, in samples of every fourth pixel each way.
+function Measure-Color($r, $g, $b) {
+    $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object Drawing.Bitmap $bounds.Width, $bounds.Height
+    $graphics = [Drawing.Graphics]::FromImage($image); $graphics.CopyFromScreen(0, 0, 0, 0, $image.Size)
+    $count = 0
+    for ($y = 0; $y -lt $image.Height; $y += 4) { for ($x = 0; $x -lt $image.Width; $x += 4) {
+        $c = $image.GetPixel($x, $y)
+        if ([Math]::Abs($c.R - $r) -lt 12 -and [Math]::Abs($c.G - $g) -lt 12 -and [Math]::Abs($c.B - $b) -lt 12) { $count++ }
+    } }
+    $graphics.Dispose(); $image.Dispose(); $count
+}
 function Install($scope, $tasks) { (Start-Process C:\in\setup.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART $scope /TASKS=`"$tasks`"" -Wait -PassThru).ExitCode }
 function Uninstall($app) {
     $code = (Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru).ExitCode
@@ -101,6 +113,18 @@ try {
     $front = Get-Front; Save-Screen 'extract-dialog'; Test-That 'extract dialog in front' ($front -like 'seedarc_gui|*') $front; Close-All
     Select-Items 'C:\t\two' 'one.sarc'; Send-Keys '{ENTER}' 3500
     $front = Get-Front; Save-Screen 'open-sarc'; Test-That 'a double click opens .sarc' ($front -like 'seedarc_gui|*') $front; Close-All
+    # The preview of formats that need a plugin of Qt: the picture is the only thing in its colour.
+    mkdir C:\t\pic | Out-Null
+    $image = New-Object Drawing.Bitmap 400, 300; $graphics = [Drawing.Graphics]::FromImage($image)
+    $graphics.Clear([Drawing.Color]::FromArgb(255, 0, 255)); $image.Save('C:\t\pic\a.jpg', [Drawing.Imaging.ImageFormat]::Jpeg)
+    $graphics.Clear([Drawing.Color]::FromArgb(0, 255, 0)); $image.Save('C:\t\pic\b.gif', [Drawing.Imaging.ImageFormat]::Gif)
+    $graphics.Dispose(); $image.Dispose()
+    Select-Items 'C:\t\pic'; Invoke-Menu 'q' ''; Close-All
+    Select-Items 'C:\t\pic' 'pic.sarc'; Send-Keys '{ENTER}' 3500
+    # The first row has the focus but is not selected yet: down first, then back up.
+    Send-Keys '{DOWN}' 2000; Save-Screen 'preview-gif'; $count = Measure-Color 0 255 0; Test-That 'a GIF is previewed' ($count -gt 500) "samples=$count"
+    Send-Keys '{UP}' 2000; Save-Screen 'preview-jpeg'; $count = Measure-Color 255 0 255; Test-That 'a JPEG is previewed' ($count -gt 500) "samples=$count"
+    Close-All
     # Enter on several items: types mixed, and all of one type.
     mkdir C:\t\enter | Out-Null
     foreach ($name in 'a.txt', 'b.unknown', 'c', 'd.7z', 'e.7z') { 'x' | Set-Content "C:\t\enter\$name" }

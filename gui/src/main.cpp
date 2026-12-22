@@ -74,8 +74,7 @@ int main(int argc, char *argv[]) {
         QStringLiteral("page"),
         QStringLiteral("Initial page (browse|pack|append|consolidate|splice|settings)"),
         QStringLiteral("name"));
-    const QCommandLineOption openOpt(QStringLiteral("open"),
-                                     QStringLiteral("Open an archive in Browse page"),
+    const QCommandLineOption openOpt(QStringLiteral("open"), QStringLiteral("Open an archive"),
                                      QStringLiteral("path"));
     const QCommandLineOption shellOpt(
         QStringLiteral("shell"),
@@ -86,10 +85,10 @@ int main(int argc, char *argv[]) {
         QStringLiteral("list"),
         QStringLiteral("File in %TEMP%\\SeedArc with the selected paths (read once, then deleted)"),
         QStringLiteral("file"));
-    // Hidden from users until the new window can do everything the old one does (GUI-006).
-    const QCommandLineOption newUiOpt(QStringLiteral("new-ui"),
-                                      QStringLiteral("Start the redesigned window"));
-    parser.addOption(newUiOpt);
+    // Until the old window is removed (GUI-006); --palette and --page belong to it.
+    const QCommandLineOption oldUiOpt(QStringLiteral("old-ui"),
+                                      QStringLiteral("Start the window of version 1.0"));
+    parser.addOption(oldUiOpt);
     parser.addOption(paletteOpt);
     parser.addOption(themeOpt);
     parser.addOption(pageOpt);
@@ -110,7 +109,7 @@ int main(int argc, char *argv[]) {
         return runShellAction(app, parser.value(shellOpt), parser.value(listOpt), darkOverride);
     }
 
-    if (parser.isSet(newUiOpt)) {
+    if (!parser.isSet(oldUiOpt)) {
         seedarc::gui::themeTitleBars(app);
         seedarc::gui::AppWindow window{seedarc::gui::SettingsStore{}, darkOverride};
         window.show();

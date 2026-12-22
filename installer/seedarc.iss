@@ -58,7 +58,7 @@ Name: "{autodesktop}\SeedArc"; Filename: "{app}\{#AppExe}"; Tasks: desktop
 Filename: "{app}\{#AppExe}"; Description: "启动 SeedArc"; Flags: nowait postinstall skipifsilent
 
 [Registry]
-; ---- .sarc, opened on the browse page. Another program's claim on it is left alone.
+; ---- .sarc, opened in the main window. Another program's claim on it is left alone.
 Root: HKA; Subkey: "Software\Classes\{#ProgId}"; Flags: deletekey dontcreatekey; Tasks: not assoc
 Root: HKA; Subkey: "Software\Classes\.sarc\OpenWithProgids"; ValueType: none; ValueName: "{#ProgId}"; Flags: deletevalue dontcreatekey; Tasks: not assoc
 Root: HKA; Subkey: "Software\Classes\.sarc"; Flags: uninsdeletekeyifempty; Tasks: assoc

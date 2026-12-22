@@ -1,4 +1,6 @@
-# SeedArc GUI（UI-1 / UI-1b / GUI-003 v1 打磨）
+# SeedArc GUI
+
+> 2026-12-22 起默认打开重做后的窗口（GUI-006，见[实施计划](../docs/gui-redesign-plan.md)）。旧界面用 `--old-ui` 打开，第三阶段末删除；下面“三区桌面布局”和“主题配色”两节讲的是旧界面。
 
 SeedArc 轻量桌面界面（任务 `GUI-001`、`GUI-002` 阶段 A / B 与 `GUI-003` v1 功能补齐与视觉打磨），基于 C++23 与 Qt 6 Widgets 实现，面向 Windows 平台。所有压缩、解压、校验、列举、追加、整理、拼包、拆包、删文件与约束计算均仅通过公共头文件 `core/include/seedarc/solid_archive.hpp` 与 `core/include/seedarc/error.hpp` 调用 `SeedArc::core`，核心库与 Qt 完全解耦。
 
@@ -36,13 +38,13 @@ SeedArc 轻量桌面界面（任务 `GUI-001`、`GUI-002` 阶段 A / B 与 `GUI-
 
 - 内置 **5 套 QSS 配色方案 × 深色 / 浅色** 共 10 套主题（全套通过 WCAG 2.1 AA 对比度校准），默认为 **曜石蓝深色（Cobalt Dark）**：
   - `cobalt`（曜石蓝）、`pine`（森林松青）、`amber`（暖岩琥珀）、`ink`（极简水墨）、`nord`（深海青蓝）。
-- 支持无侵入命令行预览参数（仅覆写当次启动状态，不写入 `QSettings`）：
+- 支持无侵入命令行预览参数（仅覆写当次启动状态，不写入 `QSettings`；`--palette` 和 `--page` 只对旧界面有用，要和 `--old-ui` 同用）：
   - `--palette=<cobalt|pine|amber|ink|nord>`
   - `--theme=<dark|light>`
   - `--page=<browse|pack|append|consolidate|splice|settings>`
-  - `--open=<archive.sarc>`（启动后直接切换至浏览页并打开指定归档）
+  - `--open=<archive.sarc>`（启动后直接打开指定归档，新旧界面都可用）
 - 新窗口里打开着 `.sarc` 时，拖入文件、按“添加”或“删除”会直接改这个包：先写好新包再替换，旧包进回收站，可以撤销（[ADR-0025](../docs/decisions/0025-change-open-archive.md)）。
-- `--new-ui`：打开重做中的新窗口（GUI-006，见[实施计划](../docs/gui-redesign-plan.md)），可与 `--open`、`--theme` 同用；旧界面仍是默认。新窗口只用一套配色，外观可跟随系统，设置窗口从首页的齿轮或“更多”菜单打开，与旧界面共用设置和最近打开的记录。打开 `.sarc` 后，“更多”菜单里的整理、拼包、拆包各开一个独立窗口（`tool_window`，里面仍是旧页面）。`gui.app_window` 测试设了环境变量 `SEEDARC_GUI_SHOTS=<目录>` 时，会把各个状态存成图片。
+- `--old-ui`：打开旧界面。默认的新窗口可用 `--open`、`--theme`，只用一套配色，外观可跟随系统，设置窗口从首页的齿轮或“更多”菜单打开，与旧界面共用设置和最近打开的记录。打开 `.sarc` 后，“更多”菜单里的整理、拼包、拆包各开一个独立窗口（`tool_window`，里面仍是旧页面）。`gui.app_window` 测试设了环境变量 `SEEDARC_GUI_SHOTS=<目录>` 时，会把各个状态存成图片。
 - 供资源管理器右键使用的快捷模式（SHELL-001，不建主窗口）：`--shell <compress-quick|compress-dialog|extract-quick|extract-dialog> --list <参数文件>`。参数文件为 UTF-8、每行一个绝对路径，必须直接放在 `%TEMP%\SeedArc\` 下，读完即删；输出重名时改成 `名字 (2)`，从不覆盖。样式随新窗口（只有一套配色，`--palette` 在这里不起作用，`--theme` 可用）。退出码：0 完成，1 失败或取消，2 参数有误。
 
 ## 架构边界与安全约束
@@ -93,14 +95,14 @@ Qt 采用动态链接，仓库内不保存任何 Qt DLL、插件或安装包。�
 & "$env:SEEDARC_QT_ROOT\bin\windeployqt.exe" --release `
   --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler `
   --no-translations --no-network --no-svg `
-  --skip-plugin-types generic,networkinformation,tls,iconengines,imageformats,styles `
+  --skip-plugin-types generic,networkinformation,tls,iconengines,styles `
   build\msvc-vs2026-gui-release\gui\Release\seedarc_gui.exe
 .\build\msvc-vs2026-gui-release\gui\Release\seedarc_gui.exe
 ```
 
-只部署 `Qt6Core`、`Qt6Gui`、`Qt6Widgets` 与 `platforms/qwindows.dll`。其余默认部署项都用不上：界面是纯 Widgets 光栅绘制（不需要 `opengl32sw` / D3D 编译器），图标由 `theme_icons.cpp` 代码绘制、应用图标在 `.rc` 里（不需要 SVG 与图片插件），样式固定为内置于 Qt6Widgets 的 Fusion（不需要 `styles` 插件），也不联网（触摸插件会连带拖入 Network / TLS）。以后若用到这些功能，要同时放开对应参数。
+只部署 `Qt6Core`、`Qt6Gui`、`Qt6Widgets`、`platforms/qwindows.dll` 与预览图片用的 `imageformats/{qjpeg,qgif,qico}.dll`。其余默认部署项都用不上：界面是纯 Widgets 光栅绘制（不需要 `opengl32sw` / D3D 编译器），图标由 `theme_icons.cpp` 代码绘制、应用图标在 `.rc` 里（不需要 SVG），样式固定为内置于 Qt6Widgets 的 Fusion（不需要 `styles` 插件），也不联网（触摸插件会连带拖入 Network / TLS）。以后若用到这些功能，要同时放开对应参数。
 
-`dist/`（不入库）是给人试用的目录：把上面部署好的 `seedarc_gui.exe` 及其 Qt 文件，连同 `build\msvc-vs2026-gui-release\cli\Release\seedarc.exe` 一起复制进去，共 6 个文件，约 32.5 MB（2026-12-18，Qt 6.12.0）。换了部署参数后要实际启动 `dist\seedarc_gui.exe` 走一遍各页面。
+`dist/`（不入库）是给人试用的目录：把上面部署好的 `seedarc_gui.exe` 及其 Qt 文件，连同 `build\msvc-vs2026-gui-release\cli\Release\seedarc.exe` 一起复制进去，共 9 个文件（Qt 6.12.0）。换了部署参数后要实际启动 `dist\seedarc_gui.exe` 走一遍各页面。
 
 Debug 构建可替换为 `--debug` 与 `build\msvc-vs2026-gui-debug\gui\Debug\seedarc_gui.exe`。
 
