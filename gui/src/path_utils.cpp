@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QLatin1StringView>
 #include <QStringList>
+#include <QTemporaryFile>
 #include <QTimeZone>
 
 #include <algorithm>
@@ -413,6 +414,31 @@ QString suggestedRemoveOutputPath(const QString &archivePath) {
 std::size_t defaultParallelJobs() noexcept {
     const auto hw = static_cast<std::size_t>(std::thread::hardware_concurrency());
     return std::clamp<std::size_t>(hw, 1, 8);
+}
+
+bool isValidNewFileName(const QString &name) {
+    if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")) {
+        return false;
+    }
+    if (name.endsWith(QLatin1Char('.')) || name.back().isSpace()) {
+        return false;
+    }
+    for (const QChar ch : name) {
+        const char16_t u = ch.unicode();
+        if (u < 0x20U || u == u'<' || u == u'>' || u == u':' || u == u'"' || u == u'/' ||
+            u == u'\\' || u == u'|' || u == u'?' || u == u'*') {
+            return false;
+        }
+    }
+    if (isWindowsReservedDeviceName(name)) {
+        return false;
+    }
+    return true;
+}
+
+bool refusesNewFiles(const QString &directory) {
+    QTemporaryFile probe(QDir(directory).filePath(QStringLiteral(".seedarc-probe-XXXXXX")));
+    return !probe.open();
 }
 
 bool isWindowsReservedDeviceName(const QString &name) {

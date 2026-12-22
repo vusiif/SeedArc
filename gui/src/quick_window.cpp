@@ -23,7 +23,6 @@
 #include <QPushButton>
 #include <QShowEvent>
 #include <QStackedWidget>
-#include <QTemporaryFile>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -77,13 +76,6 @@ void setElidedText(QLabel *label, const QString &text) {
     label->ensurePolished(); // the style sheet sets the font
     label->setText(label->fontMetrics().elidedText(text, Qt::ElideMiddle, kContentWidth));
     label->setToolTip(plainToolTip(text));
-}
-
-// After an I/O error: whether `directory` takes no new file, which the core's message (an OS error
-// number) does not say plainly.
-bool refusesNewFiles(const QString &directory) {
-    QTemporaryFile probe(QDir(directory).filePath(QStringLiteral(".seedarc-probe-XXXXXX")));
-    return !probe.open();
 }
 
 QLabel *makeTextLabel(QWidget *parent, const char *role) {

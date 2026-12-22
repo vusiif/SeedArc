@@ -25,26 +25,6 @@ namespace {
 constexpr int kExtractDialogMinWidth = 540;
 constexpr int kMaxSuggestedSuffix = 200;
 
-bool isValidNewFolderName(const QString &name) {
-    if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")) {
-        return false;
-    }
-    if (name.endsWith(QLatin1Char('.')) || name.back().isSpace()) {
-        return false;
-    }
-    for (const QChar ch : name) {
-        const char16_t u = ch.unicode();
-        if (u < 0x20U || u == u'<' || u == u'>' || u == u':' || u == u'"' || u == u'/' ||
-            u == u'\\' || u == u'|' || u == u'?' || u == u'*') {
-            return false;
-        }
-    }
-    if (isWindowsReservedDeviceName(name)) {
-        return false;
-    }
-    return true;
-}
-
 void showThemedWarning(QWidget *parent, const QString &title, const QString &text) {
     QMessageBox box(QMessageBox::Warning, title, text, QMessageBox::Ok, parent);
     box.setTextFormat(Qt::PlainText);
@@ -193,7 +173,7 @@ void ExtractTargetDialog::updatePreviewAndValidation() {
         setValidation(QStringLiteral("请选择一个已存在的上级目录。"), "warnHint", false);
         return;
     }
-    if (!isValidNewFolderName(folderName)) {
+    if (!isValidNewFileName(folderName)) {
         setValidation(
             QStringLiteral(
                 "请输入合法的新目录名（不能包含非法字符、尾随句点或 Windows 保留设备名）。"),
@@ -217,7 +197,7 @@ void ExtractTargetDialog::validateAndAccept() {
         parentEdit_->setFocus();
         return;
     }
-    if (!isValidNewFolderName(folderName)) {
+    if (!isValidNewFileName(folderName)) {
         showThemedWarning(
             this, QStringLiteral("目录名称无效"),
             QStringLiteral("请输入合法的新目录名（不能为空，不能包含 / \\ : * ? \" < > | "

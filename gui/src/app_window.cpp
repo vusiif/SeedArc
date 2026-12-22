@@ -2,13 +2,13 @@
 #include "app_window.hpp"
 
 #include "archive_view.hpp"
+#include "compress_dialog.hpp"
 #include "drag_out.hpp"
 #include "foreign_listing.hpp"
 #include "home_view.hpp"
 #include "item_fetcher.hpp"
 #include "path_utils.hpp"
 #include "preview_pane.hpp"
-#include "quick_window.hpp"
 #include "settings_dialog.hpp"
 #include "task_banner.hpp"
 #include "theme.hpp"
@@ -320,8 +320,9 @@ void AppWindow::connectRunner() {
     connect(runner_, &OperationRunner::operationCancelled, this, [this](OperationKind kind) {
         pendingPath_.clear();
         reload_.reset();
+        forgetPackPassword();
         if (!closing_) {
-            banner_->showResult(kind == OperationKind::Extract
+            banner_->showResult(kind == OperationKind::Extract || kind == OperationKind::Pack
                                     ? QStringLiteral("已取消，没有留下文件")
                                 : kind == OperationKind::Append || kind == OperationKind::Remove
                                     ? QStringLiteral("已取消，压缩包没有改动")
@@ -347,6 +348,14 @@ void AppWindow::connectRunner() {
                     banner_->showResult(then->text, undoable ? QStringLiteral("撤销") : QString(),
                                         [this]() { undoLastChange(); });
                 }
+            });
+    connect(runner_, &OperationRunner::packFinished, this,
+            [this](const seedarc::experimental::PackSummary &summary) {
+                onPacked(summary.input_bytes, summary.archive_bytes);
+            });
+    connect(runner_, &OperationRunner::foreignPackFinished, this,
+            [this](const seedarc::experimental::ForeignCreateSummary &summary) {
+                onPacked(summary.input_bytes, summary.archive_bytes);
             });
     connect(runner_, &OperationRunner::changeFinished, this, &AppWindow::onChanged);
     connect(runner_, &OperationRunner::changeUndone, this, [this](const ChangeOutcome &outcome) {
@@ -508,16 +517,65 @@ void AppWindow::compress(const QStringList &paths) {
     if (paths.isEmpty() || closing_) {
         return;
     }
-    // The window behind the right-click command: it asks for name, format and level, compresses
-    // on its own and closes itself, while this one stays usable.
-    auto *window = new QuickWindow(ShellAction::CompressDialog, paths, settings_, store_);
-    window->setAttribute(Qt::WA_DeleteOnClose, true);
-    connect(window, &QObject::destroyed, this,
-            [this]() { home_->setRecent(store_.loadRecentArchives()); });
-    window->show();
-    window->raise();
-    window->activateWindow();
-    window->start();
+    if (compressDialog_ != nullptr) {
+        compressDialog_->raise();
+        compressDialog_->activateWindow();
+        return;
+    }
+    if (paths.size() > 1 && !compressOutputPlace(paths)) {
+        showProblem(QStringLiteral("没有压缩"),
+                    QStringLiteral("选中的项目里有整个盘，不能和其他项目压成一个包。"));
+        return;
+    }
+    compressDialog_ = new CompressDialog(paths, settings_, this);
+    compressDialog_->setAttribute(Qt::WA_DeleteOnClose, true);
+    compressDialog_->setBusy(runner_->isRunning());
+    connect(runner_, &OperationRunner::runningChanged, compressDialog_, &CompressDialog::setBusy);
+    connect(compressDialog_, &CompressDialog::packRequested, this, &AppWindow::startPack);
+    compressDialog_->open();
+}
+
+void AppWindow::startPack(const PackRequest &request) {
+    if (closing_ || runner_->isRunning()) {
+        return; // the dialog does not let it come to this
+    }
+    pack_ = request;
+    renames_ = 0;
+    runner_->startPack(pack_);
+}
+
+// The name was free when it was chosen and is taken now: the next one.
+bool AppWindow::packUnderNextName() {
+    if (renames_ >= kMaxRenames || !fsPathExists(pack_.outputArchive)) {
+        return false;
+    }
+    ++renames_;
+    const QFileInfo taken(QDir::fromNativeSeparators(pack_.outputArchive));
+    const QString stem = stripArchiveExtension(taken.fileName());
+    const QString next =
+        freeOutputPath({taken.absolutePath(), stem}, taken.fileName().sliced(stem.size()));
+    if (next.isEmpty()) {
+        return false;
+    }
+    pack_.outputArchive = next;
+    return runner_->startPack(pack_);
+}
+
+void AppWindow::forgetPackPassword() {
+    if (pack_.password) {
+        pack_.password->fill(QChar(u'\0'));
+        pack_.password.reset();
+    }
+}
+
+void AppWindow::onPacked(quint64 inputBytes, quint64 archiveBytes) {
+    forgetPackPassword();
+    const QString archive = QDir::fromNativeSeparators(pack_.outputArchive);
+    home_->setRecent(store_.recordRecentArchive(archive));
+    banner_->showResult(
+        QStringLiteral("已压缩成“%1”，%2 → %3")
+            .arg(QFileInfo(archive).fileName(), formatBytes(inputBytes), formatBytes(archiveBytes)),
+        QStringLiteral("打开"), [this, archive]() { openArchive(archive); });
 }
 
 void AppWindow::takeDropped(const QStringList &paths, const QString &into) {
@@ -1101,11 +1159,15 @@ void AppWindow::onRunningChanged(bool running) {
     if (running) {
         stopOpening();
         dragShown_ = false;
-        const QString file =
-            QFileInfo(pendingPath_.isEmpty() ? archivePath_ : pendingPath_).fileName();
         const OperationKind kind = runner_->currentOperation();
+        const QString file =
+            QFileInfo(kind == OperationKind::Pack ? QDir::fromNativeSeparators(pack_.outputArchive)
+                      : pendingPath_.isEmpty()    ? archivePath_
+                                                  : pendingPath_)
+                .fileName();
         banner_->startTask(
             (kind == OperationKind::Extract ? QStringLiteral("正在解压 ")
+             : kind == OperationKind::Pack  ? QStringLiteral("正在压缩成 ")
              : kind == OperationKind::Append
                  ? (undoing_ ? QStringLiteral("正在撤销 ") : QStringLiteral("正在添加到 "))
              : kind == OperationKind::Remove ? QStringLiteral("正在删除 ")
@@ -1126,6 +1188,23 @@ void AppWindow::onRunningChanged(bool running) {
 void AppWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QString &title,
                          const QString &message) {
     if (closing_) {
+        forgetPackPassword();
+        return;
+    }
+    if (kind == OperationKind::Pack) {
+        if (code == seedarc::ErrorCode::output_conflict && packUnderNextName()) {
+            return;
+        }
+        forgetPackPassword();
+        const QString folder =
+            QFileInfo(QDir::fromNativeSeparators(pack_.outputArchive)).absolutePath();
+        QString why = message.isEmpty() ? title : title + QStringLiteral("\n\n") + message;
+        if (code == seedarc::ErrorCode::io_error && refusesNewFiles(folder)) {
+            why = QStringLiteral("不能在这个文件夹里新建文件，请检查它的权限：\n%1\n\n")
+                      .arg(QDir::toNativeSeparators(folder)) +
+                  why;
+        }
+        showProblem(QStringLiteral("没有压缩"), why);
         return;
     }
     const bool wrong = message == QLatin1StringView(seedarc::experimental::foreign_wrong_password);

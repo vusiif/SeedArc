@@ -61,6 +61,11 @@ enum class OperationKind : std::uint8_t {
 
 // Whether Windows reserves `name` for a device ("con", "NUL.txt").
 [[nodiscard]] bool isWindowsReservedDeviceName(const QString &name);
+// Whether Windows can make a file or folder of exactly that name.
+[[nodiscard]] bool isValidNewFileName(const QString &name);
+// After an I/O error: whether `directory` takes no new file, which the core's message (an OS error
+// number) does not say plainly.
+[[nodiscard]] bool refusesNewFiles(const QString &directory);
 // `name` without its archive extension (".sarc", ".zip", ".tar.gz" as one ...); unchanged when it
 // has none or is nothing else. RAR, which is never written, is not among them.
 [[nodiscard]] QString stripArchiveExtension(const QString &name);

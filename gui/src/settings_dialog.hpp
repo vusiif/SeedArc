@@ -18,6 +18,8 @@ class QVBoxLayout;
 
 namespace seedarc::gui {
 
+class LimitFields;
+
 class SettingsDialog final : public QDialog {
     Q_OBJECT
 
@@ -63,12 +65,7 @@ class SettingsDialog final : public QDialog {
     QLabel *seedHint_ = nullptr;
     QLineEdit *shellSeed_ = nullptr;
     QLabel *shellSeedHint_ = nullptr;
-    QCheckBox *fastDecode_ = nullptr;
-    QCheckBox *exactTimes_ = nullptr;
-    QComboBox *maxExtract_ = nullptr;
-    QComboBox *maxDecodeMemory_ = nullptr;
-    QComboBox *maxPackMemory_ = nullptr;
-    QLabel *limitHint_ = nullptr;
+    LimitFields *limits_ = nullptr;
     QComboBox *packJobs_ = nullptr;
     QComboBox *extractJobs_ = nullptr;
     QLineEdit *maxFiles_ = nullptr;

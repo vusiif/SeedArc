@@ -1220,8 +1220,49 @@ QLabel[role="archiveName"] {
     color: @BG_WINDOW@;
 }
 
-#SettingsDialog QScrollArea, #SettingsDialog QScrollArea > QWidget > QWidget {
+#SettingsDialog QScrollArea, #SettingsDialog QScrollArea > QWidget > QWidget,
+#CompressDialog QScrollArea, #CompressDialog QScrollArea > QWidget > QWidget {
     background-color: transparent;
+}
+
+#LevelName {
+    font-weight: 600;
+}
+
+QSlider {
+    min-height: 24px;
+}
+
+QSlider::groove:horizontal {
+    height: 4px;
+    border-radius: 2px;
+    background-color: @BORDER@;
+}
+
+QSlider::sub-page:horizontal {
+    border-radius: 2px;
+    background-color: @ACCENT@;
+}
+
+QSlider::handle:horizontal {
+    width: 14px;
+    height: 14px;
+    margin: -6px 0;
+    border: 1px solid @BG_OVERLAY@;
+    border-radius: 8px;
+    background-color: @ACCENT@;
+}
+
+QSlider::handle:horizontal:hover {
+    background-color: @ACCENT_HOVER@;
+}
+
+QSlider::handle:horizontal:focus {
+    border: 1px solid @TEXT@;
+}
+
+QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled {
+    background-color: @TEXT_DISABLED@;
 }
 
 #DropHint {

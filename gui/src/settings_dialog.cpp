@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "settings_dialog.hpp"
 
+#include "form_fields.hpp"
 #include "path_utils.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
@@ -17,7 +18,6 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <array>
 #include <initializer_list>
 #include <optional>
 
@@ -25,97 +25,9 @@ namespace seedarc::gui {
 
 namespace {
 
-constexpr std::uint64_t kMiB = 1ULL << 20;
-constexpr std::uint64_t kGiB = 1ULL << 30;
-
 constexpr int kFollowSystem = 0;
 constexpr int kLight = 1;
 constexpr int kDark = 2;
-
-void addSection(QVBoxLayout *column, const QString &title, QWidget *parent) {
-    auto *label = new QLabel(title, parent);
-    label->setProperty("role", QStringLiteral("cardTitle"));
-    if (column->count() > 0) {
-        column->addSpacing(metrics::kSpace3);
-    }
-    column->addWidget(label);
-}
-
-// The name on the left, the field on the right; all fields of the dialog have one width.
-void addRow(QVBoxLayout *column, const QString &name, QWidget *field, QWidget *parent) {
-    auto *row = new QHBoxLayout();
-    row->setSpacing(metrics::kSpace4);
-    auto *label = new QLabel(name, parent);
-    label->setBuddy(field);
-    field->setAccessibleName(name);
-    field->setFixedWidth(field->fontMetrics().averageCharWidth() * 34);
-    row->addWidget(label, 1);
-    row->addWidget(field);
-    column->addLayout(row);
-}
-
-QLabel *addHint(QVBoxLayout *column, QWidget *parent) {
-    auto *label = new QLabel(parent);
-    label->setTextFormat(Qt::PlainText);
-    label->setWordWrap(true);
-    label->hide();
-    column->addWidget(label);
-    return label;
-}
-
-void setHint(QLabel *label, const QString &text, bool problem = false) {
-    label->setProperty("role", problem ? QStringLiteral("errorHint") : QStringLiteral("muted"));
-    repolish(label);
-    label->setText(text);
-    label->setVisible(!text.isEmpty());
-}
-
-void markInvalid(QWidget *field, bool invalid) {
-    field->setProperty("invalid", invalid);
-    repolish(field);
-}
-
-bool isInvalid(const QWidget *field) { return field->property("invalid").toBool(); }
-
-QComboBox *makeLimitCombo(std::initializer_list<std::uint64_t> presets, QWidget *parent) {
-    QComboBox *combo = makeComboBox(parent);
-    combo->addItem(QStringLiteral("不限"));
-    for (const std::uint64_t bytes : presets) {
-        combo->addItem(formatCompactByteLimit(bytes), QVariant::fromValue<quint64>(bytes));
-    }
-    return combo;
-}
-
-void selectLimit(QComboBox *combo, std::optional<std::uint64_t> bytes) {
-    if (!bytes) {
-        combo->setCurrentIndex(0);
-        return;
-    }
-    const QVariant wanted = QVariant::fromValue<quint64>(*bytes);
-    if (combo->findData(wanted) < 0) {
-        combo->addItem(formatCompactByteLimit(*bytes), wanted);
-    }
-    combo->setCurrentIndex(combo->findData(wanted));
-}
-
-// The first entry of the number combos stands for "not set".
-std::optional<std::uint64_t> numberOf(const QComboBox *combo) {
-    if (combo->currentIndex() <= 0) {
-        return std::nullopt;
-    }
-    return combo->currentData().toULongLong();
-}
-
-CompressionResolution resolveSeed(const QString &text) {
-    return resolveCompressionConfig({.tierName = {}, .customRecipeOrSeed = text});
-}
-
-QString seedMeaning(const CompressionResolution &resolved) {
-    return resolved.canonicalSeed
-               ? QStringLiteral("规范 Seed %1 · %2")
-                     .arg(formatSeedHex(*resolved.canonicalSeed), resolved.effectiveRecipe)
-               : resolved.effectiveRecipe;
-}
 
 } // namespace
 
@@ -231,17 +143,8 @@ QWidget *SettingsDialog::createMore(QWidget *parent) {
     shellSeedHint_ = addHint(column, box);
 
     addSection(column, QStringLiteral("压缩时的取舍"), box);
-    fastDecode_ = makeCheckBox(QStringLiteral("解压更快，压缩包会大一些"), box);
-    column->addWidget(fastDecode_);
-    maxExtract_ = makeLimitCombo({16 * kMiB, 32 * kMiB, 64 * kMiB, 128 * kMiB, 256 * kMiB}, box);
-    addRow(column, QStringLiteral("取一个文件最多要解多少数据"), maxExtract_, box);
-    maxDecodeMemory_ = makeLimitCombo({64 * kMiB, 128 * kMiB, 256 * kMiB, 512 * kMiB, kGiB}, box);
-    addRow(column, QStringLiteral("解压时每块最多用多少内存"), maxDecodeMemory_, box);
-    maxPackMemory_ = makeLimitCombo({512 * kMiB, kGiB, 2 * kGiB, 4 * kGiB, 8 * kGiB}, box);
-    addRow(column, QStringLiteral("压缩时每个线程最多用多少内存"), maxPackMemory_, box);
-    limitHint_ = addHint(column, box);
-    exactTimes_ = makeCheckBox(QStringLiteral("修改时间保留到 1 纳秒（平时是 100 纳秒）"), box);
-    column->addWidget(exactTimes_);
+    limits_ = new LimitFields(box);
+    column->addWidget(limits_);
 
     addSection(column, QStringLiteral("线程和上限"), box);
     packJobs_ = makeComboBox(box);
@@ -261,13 +164,13 @@ QWidget *SettingsDialog::createMore(QWidget *parent) {
 }
 
 void SettingsDialog::connectFields() {
-    for (QComboBox *combo : {look_, tier_, shellFormat_, memory_, maxExtract_, maxDecodeMemory_,
-                             maxPackMemory_, packJobs_, extractJobs_}) {
+    for (QComboBox *combo : {look_, tier_, shellFormat_, memory_, packJobs_, extractJobs_}) {
         connect(combo, &QComboBox::currentIndexChanged, this, &SettingsDialog::take);
     }
-    for (QCheckBox *check : {utc_, recheck_, fastDecode_, exactTimes_}) {
+    for (QCheckBox *check : {utc_, recheck_}) {
         connect(check, &QCheckBox::toggled, this, &SettingsDialog::take);
     }
+    connect(limits_, &LimitFields::changed, this, &SettingsDialog::take);
     // Half a Seed is a Seed as well: it counts only when the field is left.
     for (QLineEdit *edit : {seed_, shellSeed_, maxFiles_, maxOutput_}) {
         connect(edit, &QLineEdit::textChanged, this, &SettingsDialog::updateHints);
@@ -287,11 +190,7 @@ void SettingsDialog::setSettings(const AppSettings &settings) {
     tier_->setCurrentIndex(
         tier >= 0 ? tier : tier_->findData(fromArchivePath(seedarc::experimental::default_tier)));
     seed_->setText(how.customRecipeOrSeed);
-    fastDecode_->setChecked(how.fastDecode);
-    selectLimit(maxExtract_, how.maxExtractBytes);
-    selectLimit(maxDecodeMemory_, how.maxDecodeMemory);
-    selectLimit(maxPackMemory_, how.maxPackMemory);
-    exactTimes_->setChecked(how.exactTimes);
+    limits_->setConfig(how);
     const RuntimeConfig &run = settings.runtime;
     selectMemBudgetCombo(memory_, run.memoryBudgetBytes);
     recheck_->setChecked(run.recheckContents);
@@ -355,23 +254,9 @@ void SettingsDialog::updateHints() {
     // A Seed says everything the tier and its limits would.
     tier_->setEnabled(!own);
     setHint(tierHint_, own ? QStringLiteral("现在按“更多选项”里的 Seed 或配方压缩。") : QString());
-    for (QWidget *field : std::initializer_list<QWidget *>{fastDecode_, maxExtract_,
-                                                           maxDecodeMemory_, maxPackMemory_}) {
-        field->setEnabled(!own);
-    }
-    QString limits;
-    if (!own) {
-        CompressionConfig wanted;
-        wanted.tierName = tier_->currentData().toString();
-        wanted.fastDecode = fastDecode_->isChecked();
-        wanted.maxExtractBytes = numberOf(maxExtract_);
-        wanted.maxDecodeMemory = numberOf(maxDecodeMemory_);
-        wanted.maxPackMemory = numberOf(maxPackMemory_);
-        if (const auto result = resolveCompressionConfig(wanted); !result.valid) {
-            limits = QStringLiteral("这几项合不到一起，没有保存：") + result.errorMessage;
-        }
-    }
-    setHint(limitHint_, limits, true);
+    limits_->setLimitsEnabled(!own);
+    limits_->check(own ? QString() : tier_->currentData().toString(),
+                   QStringLiteral("这几项合不到一起，没有保存："));
 
     bool number = false;
     const qulonglong files = maxFiles_->text().trimmed().toULongLong(&number);
@@ -406,16 +291,13 @@ void SettingsDialog::take() {
     next.appearance.utcTimes = utc_->isChecked();
 
     CompressionConfig &how = next.compression;
-    how.exactTimes = exactTimes_->isChecked();
+    how.exactTimes = limits_->exactTimes();
     if (!isInvalid(seed_)) {
         how.customRecipeOrSeed = seed_->text().trimmed();
     }
-    if (limitHint_->text().isEmpty()) {
+    if (limits_->areValid()) {
         how.tierName = tier_->currentData().toString();
-        how.fastDecode = fastDecode_->isChecked();
-        how.maxExtractBytes = numberOf(maxExtract_);
-        how.maxDecodeMemory = numberOf(maxDecodeMemory_);
-        how.maxPackMemory = numberOf(maxPackMemory_);
+        limits_->readLimits(how);
     }
 
     RuntimeConfig &run = next.runtime;
@@ -468,8 +350,8 @@ void SettingsDialog::accept() {
             wrong = field;
         }
     }
-    if (wrong == nullptr && !limitHint_->text().isEmpty()) {
-        wrong = maxExtract_;
+    if (wrong == nullptr && !limits_->areValid()) {
+        wrong = limits_;
     }
     if (wrong == nullptr) {
         QDialog::accept();

@@ -7,9 +7,9 @@
 #include "app_window.hpp"
 #include "archive_browser_model.hpp"
 #include "archive_info_dialog.hpp"
+#include "compress_dialog.hpp"
 #include "home_view.hpp"
 #include "preview_pane.hpp"
-#include "quick_window.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "settings_dialog.hpp"
 #include "task_banner.hpp"
@@ -33,11 +33,13 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
+#include <QSlider>
 #include <QTableView>
 #include <QTimer>
 #include <QUrl>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -110,6 +112,9 @@ class GuiAppWindowTests final : public QObject {
     void everyFormatExtracts();
     void testReportsTheResult();
     void droppedFilesAreCompressed();
+    void compressesIntoOtherFormats();
+    void compressDialogExplains();
+    void compressCanBeCancelled();
     void selectedFilesArePreviewed();
     void filesOpenOutsideTheArchive();
     void encryptedFileAsksWhenOpened();
@@ -122,6 +127,7 @@ class GuiAppWindowTests final : public QObject {
   private:
     void open(const QString &path);
     void waitIdle();
+    [[nodiscard]] CompressDialog *drop(const QStringList &paths); // onto the home view
     void shot(const char *name, QWidget *widget = nullptr);
     [[nodiscard]] QTableView *table() const;
     [[nodiscard]] QStringList names() const;
@@ -539,29 +545,223 @@ void GuiAppWindowTests::testReportsTheResult() {
     QCOMPARE(box->windowTitle(), QStringLiteral("压缩包有问题"));
 }
 
-void GuiAppWindowTests::droppedFilesAreCompressed() {
+CompressDialog *GuiAppWindowTests::drop(const QStringList &paths) {
     QMimeData mime;
-    mime.setUrls({QUrl::fromLocalFile(shared_->filePath(QStringLiteral("src/说明.txt")))});
+    QList<QUrl> urls;
+    for (const QString &path : paths) {
+        urls += QUrl::fromLocalFile(path);
+    }
+    mime.setUrls(urls);
     // Qt hands a drop only to the widget the drag has entered.
     QDragEnterEvent enterEvent(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton,
                                Qt::NoModifier);
     QCoreApplication::sendEvent(window_.get(), &enterEvent);
     QDropEvent dropEvent(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
     QCoreApplication::sendEvent(window_.get(), &dropEvent);
-    QuickWindow *compress = nullptr;
-    const auto find = [&compress]() {
-        for (QWidget *w : QApplication::topLevelWidgets()) {
-            if (auto *quick = qobject_cast<QuickWindow *>(w)) {
-                compress = quick;
+    CompressDialog *dialog = nullptr;
+    (void)QTest::qWaitFor([&]() {
+        dialog = window_->findChild<CompressDialog *>();
+        return dialog != nullptr && dialog->isVisible();
+    });
+    return dialog;
+}
+
+void GuiAppWindowTests::droppedFilesAreCompressed() {
+    const fs::path src = temp_->fsChild(QStringLiteral("相册"));
+    fs::copy(shared_->fsChild(QStringLiteral("src")), src, fs::copy_options::recursive);
+    CompressDialog *dialog = drop({fromFsPath(src)});
+    QVERIFY(dialog != nullptr);
+    QVERIFY(window_->openedArchive().isEmpty());
+    QTRY_VERIFY(std::ranges::any_of(dialog->findChildren<QLabel *>(), [](const QLabel *label) {
+        return label->text().startsWith(QStringLiteral("9 个文件，共 "));
+    }));
+    auto *level = dialog->findChild<QSlider *>();
+    QCOMPARE(level->value(), 2); // medium
+    level->setValue(0);
+    shot("compress", dialog);
+    button(*dialog, QStringLiteral("更多选项"))->click();
+    shot("compress-more", dialog);
+    for (const QLabel *label : dialog->findChildren<QLabel *>()) {
+        QVERIFY2(!label->isVisible() || label->wordWrap() ||
+                     label->width() >= label->sizeHint().width(),
+                 qPrintable(label->text()));
+    }
+    button(*dialog, QStringLiteral("开始压缩"))->click();
+    waitIdle();
+    auto *banner = window_->findChild<TaskBanner *>();
+    QVERIFY2(banner->text().startsWith(QStringLiteral("已压缩成“相册.sarc”，")),
+             qPrintable(banner->text()));
+    shot("compressed");
+    button(*banner, QStringLiteral("打开"))->click();
+    waitIdle();
+    QCOMPARE(window_->openedArchive(), temp_->filePath(QStringLiteral("相册.sarc")));
+    button(*window_, QStringLiteral("全部解压"))->click();
+    waitIdle();
+    const auto before = snapshotTree(src);
+    const auto after = snapshotTree(temp_->fsChild(QStringLiteral("相册 (2)")));
+    QVERIFY(before.has_value() && after.has_value());
+    QVERIFY(after->files == before->files);
+    // The settings are only where it starts from.
+    QCOMPARE(SettingsStore(temp_->filePath(QStringLiteral("settings.ini"))).load().compression,
+             SettingsStore::factoryDefaults().compression);
+}
+
+void GuiAppWindowTests::compressesIntoOtherFormats() {
+    const QString file = temp_->filePath(QStringLiteral("a.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "some text"));
+    const auto choose = [](CompressDialog *dialog, const char *format) {
+        auto *combo = named<QComboBox>(*dialog, QStringLiteral("格式"));
+        combo->setCurrentIndex(combo->findData(QString::fromUtf8(format)));
+    };
+    const auto start = [this](CompressDialog *dialog) {
+        button(*dialog, QStringLiteral("开始压缩"))->click();
+        waitIdle();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    };
+
+    // One file fits a plain .gz; several do not, so it is not offered then.
+    CompressDialog *dialog = drop({file});
+    QVERIFY(dialog != nullptr);
+    choose(dialog, "gz");
+    QVERIFY(button(*dialog, QStringLiteral("更多选项")) == nullptr);
+    start(dialog);
+    QVERIFY(QFileInfo(temp_->filePath(QStringLiteral("a.txt.gz"))).isFile());
+    const QString other = temp_->filePath(QStringLiteral("b.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(other), "more text"));
+    dialog = drop({file, other});
+    QVERIFY(dialog != nullptr);
+    QCOMPARE(named<QComboBox>(*dialog, QStringLiteral("格式"))->findData(QStringLiteral("gz")), -1);
+
+    // An extension typed with the name picks the format.
+    auto *name = named<QLineEdit>(*dialog, QStringLiteral("名称"));
+    name->selectAll();
+    QTest::keyClicks(name, QStringLiteral("two.tar.zst"));
+    start(dialog);
+    QVERIFY(QFileInfo(temp_->filePath(QStringLiteral("two.tar.zst"))).isFile());
+
+    // 7z with a password: typed twice, and needed to open it. A Seed in the settings is SeedArc's
+    // alone and no obstacle.
+    const SettingsStore store(temp_->filePath(QStringLiteral("settings.ini")));
+    AppSettings settings = store.load();
+    settings.compression.customRecipeOrSeed = QStringLiteral("0x00048565");
+    store.save(settings);
+    window_ = std::make_unique<AppWindow>(store, false);
+    window_->show();
+    dialog = drop({file, other});
+    QVERIFY(dialog != nullptr);
+    QVERIFY(!dialog->findChild<QSlider *>()->isEnabled());
+    choose(dialog, "7z");
+    QVERIFY(dialog->findChild<QSlider *>()->isEnabled());
+    named<QLineEdit>(*dialog, QStringLiteral("名称"))->setText(QStringLiteral("locked"));
+    button(*dialog, QStringLiteral("更多选项"))->click();
+    const auto tick = [dialog](const QString &text) {
+        for (QCheckBox *check : dialog->findChildren<QCheckBox *>()) {
+            if (check->text() == text) {
+                check->setChecked(true);
             }
         }
-        return compress != nullptr && compress->isVisible();
     };
-    QTRY_VERIFY(find());
-    QVERIFY(window_->openedArchive().isEmpty());
-    shot("compress", compress);
-    compress->close();
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    tick(QStringLiteral("用密码加密"));
+    tick(QStringLiteral("文件名也加密"));
+    auto *go = button(*dialog, QStringLiteral("开始压缩"));
+    QVERIFY(!go->isEnabled());
+    named<QLineEdit>(*dialog, QStringLiteral("密码"))->setText(QStringLiteral("芝麻开门"));
+    named<QLineEdit>(*dialog, QStringLiteral("再输一次"))->setText(QStringLiteral("芝麻"));
+    QVERIFY(!go->isEnabled());
+    named<QLineEdit>(*dialog, QStringLiteral("再输一次"))->setText(QStringLiteral("芝麻开门"));
+    QVERIFY(go->isEnabled());
+    shot("compress-7z", dialog);
+    choose(dialog, "zip"); // which has no agreed encoding for these
+    QVERIFY(!go->isEnabled());
+    choose(dialog, "7z");
+    start(dialog);
+    const fs::path locked = temp_->fsChild(QStringLiteral("locked.7z"));
+    const auto closed = seedarc::experimental::list_foreign_archive(locked);
+    QVERIFY(!closed.has_value());
+    QCOMPARE(closed.error().message, std::string(seedarc::experimental::foreign_password_needed));
+}
+
+void GuiAppWindowTests::compressDialogExplains() {
+    const QString file = temp_->filePath(QStringLiteral("a.zip.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "some text"));
+    QVERIFY(writeUtf8Text(temp_->fsChild(QStringLiteral("a.zip.txt.sarc")), "in the way"));
+    CompressDialog *dialog = drop({file});
+    QVERIFY(dialog != nullptr);
+    auto *go = button(*dialog, QStringLiteral("开始压缩"));
+    const auto says = [dialog](const QString &text) {
+        QCoreApplication::processEvents();
+        return std::ranges::any_of(dialog->findChildren<QLabel *>(), [&](const QLabel *label) {
+            return label->isVisible() && label->text().contains(text);
+        });
+    };
+    QVERIFY(says(QStringLiteral("会存成“a.zip.txt (2).sarc”")));
+    QVERIFY(go->isEnabled());
+
+    auto *name = named<QLineEdit>(*dialog, QStringLiteral("名称"));
+    for (const char *bad : {"a/b", "a:b", "CON", "..\\up", "what?"}) {
+        name->setText(QString::fromUtf8(bad));
+        QVERIFY2(!go->isEnabled(), bad);
+        QVERIFY2(says(QStringLiteral("这个名称不能用")), bad);
+    }
+    shot("compress-wrong", dialog);
+    name->clear();
+    QVERIFY(!go->isEnabled());
+    name->setText(QStringLiteral("好"));
+    QVERIFY(go->isEnabled());
+
+    auto *folder = named<QLineEdit>(*dialog, QStringLiteral("保存到"));
+    const QString good = folder->text();
+    for (const QString &bad : {QStringLiteral("not absolute"), good + QStringLiteral("\\没有"),
+                               QDir::toNativeSeparators(file), QString()}) {
+        folder->setText(bad);
+        QVERIFY2(!go->isEnabled(), qPrintable(bad));
+    }
+    folder->setText(good);
+    QVERIFY(go->isEnabled());
+
+    button(*dialog, QStringLiteral("更多选项"))->click();
+    auto *seed = named<QLineEdit>(*dialog, QStringLiteral("Seed 或配方"));
+    seed->setText(QStringLiteral("no such recipe"));
+    QVERIFY(!go->isEnabled());
+    seed->setText(QStringLiteral("0x00048565"));
+    QVERIFY(go->isEnabled());
+    QVERIFY(says(QStringLiteral("规范 Seed")));
+    QVERIFY(!dialog->findChild<QSlider *>()->isEnabled());
+
+    // While something else runs it waits.
+    dialog->setBusy(true);
+    QVERIFY(!go->isEnabled());
+    dialog->setBusy(false);
+    QVERIFY(go->isEnabled());
+
+    // The name is taken between looking and starting: the next one, nothing replaced.
+    QVERIFY(writeUtf8Text(temp_->fsChild(QStringLiteral("好.sarc")), "in the way"));
+    go->click();
+    waitIdle();
+    QVERIFY(QFileInfo(temp_->filePath(QStringLiteral("好 (2).sarc"))).isFile());
+    QCOMPARE(QFileInfo(temp_->filePath(QStringLiteral("好.sarc"))).size(), qint64{10});
+}
+
+void GuiAppWindowTests::compressCanBeCancelled() {
+    const fs::path file = temp_->fsChild(QStringLiteral("big.bin"));
+    QVERIFY(writeBytes(file, makeDeterministicBytes(48 * 1024 * 1024, 11)));
+    window_ = std::make_unique<AppWindow>(
+        SettingsStore(temp_->filePath(QStringLiteral("settings.ini"))), true);
+    window_->show();
+    CompressDialog *dialog = drop({fromFsPath(file)});
+    QVERIFY(dialog != nullptr);
+    shot("compress-dark", dialog);
+    dialog->findChild<QSlider *>()->setValue(4);
+    button(*dialog, QStringLiteral("开始压缩"))->click();
+    QVERIFY(window_->isBusy());
+    auto *banner = window_->findChild<TaskBanner *>();
+    QTRY_VERIFY_WITH_TIMEOUT(banner->isVisible(), 20'000);
+    QVERIFY(banner->text().contains(QStringLiteral("big.bin.sarc")));
+    emit banner->cancelRequested();
+    waitIdle();
+    QCOMPARE(banner->text(), QStringLiteral("已取消，没有留下文件"));
+    QVERIFY(!fs::exists(temp_->fsChild(QStringLiteral("big.bin.sarc"))));
+    QVERIFY(!hasSeedarcTempLeftovers(temp_->fsPath()));
 }
 
 void GuiAppWindowTests::selectedFilesArePreviewed() {

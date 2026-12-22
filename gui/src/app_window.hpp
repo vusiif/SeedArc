@@ -32,6 +32,7 @@ class DragOut;
 class HomeView;
 class ItemFetcher;
 struct FetchRequest;
+class CompressDialog;
 class SettingsDialog;
 class TaskBanner;
 
@@ -87,7 +88,11 @@ class AppWindow final : public FramelessWindow {
     void chooseArchive();
     void chooseFilesToCompress();
     void chooseFolderToCompress();
-    void compress(const QStringList &paths);
+    void compress(const QStringList &paths); // asks first
+    void startPack(const PackRequest &request);
+    [[nodiscard]] bool packUnderNextName();
+    void onPacked(quint64 inputBytes, quint64 archiveBytes);
+    void forgetPackPassword();
     void takeDropped(const QStringList &paths, const QString &into);
     void placeDropHint();
     // Into the open archive, below its folder `into`.
@@ -172,6 +177,7 @@ class AppWindow final : public FramelessWindow {
     std::optional<Reload> reload_; // what follows once the archive has been read again
     QLabel *dropHint_ = nullptr;
 
+    PackRequest pack_;
     ExtractRequest extract_;
     OutputPlace extractPlace_;
     int renames_ = 0;
@@ -179,6 +185,7 @@ class AppWindow final : public FramelessWindow {
     QPointer<QMessageBox> expansionBox_;
     QPointer<QMessageBox> closeBox_;
     QPointer<SettingsDialog> settingsDialog_;
+    QPointer<CompressDialog> compressDialog_;
     bool closing_ = false;
 };
 
