@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QChar>
+#include <QSet>
 
 #include <algorithm>
 #include <limits>
@@ -551,6 +552,58 @@ std::uint64_t ArchiveBrowserModel::decodeBytesAt(int row) const noexcept {
     return row >= 0 && row < static_cast<int>(rows_.size())
                ? rows_[static_cast<std::size_t>(row)].decodeBytes
                : 0;
+}
+
+std::vector<SubtreeItem> ArchiveBrowserModel::itemsUnder(const QStringList &paths) const {
+    std::vector<SubtreeItem> items;
+    QSet<QString> taken;
+    const auto nameFor = [&taken](const QString &path) {
+        const QString own = path.section(QLatin1Char('/'), -1);
+        const auto dot = own.lastIndexOf(QLatin1Char('.'));
+        const QString stem = dot > 0 ? own.first(dot) : own;
+        QString name = own;
+        for (int n = 2; taken.contains(name.toCaseFolded()); ++n) {
+            name = QStringLiteral("%1 (%2)").arg(stem).arg(n) + own.sliced(stem.size());
+        }
+        taken.insert(name.toCaseFolded());
+        return name;
+    };
+    const auto addFile = [&items](const seedarc::experimental::ListedFile &file,
+                                  const QString &path, const QString &name) {
+        items.push_back({name, path, false, file.size, file.modified});
+    };
+    QHash<QString, QString> single; // files chosen themselves: path -> name
+    for (const QString &path : paths) {
+        const auto node = pathToNode_.constFind(path);
+        if (node == pathToNode_.constEnd() || path.isEmpty()) {
+            single.insert(path, nameFor(path));
+            continue;
+        }
+        std::vector<std::pair<std::size_t, QString>> open{{node.value(), nameFor(path)}};
+        while (!open.empty()) {
+            const auto [index, name] = std::move(open.back());
+            open.pop_back();
+            const DirNode &dir = nodes_[index];
+            items.push_back({name, dir.archivePath, true, 0, kNoTime});
+            for (const std::size_t f : dir.fileIndices) {
+                const QString file = QString::fromUtf8(files_[f].path);
+                addFile(files_[f], file,
+                        name + QLatin1Char('/') + file.section(QLatin1Char('/'), -1));
+            }
+            for (const std::size_t child : dir.childDirs) {
+                open.emplace_back(child, name + QLatin1Char('/') + nodes_[child].name);
+            }
+        }
+    }
+    if (!single.isEmpty()) {
+        for (const auto &file : files_) {
+            const QString path = QString::fromUtf8(file.path);
+            if (const auto it = single.constFind(path); it != single.constEnd()) {
+                addFile(file, path, it.value());
+            }
+        }
+    }
+    return items;
 }
 
 int ArchiveBrowserModel::compareRowsForSort(int leftRow, int rightRow, int column) const {

@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 
 class QAction;
@@ -26,6 +27,7 @@ class QStackedWidget;
 namespace seedarc::gui {
 
 class ArchiveView;
+class DragOut;
 class HomeView;
 class ItemFetcher;
 struct FetchRequest;
@@ -38,6 +40,7 @@ class AppWindow final : public FramelessWindow {
     // `darkOverride`: for this run only, not saved (--theme).
     explicit AppWindow(const SettingsStore &store, std::optional<bool> darkOverride = {},
                        QWidget *parent = nullptr);
+    ~AppWindow() override;
 
     void openArchive(const QString &path);
     // Extracts into a new folder in `directory` (empty: next to the archive); `paths` empty: all.
@@ -48,6 +51,13 @@ class AppWindow final : public FramelessWindow {
     void openItem(const QString &path);
     // For tests: opens the local file instead of the default program.
     void setOpener(std::function<bool(const QString &)> opener) { opener_ = std::move(opener); }
+
+    // Drags the selected files and folders out of the window.
+    void dragOut();
+    // For tests: takes the place of the system's drag, which follows the mouse.
+    void setDragger(std::function<void(const std::shared_ptr<DragOut> &)> dragger) {
+        dragger_ = std::move(dragger);
+    }
 
     [[nodiscard]] bool isBusy() const { return runner_->isRunning(); }
     [[nodiscard]] QString openedArchive() const { return archivePath_; }
@@ -79,7 +89,9 @@ class AppWindow final : public FramelessWindow {
 
     void inspect(const QString &path, seedarc::experimental::ForeignNameEncoding encoding);
     void startExtract();
-    void askPasswordToOpen(const QString &path, bool wrong);
+    // For single files; `then` runs once there is a password.
+    void askFilePassword(bool wrong, std::function<void()> then);
+    void onDragTaken(const QString &archive, const QString &problem, bool cancelled);
     [[nodiscard]] FetchRequest fetchRequest(const QString &path) const;
     void takeOutAndOpen(const QString &path);
     void stopOpening();
@@ -103,6 +115,9 @@ class AppWindow final : public FramelessWindow {
     OperationRunner *runner_ = nullptr;
     ItemFetcher *fetcher_ = nullptr;
     std::function<bool(const QString &)> opener_;
+    std::function<void(const std::shared_ptr<DragOut> &)> dragger_;
+    std::weak_ptr<DragOut> drag_; // the last one; the receiving program keeps it alive
+    bool dragShown_ = false;      // the banner speaks of it
 
     QMenu *settingsMenu_ = nullptr;
     QAction *followSystemAction_ = nullptr;

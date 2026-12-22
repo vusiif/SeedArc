@@ -19,6 +19,15 @@
 
 namespace seedarc::gui {
 
+// A file or folder of an archive, with the name it gets when it is taken away with others.
+struct SubtreeItem {
+    QString name; // relative, '/' separated
+    QString path; // in the archive
+    bool folder = false;
+    std::uint64_t bytes = 0; // of a file; also 0 when the archive does not tell
+    std::int64_t modified = std::numeric_limits<std::int64_t>::min(); // ListedFile::modified
+};
+
 class ArchiveBrowserModel : public QAbstractTableModel {
     Q_OBJECT
 
@@ -85,6 +94,9 @@ class ArchiveBrowserModel : public QAbstractTableModel {
     [[nodiscard]] QString archivePathAt(int row) const;
     // ListedFile::decode_bytes; 0 for a directory.
     [[nodiscard]] std::uint64_t decodeBytesAt(int row) const noexcept;
+    // The files and folders `paths` stand for, folders with everything below them and before it.
+    // Each path is named by its last component; "(2)" and so on tell equal ones apart.
+    [[nodiscard]] std::vector<SubtreeItem> itemsUnder(const QStringList &paths) const;
     [[nodiscard]] int compareRowsForSort(int leftRow, int rightRow, int column) const;
 
     [[nodiscard]] int folderCount() const noexcept { return currentFolderCount_; }

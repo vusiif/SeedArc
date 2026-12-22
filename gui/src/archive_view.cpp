@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <utility>
 
 namespace seedarc::gui {
@@ -80,10 +81,44 @@ class EntryProxy final : public ArchiveSortProxyModel {
         return ArchiveSortProxyModel::data(index, role);
     }
 
+    [[nodiscard]] Qt::ItemFlags flags(const QModelIndex &index) const override {
+        const Qt::ItemFlags own = ArchiveSortProxyModel::flags(index);
+        return index.isValid() ? own | Qt::ItemIsDragEnabled : own;
+    }
+
   protected:
     [[nodiscard]] bool filterAcceptsRow(int row, const QModelIndex &) const override {
         return !static_cast<const ArchiveBrowserModel *>(sourceModel())->isParentNavAt(row);
     }
+};
+
+// Qt's own drag gives file paths at once; this one is left to the window (drag_out.hpp).
+class FileTable final : public QTableView {
+  public:
+    FileTable(std::function<void()> dragged, QWidget *parent)
+        : QTableView(parent), dragged_(std::move(dragged)) {
+        setDragEnabled(true);
+        setDragDropMode(QAbstractItemView::DragOnly);
+    }
+
+  protected:
+    void startDrag(Qt::DropActions) override {
+        ending_ = true;
+        dragged_();
+    }
+    void mousePressEvent(QMouseEvent *event) override {
+        ending_ = false;
+        QTableView::mousePressEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if (!std::exchange(ending_, false)) { // else a click: only one row would stay selected
+            QTableView::mouseReleaseEvent(event);
+        }
+    }
+
+  private:
+    std::function<void()> dragged_;
+    bool ending_ = false; // the next release belongs to a drag
 };
 
 // The native sort arrow is black on every background; this one is a chevron beside the text.
@@ -360,7 +395,7 @@ QWidget *ArchiveView::createList() {
     auto *holder = new QWidget(body_);
     auto *holderRow = new QHBoxLayout(holder);
     holderRow->setContentsMargins(metrics::kSpace2, 0, metrics::kSpace2, 0);
-    table_ = new QTableView(holder);
+    table_ = new FileTable([this]() { emit dragRequested(); }, holder);
     table_->setObjectName(QStringLiteral("FileList"));
     table_->setAccessibleName(QStringLiteral("压缩包里的文件"));
     table_->setHorizontalHeader(new EntryHeader(table_));
@@ -532,6 +567,10 @@ QStringList ArchiveView::selectedPaths() const {
         paths += model_->archivePathAt(sourceRow(index.row()));
     }
     return paths;
+}
+
+std::vector<SubtreeItem> ArchiveView::selectedItems() const {
+    return model_->itemsUnder(selectedPaths());
 }
 
 void ArchiveView::enterFolder(const QString &path) {

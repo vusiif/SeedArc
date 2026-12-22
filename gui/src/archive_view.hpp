@@ -2,6 +2,7 @@
 #pragma once
 // An open archive in the new window: the few actions on top, the path, the files, a status line.
 
+#include "archive_browser_model.hpp"
 #include "foreign_listing.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "seedarc/solid_archive.hpp"
@@ -12,6 +13,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 class QAction;
 class QComboBox;
@@ -54,12 +56,14 @@ class ArchiveView final : public QWidget {
 
     // Archive paths of the selected rows; a folder stands for everything in it.
     [[nodiscard]] QStringList selectedPaths() const;
+    [[nodiscard]] std::vector<SubtreeItem> selectedItems() const;
 
   signals:
     void homeRequested();
     void extractRequested(const QStringList &paths);   // next to the archive; empty: everything
     void extractToRequested(const QStringList &paths); // asks where to
     void openRequested(const QString &path);           // a file, with its default program
+    void dragRequested(); // of the selected rows, with the mouse button still down
     void previewToggled(bool shown);
     void verifyRequested();
     void infoRequested();

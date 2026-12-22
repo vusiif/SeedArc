@@ -2,34 +2,22 @@
 #include "item_fetcher.hpp"
 
 #include "path_utils.hpp"
-#include "seedarc/safe_output.hpp"
-#include "seedarc/solid_archive.hpp"
+#include "take_out.hpp"
 
 #include <QDir>
 #include <QFileInfo>
 #include <QLockFile>
 #include <QRandomGenerator>
 #include <QRegularExpression>
-#include <QStorageInfo>
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <exception>
 #include <filesystem>
-#include <string>
-#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
 
 namespace seedarc::gui {
 
@@ -37,187 +25,25 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::uint64_t kSpaceReserve = std::uint64_t{64} << 20;
 constexpr auto kProgressInterval = std::chrono::milliseconds(50);
 
-// Removes the tree below `path`, never what a link in it points to. False: something is in use.
-bool removeTree(const QString &path) {
-    std::error_code ec;
-    fs::remove_all(toFsPath(path), ec);
-    return !ec;
-}
-
-#ifdef _WIN32
-class Handle {
-  public:
-    explicit Handle(HANDLE h) : h_(h) {}
-    ~Handle() {
-        if (valid()) {
-            CloseHandle(h_);
-        }
-    }
-    Handle(const Handle &) = delete;
-    Handle &operator=(const Handle &) = delete;
-    [[nodiscard]] bool valid() const { return h_ != INVALID_HANDLE_VALUE; }
-    [[nodiscard]] HANDLE get() const { return h_; }
-
-  private:
-    HANDLE h_;
-};
-
-// Extraction of other programs' archives passes the archive's mark of the web on; for .sarc it is
-// done here, by the same rule: a mark that cannot be read becomes the plain internet mark.
-bool passOnMark(const fs::path &archive, const fs::path &file) {
-    constexpr std::string_view internet = "[ZoneTransfer]\r\nZoneId=3\r\n";
-    const std::wstring name = L":Zone.Identifier";
-    std::string mark;
-    {
-        const Handle in(CreateFileW((archive.native() + name).c_str(), GENERIC_READ,
-                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-        if (!in.valid()) {
-            const DWORD error = GetLastError();
-            // No mark, or a file system without named streams.
-            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ||
-                error == ERROR_INVALID_NAME) {
-                return true;
-            }
-            mark = internet;
-        } else {
-            mark.resize(seedarc::experimental::max_zone_identifier_bytes + 1);
-            DWORD got = 0;
-            const bool read = ReadFile(in.get(), mark.data(), static_cast<DWORD>(mark.size()), &got,
-                                       nullptr) != 0;
-            mark.resize(got);
-            if (!read || got == 0 || got > seedarc::experimental::max_zone_identifier_bytes) {
-                mark = internet;
-            }
-        }
-    }
-    const Handle out(CreateFileW((file.native() + name).c_str(), GENERIC_WRITE, 0, nullptr,
-                                 CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
-    DWORD put = 0;
-    return out.valid() &&
-           WriteFile(out.get(), mark.data(), static_cast<DWORD>(mark.size()), &put, nullptr) != 0 &&
-           put == mark.size();
-}
-#else
-bool passOnMark(const fs::path &, const fs::path &) { return true; }
-#endif
-
-struct Taken {
+struct TakenFile {
     QString file;
     std::uint64_t bytes = 0;
     QString problem;
 };
 
-void wipe(std::optional<QString> &password) {
-    if (password) {
-        password->fill(QChar(u'\0'));
-        password.reset();
-    }
-}
-
-// From an archive of another program: the core passes the mark of the web on itself.
-Taken takeOutForeign(const QString &archive, const FetchRequest &request, const QString &directory,
-                     const std::stop_token &stop,
-                     const std::function<void(std::uint64_t, std::uint64_t)> &progress) {
-    using namespace seedarc::experimental;
-    // Not every format tells the size beforehand, so a limit takes the place of a question: the
-    // free space, and what .sarc files are refused for here (expansion_is_suspicious).
-    std::error_code ec;
-    const auto archiveBytes = fs::file_size(toFsPath(archive), ec);
-    std::uint64_t limit = expansion_warn_min_bytes;
-    if (!ec) {
-        limit = std::max(limit, archiveBytes > UINT64_MAX / expansion_warn_ratio
-                                    ? UINT64_MAX
-                                    : archiveBytes * expansion_warn_ratio);
-    }
-    const QStorageInfo disk(QFileInfo(directory).path());
-    if (disk.isValid() && disk.bytesAvailable() >= 0) {
-        const auto room = static_cast<std::uint64_t>(disk.bytesAvailable());
-        limit = std::min(limit, room > kSpaceReserve ? room - kSpaceReserve : 0);
-    }
-    ForeignExtractOptions options;
-    options.paths = {request.item.toUtf8().toStdString()};
-    options.limits.max_output_bytes = limit;
-    options.name_encoding = request.nameEncoding;
-    if (request.password) {
-        options.password = request.password->toUtf8().toStdString();
-    }
-    options.on_progress = [&progress](const Progress &p) { progress(p.done, p.total); };
-    const auto done =
-        extract_foreign_archive(toFsPath(archive), toFsPath(directory), options, stop);
-    if (options.password) {
-        std::ranges::fill(*options.password, '\0');
-    }
-    Taken taken;
-    if (!done) {
-        const QString message = QString::fromStdString(done.error().message);
-        if (message == QLatin1StringView(foreign_password_needed) ||
-            message == QLatin1StringView(foreign_wrong_password)) {
-            taken.problem = message;
-        } else {
-            taken.problem = errorTitle(done.error().code) + QStringLiteral("：") + message;
-            if (done.error().code == seedarc::ErrorCode::resource_limit) {
-                taken.problem += QStringLiteral("\n确定需要这个文件时请用“解压”。");
-            }
-        }
-        return taken;
-    }
-    taken.bytes = done->bytes;
-    return taken;
-}
-
-Taken takeOutOwn(const QString &archive, const QString &item, const RuntimeConfig &runtime,
-                 const QString &directory, std::stop_source &stop,
-                 const std::function<void(std::uint64_t, std::uint64_t)> &progress) {
-    using namespace seedarc::experimental;
-    const std::array paths{item.toUtf8().toStdString()};
-    QString refused;
-    ExtractOptions options;
-    options.decode_jobs = runtime.extractJobs.value_or(defaultParallelJobs());
-    options.write_jobs = 1;
-    options.memory_budget = runtime.memoryBudgetBytes;
-    options.on_plan = [&](std::uint64_t output, std::uint64_t archiveBytes) {
-        const QStorageInfo disk(QFileInfo(directory).path());
-        if (expansion_is_suspicious(output, archiveBytes)) {
-            refused = QStringLiteral("这个文件解出来有 %1，比压缩包大得多。确定需要时请用“解压”。")
-                          .arg(formatBytes(output));
-        } else if (disk.isValid() && disk.bytesAvailable() >= 0 &&
-                   static_cast<std::uint64_t>(disk.bytesAvailable()) < kSpaceReserve + output) {
-            refused =
-                QStringLiteral("放临时文件的磁盘空间不够，需要 %1。").arg(formatBytes(output));
-        }
-        if (!refused.isEmpty()) {
-            stop.request_stop();
-        }
-    };
-    options.on_progress = [&progress](const Progress &p) { progress(p.done, p.total); };
-    const fs::path target = toFsPath(directory);
-    const auto done = extract_archive(toFsPath(archive), target, paths, options, stop.get_token());
-    Taken taken;
-    if (!done) {
-        taken.problem = !refused.isEmpty() ? refused
-                                           : errorTitle(done.error().code) + QStringLiteral("：") +
-                                                 QString::fromStdString(done.error().message);
-        return taken;
-    }
-    taken.bytes = done->bytes;
-    return taken;
-}
-
-Taken takeOut(const QString &archive, const FetchRequest &request, const QString &directory,
-              std::stop_source &stop,
-              const std::function<void(std::uint64_t, std::uint64_t)> &progress) {
-    Taken taken =
-        request.foreign
-            ? takeOutForeign(archive, request, directory, stop.get_token(), progress)
-            : takeOutOwn(archive, request.item, request.runtime, directory, stop, progress);
+TakenFile takeOne(const QString &archive, const FetchRequest &request, const QString &directory,
+                  std::stop_source &stop,
+                  const std::function<void(std::uint64_t, std::uint64_t)> &progress) {
+    TakeRequest all{archive,         {request.item},   request.runtime,
+                    request.foreign, request.password, request.nameEncoding};
+    const Taken got = takeOut(all, directory, stop, progress);
+    wipePassword(all.password);
+    TakenFile taken{directory + QLatin1Char('/') + request.item, got.bytes, got.problem};
     if (!taken.problem.isEmpty()) {
         return taken;
     }
-    taken.file = directory + QLatin1Char('/') + request.item;
     const fs::path file = toFsPath(taken.file);
     std::error_code ec;
     if (!fs::is_regular_file(file, ec) || ec) {
@@ -323,12 +149,17 @@ void ItemFetcher::setArchive(const QString &path) {
 void ItemFetcher::cancel() {
     wantedId_ = 0;
     if (next_) {
-        wipe(next_->password);
+        wipePassword(next_->password);
         next_.reset();
     }
     if (running_) {
         worker_.request_stop();
     }
+}
+
+QString ItemFetcher::newDirectory() {
+    return openDirectory() ? directory_ + QLatin1Char('/') + QString::number(++nextDirectory_)
+                           : QString();
 }
 
 quint64 ItemFetcher::fetch(FetchRequest request) {
@@ -392,8 +223,8 @@ void ItemFetcher::start(quint64 id, FetchRequest request) {
                             Qt::QueuedConnection);
                     }
                 };
-                Taken taken = takeOut(archive, request, directory, stop, progress);
-                wipe(request.password);
+                TakenFile taken = takeOne(archive, request, directory, stop, progress);
+                wipePassword(request.password);
                 if (taken.problem.isEmpty()) {
                     outcome->entry =
                         Entry{request.item, directory, std::move(taken.file), taken.bytes, false};

@@ -20,6 +20,8 @@ add_library(seedarc_gui_core STATIC
     src/foreign_listing.cpp
     src/item_fetcher.hpp
     src/item_fetcher.cpp
+    src/take_out.hpp
+    src/take_out.cpp
 )
 set_target_properties(seedarc_gui_core PROPERTIES AUTOMOC ON)
 target_include_directories(seedarc_gui_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -71,6 +73,8 @@ add_library(seedarc_gui_widgets STATIC
     src/home_view.cpp
     src/preview_pane.hpp
     src/preview_pane.cpp
+    src/drag_out.hpp
+    src/drag_out.cpp
     src/archive_view.hpp
     src/archive_view.cpp
     src/archive_info_dialog.hpp

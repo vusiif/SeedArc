@@ -64,6 +64,10 @@ class ItemFetcher final : public QObject {
     quint64 fetch(FetchRequest request);
     void cancel();
 
+    // A place for a directory of the caller's in this process's own one: it does not exist yet.
+    // Removed at the latest when the fetcher goes. Empty: no temporary directory could be made.
+    [[nodiscard]] QString newDirectory();
+
     // This process's own directory; empty before the first request.
     [[nodiscard]] QString directory() const { return directory_; }
 

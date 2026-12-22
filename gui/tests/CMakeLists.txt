@@ -37,3 +37,7 @@ seedarc_add_gui_test(seedarc_gui_app_window_tests gui.app_window gui_app_window_
 target_link_libraries(seedarc_gui_app_window_tests PRIVATE seedarc_gui_widgets)
 seedarc_add_gui_test(seedarc_gui_preview_tests gui.preview gui_preview_tests.cpp)
 target_link_libraries(seedarc_gui_preview_tests PRIVATE seedarc_gui_widgets)
+if(WIN32) # dragging out is there only
+    seedarc_add_gui_test(seedarc_gui_drag_out_tests gui.drag_out gui_drag_out_tests.cpp)
+    target_link_libraries(seedarc_gui_drag_out_tests PRIVATE seedarc_gui_widgets ole32 shell32)
+endif()

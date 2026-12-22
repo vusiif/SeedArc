@@ -2,6 +2,7 @@
 #include "app_window.hpp"
 
 #include "archive_view.hpp"
+#include "drag_out.hpp"
 #include "foreign_listing.hpp"
 #include "home_view.hpp"
 #include "item_fetcher.hpp"
@@ -28,6 +29,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPainter>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QStyleHints>
@@ -36,6 +38,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <chrono>
 #include <utility>
 
 #ifdef _WIN32
@@ -115,13 +118,48 @@ QStringList localPaths(const QMimeData *mime) {
     return paths;
 }
 
+// The picture under the pointer: the kind of thing and its name, or how many there are.
+QImage dragImage(const QStringList &paths, bool folder, qreal ratio) {
+    constexpr int pad = 10;
+    constexpr int icon = 18;
+    constexpr int widest = 240;
+    const ThemeTokens &tokens = activeThemeTokens();
+    const QFontMetrics metrics(uiFont());
+    const QString text = paths.size() == 1
+                             ? metrics.elidedText(paths.first().section(QLatin1Char('/'), -1),
+                                                  Qt::ElideMiddle, widest)
+                             : QStringLiteral("%1 项").arg(paths.size());
+    const QSize size(3 * pad + icon + metrics.horizontalAdvance(text), metrics.height() + 2 * pad);
+    QImage image(size * ratio, QImage::Format_ARGB32_Premultiplied);
+    image.setDevicePixelRatio(ratio);
+    image.fill(Qt::transparent);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(tokens.accentFg);
+    painter.setBrush(tokens.bgSelected);
+    painter.drawRoundedRect(QRectF(QPointF(), size).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8);
+    makeIcon(folder ? IconKind::Folder : fileIcon(paths.first()),
+             folder ? folderIconColor(tokens) : tokens.iconMuted, icon)
+        .paint(&painter, QRect(pad, (size.height() - icon) / 2, icon, icon));
+    painter.setFont(uiFont());
+    painter.setPen(tokens.text);
+    painter.drawText(QRect(2 * pad + icon, 0, size.width(), size.height()),
+                     static_cast<int>(Qt::AlignVCenter) | Qt::TextSingleLine, text);
+    return image;
+}
+
 } // namespace
 
 AppWindow::AppWindow(const SettingsStore &store, std::optional<bool> darkOverride, QWidget *parent)
     : FramelessWindow(parent), store_(store), settings_(store.load()), darkOverride_(darkOverride),
       runner_(new OperationRunner(this)), fetcher_(new ItemFetcher(this)),
-      opener_([](const QString &file) {
-          return QDesktopServices::openUrl(QUrl::fromLocalFile(file));
+      opener_(
+          [](const QString &file) { return QDesktopServices::openUrl(QUrl::fromLocalFile(file)); }),
+      dragger_([this](const std::shared_ptr<DragOut> &drag) {
+          const QStringList paths = archive_->selectedPaths();
+          const qreal ratio = devicePixelRatioF();
+          (void)runDrag(drag, winId(), dragImage(paths, drag->items().front().folder, ratio),
+                        QPoint(-8, -8) * ratio);
       }) {
     setObjectName(QStringLiteral("AppWindow"));
     setWindowTitle(QStringLiteral("SeedArc"));
@@ -148,6 +186,12 @@ AppWindow::AppWindow(const SettingsStore &store, std::optional<bool> darkOverrid
     archive_->setUtcTimes(settings_.appearance.utcTimes);
     applyAppearance();
     home_->setFocus(); // no button is outlined before a key is pressed
+}
+
+AppWindow::~AppWindow() {
+    if (const auto drag = drag_.lock()) {
+        drag->close(); // its files go with the fetcher's directory
+    }
 }
 
 void AppWindow::createSettingsMenu() {
@@ -203,9 +247,14 @@ void AppWindow::connectViews() {
             banner_->showResult(QStringLiteral("已取消"));
             return;
         }
+        if (const auto drag = drag_.lock(); dragShown_ && drag && !runner_->isRunning()) {
+            drag->cancel();
+            return;
+        }
         runner_->cancel();
     });
     connect(archive_, &ArchiveView::openRequested, this, &AppWindow::openItem);
+    connect(archive_, &ArchiveView::dragRequested, this, &AppWindow::dragOut);
     connect(archive_, &ArchiveView::previewToggled, this, [this](bool shown) {
         settings_.appearance.previewPane = shown;
         store_.save(settings_);
@@ -591,6 +640,7 @@ FetchRequest AppWindow::fetchRequest(const QString &path) const {
 void AppWindow::takeOutAndOpen(const QString &path) {
     FetchRequest request = fetchRequest(path);
     request.keep = true;
+    dragShown_ = false;
     previewId_ = 0; // replaced; the pane's wish stays and is served afterwards
     openPath_ = path;
     openId_ = fetcher_->fetch(std::move(request));
@@ -660,7 +710,7 @@ void AppWindow::onFetchFailed(quint64 id, const QString &message) {
     openId_ = 0;
     banner_->endTask();
     if (locked) {
-        askPasswordToOpen(openPath_, wrong);
+        askFilePassword(wrong, [this, path = openPath_]() { takeOutAndOpen(path); });
     } else if (!closing_) {
         forgetPassword(); // a wrong one may show only as damaged data
         showProblem(QStringLiteral("取不出这个文件"), message);
@@ -668,9 +718,9 @@ void AppWindow::onFetchFailed(quint64 id, const QString &message) {
     fetchPreview();
 }
 
-void AppWindow::askPasswordToOpen(const QString &path, bool wrong) {
-    // After the fetcher's signal has returned: the dialog runs its own event loop.
-    QTimer::singleShot(0, this, [this, path, wrong, archive = archivePath_]() {
+void AppWindow::askFilePassword(bool wrong, std::function<void()> then) {
+    // After the caller's signal has returned: the dialog runs its own event loop.
+    QTimer::singleShot(0, this, [this, wrong, then = std::move(then), archive = archivePath_]() {
         const auto current = [&]() {
             return !closing_ && !runner_->isRunning() && archive == archivePath_;
         };
@@ -688,8 +738,92 @@ void AppWindow::askPasswordToOpen(const QString &path, bool wrong) {
         password_ = std::move(typed);
         passwordPath_ = archive;
         archive_->refreshPreview(); // it can be shown now
-        takeOutAndOpen(path);
+        then();
     });
+}
+
+void AppWindow::dragOut() {
+    const auto last = drag_.lock();
+    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || (last && last->isBusy())) {
+        return;
+    }
+    const QStringList paths = archive_->selectedPaths();
+    std::vector<SubtreeItem> items = archive_->selectedItems();
+    if (const QString refusal = DragOut::refusal(items); !refusal.isEmpty()) {
+        banner_->showResult(refusal);
+        return;
+    }
+    const QString directory = fetcher_->newDirectory();
+    if (directory.isEmpty()) {
+        banner_->showResult(QStringLiteral("建不了临时文件夹，拖不出去"));
+        return;
+    }
+    // From the worker into this thread. The other program may keep the drag longer than this window
+    // lives, so they go by way of the application.
+    const auto post = [self = QPointer<AppWindow>(this)](auto &&call) {
+        QMetaObject::invokeMethod(
+            qApp,
+            [self, call = std::forward<decltype(call)>(call)]() {
+                if (self != nullptr) {
+                    call(*self);
+                }
+            },
+            Qt::QueuedConnection);
+    };
+    DragOut::Callbacks callbacks;
+    callbacks.started = [post]() {
+        post([](AppWindow &w) {
+            w.dragShown_ = !w.runner_->isRunning() && w.openId_ == 0;
+            if (w.dragShown_) {
+                w.banner_->startTask(QStringLiteral("正在解出拖出的文件"));
+            }
+        });
+    };
+    callbacks.progress = [post, last = std::chrono::steady_clock::time_point{}](
+                             std::uint64_t done, std::uint64_t total) mutable {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last < std::chrono::milliseconds(50)) {
+            return;
+        }
+        last = now;
+        post([done, total](AppWindow &w) {
+            if (w.dragShown_) {
+                w.banner_->setProgress(QString(), done, total);
+            }
+        });
+    };
+    callbacks.finished = [post, archive = archivePath_](const Taken &taken, bool cancelled) {
+        post([archive, problem = taken.problem, cancelled](AppWindow &w) {
+            w.onDragTaken(archive, problem, cancelled);
+        });
+    };
+    const FetchRequest how = fetchRequest({});
+    const auto drag = std::make_shared<DragOut>(
+        TakeRequest{archivePath_, paths, how.runtime, how.foreign, how.password, how.nameEncoding},
+        std::move(items), directory, std::move(callbacks));
+    drag_ = drag;
+    dragger_(drag);
+}
+
+void AppWindow::onDragTaken(const QString &archive, const QString &problem, bool cancelled) {
+    using namespace seedarc::experimental;
+    if (std::exchange(dragShown_, false)) {
+        banner_->endTask();
+    }
+    if (closing_ || problem.isEmpty()) {
+        return; // the other program shows how the copying goes
+    }
+    if (cancelled) {
+        banner_->showResult(QStringLiteral("已取消"));
+        return;
+    }
+    const bool wrong = problem == QLatin1StringView(foreign_wrong_password);
+    if (!wrong && problem != QLatin1StringView(foreign_password_needed)) {
+        showProblem(QStringLiteral("没有拖出"), problem);
+    } else if (archive == archivePath_) {
+        askFilePassword(
+            wrong, [this]() { banner_->showResult(QStringLiteral("密码记下了，请再拖一次")); });
+    }
 }
 
 void AppWindow::verify() {
@@ -706,6 +840,7 @@ void AppWindow::onRunningChanged(bool running) {
     archive_->setRunning(running);
     if (running) {
         stopOpening();
+        dragShown_ = false;
         const QString file =
             QFileInfo(pendingPath_.isEmpty() ? archivePath_ : pendingPath_).fileName();
         const OperationKind kind = runner_->currentOperation();
@@ -841,7 +976,9 @@ void AppWindow::resizeEvent(QResizeEvent *event) {
 }
 
 void AppWindow::closeEvent(QCloseEvent *event) {
-    if (!runner_->isRunning()) {
+    const auto drag = drag_.lock();
+    const bool dragging = !closing_ && drag && drag->isBusy();
+    if (!runner_->isRunning() && !dragging) {
         forgetPassword();
         event->accept();
         return;
@@ -857,7 +994,9 @@ void AppWindow::closeEvent(QCloseEvent *event) {
     }
     auto *box =
         new QMessageBox(QMessageBox::Question, QStringLiteral("还没有做完"),
-                        QStringLiteral("现在退出会取消正在进行的操作，已写出的部分会清理掉。"),
+                        runner_->isRunning()
+                            ? QStringLiteral("现在退出会取消正在进行的操作，已写出的部分会清理掉。")
+                            : QStringLiteral("拖出的文件还没有复制完，现在退出就断了。"),
                         QMessageBox::NoButton, this);
     QPushButton *quit = box->addButton(QStringLiteral("取消并退出"), QMessageBox::DestructiveRole);
     QPushButton *stay = box->addButton(QStringLiteral("继续做完"), QMessageBox::RejectRole);
