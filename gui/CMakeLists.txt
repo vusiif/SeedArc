@@ -16,6 +16,8 @@ add_library(seedarc_gui_core STATIC
     src/archive_browser_model.cpp
     src/shell_request.hpp
     src/shell_request.cpp
+    src/foreign_listing.hpp
+    src/foreign_listing.cpp
 )
 set_target_properties(seedarc_gui_core PROPERTIES AUTOMOC ON)
 target_include_directories(seedarc_gui_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -59,6 +61,18 @@ add_library(seedarc_gui_widgets STATIC
     src/main_window.cpp
     src/quick_window.hpp
     src/quick_window.cpp
+    src/window_frame.hpp
+    src/window_frame.cpp
+    src/task_banner.hpp
+    src/task_banner.cpp
+    src/home_view.hpp
+    src/home_view.cpp
+    src/archive_view.hpp
+    src/archive_view.cpp
+    src/archive_info_dialog.hpp
+    src/archive_info_dialog.cpp
+    src/app_window.hpp
+    src/app_window.cpp
 )
 set_target_properties(seedarc_gui_widgets PROPERTIES AUTOMOC ON)
 target_link_libraries(seedarc_gui_widgets PUBLIC seedarc_gui_core Qt6::Gui Qt6::Widgets)

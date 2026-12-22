@@ -14,7 +14,9 @@ function(seedarc_add_gui_test target_name test_name source_file)
         SEEDARC_FOREIGN_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/foreign/fixtures"
     )
 
-    add_test(NAME ${test_name} COMMAND ${target_name})
+    # To a file: CTest gets nothing from the standard output of these programs.
+    add_test(NAME ${test_name} COMMAND ${target_name}
+        -o "${CMAKE_CURRENT_BINARY_DIR}/${test_name}.txt,txt")
     set_tests_properties(${test_name} PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
     )
@@ -31,3 +33,5 @@ seedarc_add_gui_test(seedarc_gui_widgets_tests gui.widgets gui_widgets_tests.cpp
 target_link_libraries(seedarc_gui_widgets_tests PRIVATE seedarc_gui_widgets)
 seedarc_add_gui_test(seedarc_gui_shell_tests gui.shell gui_shell_tests.cpp)
 target_link_libraries(seedarc_gui_shell_tests PRIVATE seedarc_gui_widgets)
+seedarc_add_gui_test(seedarc_gui_app_window_tests gui.app_window gui_app_window_tests.cpp)
+target_link_libraries(seedarc_gui_app_window_tests PRIVATE seedarc_gui_widgets)

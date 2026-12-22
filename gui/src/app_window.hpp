@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+// The redesigned main window (GUI-006, docs/gui-redesign-plan.md): the home view, or one open
+// archive. It owns the one operation that can run at a time and everything asked along the way.
+
+#include "archive_info_dialog.hpp"
+#include "operation_runner.hpp"
+#include "settings_store.hpp"
+#include "shell_request.hpp"
+#include "window_frame.hpp"
+
+#include <QPointer>
+#include <QString>
+#include <QStringList>
+
+#include <cstdint>
+#include <optional>
+
+class QAction;
+class QDialog;
+class QMenu;
+class QMessageBox;
+class QStackedWidget;
+
+namespace seedarc::gui {
+
+class ArchiveView;
+class HomeView;
+class TaskBanner;
+
+class AppWindow final : public FramelessWindow {
+    Q_OBJECT
+
+  public:
+    // `darkOverride`: for this run only, not saved (--theme).
+    explicit AppWindow(const SettingsStore &store, std::optional<bool> darkOverride = {},
+                       QWidget *parent = nullptr);
+
+    void openArchive(const QString &path);
+    // Extracts into a new folder in `directory` (empty: next to the archive); `paths` empty: all.
+    void extract(const QStringList &paths, const QString &directory = {});
+
+    [[nodiscard]] bool isBusy() const { return runner_->isRunning(); }
+    [[nodiscard]] QString openedArchive() const { return archivePath_; }
+
+  protected:
+    void closeEvent(QCloseEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragLeaveEvent(QDragLeaveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+
+  private:
+    void createSettingsMenu();
+    void connectViews();
+    void connectRunner();
+
+    void applyAppearance();
+    void saveAppearance(bool followSystem, bool dark);
+    void showAllSettings();
+    void applySettings(const AppSettings &settings);
+
+    void showHome();
+    void chooseArchive();
+    void chooseFilesToCompress();
+    void chooseFolderToCompress();
+    void compress(const QStringList &paths);
+    void takeDropped(const QStringList &paths);
+
+    void inspect(const QString &path, seedarc::experimental::ForeignNameEncoding encoding);
+    void startExtract();
+    void verify();
+    void onRunningChanged(bool running);
+    void onExtracted(quint64 files, const QStringList &notes);
+    void onFailed(OperationKind kind, seedarc::ErrorCode code, const QString &title,
+                  const QString &message);
+    void onExpansionPrompt(quint64 promptId, quint64 outputBytes, quint64 archiveBytes);
+    void askPassword(OperationKind kind, bool wrong);
+    void forgetPassword();
+    void showProblem(const QString &what, const QString &why);
+    void showNotes(const QStringList &notes);
+
+    SettingsStore store_;
+    AppSettings settings_;
+    std::optional<bool> darkOverride_;
+    OperationRunner *runner_ = nullptr;
+
+    QMenu *settingsMenu_ = nullptr;
+    QAction *followSystemAction_ = nullptr;
+    QAction *lightAction_ = nullptr;
+    QAction *darkAction_ = nullptr;
+    QStackedWidget *stack_ = nullptr;
+    HomeView *home_ = nullptr;
+    ArchiveView *archive_ = nullptr;
+    TaskBanner *banner_ = nullptr;
+
+    // The archive on screen.
+    QString archivePath_;
+    bool foreign_ = false;
+    seedarc::experimental::ForeignNameEncoding nameEncoding_ =
+        seedarc::experimental::ForeignNameEncoding::automatic;
+    ArchiveInfo info_;
+
+    // The archive being read; becomes the one on screen only when that works.
+    QString pendingPath_;
+    seedarc::experimental::ForeignNameEncoding pendingEncoding_ =
+        seedarc::experimental::ForeignNameEncoding::automatic;
+    std::optional<QString> password_; // of passwordPath_, in memory only
+    QString passwordPath_;
+
+    ExtractRequest extract_;
+    OutputPlace extractPlace_;
+    int renames_ = 0;
+
+    QPointer<QMessageBox> expansionBox_;
+    QPointer<QMessageBox> closeBox_;
+    QPointer<QDialog> settingsDialog_;
+    bool closing_ = false;
+};
+
+} // namespace seedarc::gui

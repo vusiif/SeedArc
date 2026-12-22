@@ -51,6 +51,8 @@ struct RuntimeConfig {
 struct AppearanceConfig {
     QString paletteId = QStringLiteral("cobalt");
     bool darkMode = true;
+    // The new window (GUI-006): take light or dark from Windows and ignore darkMode.
+    bool followSystem = true;
     // Show modification times in UTC instead of local time (display only).
     bool utcTimes = false;
 

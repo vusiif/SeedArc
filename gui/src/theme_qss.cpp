@@ -36,8 +36,14 @@ QPalette buildApplicationPalette(const ThemeTokens &t) {
     return pal;
 }
 
+namespace {
+
+QString withTokens(QString qss, const ThemeTokens &t);
+
+} // namespace
+
 QString buildApplicationStyleSheet(const ThemeTokens &t) {
-    QString qss = QStringLiteral(R"QSS(
+    return withTokens(QStringLiteral(R"QSS(
 QMainWindow {
     background-color: @BG_WINDOW@;
     color: @TEXT@;
@@ -1020,8 +1026,228 @@ QMenu::separator {
     background-color: @BORDER_SUBTLE@;
     margin: 4px 6px;
 }
-)QSS");
+)QSS"),
+                      t);
+}
 
+// Rules of the new window (GUI-006): softer edges, larger targets, no boxes around everything.
+static QString buildAppStyleSheet(const ThemeTokens &t) {
+    return withTokens(QStringLiteral(R"QSS(
+#AppWindow, #HomeView, #ArchiveView, #HomeScroll, #HomeBody {
+    background-color: @BG_WINDOW@;
+    border: none;
+}
+
+QPushButton {
+    border: 1px solid @BORDER_SUBTLE@;
+    border-radius: 8px;
+    padding: 5px 14px;
+    min-height: 24px;
+}
+
+QPushButton:focus {
+    padding: 4px 13px;
+}
+
+QPushButton[variant="primary"]:focus {
+    padding: 4px 13px;
+}
+
+QPushButton[iconOnly="true"] {
+    background-color: transparent;
+    border-color: transparent;
+    padding: 0px;
+    min-width: 34px;
+    max-width: 34px;
+    min-height: 34px;
+    max-height: 34px;
+}
+
+QPushButton[iconOnly="true"]:hover {
+    background-color: @BG_HOVER@;
+}
+
+QPushButton[iconOnly="true"]:pressed {
+    background-color: @BG_PRESSED@;
+}
+
+QPushButton[iconOnly="true"]:focus {
+    border: 2px solid @ACCENT_FG@;
+    padding: 0px;
+    min-width: 32px;
+    max-width: 32px;
+    min-height: 32px;
+    max-height: 32px;
+}
+
+QPushButton[iconOnly="true"]::menu-indicator, QPushButton[noArrow="true"]::menu-indicator {
+    image: none;
+    width: 0px;
+}
+
+QPushButton[crumb="true"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: @TEXT_MUTED@;
+    padding: 3px 7px;
+    min-height: 20px;
+}
+
+QPushButton[crumb="true"]:hover {
+    background-color: @BG_HOVER@;
+    color: @TEXT@;
+}
+
+QPushButton[crumb="true"]:focus {
+    border: 1px solid @ACCENT_FG@;
+    padding: 3px 7px;
+}
+
+QPushButton[crumb="true"][current="true"] {
+    color: @TEXT@;
+    font-weight: 600;
+}
+
+QPushButton[recentItem="true"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    text-align: left;
+    padding: 0px;
+    min-height: 38px;
+}
+
+QPushButton[recentItem="true"]:hover {
+    background-color: @BG_HOVER@;
+}
+
+QPushButton[recentItem="true"]:focus {
+    border: 1px solid @ACCENT_FG@;
+    padding: 0px;
+}
+
+#AppCaption QPushButton[captionButton="true"] {
+    border: none;
+    border-radius: 0px;
+    padding: 0px;
+    min-height: 45px;
+    max-height: 45px;
+}
+
+#DropZone {
+    background-color: @BG_RAIL@;
+    border: 2px dashed @BORDER_SUBTLE@;
+    border-radius: 16px;
+}
+
+#DropZone[over="true"] {
+    background-color: @ACCENT_SOFT@;
+    border: 2px dashed @ACCENT_FG@;
+}
+
+QLabel[role="hero"] {
+    font-size: 17pt;
+    font-weight: 600;
+}
+
+QLabel[role="archiveName"] {
+    font-size: @FS_GROUP@;
+    font-weight: 600;
+}
+
+#SearchEdit {
+    background-color: @BG_INPUT@;
+    border: 1px solid @BORDER_SUBTLE@;
+    border-radius: 8px;
+    padding: 5px 8px;
+}
+
+#SearchEdit:focus {
+    border: 1px solid @ACCENT_FG@;
+}
+
+#FileList {
+    background-color: @BG_WINDOW@;
+    selection-background-color: transparent; /* the row delegate paints it, rounded */
+    border: none;
+    outline: none;
+}
+
+#FileList::item {
+    border: none;
+    padding: 0px;
+}
+
+#FileList::item:selected {
+    background-color: transparent;
+}
+
+#FileList QHeaderView, #FileList QHeaderView::section {
+    background-color: @BG_WINDOW@;
+    color: @TEXT_MUTED@;
+    border: none;
+    font-weight: 400;
+}
+
+#FileList QHeaderView::section {
+    padding: 6px 12px;
+}
+
+#FileList QHeaderView::up-arrow, #FileList QHeaderView::down-arrow {
+    image: none; /* EntryHeader paints one in the colours of the theme */
+    width: 0px;
+}
+
+#FileList QHeaderView::section:hover {
+    color: @TEXT@;
+}
+
+#StatusLine {
+    border-top: 1px solid @BORDER_SUBTLE@;
+}
+
+#TaskBanner {
+    background-color: @TEXT@;
+    border-radius: 12px;
+}
+
+#TaskBanner QLabel {
+    color: @BG_WINDOW@;
+}
+
+#TaskBanner QPushButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: @BG_WINDOW@;
+    font-weight: 600;
+    text-decoration: underline;
+    padding: 3px 8px;
+    min-height: 20px;
+}
+
+#TaskBanner QPushButton:hover, #TaskBanner QPushButton:focus {
+    border: 1px solid @BG_WINDOW@;
+    padding: 3px 8px;
+}
+
+#TaskBanner QProgressBar {
+    background-color: @TEXT_MUTED@;
+    border: none;
+    border-radius: 2px;
+    min-height: 4px;
+    max-height: 4px;
+}
+
+#TaskBanner QProgressBar::chunk {
+    background-color: @BG_WINDOW@;
+    border-radius: 2px;
+}
+)QSS"),
+                      t);
+}
+
+namespace {
+
+QString withTokens(QString qss, const ThemeTokens &t) {
     const QColor progressFill = t.darkMode ? t.accentFg : t.accent;
     // Mixes a toward b by "weight" (0..1), keeping a's alpha.
     const auto mix = [](const QColor &a, const QColor &b, double weight) {
@@ -1077,12 +1303,22 @@ QMenu::separator {
     return qss;
 }
 
+} // namespace
+
 void applyTheme(QApplication &app, PaletteId id, bool darkMode) {
     app.setFont(uiFont());
     const ThemeTokens tokens = themeTokens(id, darkMode);
     setActiveThemeTokens(tokens);
     app.setPalette(buildApplicationPalette(tokens));
     app.setStyleSheet(buildApplicationStyleSheet(tokens));
+}
+
+void applyAppTheme(QApplication &app, bool darkMode) {
+    app.setFont(uiFont());
+    const ThemeTokens tokens = themeTokens(PaletteId::Plain, darkMode);
+    setActiveThemeTokens(tokens);
+    app.setPalette(buildApplicationPalette(tokens));
+    app.setStyleSheet(buildApplicationStyleSheet(tokens) + buildAppStyleSheet(tokens));
 }
 
 } // namespace seedarc::gui

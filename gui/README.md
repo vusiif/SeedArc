@@ -41,6 +41,7 @@ SeedArc 轻量桌面界面（任务 `GUI-001`、`GUI-002` 阶段 A / B 与 `GUI-
   - `--theme=<dark|light>`
   - `--page=<browse|pack|append|consolidate|splice|settings>`
   - `--open=<archive.sarc>`（启动后直接切换至浏览页并打开指定归档）
+- `--new-ui`：打开重做中的新窗口（GUI-006，见[实施计划](../docs/gui-redesign-plan.md)），可与 `--open`、`--theme` 同用；旧界面仍是默认。新窗口只用一套配色，外观可跟随系统，与旧界面共用设置和最近打开的记录。`gui.app_window` 测试设了环境变量 `SEEDARC_GUI_SHOTS=<目录>` 时，会把各个状态存成图片。
 - 供资源管理器右键使用的快捷模式（SHELL-001，不建主窗口）：`--shell <compress-quick|compress-dialog|extract-quick|extract-dialog> --list <参数文件>`。参数文件为 UTF-8、每行一个绝对路径，必须直接放在 `%TEMP%\SeedArc\` 下，读完即删；输出重名时改成 `名字 (2)`，从不覆盖。退出码：0 完成，1 失败或取消，2 参数有误。
 
 ## 架构边界与安全约束
@@ -71,7 +72,7 @@ GUI 默认关闭（`SEEDARC_BUILD_GUI=OFF`），不影响现有 CLI 与核心库
 $env:VCPKG_ROOT = '<vcpkg root>'
 $env:SEEDARC_QT_ROOT = '<Qt 6.12.0 msvc2022_64 root>'
 
-# Release 构建与 GUI Qt Test（CTest：gui.controller、gui.models、gui.widgets、gui.shell）
+# Release 构建与 GUI Qt Test（CTest：gui.controller、gui.models、gui.widgets、gui.app_window、gui.shell）
 cmake --preset msvc-vs2026-gui-release
 cmake --build --preset msvc-vs2026-gui-release --parallel
 ctest --preset msvc-vs2026-gui-release -R "^gui\." --output-on-failure

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "browse_page.hpp"
 
+#include "foreign_listing.hpp"
+
 #include "motion.hpp"
 #include "path_utils.hpp"
 #include "ui_helpers.hpp"
@@ -92,68 +94,6 @@ QString foreignArchivePatterns() {
 // A dropped file is opened whatever its name: an archive may follow an image in a .jpg, or a
 // self-extractor in an .exe, and the bytes decide (a file that holds none says so).
 bool isOpenableArchiveName(const QString &path) { return !fsPathIsDirectory(path); }
-
-// A foreign entry's name as the file table shows it: separators kept, empty and "." components
-// dropped (as extraction drops them). Other checks, ".." included, come only at extraction.
-std::string tablePath(std::string_view path) {
-    std::string out;
-    while (!path.empty()) {
-        const auto slash = path.find('/');
-        const auto part = path.substr(0, slash);
-        path = slash == std::string_view::npos ? std::string_view{} : path.substr(slash + 1);
-        if (part.empty() || part == ".") {
-            continue;
-        }
-        if (!out.empty()) {
-            out += '/';
-        }
-        out += part;
-    }
-    return out;
-}
-
-struct ForeignView {
-    seedarc::experimental::ArchiveListing listing;
-    std::uint64_t files = 0;
-    std::uint64_t directories = 0;
-    std::uint64_t skipped = 0; // links, devices and the like: listed, never written
-    std::uint64_t encrypted = 0;
-    std::uint64_t bytes = 0;
-    bool allSizesKnown = true;
-};
-
-ForeignView foreignView(const seedarc::experimental::ForeignListing &listing) {
-    using Kind = seedarc::experimental::ForeignEntryKind;
-    ForeignView view;
-    for (const auto &e : listing.entries) {
-        view.encrypted += e.encrypted ? 1 : 0;
-        // Shown as extraction will write it: NFC, so a decomposed "é" reads as one letter.
-        auto path = QString::fromStdString(tablePath(e.path))
-                        .normalized(QString::NormalizationForm_C)
-                        .toStdString();
-        if (e.kind == Kind::directory) {
-            ++view.directories;
-            if (!path.empty()) {
-                view.listing.empty_directories.push_back(std::move(path));
-            }
-        } else if (e.kind == Kind::file) {
-            ++view.files;
-            if (e.size) {
-                view.bytes += std::min(*e.size, UINT64_MAX - view.bytes);
-            } else {
-                view.allSizesKnown = false;
-            }
-            seedarc::experimental::ListedFile file;
-            file.path = path.empty() ? std::string{"(no name)"} : std::move(path);
-            file.size = e.size.value_or(0);
-            file.modified = e.modified.value_or(ArchiveBrowserModel::kNoTime);
-            view.listing.files.push_back(std::move(file));
-        } else {
-            ++view.skipped;
-        }
-    }
-    return view;
-}
 
 constexpr int kStackEmptyUnloaded = 0;
 constexpr int kStackFileTable = 1;

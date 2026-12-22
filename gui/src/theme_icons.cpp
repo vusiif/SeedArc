@@ -732,6 +732,77 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         p.drawPath(bottomHead);
         break;
     }
+    case IconKind::Search:
+        p.drawEllipse(QPointF(7.0, 7.0), 4.3, 4.3);
+        p.drawLine(QPointF(10.2, 10.2), QPointF(13.4, 13.4));
+        break;
+    case IconKind::More:
+        for (const qreal x : {3.6, 8.0, 12.4}) {
+            p.drawEllipse(QPointF(x, 8.0), 0.5, 0.5);
+        }
+        break;
+    case IconKind::ExtractTo: {
+        // A folder with an arrow going into it.
+        QPainterPath folder;
+        folder.moveTo(2.0, 7.4);
+        folder.lineTo(2.0, 3.4);
+        folder.lineTo(6.0, 3.4);
+        folder.lineTo(7.4, 4.9);
+        folder.lineTo(14.0, 4.9);
+        folder.lineTo(14.0, 13.0);
+        folder.lineTo(2.0, 13.0);
+        folder.lineTo(2.0, 11.4);
+        p.drawPath(folder);
+        p.drawLine(QPointF(2.0, 9.4), QPointF(9.2, 9.4));
+        QPainterPath head;
+        head.moveTo(7.2, 7.4);
+        head.lineTo(9.2, 9.4);
+        head.lineTo(7.2, 11.4);
+        p.drawPath(head);
+        break;
+    }
+    case IconKind::Document: {
+        QPainterPath page;
+        page.moveTo(9.4, 2.2);
+        page.lineTo(3.8, 2.2);
+        page.lineTo(3.8, 13.8);
+        page.lineTo(12.2, 13.8);
+        page.lineTo(12.2, 5.0);
+        page.closeSubpath();
+        p.drawPath(page);
+        p.drawLine(QPointF(6.0, 8.0), QPointF(10.0, 8.0));
+        p.drawLine(QPointF(6.0, 10.8), QPointF(10.0, 10.8));
+        break;
+    }
+    case IconKind::Image: {
+        p.drawRoundedRect(QRectF(2.2, 3.2, 11.6, 9.6), 1.2, 1.2);
+        QPainterPath hills;
+        hills.moveTo(2.6, 11.4);
+        hills.lineTo(6.0, 7.9);
+        hills.lineTo(8.6, 10.5);
+        hills.lineTo(10.0, 9.1);
+        hills.lineTo(13.4, 12.0);
+        p.drawPath(hills);
+        p.drawEllipse(QPointF(10.4, 6.1), 0.6, 0.6);
+        break;
+    }
+    case IconKind::Audio:
+        p.drawEllipse(QPointF(4.6, 11.8), 1.9, 1.6);
+        p.drawEllipse(QPointF(11.4, 10.6), 1.9, 1.6);
+        p.drawLine(QPointF(6.5, 11.8), QPointF(6.5, 4.0));
+        p.drawLine(QPointF(13.3, 10.6), QPointF(13.3, 2.8));
+        p.drawLine(QPointF(6.5, 4.0), QPointF(13.3, 2.8));
+        break;
+    case IconKind::Video: {
+        p.drawRoundedRect(QRectF(2.2, 3.2, 11.6, 9.6), 1.2, 1.2);
+        QPainterPath play;
+        play.moveTo(6.7, 5.9);
+        play.lineTo(10.1, 8.0);
+        play.lineTo(6.7, 10.1);
+        play.closeSubpath();
+        p.drawPath(play);
+        break;
+    }
     case IconKind::Remove: {
         // Clean geometric trash bin: lid, handle, body, two inner ribs.
         p.drawLine(QPointF(2.6, 4.4), QPointF(13.4, 4.4));

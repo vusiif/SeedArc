@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "app_window.hpp"
 #include "main_window.hpp"
 #include "quick_window.hpp"
 #include "settings_store.hpp"
@@ -83,6 +84,10 @@ int main(int argc, char *argv[]) {
         QStringLiteral("list"),
         QStringLiteral("File in %TEMP%\\SeedArc with the selected paths (read once, then deleted)"),
         QStringLiteral("file"));
+    // Hidden from users until the new window can do everything the old one does (GUI-006).
+    const QCommandLineOption newUiOpt(QStringLiteral("new-ui"),
+                                      QStringLiteral("Start the redesigned window"));
+    parser.addOption(newUiOpt);
     parser.addOption(paletteOpt);
     parser.addOption(themeOpt);
     parser.addOption(pageOpt);
@@ -102,6 +107,16 @@ int main(int argc, char *argv[]) {
     if (parser.isSet(shellOpt)) {
         return runShellAction(app, parser.value(shellOpt), parser.value(listOpt), paletteKey,
                               darkOverride);
+    }
+
+    if (parser.isSet(newUiOpt)) {
+        seedarc::gui::AppWindow window{seedarc::gui::SettingsStore{}, darkOverride};
+        window.show();
+        const QString path = parser.value(openOpt).trimmed();
+        if (!path.isEmpty()) {
+            window.openArchive(path);
+        }
+        return app.exec();
     }
 
     seedarc::gui::MainWindow window;

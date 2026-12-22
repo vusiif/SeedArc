@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+// An open archive in the new window: the few actions on top, the path, the files, a status line.
+
+#include "foreign_listing.hpp"
+#include "seedarc/foreign_archive.hpp"
+#include "seedarc/solid_archive.hpp"
+
+#include <QString>
+#include <QStringList>
+#include <QWidget>
+
+#include <cstdint>
+#include <optional>
+
+class QAction;
+class QComboBox;
+class QFrame;
+class QHBoxLayout;
+class QLabel;
+class QLineEdit;
+class QMenu;
+class QPushButton;
+class QStackedWidget;
+class QTableView;
+class QTimer;
+
+namespace seedarc::gui {
+
+class ArchiveBrowserModel;
+class ArchiveSortProxyModel;
+
+class ArchiveView final : public QWidget {
+    Q_OBJECT
+
+  public:
+    explicit ArchiveView(QWidget *parent = nullptr);
+
+    void showArchive(const QString &archivePath, seedarc::experimental::ArchiveListing listing);
+    // `chosen`: the name encoding this listing was asked for with.
+    void showForeign(const QString &archivePath, const ForeignView &view,
+                     const std::optional<seedarc::experimental::ForeignNameEncoding> &guessed,
+                     seedarc::experimental::ForeignNameEncoding chosen);
+    void clear();
+
+    // While an operation runs: looking around stays possible, starting another does not.
+    void setRunning(bool running);
+    void setUtcTimes(bool utc);
+    void applyColors();
+
+    // Archive paths of the selected rows; a folder stands for everything in it.
+    [[nodiscard]] QStringList selectedPaths() const;
+
+  signals:
+    void homeRequested();
+    void extractRequested(const QStringList &paths);   // next to the archive; empty: everything
+    void extractToRequested(const QStringList &paths); // asks where to
+    void verifyRequested();
+    void infoRequested();
+    void nameEncodingChosen(seedarc::experimental::ForeignNameEncoding encoding);
+
+  protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+  private:
+    QWidget *createTitle();
+    QWidget *createTools();
+    QWidget *createEncodingRow();
+    QWidget *createList();
+    void createShortcuts();
+
+    void present(const QString &archivePath, seedarc::experimental::ArchiveListing listing);
+    void enterFolder(const QString &path);
+    void goUp();
+    void onActivated(int proxyRow);
+    void onNavigated();
+    void rebuildPath();
+    void updateActions();
+    void updateStatus();
+    void showContextMenu(const QPoint &at);
+    [[nodiscard]] int sourceRow(int proxyRow) const;
+
+    ArchiveBrowserModel *model_ = nullptr;
+    ArchiveSortProxyModel *proxy_ = nullptr;
+
+    QPushButton *backButton_ = nullptr;
+    QLabel *nameLabel_ = nullptr;
+    QLineEdit *searchEdit_ = nullptr;
+    QAction *searchIcon_ = nullptr;
+    QTimer *searchTimer_ = nullptr;
+
+    QPushButton *extractButton_ = nullptr;
+    QPushButton *extractToButton_ = nullptr;
+    QPushButton *moreButton_ = nullptr;
+    QMenu *moreMenu_ = nullptr;
+    QAction *verifyAction_ = nullptr;
+    QAction *infoAction_ = nullptr;
+
+    QHBoxLayout *pathRow_ = nullptr;
+    QFrame *encodingRow_ = nullptr;
+    QComboBox *encodingCombo_ = nullptr;
+
+    QStackedWidget *body_ = nullptr;
+    QTableView *table_ = nullptr;
+    QLabel *emptyLabel_ = nullptr;
+    QLabel *statusLabel_ = nullptr;
+
+    bool foreign_ = false;
+    bool running_ = false;
+};
+
+} // namespace seedarc::gui

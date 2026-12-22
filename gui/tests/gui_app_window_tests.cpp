@@ -1,0 +1,646 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The redesigned window (GUI-006) driven as a user would: open, look around, extract. Its settings
+// live in a temporary file, never in the user's own.
+//
+// With SEEDARC_GUI_SHOTS set to a directory, every state worth looking at is saved there as an
+// image; run it with QT_QPA_PLATFORM=windows for the real fonts.
+#include "app_window.hpp"
+#include "archive_browser_model.hpp"
+#include "archive_info_dialog.hpp"
+#include "home_view.hpp"
+#include "quick_window.hpp"
+#include "seedarc/foreign_archive.hpp"
+#include "task_banner.hpp"
+#include "test_support.hpp"
+#include "theme.hpp"
+
+#include <QApplication>
+#include <QColor>
+#include <QComboBox>
+#include <QDialog>
+#include <QDir>
+#include <QDropEvent>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QPushButton>
+#include <QSettings>
+#include <QTableView>
+#include <QTimer>
+#include <QUrl>
+#include <QtTest/QtTest>
+
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <memory>
+#include <vector>
+
+using namespace seedarc::gui;
+using namespace seedarc::gui::test_support;
+
+namespace {
+
+template <typename T> T *named(const QWidget &root, const QString &name) {
+    QCoreApplication::processEvents(); // a layout shows new widgets only then
+    for (T *w : root.findChildren<T *>()) {
+        if (w->accessibleName() == name && !w->isHidden()) {
+            return w;
+        }
+    }
+    return nullptr;
+}
+
+QPushButton *button(const QWidget &root, const QString &text) {
+    QCoreApplication::processEvents();
+    for (QPushButton *b : root.findChildren<QPushButton *>()) {
+        if (b->text() == text && b->isVisible()) {
+            return b;
+        }
+    }
+    return nullptr;
+}
+
+QString foreignFixture(const char *name) {
+    return QDir(QString::fromUtf8(SEEDARC_FOREIGN_FIXTURES_DIR)).filePath(QString::fromUtf8(name));
+}
+
+// WCAG 2 contrast of two opaque colours.
+double contrast(const QColor &a, const QColor &b) {
+    const auto luminance = [](const QColor &c) {
+        const auto linear = [](double v) {
+            return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * linear(c.redF()) + 0.7152 * linear(c.greenF()) + 0.0722 * linear(c.blueF());
+    };
+    const double x = luminance(a) + 0.05;
+    const double y = luminance(b) + 0.05;
+    return x > y ? x / y : y / x;
+}
+
+} // namespace
+
+class GuiAppWindowTests final : public QObject {
+    Q_OBJECT
+
+  private slots:
+    void initTestCase();
+    void init();
+    void cleanup();
+
+    void homeListsRecentArchives();
+    void looksAroundAnArchive();
+    void searchesAndClears();
+    void extractsAllAndSelected();
+    void failedOpenKeepsTheArchive();
+    void otherProgramsArchive();
+    void encryptedArchiveAsksForPassword();
+    void droppedArchiveOpens();
+    void cancelLeavesNothing();
+    void closingWhileRunningAsks();
+    void infoShowsSeed();
+    void everyFormatExtracts();
+    void testReportsTheResult();
+    void droppedFilesAreCompressed();
+    void nothingIsCutOff();
+    void appearanceIsRemembered();
+    void paletteIsReadable();
+
+  private:
+    void open(const QString &path);
+    void waitIdle();
+    void shot(const char *name, QWidget *widget = nullptr);
+    [[nodiscard]] QTableView *table() const;
+    [[nodiscard]] QStringList names() const;
+    void enter(const QString &folder);
+
+    std::unique_ptr<ScopedTempDir> shared_; // the archives, built once
+    QString sarc_;
+    QString encrypted_;
+    std::unique_ptr<ScopedTempDir> temp_; // one test's own files
+    std::unique_ptr<AppWindow> window_;
+};
+
+void GuiAppWindowTests::initTestCase() {
+    shared_ = std::make_unique<ScopedTempDir>();
+    QVERIFY(shared_->isValid());
+    const fs::path src = shared_->fsChild(QStringLiteral("src"));
+    for (const char *name :
+         {"说明.txt", "照片/海边.jpg", "照片/2025/夏天/一.png", "音乐/歌.mp3",
+          "很长很长的名字，用来看列表里放不下的时候怎么省略，还有更长更长的后半段.pdf",
+          "a/b/c/d/e/f/深.txt"}) {
+        QVERIFY(writeUtf8Text(src / fs::path(reinterpret_cast<const char8_t *>(name)), name));
+    }
+    QVERIFY(writeBytes(src / "big.bin", makeDeterministicBytes(3 * 1024 * 1024, 7)));
+    sarc_ = shared_->filePath(QStringLiteral("照片备份.sarc"));
+    OperationRunner runner;
+    OperationWaiter waiter(runner);
+    QVERIFY(runner.startPack(
+        makePackReq(shared_->filePath(QStringLiteral("src")), sarc_, QStringLiteral("fastest"))));
+    QVERIFY(waiter.wait());
+
+    encrypted_ = shared_->filePath(QStringLiteral("locked.7z"));
+    seedarc::experimental::ForeignCreateOptions options;
+    options.format = {seedarc::experimental::ForeignFormat::seven_zip, std::nullopt};
+    options.tier = "fastest";
+    options.password = "open sesame";
+    options.encrypt_names = true;
+    const std::array inputs{src / "big.bin"};
+    QVERIFY(seedarc::experimental::create_foreign_archive(inputs, toFsPath(encrypted_), options)
+                .has_value());
+}
+
+void GuiAppWindowTests::init() {
+    temp_ = std::make_unique<ScopedTempDir>();
+    QVERIFY(temp_->isValid());
+    window_ = std::make_unique<AppWindow>(
+        SettingsStore(temp_->filePath(QStringLiteral("settings.ini"))), false);
+    window_->show();
+    QVERIFY(QTest::qWaitForWindowExposed(window_.get()));
+}
+
+void GuiAppWindowTests::cleanup() {
+    window_.reset();
+    temp_.reset();
+}
+
+void GuiAppWindowTests::waitIdle() {
+    QTRY_VERIFY_WITH_TIMEOUT(!window_->isBusy(), 60'000);
+    QCoreApplication::processEvents();
+}
+
+void GuiAppWindowTests::open(const QString &path) {
+    window_->openArchive(path);
+    waitIdle();
+    QCOMPARE(window_->openedArchive(), path);
+}
+
+void GuiAppWindowTests::shot(const char *name, QWidget *widget) {
+    const QString directory = qEnvironmentVariable("SEEDARC_GUI_SHOTS");
+    if (!directory.isEmpty()) {
+        QCoreApplication::processEvents();
+        QVERIFY((widget != nullptr ? widget : window_.get())
+                    ->grab()
+                    .save(QDir(directory).filePath(QString::fromUtf8(name) + ".png")));
+    }
+}
+
+QTableView *GuiAppWindowTests::table() const {
+    return window_->findChild<QTableView *>(QStringLiteral("FileList"));
+}
+
+QStringList GuiAppWindowTests::names() const {
+    QStringList out;
+    for (int row = 0; row < table()->model()->rowCount(); ++row) {
+        out += table()->model()->index(row, 0).data().toString();
+    }
+    return out;
+}
+
+void GuiAppWindowTests::enter(const QString &folder) {
+    const qsizetype row = names().indexOf(folder);
+    QVERIFY(row >= 0);
+    emit table() -> activated(table()->model()->index(static_cast<int>(row), 0));
+}
+
+void GuiAppWindowTests::homeListsRecentArchives() {
+    QVERIFY(button(*window_, QStringLiteral("打开压缩包")) != nullptr);
+    shot("home-empty");
+    open(sarc_);
+    named<QPushButton>(*window_, QStringLiteral("返回首页"))->click();
+    QVERIFY(window_->openedArchive().isEmpty());
+    auto *recent = named<QPushButton>(*window_, QStringLiteral("打开 照片备份.sarc"));
+    QVERIFY(recent != nullptr);
+    shot("home");
+    recent->click();
+    waitIdle();
+    QCOMPARE(window_->openedArchive(), sarc_);
+}
+
+void GuiAppWindowTests::looksAroundAnArchive() {
+    open(sarc_);
+    // Folders first, no ".." row, no columns about generations, frames or duplicates.
+    QVERIFY(!names().contains(QStringLiteral("..")));
+    QCOMPARE(names().first(3).size(), 3);
+    QVERIFY(names().first(3).contains(QStringLiteral("照片")));
+    int shown = 0;
+    for (int column = 0; column < table()->model()->columnCount(); ++column) {
+        shown += table()->isColumnHidden(column) ? 0 : 1;
+    }
+    QCOMPARE(shown, 3);
+    shot("archive");
+
+    enter(QStringLiteral("照片"));
+    QCOMPARE(names(), (QStringList{QStringLiteral("2025"), QStringLiteral("海边.jpg")}));
+    enter(QStringLiteral("2025"));
+    enter(QStringLiteral("夏天"));
+    QCOMPARE(names(), QStringList{QStringLiteral("一.png")});
+    shot("archive-folder");
+    // Up, to the folder just left.
+    QTest::keyClick(table(), Qt::Key_Backspace);
+    QCOMPARE(names(), QStringList{QStringLiteral("夏天")});
+    QVERIFY(table()->selectionModel()->isRowSelected(0, {}));
+    // The path leads back to the top.
+    named<QPushButton>(*window_, QStringLiteral("全部文件"))->click();
+    QVERIFY(names().contains(QStringLiteral("说明.txt")));
+
+    // A deep path folds its middle.
+    for (const char *folder : {"a", "b", "c", "d", "e", "f"}) {
+        enter(QString::fromUtf8(folder));
+    }
+    QVERIFY(named<QPushButton>(*window_, QStringLiteral("中间的文件夹")) != nullptr);
+    QVERIFY(button(*window_, QStringLiteral("f")) != nullptr);
+    shot("archive-deep");
+}
+
+void GuiAppWindowTests::searchesAndClears() {
+    open(sarc_);
+    auto *search = window_->findChild<QLineEdit *>(QStringLiteral("SearchEdit"));
+    search->setText(QStringLiteral(".png"));
+    QTRY_COMPARE(names(), QStringList{QStringLiteral("照片/2025/夏天/一.png")});
+    shot("search");
+    search->setText(QStringLiteral("没有这个"));
+    QTRY_COMPARE(names(), QStringList{});
+    shot("search-none");
+    QTest::keyClick(search, Qt::Key_Escape);
+    QTRY_VERIFY(names().contains(QStringLiteral("说明.txt")));
+}
+
+void GuiAppWindowTests::extractsAllAndSelected() {
+    const QString archive = temp_->filePath(QStringLiteral("照片备份.sarc"));
+    fs::copy_file(toFsPath(sarc_), toFsPath(archive));
+    open(archive);
+    auto *banner = window_->findChild<TaskBanner *>();
+    const auto source = snapshotTree(shared_->fsChild(QStringLiteral("src")));
+    QVERIFY(source.has_value());
+
+    button(*window_, QStringLiteral("全部解压"))->click();
+    waitIdle();
+    QVERIFY(banner->isVisible());
+    QVERIFY(banner->text().contains(QStringLiteral("7 个文件已解压到“照片备份”")));
+    shot("extracted");
+    const auto all = snapshotTree(temp_->fsChild(QStringLiteral("照片备份")));
+    QVERIFY(all.has_value());
+    QVERIFY(all->files == source->files);
+
+    // The name is taken now; one folder and one file this time.
+    table()->selectionModel()->select(
+        table()->model()->index(static_cast<int>(names().indexOf(QStringLiteral("照片"))), 0),
+        QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    table()->selectionModel()->select(
+        table()->model()->index(static_cast<int>(names().indexOf(QStringLiteral("说明.txt"))), 0),
+        QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    shot("selected");
+    // The selected row is one rounded shape: its corner shows the window behind it.
+    const QImage row = table()->viewport()->grab().toImage();
+    const int top =
+        table()->rowViewportPosition(static_cast<int>(names().indexOf(QStringLiteral("照片"))));
+    const auto at = [&row](int x, int y) {
+        const double scale = row.devicePixelRatio();
+        return row.pixelColor(static_cast<int>(x * scale), static_cast<int>(y * scale));
+    };
+    QCOMPARE(at(1, top + 2), activeThemeTokens().bgWindow);
+    QCOMPARE(at(6, top + 19), activeThemeTokens().bgSelected);
+    button(*window_, QStringLiteral("解压所选"))->click();
+    waitIdle();
+    const auto some = snapshotTree(temp_->fsChild(QStringLiteral("照片备份 (2)")));
+    QVERIFY(some.has_value());
+    QCOMPARE(some->files.size(), std::size_t{3});
+
+    // Elsewhere.
+    QVERIFY(fs::create_directory(temp_->fsChild(QStringLiteral("别处"))));
+    window_->extract({}, temp_->filePath(QStringLiteral("别处")));
+    waitIdle();
+    QVERIFY(fs::is_directory(temp_->fsChild(QStringLiteral("别处/照片备份"))));
+    QVERIFY(!hasSeedarcTempLeftovers(temp_->fsPath()));
+}
+
+void GuiAppWindowTests::failedOpenKeepsTheArchive() {
+    open(sarc_);
+    const QString broken = temp_->filePath(QStringLiteral("坏.sarc"));
+    QVERIFY(writeUtf8Text(toFsPath(broken), "this is not an archive"));
+    window_->openArchive(broken);
+    waitIdle();
+    auto *box = window_->findChild<QMessageBox *>();
+    QVERIFY(box != nullptr);
+    QVERIFY(box->isVisible());
+    QCOMPARE(box->windowTitle(), QStringLiteral("打不开这个压缩包"));
+    shot("open-failed", box);
+    box->close();
+    QCOMPARE(window_->openedArchive(), sarc_);
+    QVERIFY(names().contains(QStringLiteral("说明.txt")));
+}
+
+void GuiAppWindowTests::otherProgramsArchive() {
+    const QString archive = temp_->filePath(QStringLiteral("gbk.zip"));
+    QVERIFY(QFile::copy(foreignFixture("gbk.zip"), archive));
+    open(archive);
+    auto *encoding = named<QComboBox>(*window_, QStringLiteral("文件名编码"));
+    QVERIFY(encoding != nullptr);
+    QVERIFY(encoding->isVisible());
+    QCOMPARE(encoding->currentText(), QStringLiteral("自动：简体中文（GBK）"));
+    shot("zip-encoding");
+    const QStringList guessed = names();
+
+    // Another encoding reads other names; a failed open of something else does not forget it.
+    encoding->setCurrentIndex(encoding->findText(QStringLiteral("繁体中文（Big5）")));
+    emit encoding->activated(encoding->currentIndex());
+    waitIdle();
+    QVERIFY(names() != guessed);
+    QCOMPARE(encoding->currentText(), QStringLiteral("繁体中文（Big5）"));
+    encoding->setCurrentIndex(0);
+    emit encoding->activated(0);
+    waitIdle();
+    QCOMPARE(names(), guessed);
+
+    // Whole only, whatever is selected; no test.
+    table()->selectRow(0);
+    QVERIFY(button(*window_, QStringLiteral("解压所选")) == nullptr);
+    button(*window_, QStringLiteral("全部解压"))->click();
+    waitIdle();
+    const auto all = snapshotTree(temp_->fsChild(QStringLiteral("gbk")));
+    QVERIFY(all.has_value());
+    QVERIFY(!all->files.empty());
+
+    // A .sarc afterwards hides the choice again.
+    open(sarc_);
+    QVERIFY(!encoding->isVisible());
+}
+
+void GuiAppWindowTests::encryptedArchiveAsksForPassword() {
+    const QString archive = temp_->filePath(QStringLiteral("locked.7z"));
+    QVERIFY(QFile::copy(encrypted_, archive));
+    QStringList asked;
+    QTimer typist;
+    connect(&typist, &QTimer::timeout, this, [&asked]() {
+        if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+            asked += dialog->windowTitle();
+            dialog->setTextValue(asked.size() == 1 ? QStringLiteral("wrong")
+                                                   : QStringLiteral("open sesame"));
+            dialog->accept();
+        }
+    });
+    typist.start(20);
+    window_->openArchive(archive);
+    QTRY_COMPARE_WITH_TIMEOUT(window_->openedArchive(), archive, 60'000);
+    QCOMPARE(asked, (QStringList{QStringLiteral("需要密码"), QStringLiteral("密码不正确")}));
+    QCOMPARE(names(), QStringList{QStringLiteral("big.bin")});
+
+    // Extracting does not ask again.
+    button(*window_, QStringLiteral("全部解压"))->click();
+    waitIdle();
+    QCOMPARE(asked.size(), 2);
+    QVERIFY(readBytes(temp_->fsChild(QStringLiteral("locked/big.bin"))) ==
+            readBytes(shared_->fsChild(QStringLiteral("src/big.bin"))));
+
+    // Cancelled: back where it was, no error.
+    typist.stop();
+    open(sarc_);
+    typist.disconnect();
+    connect(&typist, &QTimer::timeout, this, []() {
+        if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+            dialog->reject();
+        }
+    });
+    typist.start(20);
+    window_->openArchive(archive);
+    waitIdle();
+    QTest::qWait(200);
+    QCOMPARE(window_->openedArchive(), sarc_);
+    QVERIFY(window_->findChild<QMessageBox *>() == nullptr);
+}
+
+void GuiAppWindowTests::droppedArchiveOpens() {
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(sarc_)});
+    QDragEnterEvent enterEvent(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton,
+                               Qt::NoModifier);
+    QCoreApplication::sendEvent(window_.get(), &enterEvent);
+    QVERIFY(enterEvent.isAccepted());
+    shot("home-drag");
+    QDropEvent dropEvent(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window_.get(), &dropEvent);
+    QTRY_COMPARE_WITH_TIMEOUT(window_->openedArchive(), sarc_, 60'000);
+}
+
+void GuiAppWindowTests::cancelLeavesNothing() {
+    const QString archive = temp_->filePath(QStringLiteral("x.sarc"));
+    fs::copy_file(toFsPath(sarc_), toFsPath(archive));
+    open(archive);
+    window_->extract({});
+    QVERIFY(window_->isBusy());
+    // The banner is still waiting to show itself; its button works all the same.
+    auto *banner = window_->findChild<TaskBanner *>();
+    emit banner->cancelRequested();
+    waitIdle();
+    QVERIFY(!fs::exists(temp_->fsChild(QStringLiteral("x"))));
+    QVERIFY(!hasSeedarcTempLeftovers(temp_->fsPath()));
+    QVERIFY(banner->text().startsWith(QStringLiteral("已取消")));
+    // And how a running task looks.
+    banner->startTask(QStringLiteral("正在解压 照片备份.sarc"));
+    banner->setProgress(QStringLiteral("解压"), 42, 100);
+    QTRY_VERIFY(banner->isVisible());
+    shot("running");
+    banner->dismiss();
+}
+
+void GuiAppWindowTests::closingWhileRunningAsks() {
+    const QString archive = temp_->filePath(QStringLiteral("x.sarc"));
+    fs::copy_file(toFsPath(sarc_), toFsPath(archive));
+    open(archive);
+    window_->extract({});
+    QVERIFY(!window_->close());
+    auto *box = window_->findChild<QMessageBox *>();
+    QVERIFY(box != nullptr);
+    button(*box, QStringLiteral("取消并退出"))->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!window_->isVisible(), 60'000);
+    QVERIFY(!hasSeedarcTempLeftovers(temp_->fsPath()));
+}
+
+void GuiAppWindowTests::infoShowsSeed() {
+    const auto description = seedarc::experimental::describe_archive(toFsPath(sarc_));
+    QVERIFY(description.has_value());
+    const ArchiveInfo info = archiveInfo(*description);
+    QCOMPARE(info.seed, formatSeedHex(description->recipe_seed));
+    ArchiveInfoDialog dialog(sarc_, info);
+    dialog.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+    QVERIFY(button(dialog, QStringLiteral("复制 Seed")) != nullptr);
+    for (const QLabel *label : dialog.findChildren<QLabel *>()) {
+        QVERIFY2(label->height() >= label->heightForWidth(label->width()),
+                 qPrintable(label->text()));
+    }
+    shot("info", &dialog);
+}
+
+void GuiAppWindowTests::everyFormatExtracts() {
+    for (const char *name : {"tree.zip", "tree.7z", "tree.rar", "tree.tar.gz"}) {
+        const QString file = QString::fromUtf8(name);
+        const QString archive = temp_->filePath(file);
+        QVERIFY(QFile::copy(foreignFixture(name), archive));
+        open(archive);
+        QVERIFY2(names().contains(QStringLiteral("a.txt")), name);
+        // Each into a directory of its own: the names without extensions are the same.
+        const QString place = temp_->filePath(file + QStringLiteral("-out"));
+        QVERIFY(fs::create_directory(toFsPath(place)));
+        window_->extract({}, place);
+        waitIdle();
+        QVERIFY2(fs::is_regular_file(toFsPath(place) / "tree" / "a.txt"), name);
+    }
+}
+
+void GuiAppWindowTests::testReportsTheResult() {
+    const auto test = [this]() {
+        for (QAction *action : window_->findChildren<QAction *>()) {
+            if (action->text() == QStringLiteral("测试压缩包")) {
+                action->trigger();
+            }
+        }
+        waitIdle();
+    };
+    const QString archive = temp_->filePath(QStringLiteral("x.sarc"));
+    fs::copy_file(toFsPath(sarc_), toFsPath(archive));
+    open(archive);
+    test();
+    QCOMPARE(window_->findChild<TaskBanner *>()->text(),
+             QStringLiteral("压缩包完好，7 个文件都检查过了"));
+
+    // One byte of the data changed while the archive is on screen.
+    auto bytes = readBytes(toFsPath(archive));
+    QVERIFY(bytes.has_value());
+    auto &middle = (*bytes)[bytes->size() / 2];
+    middle = static_cast<std::uint8_t>(middle ^ 0xffU);
+    QVERIFY(writeBytes(toFsPath(archive), *bytes));
+    test();
+    auto *box = window_->findChild<QMessageBox *>();
+    QVERIFY(box != nullptr);
+    QCOMPARE(box->windowTitle(), QStringLiteral("压缩包有问题"));
+}
+
+void GuiAppWindowTests::droppedFilesAreCompressed() {
+    QMimeData mime;
+    mime.setUrls({QUrl::fromLocalFile(shared_->filePath(QStringLiteral("src/说明.txt")))});
+    // Qt hands a drop only to the widget the drag has entered.
+    QDragEnterEvent enterEvent(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton,
+                               Qt::NoModifier);
+    QCoreApplication::sendEvent(window_.get(), &enterEvent);
+    QDropEvent dropEvent(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window_.get(), &dropEvent);
+    QuickWindow *compress = nullptr;
+    const auto find = [&compress]() {
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+            if (auto *quick = qobject_cast<QuickWindow *>(w)) {
+                compress = quick;
+            }
+        }
+        return compress != nullptr && compress->isVisible();
+    };
+    QTRY_VERIFY(find());
+    QVERIFY(window_->openedArchive().isEmpty());
+    shot("compress", compress);
+    compress->close();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+// Every button and label has the room its text needs, also in the smallest window.
+void GuiAppWindowTests::nothingIsCutOff() {
+    const auto check = [this](const char *where) {
+        QCoreApplication::processEvents();
+        for (const QPushButton *b : window_->findChildren<QPushButton *>()) {
+            if (b->isVisible() && !b->text().isEmpty()) {
+                QVERIFY2(b->width() >= b->fontMetrics().horizontalAdvance(b->text()),
+                         qPrintable(QString::fromUtf8(where) + b->text()));
+            }
+        }
+        for (const QLabel *label : window_->findChildren<QLabel *>()) {
+            if (label->isVisible() && !label->wordWrap() &&
+                label->sizePolicy().horizontalPolicy() != QSizePolicy::Ignored) {
+                QVERIFY2(label->width() >= label->sizeHint().width(),
+                         qPrintable(QString::fromUtf8(where) + label->text()));
+            }
+        }
+    };
+    window_->resize(window_->minimumSize());
+    check("home ");
+    shot("home-small");
+    open(sarc_);
+    check("archive ");
+    table()->selectAll();
+    check("selected ");
+    shot("archive-small");
+    for (const int column :
+         {ArchiveBrowserModel::ColumnSize, ArchiveBrowserModel::ColumnModified}) {
+        QStyleOptionViewItem option;
+        option.initFrom(table());
+        for (int row = 0; row < table()->model()->rowCount(); ++row) {
+            const QModelIndex index = table()->model()->index(row, column);
+            QVERIFY(table()->itemDelegate()->sizeHint(option, index).width() <=
+                    table()->columnWidth(column));
+        }
+    }
+}
+
+void GuiAppWindowTests::appearanceIsRemembered() {
+    const QString ini = temp_->filePath(QStringLiteral("look.ini"));
+    const SettingsStore store(ini);
+    QVERIFY(store.load().appearance.followSystem); // nothing chosen yet
+    {
+        QSettings raw(ini, QSettings::IniFormat);
+        raw.setValue(QStringLiteral("appearance/darkMode"), true);
+    }
+    QVERIFY(!store.load().appearance.followSystem); // from an older version: a choice was made
+
+    AppWindow dark(store);
+    dark.show();
+    QVERIFY(activeThemeTokens().darkMode);
+    dark.openArchive(sarc_);
+    QTRY_VERIFY_WITH_TIMEOUT(!dark.isBusy(), 60'000);
+    dark.findChild<QTableView *>(QStringLiteral("FileList"))->selectRow(1);
+    shot("archive-dark", &dark);
+    named<QPushButton>(dark, QStringLiteral("返回首页"))->click();
+    shot("home-dark", &dark);
+    for (QAction *action : dark.findChildren<QAction *>()) {
+        if (action->text() == QStringLiteral("所有设置…")) {
+            action->trigger();
+        }
+    }
+    auto *settings = dark.findChild<QDialog *>();
+    QVERIFY(settings != nullptr);
+    QVERIFY(QTest::qWaitForWindowExposed(settings));
+    shot("settings-dark", settings);
+    settings->close();
+    for (QAction *action : dark.findChildren<QAction *>()) {
+        if (action->text() == QStringLiteral("浅色")) {
+            action->trigger();
+        }
+    }
+    QVERIFY(!activeThemeTokens().darkMode);
+    QVERIFY(!store.load().appearance.darkMode);
+}
+
+void GuiAppWindowTests::paletteIsReadable() {
+    for (const bool dark : {false, true}) {
+        const ThemeTokens t = themeTokens(PaletteId::Plain, dark);
+        for (const QColor &ink : {t.text, t.textSecondary, t.textMuted, t.accentFg}) {
+            for (const QColor &under :
+                 {t.bgWindow, t.bgRail, t.bgOverlay, t.bgHover, t.bgSelected, t.accentSoft}) {
+                QVERIFY2(contrast(ink, under) >= 4.5, qPrintable(QStringLiteral("%1 on %2: %3")
+                                                                     .arg(ink.name(), under.name())
+                                                                     .arg(contrast(ink, under))));
+            }
+        }
+        for (const QColor &under : {t.accent, t.accentHover, t.accentPressed}) {
+            QVERIFY(contrast(t.accentText, under) >= 4.5);
+        }
+        QVERIFY(contrast(t.err, t.bgWindow) >= 4.5);
+        for (const QColor &line : {t.border, t.iconMuted, t.scrollHandle}) {
+            QVERIFY(contrast(line, t.bgWindow) >= 3.0);
+        }
+    }
+}
+
+QTEST_MAIN(GuiAppWindowTests)
+#include "gui_app_window_tests.moc"

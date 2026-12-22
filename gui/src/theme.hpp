@@ -53,6 +53,7 @@ enum class PaletteId : std::uint8_t {
     Amber,
     Ink,
     Nord,
+    Plain, // the new window's only palette (GUI-006); not among allPalettes()
 };
 
 struct PaletteMeta {
@@ -134,6 +135,13 @@ enum class IconKind : std::uint8_t {
     Splice,
     Split,
     Remove,
+    Search,
+    More,
+    ExtractTo,
+    Document,
+    Image,
+    Audio,
+    Video,
 };
 
 [[nodiscard]] const std::vector<PaletteMeta> &allPalettes();
@@ -145,6 +153,8 @@ enum class IconKind : std::uint8_t {
 [[nodiscard]] QPalette buildApplicationPalette(const ThemeTokens &tokens);
 [[nodiscard]] QString buildApplicationStyleSheet(const ThemeTokens &tokens);
 void applyTheme(QApplication &app, PaletteId id, bool darkMode);
+// PaletteId::Plain and the new window's own rules on top of the common style sheet.
+void applyAppTheme(QApplication &app, bool darkMode);
 
 // Shared storage for custom painted widgets (combo chevrons, checkbox ticks, hover delegate).
 [[nodiscard]] const ThemeTokens &activeThemeTokens() noexcept;

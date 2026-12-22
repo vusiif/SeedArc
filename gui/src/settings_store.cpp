@@ -39,6 +39,7 @@ constexpr auto kKeyRecheckContents = "runtime/recheckContents";
 
 constexpr auto kKeyPaletteId = "appearance/paletteId";
 constexpr auto kKeyDarkMode = "appearance/darkMode";
+constexpr auto kKeyFollowSystem = "appearance/followSystem";
 constexpr auto kKeyUtcTimes = "appearance/utcTimes";
 
 constexpr auto kKeyShellArchiveFormat = "shell/archiveFormat";
@@ -402,6 +403,9 @@ AppSettings SettingsStore::load() const {
     out.appearance.paletteId = sanitizePaletteId(
         settings->value(QLatin1StringView(kKeyPaletteId), out.appearance.paletteId).toString());
     out.appearance.darkMode = readStrictBool(*settings, kKeyDarkMode, out.appearance.darkMode);
+    // Settings from before this key: a mode was chosen, so it stays.
+    out.appearance.followSystem = readStrictBool(
+        *settings, kKeyFollowSystem, !settings->contains(QLatin1StringView(kKeyDarkMode)));
     out.appearance.utcTimes = readStrictBool(*settings, kKeyUtcTimes, out.appearance.utcTimes);
 
     out.shell.archiveFormat = sanitizeShellArchiveFormat(
@@ -449,6 +453,7 @@ void SettingsStore::save(const AppSettings &settings) const {
     store->setValue(QLatin1StringView(kKeyPaletteId),
                     sanitizePaletteId(settings.appearance.paletteId));
     store->setValue(QLatin1StringView(kKeyDarkMode), settings.appearance.darkMode);
+    store->setValue(QLatin1StringView(kKeyFollowSystem), settings.appearance.followSystem);
     store->setValue(QLatin1StringView(kKeyUtcTimes), settings.appearance.utcTimes);
 
     store->setValue(QLatin1StringView(kKeyShellArchiveFormat),
