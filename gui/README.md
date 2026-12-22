@@ -72,7 +72,7 @@ GUI 默认关闭（`SEEDARC_BUILD_GUI=OFF`），不影响现有 CLI 与核心库
 $env:VCPKG_ROOT = '<vcpkg root>'
 $env:SEEDARC_QT_ROOT = '<Qt 6.12.0 msvc2022_64 root>'
 
-# Release 构建与 GUI Qt Test（CTest：gui.controller、gui.models、gui.widgets、gui.app_window、gui.shell）
+# Release 构建与 GUI Qt Test（CTest：gui.controller、gui.models、gui.widgets、gui.app_window、gui.preview、gui.shell）
 cmake --preset msvc-vs2026-gui-release
 cmake --build --preset msvc-vs2026-gui-release --parallel
 ctest --preset msvc-vs2026-gui-release -R "^gui\." --output-on-failure

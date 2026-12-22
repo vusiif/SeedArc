@@ -793,6 +793,10 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         p.drawLine(QPointF(13.3, 10.6), QPointF(13.3, 2.8));
         p.drawLine(QPointF(6.5, 4.0), QPointF(13.3, 2.8));
         break;
+    case IconKind::SidePane:
+        p.drawRoundedRect(QRectF(2.2, 3.2, 11.6, 9.6), 1.2, 1.2);
+        p.drawLine(QPointF(9.6, 3.2), QPointF(9.6, 12.8));
+        break;
     case IconKind::Video: {
         p.drawRoundedRect(QRectF(2.2, 3.2, 11.6, 9.6), 1.2, 1.2);
         QPainterPath play;

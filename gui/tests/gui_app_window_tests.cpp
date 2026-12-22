@@ -8,6 +8,7 @@
 #include "archive_browser_model.hpp"
 #include "archive_info_dialog.hpp"
 #include "home_view.hpp"
+#include "preview_pane.hpp"
 #include "quick_window.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "task_banner.hpp"
@@ -21,11 +22,13 @@
 #include <QDir>
 #include <QDropEvent>
 #include <QHeaderView>
+#include <QImage>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QTableView>
@@ -105,6 +108,8 @@ class GuiAppWindowTests final : public QObject {
     void everyFormatExtracts();
     void testReportsTheResult();
     void droppedFilesAreCompressed();
+    void selectedFilesArePreviewed();
+    void filesOpenOutsideTheArchive();
     void nothingIsCutOff();
     void appearanceIsRemembered();
     void paletteIsReadable();
@@ -134,6 +139,16 @@ void GuiAppWindowTests::initTestCase() {
           "a/b/c/d/e/f/深.txt"}) {
         QVERIFY(writeUtf8Text(src / fs::path(reinterpret_cast<const char8_t *>(name)), name));
     }
+    {
+        QImage image(1200, 800, QImage::Format_RGB32);
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                image.setPixelColor(x, y, QColor(60 + x / 8, 110 + y / 8, 200 - x / 12));
+            }
+        }
+        QVERIFY(image.save(fromFsPath(src / u8"音乐" / u8"封面.png")));
+    }
+    QVERIFY(writeUtf8Text(src / u8"音乐" / "setup.exe", "no program at all"));
     QVERIFY(writeBytes(src / "big.bin", makeDeterministicBytes(3 * 1024 * 1024, 7)));
     sarc_ = shared_->filePath(QStringLiteral("照片备份.sarc"));
     OperationRunner runner;
@@ -259,7 +274,7 @@ void GuiAppWindowTests::looksAroundAnArchive() {
 void GuiAppWindowTests::searchesAndClears() {
     open(sarc_);
     auto *search = window_->findChild<QLineEdit *>(QStringLiteral("SearchEdit"));
-    search->setText(QStringLiteral(".png"));
+    search->setText(QStringLiteral("一.png"));
     QTRY_COMPARE(names(), QStringList{QStringLiteral("照片/2025/夏天/一.png")});
     shot("search");
     search->setText(QStringLiteral("没有这个"));
@@ -280,7 +295,7 @@ void GuiAppWindowTests::extractsAllAndSelected() {
     button(*window_, QStringLiteral("全部解压"))->click();
     waitIdle();
     QVERIFY(banner->isVisible());
-    QVERIFY(banner->text().contains(QStringLiteral("7 个文件已解压到“照片备份”")));
+    QVERIFY(banner->text().contains(QStringLiteral("9 个文件已解压到“照片备份”")));
     shot("extracted");
     const auto all = snapshotTree(temp_->fsChild(QStringLiteral("照片备份")));
     QVERIFY(all.has_value());
@@ -506,7 +521,7 @@ void GuiAppWindowTests::testReportsTheResult() {
     open(archive);
     test();
     QCOMPARE(window_->findChild<TaskBanner *>()->text(),
-             QStringLiteral("压缩包完好，7 个文件都检查过了"));
+             QStringLiteral("压缩包完好，9 个文件都检查过了"));
 
     // One byte of the data changed while the archive is on screen.
     auto bytes = readBytes(toFsPath(archive));
@@ -543,6 +558,85 @@ void GuiAppWindowTests::droppedFilesAreCompressed() {
     shot("compress", compress);
     compress->close();
     QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+void GuiAppWindowTests::selectedFilesArePreviewed() {
+    open(sarc_);
+    auto *pane = window_->findChild<PreviewPane *>();
+    QVERIFY(pane->isVisible());
+    const auto select = [this](const char *name) {
+        table()->selectRow(static_cast<int>(names().indexOf(QString::fromUtf8(name))));
+    };
+    select("说明.txt");
+    auto *text = pane->findChild<QPlainTextEdit *>();
+    QTRY_VERIFY_WITH_TIMEOUT(text->isVisible(), 60'000);
+    QCOMPARE(text->toPlainText(), QStringLiteral("说明.txt"));
+    shot("preview-text");
+    select("big.bin");
+    QVERIFY(!text->isVisible());
+    shot("preview-none");
+    enter(QStringLiteral("音乐"));
+    select("封面.png");
+    // The middle of the pane takes on the colours of the picture.
+    const auto middle = [pane]() {
+        const QImage image = pane->grab().toImage();
+        return image.pixelColor(image.width() / 2, image.height() / 3);
+    };
+    const QColor empty = middle();
+    QTRY_VERIFY_WITH_TIMEOUT(middle() != empty, 60'000);
+    shot("preview-image");
+
+    // Off, and remembered.
+    named<QPushButton>(*window_, QStringLiteral("预览栏"))->click();
+    QVERIFY(!pane->isVisible());
+    QVERIFY(!SettingsStore(temp_->filePath(QStringLiteral("settings.ini")))
+                 .load()
+                 .appearance.previewPane);
+}
+
+void GuiAppWindowTests::filesOpenOutsideTheArchive() {
+    QStringList opened;
+    window_->setOpener([&opened](const QString &file) {
+        opened += file;
+        return true;
+    });
+    open(sarc_);
+    // As a double click does it: the selection starts a preview of the same file.
+    table()->selectRow(static_cast<int>(names().indexOf(QStringLiteral("说明.txt"))));
+    enter(QStringLiteral("说明.txt"));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.size(), 1, 60'000);
+    QCOMPARE(QFileInfo(opened[0]).fileName(), QStringLiteral("说明.txt"));
+    QVERIFY(!QFileInfo(opened[0]).isWritable());
+    QTRY_VERIFY_WITH_TIMEOUT(
+        window_->findChild<PreviewPane *>()->findChild<QPlainTextEdit *>()->isVisible(), 60'000);
+    shot("opened");
+
+    // A program: asked first, and not opened unless told to.
+    enter(QStringLiteral("音乐"));
+    for (const char *answer : {"不打开", "仍然打开"}) {
+        enter(QStringLiteral("setup.exe"));
+        QMessageBox *box = nullptr;
+        for (QMessageBox *b : window_->findChildren<QMessageBox *>()) {
+            box = b->isVisible() ? b : box;
+        }
+        QVERIFY(box != nullptr);
+        QCOMPARE(opened.size(), 1);
+        shot("open-program", box);
+        button(*box, QString::fromUtf8(answer))->click();
+        QTest::qWait(200);
+    }
+    QTRY_COMPARE_WITH_TIMEOUT(opened.size(), 2, 60'000);
+    QVERIFY(opened[1].endsWith(QStringLiteral("/setup.exe")));
+
+    // Of other programs' archives nothing comes out singly yet.
+    const QString zip = temp_->filePath(QStringLiteral("tree.zip"));
+    QVERIFY(QFile::copy(foreignFixture("tree.zip"), zip));
+    open(zip);
+    table()->selectRow(static_cast<int>(names().indexOf(QStringLiteral("a.txt"))));
+    shot("preview-zip");
+    enter(QStringLiteral("a.txt"));
+    QTest::qWait(300);
+    QCOMPARE(opened.size(), 2);
 }
 
 // Every button and label has the room its text needs, also in the smallest window.

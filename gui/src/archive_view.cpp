@@ -3,6 +3,7 @@
 
 #include "archive_browser_model.hpp"
 #include "path_utils.hpp"
+#include "preview_pane.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
 #include "window_frame.hpp"
@@ -52,7 +53,8 @@ constexpr int kFileIcon = 18;
 constexpr int kSearchDelayMs = 150;
 constexpr int kSearchWidth = 220;
 constexpr int kCrumbWidth = 200;
-constexpr int kShownCrumbs = 4; // more than this many folders: the middle ones go into a menu
+constexpr int kPreviewFrom = 820; // the pane hides in a narrower window
+constexpr int kShownCrumbs = 4;   // more than this many folders: the middle ones go into a menu
 
 constexpr std::array<std::pair<const char *, ForeignNameEncoding>, 7> kEncodings{{
     {"自动", ForeignNameEncoding::automatic},
@@ -63,33 +65,6 @@ constexpr std::array<std::pair<const char *, ForeignNameEncoding>, 7> kEncodings
     {"西欧（CP437）", ForeignNameEncoding::cp437},
     {"UTF-8", ForeignNameEncoding::utf8},
 }};
-
-IconKind iconFor(const QString &name) {
-    const QString ext = QFileInfo(name).suffix().toLower();
-    static const QStringList images{"png", "jpg",  "jpeg", "gif", "bmp", "webp", "tif", "tiff",
-                                    "svg", "heic", "avif", "ico", "psd", "raw",  "cr2", "nef"};
-    static const QStringList audio{"mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "ape", "wma"};
-    static const QStringList video{"mp4", "mkv", "avi", "mov", "webm", "wmv", "flv", "m4v", "ts"};
-    static const QStringList text{"txt",  "md",  "pdf",  "doc",  "docx", "odt",
-                                  "rtf",  "xls", "xlsx", "csv",  "ppt",  "pptx",
-                                  "html", "htm", "xml",  "json", "log",  "epub"};
-    if (images.contains(ext)) {
-        return IconKind::Image;
-    }
-    if (audio.contains(ext)) {
-        return IconKind::Audio;
-    }
-    if (video.contains(ext)) {
-        return IconKind::Video;
-    }
-    if (text.contains(ext)) {
-        return IconKind::Document;
-    }
-    if (stripArchiveExtension(name) != name || ext == QStringLiteral("rar")) {
-        return IconKind::Archive;
-    }
-    return IconKind::File;
-}
 
 // The file table's rows without "..": the path above the list goes up.
 class EntryProxy final : public ArchiveSortProxyModel {
@@ -184,9 +159,8 @@ class RowDelegate final : public QStyledItemDelegate {
         if (name) {
             const bool folder = index.data(ArchiveBrowserModel::RoleIsDirectory).toBool();
             const QRect box(cell.left(), cell.center().y() - kFileIcon / 2, kFileIcon, kFileIcon);
-            makeIcon(folder ? IconKind::Folder : iconFor(text),
-                     folder ? QColor(tokens.darkMode ? 0xe9b550 : 0xb67a10) : tokens.iconMuted,
-                     kFileIcon)
+            makeIcon(folder ? IconKind::Folder : fileIcon(text),
+                     folder ? folderIconColor(tokens) : tokens.iconMuted, kFileIcon)
                 .paint(painter, box);
             cell.setLeft(box.right() + kCellPadding);
         }
@@ -270,7 +244,13 @@ ArchiveView::ArchiveView(QWidget *parent)
     pathRow_->setSpacing(0);
     page->addWidget(path);
     page->addWidget(createEncodingRow());
-    page->addWidget(createList(), 1);
+    auto *content = new QHBoxLayout();
+    content->setSpacing(0);
+    content->addWidget(createList(), 1);
+    preview_ = new PreviewPane(this);
+    content->addWidget(preview_);
+    page->addLayout(content, 1);
+    connect(preview_, &PreviewPane::openRequested, this, &ArchiveView::openRequested);
 
     auto *status = new QFrame(this);
     status->setObjectName(QStringLiteral("StatusLine"));
@@ -335,7 +315,14 @@ QWidget *ArchiveView::createTools() {
     row->addWidget(extractButton_);
     row->addWidget(extractToButton_);
     row->addStretch(1);
+    previewButton_ = makeIconButton(QStringLiteral("预览栏"), tools);
+    previewButton_->setCheckable(true);
+    row->addWidget(previewButton_);
     row->addWidget(moreButton_);
+    connect(previewButton_, &QPushButton::clicked, this, [this](bool shown) {
+        setPreviewShown(shown);
+        emit previewToggled(shown);
+    });
     connect(extractButton_, &QPushButton::clicked, this,
             [this]() { emit extractRequested(selectedPaths()); });
     connect(extractToButton_, &QPushButton::clicked, this,
@@ -425,6 +412,7 @@ QWidget *ArchiveView::createList() {
     connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this]() {
         updateActions();
         updateStatus();
+        updatePreview();
     });
     table_->viewport()->installEventFilter(this);
     return body_;
@@ -529,6 +517,8 @@ void ArchiveView::applyColors() {
     extractToButton_->setIcon(makeIcon(IconKind::ExtractTo, tokens.textSecondary, 16));
     verifyAction_->setIcon(makeIcon(IconKind::Check, tokens.textSecondary, 16));
     infoAction_->setIcon(makeIcon(IconKind::Info, tokens.textSecondary, 16));
+    previewButton_->setIcon(makeIcon(IconKind::SidePane, tokens.textSecondary, 18));
+    preview_->applyColors();
     table_->viewport()->update();
 }
 
@@ -577,6 +567,8 @@ void ArchiveView::onActivated(int proxyRow) {
     const int row = sourceRow(proxyRow);
     if (model_->isDirectoryAt(row)) {
         enterFolder(model_->archivePathAt(row));
+    } else {
+        emit openRequested(model_->archivePathAt(row));
     }
 }
 
@@ -594,6 +586,41 @@ void ArchiveView::onNavigated() {
     }
     updateActions();
     updateStatus();
+    updatePreview();
+}
+
+void ArchiveView::setPreviewShown(bool shown) {
+    previewWanted_ = shown;
+    previewButton_->setChecked(shown);
+    preview_->setVisible(shown && width() >= kPreviewFrom);
+}
+
+void ArchiveView::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    const bool room = width() >= kPreviewFrom;
+    preview_->setVisible(previewWanted_ && room);
+    previewButton_->setVisible(room);
+}
+
+void ArchiveView::updatePreview() {
+    const QModelIndexList rows = table_->selectionModel()->selectedRows();
+    if (rows.size() != 1) {
+        preview_->showMessage(rows.isEmpty() ? QStringLiteral("选中一个文件，在这里看看它")
+                                             : QStringLiteral("选中了 %1 项").arg(rows.size()));
+        return;
+    }
+    const QModelIndex &index = rows.first();
+    const int row = sourceRow(index.row());
+    PreviewPane::Item item;
+    item.path = model_->archivePathAt(row);
+    item.folder = model_->isDirectoryAt(row);
+    item.decodeBytes = model_->decodeBytesAt(row);
+    item.details = index.siblingAtColumn(ArchiveBrowserModel::ColumnSize).data().toString() +
+                   QStringLiteral(" · ") +
+                   index.siblingAtColumn(ArchiveBrowserModel::ColumnModified).data().toString();
+    preview_->showItem(item, foreign_ && !item.folder
+                                 ? QStringLiteral("这种压缩包要先解压，才能看里面的文件")
+                                 : QString());
 }
 
 void ArchiveView::rebuildPath() {
@@ -713,6 +740,11 @@ void ArchiveView::showContextMenu(const QPoint &at) {
     }
     QMenu menu(this);
     const QStringList paths = selectedPaths();
+    if (const int row = table_->indexAt(at).row(); paths.size() == 1) {
+        menu.addAction(QStringLiteral("打开"), this, [this, row]() { onActivated(row); })
+            ->setEnabled(model_->isDirectoryAt(sourceRow(row)) || (!foreign_ && !running_));
+        menu.addSeparator();
+    }
     menu.addAction(extractButton_->text(), this, [this, paths]() { emit extractRequested(paths); })
         ->setEnabled(extractButton_->isEnabled());
     menu.addAction(extractToButton_->text(), this,

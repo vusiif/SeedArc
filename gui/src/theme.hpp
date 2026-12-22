@@ -142,6 +142,7 @@ enum class IconKind : std::uint8_t {
     Image,
     Audio,
     Video,
+    SidePane,
 };
 
 [[nodiscard]] const std::vector<PaletteMeta> &allPalettes();

@@ -83,6 +83,8 @@ class ArchiveBrowserModel : public QAbstractTableModel {
     [[nodiscard]] bool isParentNavAt(int row) const noexcept;
     [[nodiscard]] bool isDirectoryAt(int row) const noexcept;
     [[nodiscard]] QString archivePathAt(int row) const;
+    // ListedFile::decode_bytes; 0 for a directory.
+    [[nodiscard]] std::uint64_t decodeBytesAt(int row) const noexcept;
     [[nodiscard]] int compareRowsForSort(int leftRow, int rightRow, int column) const;
 
     [[nodiscard]] int folderCount() const noexcept { return currentFolderCount_; }

@@ -1201,6 +1201,12 @@ QLabel[role="archiveName"] {
     color: @TEXT@;
 }
 
+#PreviewPane {
+    background-color: @BG_WINDOW@;
+    border: none;
+    border-left: 1px solid @BORDER_SUBTLE@;
+}
+
 #StatusLine {
     border-top: 1px solid @BORDER_SUBTLE@;
 }

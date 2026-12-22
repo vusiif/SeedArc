@@ -14,6 +14,7 @@
 #include <QStringList>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 
 class QAction;
@@ -26,6 +27,7 @@ namespace seedarc::gui {
 
 class ArchiveView;
 class HomeView;
+class ItemFetcher;
 class TaskBanner;
 
 class AppWindow final : public FramelessWindow {
@@ -39,6 +41,12 @@ class AppWindow final : public FramelessWindow {
     void openArchive(const QString &path);
     // Extracts into a new folder in `directory` (empty: next to the archive); `paths` empty: all.
     void extract(const QStringList &paths, const QString &directory = {});
+
+    // Takes a file out of the open archive and hands it to its default program; asks first when
+    // that would run code.
+    void openItem(const QString &path);
+    // For tests: opens the local file instead of the default program.
+    void setOpener(std::function<bool(const QString &)> opener) { opener_ = std::move(opener); }
 
     [[nodiscard]] bool isBusy() const { return runner_->isRunning(); }
     [[nodiscard]] QString openedArchive() const { return archivePath_; }
@@ -54,6 +62,7 @@ class AppWindow final : public FramelessWindow {
     void createSettingsMenu();
     void connectViews();
     void connectRunner();
+    void connectFetcher();
 
     void applyAppearance();
     void saveAppearance(bool followSystem, bool dark);
@@ -69,6 +78,11 @@ class AppWindow final : public FramelessWindow {
 
     void inspect(const QString &path, seedarc::experimental::ForeignNameEncoding encoding);
     void startExtract();
+    void takeOutAndOpen(const QString &path);
+    void stopOpening();
+    void fetchPreview();
+    void onFetched(quint64 id, const QString &localPath, const QVariant &prepared);
+    void onFetchFailed(quint64 id, const QString &message);
     void verify();
     void onRunningChanged(bool running);
     void onExtracted(quint64 files, const QStringList &notes);
@@ -84,6 +98,8 @@ class AppWindow final : public FramelessWindow {
     AppSettings settings_;
     std::optional<bool> darkOverride_;
     OperationRunner *runner_ = nullptr;
+    ItemFetcher *fetcher_ = nullptr;
+    std::function<bool(const QString &)> opener_;
 
     QMenu *settingsMenu_ = nullptr;
     QAction *followSystemAction_ = nullptr;
@@ -107,6 +123,12 @@ class AppWindow final : public FramelessWindow {
         seedarc::experimental::ForeignNameEncoding::automatic;
     std::optional<QString> password_; // of passwordPath_, in memory only
     QString passwordPath_;
+
+    // One file at a time comes out: one to open goes before one to look at.
+    quint64 openId_ = 0;
+    QString openPath_;
+    quint64 previewId_ = 0;
+    QString previewPath_; // wanted by the pane; empty: nothing
 
     ExtractRequest extract_;
     OutputPlace extractPlace_;

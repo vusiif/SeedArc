@@ -18,6 +18,8 @@ add_library(seedarc_gui_core STATIC
     src/shell_request.cpp
     src/foreign_listing.hpp
     src/foreign_listing.cpp
+    src/item_fetcher.hpp
+    src/item_fetcher.cpp
 )
 set_target_properties(seedarc_gui_core PROPERTIES AUTOMOC ON)
 target_include_directories(seedarc_gui_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -67,6 +69,8 @@ add_library(seedarc_gui_widgets STATIC
     src/task_banner.cpp
     src/home_view.hpp
     src/home_view.cpp
+    src/preview_pane.hpp
+    src/preview_pane.cpp
     src/archive_view.hpp
     src/archive_view.cpp
     src/archive_info_dialog.hpp
@@ -77,7 +81,7 @@ add_library(seedarc_gui_widgets STATIC
 set_target_properties(seedarc_gui_widgets PROPERTIES AUTOMOC ON)
 target_link_libraries(seedarc_gui_widgets PUBLIC seedarc_gui_core Qt6::Gui Qt6::Widgets)
 if(WIN32)
-    target_link_libraries(seedarc_gui_widgets PUBLIC dwmapi)
+    target_link_libraries(seedarc_gui_widgets PUBLIC dwmapi shlwapi)
 endif()
 seedarc_target_defaults(seedarc_gui_widgets)
 

@@ -53,6 +53,8 @@ struct AppearanceConfig {
     bool darkMode = true;
     // The new window (GUI-006): take light or dark from Windows and ignore darkMode.
     bool followSystem = true;
+    // The new window: the preview beside the file list.
+    bool previewPane = true;
     // Show modification times in UTC instead of local time (display only).
     bool utcTimes = false;
 

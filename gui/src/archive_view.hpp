@@ -29,6 +29,7 @@ namespace seedarc::gui {
 
 class ArchiveBrowserModel;
 class ArchiveSortProxyModel;
+class PreviewPane;
 
 class ArchiveView final : public QWidget {
     Q_OBJECT
@@ -47,6 +48,8 @@ class ArchiveView final : public QWidget {
     void setRunning(bool running);
     void setUtcTimes(bool utc);
     void applyColors();
+    void setPreviewShown(bool shown);
+    [[nodiscard]] PreviewPane *preview() const { return preview_; }
 
     // Archive paths of the selected rows; a folder stands for everything in it.
     [[nodiscard]] QStringList selectedPaths() const;
@@ -55,12 +58,15 @@ class ArchiveView final : public QWidget {
     void homeRequested();
     void extractRequested(const QStringList &paths);   // next to the archive; empty: everything
     void extractToRequested(const QStringList &paths); // asks where to
+    void openRequested(const QString &path);           // a file, with its default program
+    void previewToggled(bool shown);
     void verifyRequested();
     void infoRequested();
     void nameEncodingChosen(seedarc::experimental::ForeignNameEncoding encoding);
 
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
 
   private:
     QWidget *createTitle();
@@ -77,6 +83,7 @@ class ArchiveView final : public QWidget {
     void rebuildPath();
     void updateActions();
     void updateStatus();
+    void updatePreview();
     void showContextMenu(const QPoint &at);
     [[nodiscard]] int sourceRow(int proxyRow) const;
 
@@ -91,6 +98,7 @@ class ArchiveView final : public QWidget {
 
     QPushButton *extractButton_ = nullptr;
     QPushButton *extractToButton_ = nullptr;
+    QPushButton *previewButton_ = nullptr;
     QPushButton *moreButton_ = nullptr;
     QMenu *moreMenu_ = nullptr;
     QAction *verifyAction_ = nullptr;
@@ -104,9 +112,11 @@ class ArchiveView final : public QWidget {
     QTableView *table_ = nullptr;
     QLabel *emptyLabel_ = nullptr;
     QLabel *statusLabel_ = nullptr;
+    PreviewPane *preview_ = nullptr;
 
     bool foreign_ = false;
     bool running_ = false;
+    bool previewWanted_ = true;
 };
 
 } // namespace seedarc::gui

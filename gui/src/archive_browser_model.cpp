@@ -547,6 +547,12 @@ QString ArchiveBrowserModel::archivePathAt(int row) const {
     return rows_[static_cast<std::size_t>(row)].archivePath;
 }
 
+std::uint64_t ArchiveBrowserModel::decodeBytesAt(int row) const noexcept {
+    return row >= 0 && row < static_cast<int>(rows_.size())
+               ? rows_[static_cast<std::size_t>(row)].decodeBytes
+               : 0;
+}
+
 int ArchiveBrowserModel::compareRowsForSort(int leftRow, int rightRow, int column) const {
     if (leftRow < 0 || rightRow < 0 || static_cast<std::size_t>(leftRow) >= rows_.size() ||
         static_cast<std::size_t>(rightRow) >= rows_.size()) {

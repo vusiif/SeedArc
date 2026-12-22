@@ -4,7 +4,9 @@
 #include "archive_view.hpp"
 #include "foreign_listing.hpp"
 #include "home_view.hpp"
+#include "item_fetcher.hpp"
 #include "path_utils.hpp"
+#include "preview_pane.hpp"
 #include "quick_window.hpp"
 #include "settings_page.hpp"
 #include "task_banner.hpp"
@@ -36,6 +38,14 @@
 #include <algorithm>
 #include <utility>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <shlwapi.h>
+#include <windows.h>
+#endif
+
 namespace seedarc::gui {
 
 namespace {
@@ -52,6 +62,49 @@ bool looksLikeArchive(const QString &path) {
                              name.endsWith(QStringLiteral(".rar"), Qt::CaseInsensitive));
 }
 
+// Opening it would run it, or hand it to something that does what it says.
+bool runsCode(const QString &path) {
+    QString name = path.section(QLatin1Char('/'), -1);
+    while (name.endsWith(QLatin1Char('.')) || name.endsWith(QLatin1Char(' '))) {
+        name.chop(1); // as Windows reads it
+    }
+    const QString ext = QLatin1Char('.') + QFileInfo(name).suffix().toLower();
+    // What Windows' own list lacks or may lack.
+    static const QStringList more{".exe",          ".com",
+                                  ".bat",          ".cmd",
+                                  ".ps1",          ".psm1",
+                                  ".vbs",          ".vbe",
+                                  ".js",           ".jse",
+                                  ".wsf",          ".wsh",
+                                  ".msi",          ".msp",
+                                  ".msix",         ".appx",
+                                  ".scr",          ".cpl",
+                                  ".pif",          ".lnk",
+                                  ".url",          ".hta",
+                                  ".reg",          ".jar",
+                                  ".py",           ".pyw",
+                                  ".pyz",          ".sh",
+                                  ".rb",           ".pl",
+                                  ".ahk",          ".chm",
+                                  ".iso",          ".img",
+                                  ".vhd",          ".vhdx",
+                                  ".docm",         ".xlsm",
+                                  ".pptm",         ".dll",
+                                  ".inf",          ".msc",
+                                  ".gadget",       ".application",
+                                  ".appinstaller", ".settingcontent-ms",
+                                  ".library-ms",   ".search-ms",
+                                  ".scf",          ".nu"};
+    if (more.contains(ext)) {
+        return true;
+    }
+#ifdef _WIN32
+    return AssocIsDangerous(reinterpret_cast<const wchar_t *>(ext.utf16())) != FALSE;
+#else
+    return false;
+#endif
+}
+
 QStringList localPaths(const QMimeData *mime) {
     QStringList paths;
     for (const QUrl &url : mime->urls()) {
@@ -66,7 +119,10 @@ QStringList localPaths(const QMimeData *mime) {
 
 AppWindow::AppWindow(const SettingsStore &store, std::optional<bool> darkOverride, QWidget *parent)
     : FramelessWindow(parent), store_(store), settings_(store.load()), darkOverride_(darkOverride),
-      runner_(new OperationRunner(this)) {
+      runner_(new OperationRunner(this)), fetcher_(new ItemFetcher(this)),
+      opener_([](const QString &file) {
+          return QDesktopServices::openUrl(QUrl::fromLocalFile(file));
+      }) {
     setObjectName(QStringLiteral("AppWindow"));
     setWindowTitle(QStringLiteral("SeedArc"));
     setAcceptDrops(true);
@@ -86,6 +142,8 @@ AppWindow::AppWindow(const SettingsStore &store, std::optional<bool> darkOverrid
 
     connectViews();
     connectRunner();
+    connectFetcher();
+    archive_->setPreviewShown(settings_.appearance.previewPane);
     home_->setRecent(store_.loadRecentArchives());
     archive_->setUtcTimes(settings_.appearance.utcTimes);
     applyAppearance();
@@ -140,8 +198,39 @@ void AppWindow::connectViews() {
         if (expansionBox_ != nullptr) {
             expansionBox_->close();
         }
+        if (openId_ != 0 && !runner_->isRunning()) {
+            stopOpening();
+            banner_->showResult(QStringLiteral("已取消"));
+            return;
+        }
         runner_->cancel();
     });
+    connect(archive_, &ArchiveView::openRequested, this, &AppWindow::openItem);
+    connect(archive_, &ArchiveView::previewToggled, this, [this](bool shown) {
+        settings_.appearance.previewPane = shown;
+        store_.save(settings_);
+    });
+}
+
+void AppWindow::connectFetcher() {
+    connect(archive_->preview(), &PreviewPane::contentWanted, this, [this](const QString &path) {
+        previewPath_ = path;
+        fetchPreview();
+    });
+    connect(archive_->preview(), &PreviewPane::contentDropped, this, [this]() {
+        previewPath_.clear();
+        if (std::exchange(previewId_, 0) != 0) {
+            fetcher_->cancel();
+        }
+    });
+    connect(fetcher_, &ItemFetcher::fetched, this, &AppWindow::onFetched);
+    connect(fetcher_, &ItemFetcher::failed, this, &AppWindow::onFetchFailed);
+    connect(fetcher_, &ItemFetcher::progressChanged, this,
+            [this](quint64 id, quint64 done, quint64 total) {
+                if (id == openId_) {
+                    banner_->setProgress(QString(), done, total);
+                }
+            });
 }
 
 void AppWindow::connectRunner() {
@@ -168,6 +257,7 @@ void AppWindow::connectRunner() {
                    const seedarc::experimental::ArchiveListing &listing) {
                 archivePath_ = std::exchange(pendingPath_, {});
                 foreign_ = false;
+                fetcher_->setArchive(archivePath_);
                 info_ = archiveInfo(description);
                 forgetPassword();
                 archive_->showArchive(archivePath_, listing);
@@ -178,6 +268,7 @@ void AppWindow::connectRunner() {
             [this](const seedarc::experimental::ForeignListing &listing, quint64 archiveBytes) {
                 archivePath_ = std::exchange(pendingPath_, {});
                 foreign_ = true;
+                fetcher_->setArchive({}); // extracted whole only, for now
                 nameEncoding_ = pendingEncoding_;
                 const ForeignView view = foreignView(listing);
                 info_ = foreignArchiveInfo(listing.layers, view, archiveBytes);
@@ -311,8 +402,10 @@ void AppWindow::showHome() {
     }
     forgetPassword();
     nameEncoding_ = ForeignNameEncoding::automatic;
+    stopOpening();
     archivePath_.clear();
     archive_->clear();
+    fetcher_->setArchive({});
     home_->setRecent(store_.loadRecentArchives());
     stack_->setCurrentWidget(home_);
     home_->setFocus();
@@ -455,6 +548,116 @@ void AppWindow::onExtracted(quint64 files, const QStringList &notes) {
                         [folder]() { QDesktopServices::openUrl(QUrl::fromLocalFile(folder)); });
 }
 
+// ---- one file: looking at it, opening it --------------------------------------------------------
+
+void AppWindow::openItem(const QString &path) {
+    if (closing_ || runner_->isRunning() || archivePath_.isEmpty()) {
+        return;
+    }
+    if (foreign_) {
+        banner_->showResult(QStringLiteral("这种压缩包要先解压，才能打开里面的文件"));
+        return;
+    }
+    if (!runsCode(path)) {
+        takeOutAndOpen(path);
+        return;
+    }
+    auto *box = new QMessageBox(
+        QMessageBox::Warning, QStringLiteral("要运行它吗？"),
+        QStringLiteral("“%1”是程序或脚本，打开就会运行。\n只在信得过它的来源时打开。")
+            .arg(path.section(QLatin1Char('/'), -1)),
+        QMessageBox::NoButton, this);
+    box->setTextFormat(Qt::PlainText);
+    QPushButton *run = box->addButton(QStringLiteral("仍然打开"), QMessageBox::DestructiveRole);
+    QPushButton *leave = box->addButton(QStringLiteral("不打开"), QMessageBox::RejectRole);
+    box->setDefaultButton(leave);
+    box->setEscapeButton(leave);
+    styleThemedMessageBox(box, nullptr, run);
+    box->setAttribute(Qt::WA_DeleteOnClose, true);
+    connect(box, &QMessageBox::finished, this, [this, box, run, path, archive = archivePath_]() {
+        if (box->clickedButton() == run && archive == archivePath_ && !closing_ &&
+            !runner_->isRunning()) {
+            takeOutAndOpen(path);
+        }
+    });
+    box->open();
+}
+
+void AppWindow::takeOutAndOpen(const QString &path) {
+    FetchRequest request;
+    request.item = path;
+    request.runtime = settings_.runtime;
+    request.keep = true;
+    previewId_ = 0; // replaced; the pane's wish stays and is served afterwards
+    openPath_ = path;
+    openId_ = fetcher_->fetch(std::move(request));
+    if (openId_ != 0) {
+        banner_->startTask(QStringLiteral("正在取出 ") + path.section(QLatin1Char('/'), -1));
+    }
+}
+
+void AppWindow::stopOpening() {
+    if (std::exchange(openId_, 0) != 0) {
+        fetcher_->cancel();
+        banner_->endTask();
+        fetchPreview();
+    }
+}
+
+void AppWindow::fetchPreview() {
+    if (previewPath_.isEmpty() || openId_ != 0 || closing_) {
+        return;
+    }
+    FetchRequest request;
+    request.item = previewPath_;
+    request.runtime = settings_.runtime;
+    request.prepare = [kind = previewKind(previewPath_)](const QString &file) {
+        return QVariant::fromValue(loadPreview(file, kind));
+    };
+    previewId_ = fetcher_->fetch(std::move(request));
+}
+
+void AppWindow::onFetched(quint64 id, const QString &localPath, const QVariant &prepared) {
+    if (id == previewId_) {
+        previewId_ = 0;
+        archive_->preview()->showContent(std::exchange(previewPath_, {}),
+                                         prepared.value<Preview>());
+        return;
+    }
+    if (id != openId_) {
+        return;
+    }
+    openId_ = 0;
+    banner_->endTask();
+    const QString name = openPath_.section(QLatin1Char('/'), -1);
+    if (!closing_) {
+        if (opener_(localPath)) {
+            banner_->showResult(QStringLiteral("已打开“%1”，改动不会存回压缩包").arg(name));
+        } else {
+            showProblem(QStringLiteral("打不开这个文件"),
+                        QStringLiteral("没有能打开“%1”的默认程序。").arg(name));
+        }
+    }
+    fetchPreview();
+}
+
+void AppWindow::onFetchFailed(quint64 id, const QString &message) {
+    if (id == previewId_) {
+        previewId_ = 0;
+        archive_->preview()->showProblem(std::exchange(previewPath_, {}), message);
+        return;
+    }
+    if (id != openId_) {
+        return;
+    }
+    openId_ = 0;
+    banner_->endTask();
+    if (!closing_) {
+        showProblem(QStringLiteral("取不出这个文件"), message);
+    }
+    fetchPreview();
+}
+
 void AppWindow::verify() {
     if (closing_ || runner_->isRunning() || archivePath_.isEmpty()) {
         return;
@@ -468,6 +671,7 @@ void AppWindow::verify() {
 void AppWindow::onRunningChanged(bool running) {
     archive_->setRunning(running);
     if (running) {
+        stopOpening();
         const QString file =
             QFileInfo(pendingPath_.isEmpty() ? archivePath_ : pendingPath_).fileName();
         const OperationKind kind = runner_->currentOperation();
