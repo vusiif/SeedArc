@@ -1,0 +1,207 @@
+﻿; SPDX-License-Identifier: GPL-3.0-or-later
+;
+; SeedArc's installer (SHELL-001, step 3). Compile it with build.ps1, which collects the files and
+; passes StageDir, AppVersion and the four CLSIDs of shell/shell_verbs.hpp.
+;
+; HKA is HKCU for a per-user installation (the default) and HKLM for a per-machine one.
+; Everything written to the registry is removed again; keys shared with others only when empty.
+
+#ifndef StageDir
+  #error Compile with installer/build.ps1
+#endif
+
+#define AppExe "seedarc_gui.exe"
+#define ProgId "SeedArc.Archive"
+
+[Setup]
+AppId={{6C0F8E5B-3A57-4E0B-9C1D-7B0E5D3E21A4}
+AppName=SeedArc
+AppVersion={#AppVersion}
+AppVerName=SeedArc {#AppVersion}
+AppPublisher=SeedArc
+AppPublisherURL=https://github.com/vusiif/SeedArc
+DefaultDirName={autopf}\SeedArc
+DefaultGroupName=SeedArc
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog commandline
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+; Qt 6.12 needs Windows 10 1809.
+MinVersion=10.0.17763
+ChangesAssociations=yes
+ChangesEnvironment=yes
+SetupIconFile=..\gui\resources\seedarc.ico
+UninstallDisplayIcon={app}\{#AppExe}
+WizardStyle=modern
+Compression=lzma2/max
+SolidCompression=yes
+OutputBaseFilename=SeedArc-{#AppVersion}-x64-setup
+
+[Languages]
+Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
+[Tasks]
+Name: "menu"; Description: "在资源管理器的右键菜单里加入压缩与解压"; GroupDescription: "资源管理器："
+Name: "assoc"; Description: "双击 .sarc 归档时用 SeedArc 打开"; GroupDescription: "资源管理器："
+Name: "desktop"; Description: "在桌面上放快捷方式"; GroupDescription: "其他："; Flags: unchecked
+Name: "path"; Description: "把命令行程序 seedarc 加入 PATH"; GroupDescription: "其他："; Flags: unchecked
+
+[Files]
+Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autoprograms}\SeedArc"; Filename: "{app}\{#AppExe}"
+Name: "{autodesktop}\SeedArc"; Filename: "{app}\{#AppExe}"; Tasks: desktop
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "启动 SeedArc"; Flags: nowait postinstall skipifsilent
+
+[Registry]
+; ---- .sarc, opened on the browse page. Another program's claim on it is left alone.
+Root: HKA; Subkey: "Software\Classes\{#ProgId}"; Flags: deletekey dontcreatekey; Tasks: not assoc
+Root: HKA; Subkey: "Software\Classes\.sarc\OpenWithProgids"; ValueType: none; ValueName: "{#ProgId}"; Flags: deletevalue dontcreatekey; Tasks: not assoc
+Root: HKA; Subkey: "Software\Classes\.sarc"; Flags: uninsdeletekeyifempty; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\.sarc"; ValueType: string; ValueData: "{#ProgId}"; Check: SarcIsFree; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\.sarc\OpenWithProgids"; Flags: uninsdeletekeyifempty; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\.sarc\OpenWithProgids"; ValueType: string; ValueName: "{#ProgId}"; Flags: uninsdeletevalue; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\{#ProgId}"; ValueType: string; ValueData: "SeedArc 归档"; Flags: uninsdeletekey; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\{#ProgId}\DefaultIcon"; ValueType: string; ValueData: "{app}\{#AppExe},0"; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\{#ProgId}\shell\open\command"; ValueType: string; ValueData: """{app}\{#AppExe}"" --open ""%1"""; Tasks: assoc
+
+; ---- The menu's tables. Everything is defined before the first #for: a #sub does not see what is
+; defined after one (Inno Setup 6.7.2).
+; SystemFileAssociations adds items to a file type whatever program it belongs to and leaves its
+; double click alone.
+#dim Verbs[4] {"SeedArc.1ExtractQuick", "SeedArc.2ExtractDialog", "SeedArc.3CompressQuick", "SeedArc.4CompressDialog"}
+#dim Labels[4] {"SeedArc 解压到同名文件夹(&Y)", "SeedArc 解压到…(&J)", "SeedArc 直接压缩(&Q)", "SeedArc 压缩…(&K)"}
+#dim Clsids[4] {ClsidExtractQuick, ClsidExtractDialog, ClsidCompressQuick, ClsidCompressDialog}
+#dim Classes[16] {"*", "Directory", ".sarc", ".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".tbz", ".xz", ".txz", ".zst", ".tzst"}
+#define Key(int c) (c < 2 ? "" : "SystemFileAssociations\") + Classes[c]
+; Two commands per class: compressing for the first two classes, extracting for archives.
+#define Verb(int i) (i < 4 ? 2 : 0) + i % 2
+#define I
+
+; ---- The COM server behind the menu: one class per command.
+#sub ComClass
+Root: HKA; Subkey: "Software\Classes\CLSID\{{{#Clsids[I]}}"; ValueType: string; ValueData: "{#Verbs[I]}"; Flags: uninsdeletekey; Tasks: menu
+Root: HKA; Subkey: "Software\Classes\CLSID\{{{#Clsids[I]}}\LocalServer32"; ValueType: string; ValueData: """{app}\seedarc_shell.exe"""; Tasks: menu
+Root: HKA; Subkey: "Software\Classes\CLSID\{{{#Clsids[I]}}"; Flags: deletekey dontcreatekey; Tasks: not menu
+#endsub
+#for {I = 0; I < DimOf(Clsids); I++} ComClass
+
+; ---- The menu.
+; Parents first: uninstalling goes backwards.
+Root: HKA; Subkey: "Software\Classes\SystemFileAssociations"; Flags: uninsdeletekeyifempty; Tasks: menu
+#sub MenuParents
+Root: HKA; Subkey: "Software\Classes\{#Key(I)}"; Flags: uninsdeletekeyifempty; Tasks: menu
+Root: HKA; Subkey: "Software\Classes\{#Key(I)}\shell"; Flags: uninsdeletekeyifempty; Tasks: menu
+#endsub
+#for {I = 0; I < DimOf(Classes); I++} MenuParents
+
+; The items are ordered by key name. MultiSelectModel=Player: also shown for more than 15 items.
+; A double click or Enter must never run one of them. NeverDefault keeps them from becoming the
+; default command of a file type; with several types selected Explorer runs the first item of the
+; menu regardless, so they also have to be at the bottom (seen in Windows Sandbox, 2026-12-22).
+#sub MenuItem
+Root: HKA; Subkey: "Software\Classes\{#Key(I / 2)}\shell\{#Verbs[Verb(I)]}"; ValueType: string; ValueName: "MUIVerb"; ValueData: "{#Labels[Verb(I)]}"; Flags: uninsdeletekey; Tasks: menu
+Root: HKA; Subkey: "Software\Classes\{#Key(I / 2)}\shell\{#Verbs[Verb(I)]}"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\{#AppExe},0"; Tasks: menu
+Root: HKA; Subkey: "Software\Classes\{#Key(I / 2)}\shell\{#Verbs[Verb(I)]}"; ValueType: string; ValueName: "MultiSelectModel"; ValueData: "Player"; Tasks: menu
+Root: HKA; Subkey: "Software\Classes\{#Key(I / 2)}\shell\{#Verbs[Verb(I)]}"; ValueType: string; ValueName: "NeverDefault"; ValueData: ""; Tasks: menu
+Root: HKA; Subkey: "Software\Classes\{#Key(I / 2)}\shell\{#Verbs[Verb(I)]}"; ValueType: string; ValueName: "Position"; ValueData: "Bottom"; Tasks: menu
+Root: HKA; Subkey: "Software\Classes\{#Key(I / 2)}\shell\{#Verbs[Verb(I)]}\DropTarget"; ValueType: string; ValueName: "CLSID"; ValueData: "{{{#Clsids[Verb(I)]}}"; Tasks: menu
+Root: HKA; Subkey: "Software\Classes\{#Key(I / 2)}\shell\{#Verbs[Verb(I)]}"; Flags: deletekey dontcreatekey; Tasks: not menu
+#endsub
+#for {I = 0; I < 2 * DimOf(Classes); I++} MenuItem
+[Code]
+const
+  SarcKey = 'Software\Classes\.sarc';
+  UserEnvironment = 'Environment';
+  MachineEnvironment = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
+
+function SarcIsFree: Boolean;
+var
+  Owner: String;
+begin
+  Result := not RegQueryStringValue(HKCR, '.sarc', '', Owner) or (Owner = '') or
+    (Owner = '{#ProgId}');
+end;
+
+// Gives .sarc up if it is still ours.
+procedure ReleaseSarc;
+var
+  Owner: String;
+begin
+  if RegQueryStringValue(HKA, SarcKey, '', Owner) and (Owner = '{#ProgId}') then begin
+    RegDeleteValue(HKA, SarcKey, '');
+    RegDeleteKeyIfEmpty(HKA, SarcKey + '\OpenWithProgids');
+    RegDeleteKeyIfEmpty(HKA, SarcKey);
+  end;
+end;
+
+function EnvironmentKey: String;
+begin
+  if IsAdminInstallMode then
+    Result := MachineEnvironment
+  else
+    Result := UserEnvironment;
+end;
+
+// Adds {app} to PATH or takes it out; every other entry keeps its text and place.
+procedure ChangePath(Add: Boolean);
+var
+  Old, Rest, Entry, Kept: String;
+  Position: Integer;
+  Found: Boolean;
+begin
+  if not RegQueryStringValue(HKA, EnvironmentKey, 'Path', Old) then begin
+    // No value, or one that cannot be read as text: only the first may be replaced.
+    if RegValueExists(HKA, EnvironmentKey, 'Path') then
+      exit;
+    Old := '';
+  end;
+  Rest := Old;
+  Kept := '';
+  Found := False;
+  while Rest <> '' do begin
+    Position := Pos(';', Rest);
+    if Position = 0 then
+      Position := Length(Rest) + 1;
+    Entry := Copy(Rest, 1, Position - 1);
+    if CompareText(RemoveBackslashUnlessRoot(Entry), ExpandConstant('{app}')) = 0 then
+      Found := True
+    else
+      Kept := Kept + Copy(Rest, 1, Position);
+    Delete(Rest, 1, Position);
+  end;
+  if Add and not Found then begin
+    if (Old <> '') and (Old[Length(Old)] <> ';') then
+      Old := Old + ';';
+    RegWriteExpandStringValue(HKA, EnvironmentKey, 'Path', Old + ExpandConstant('{app}'));
+  end else if not Add and Found then begin
+    // Ours was the last entry: the separator in front of it was added with it.
+    if (Old[Length(Old)] <> ';') and (Kept <> '') and (Kept[Length(Kept)] = ';') then
+      Delete(Kept, Length(Kept), 1);
+    if Kept = '' then
+      RegDeleteValue(HKA, EnvironmentKey, 'Path')
+    else
+      RegWriteExpandStringValue(HKA, EnvironmentKey, 'Path', Kept);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then begin
+    if not WizardIsTaskSelected('assoc') then
+      ReleaseSarc;
+    ChangePath(WizardIsTaskSelected('path'));
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then begin
+    ReleaseSarc;
+    ChangePath(False);
+  end;
+end;

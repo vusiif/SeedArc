@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Installs, uses and uninstalls the installer inside Windows Sandbox and prints the log. Nothing
+# is installed or registered on this computer. Screenshots and the log go to -OutputDir.
+# Needs PowerShell 7 and the Windows Sandbox feature; takes about two minutes.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Installer,
+    [string]$OutputDir = "$PSScriptRoot/../build/installer/sandbox",
+    [int]$TimeoutSeconds = 420
+)
+$ErrorActionPreference = 'Stop'
+if (Get-Process WindowsSandbox* -ErrorAction SilentlyContinue) { throw 'A sandbox is already running.' }
+$in = "$OutputDir/in"; $out = "$OutputDir/out"
+foreach ($directory in $in, $out) {
+    if (Test-Path $directory) { Remove-Item $directory -Recurse -Force }
+    New-Item -ItemType Directory -Force $directory | Out-Null
+}
+Copy-Item $Installer "$in/setup.exe"
+Copy-Item "$PSScriptRoot/sandbox-run.ps1" $in
+Copy-Item "$PSScriptRoot/../tests/foreign/fixtures/tree.zip" $in
+$wsb = "$OutputDir/test.wsb"
+@"
+<Configuration>
+<Networking>Disable</Networking><ClipboardRedirection>Disable</ClipboardRedirection>
+<AudioInput>Disable</AudioInput><VideoInput>Disable</VideoInput><PrinterRedirection>Disable</PrinterRedirection>
+<MappedFolders>
+<MappedFolder><HostFolder>$((Resolve-Path $in).Path)</HostFolder><SandboxFolder>C:\in</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>
+<MappedFolder><HostFolder>$((Resolve-Path $out).Path)</HostFolder><SandboxFolder>C:\out</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>
+</MappedFolders>
+<LogonCommand><Command>powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\in\sandbox-run.ps1</Command></LogonCommand>
+</Configuration>
+"@ | Set-Content $wsb
+Start-Process "$env:SystemRoot/System32/WindowsSandbox.exe" -ArgumentList "`"$((Resolve-Path $wsb).Path)`""
+$log = "$out/log.txt"
+$clock = [Diagnostics.Stopwatch]::StartNew()
+$done = $false
+while (-not $done -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+    Start-Sleep 2
+    $done = (Test-Path $log) -and (Select-String -Quiet '^done' $log)
+}
+# None ran before this script, so these are the ones started here.
+Get-Process WindowsSandbox* -ErrorAction SilentlyContinue | Stop-Process
+if (Test-Path $log) { Get-Content $log -Encoding utf8 }
+if (-not $done) { throw "Stopped by the limit of $TimeoutSeconds s." }
+if (Select-String -Quiet '^(FAIL|ERROR)' $log) { exit 1 }

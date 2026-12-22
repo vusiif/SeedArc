@@ -1,0 +1,34 @@
+SeedArc is free software under the GNU General Public License, version 3 or later
+(SeedArc-GPL-3.0.txt). Its source code: https://github.com/vusiif/SeedArc
+
+The programs installed with it contain or use the following. The full texts are in this folder.
+
+Qt 6.12.0 (Qt6Core.dll, Qt6Gui.dll, Qt6Widgets.dll, platforms\qwindows.dll)
+    GNU Lesser General Public License, version 3 (LGPL-3.0.txt, which builds on
+    SeedArc-GPL-3.0.txt). Unmodified, as published by The Qt Company, and linked dynamically:
+    the DLLs can be replaced by other builds of the same version.
+    Source: https://download.qt.io/official_releases/qt/6.12/6.12.0/
+    The third-party code inside Qt and its copyright notices: Qt-qtbase-6.12.0.spdx
+
+7-Zip 26.06, a subset with local patches (reading and writing of other archive formats, LZMA2)
+    GNU LGPL 2.1 or later, parts under the BSD licenses; the LZMA SDK is in the public domain
+    (7-Zip-License.txt, 7-Zip-LGPL-2.1.txt, LZMA-SDK.txt).
+    The files used and the patches are in SeedArc's source under third_party/7zip.
+
+unrarun 0.1.0 (reading of RAR archives)
+    GNU GPL 3.0 or later (unrarun-LICENSE.txt, unrarun-NOTICE.txt).
+
+Zstandard 1.5.7
+    BSD-3-Clause, or GNU GPL 2.0 (zstd.txt).
+
+liblzma 5.8.4 (XZ Utils)
+    BSD Zero Clause License (liblzma.txt).
+
+KindProbe rules
+    See KindProbe-LICENSE.txt.
+
+Unicode Character Database 17.0.0 and the Microsoft code page tables from unicode.org
+    Unicode License V3 (Unicode-3.0.txt).
+
+Microsoft Visual C++ runtime (msvcp140*.dll, vcruntime140*.dll)
+    Redistributable files of Visual Studio, unmodified, under Microsoft's license terms.

@@ -106,4 +106,4 @@ Debug 构建可替换为 `--debug` 与 `build\msvc-vs2026-gui-debug\gui\Debug\se
 
 - 不包含文件树导出、按预算搜索 Seed（UI-2）与其他格式压缩包支持。
 - 不包含 8 项参数双向 Seed 编辑器（待核心库公开字段查询 API 后启用）。
-- 仅支持 Windows 构建与运行（Linux 侧仅提供 CLI）；右键菜单与文件关联尚未登记（只有上面的 `--shell` 参数），没有安装包或自动更新。
+- 仅支持 Windows 构建与运行（Linux 侧仅提供 CLI）；右键菜单与 `.sarc` 关联由安装包登记（`installer/`，尚未发布），直接运行 exe 时没有；没有自动更新。

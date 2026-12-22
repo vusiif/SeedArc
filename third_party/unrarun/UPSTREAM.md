@@ -10,7 +10,7 @@
   - 包括 `CMakeLists.txt`、`LICENSE`、`NOTICE`、`include/`，以及去掉 `src/cli/` 后的 `src/`；其中 `.cpp` / `.hpp` 共 5 949 行。
   - 不收：unrarun 的 `tests/`、它自己的 `third_party/`（参考用的 rarchive / rar-rs 源码）、文档、CI 和 `src/cli/`。
   - `vendor.py` 用 `git cat-file` 从固定提交里读出文件，所以复制的是提交里的字节，不受检出目录中未提交改动的影响。`.gitattributes` 对本目录设了 `-text`。
-- **许可**：GPL-3.0-or-later（`LICENSE`），与 SeedArc 相同。`NOTICE` 列出了参考过的项目：rarchive（MIT）和 rar-rs（BSD-2-Clause，部分来自 Apache-2.0 的 bitplane/rars）。分发二进制时要附上 `LICENSE` 和 `NOTICE`（发布打包时处理，未做）。
+- **许可**：GPL-3.0-or-later（`LICENSE`），与 SeedArc 相同。`NOTICE` 列出了参考过的项目：rarchive（MIT）和 rar-rs（BSD-2-Clause，部分来自 Apache-2.0 的 bitplane/rars）。分发二进制时要附上 `LICENSE` 和 `NOTICE`（安装包已附，见 `installer/build.ps1`）。
 - **本地修改**：无。需要修的问题先修在上游（用户的仓库），再重新固定提交；不在本目录打补丁（ADR-0024 D1）。
 - **构建集成**（`core/CMakeLists.txt`）：
   - 用 `add_subdirectory(... EXCLUDE_FROM_ALL SYSTEM)` 加入，`UNRARUN_BUILD_TESTS` 和 `UNRARUN_BUILD_CLI` 强制设为 `OFF`；`libseedarc` 以 `PRIVATE` 方式链接 `unrarun::unrarun`。

@@ -2,7 +2,7 @@
 
 更新：2026-12-22。**下一个任务是资源管理器右键集成（SHELL-001）**，用户 2026-12-22：“之后做右键集成，你先写一个交接文档”。新会话的 Agent 从这里开始读。
 
-**第一步已完成（2026-12-22）**，结果与未验证项见 STATUS 的 SHELL-001 一行；第 3 节留作背景。**第二步也已完成（同日）**：`shell/` 的 `DropTarget` 方案在沙盒里实测成立，下一步是第三步安装包，登记要点见第 4 节。两个程序之间的接口：把选中项的绝对路径按 UTF-8、每行一个写进 `%TEMP%\SeedArc\<随机名>`，再启动 `seedarc_gui.exe --shell compress-quick|compress-dialog|extract-quick|extract-dialog --list <该文件>`；GUI 读完就删。由 `seedarc_shell.exe` 负责写和启动，两个 exe 必须在同一目录。
+**第一步已完成（2026-12-22）**，结果与未验证项见 STATUS 的 SHELL-001 一行；第 3 节留作背景。**第二步也已完成（同日）**：`shell/` 的 `DropTarget` 方案在沙盒里实测成立，**第三步也已完成（同日）**：`installer/`，沙盒验收全过，还差用户在本机试装。打包：`./installer/build.ps1`（要 `SEEDARC_QT_ROOT` 和构建好的 `msvc-vs2026-gui-release`），产物在 `build/installer/`；验收：`./installer/sandbox-test.ps1 -Installer <安装包>`，约 2.5 分钟，不动本机。两个程序之间的接口：把选中项的绝对路径按 UTF-8、每行一个写进 `%TEMP%\SeedArc\<随机名>`，再启动 `seedarc_gui.exe --shell compress-quick|compress-dialog|extract-quick|extract-dialog --list <该文件>`；GUI 读完就删。由 `seedarc_shell.exe` 负责写和启动，两个 exe 必须在同一目录。
 
 **当前进度的唯一入口是 [STATUS.md](STATUS.md)**，本文件只是快照：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照（FMT 系列、精简审查的细节）：`git show 06292ce:HANDOFF.md`。
 
@@ -100,8 +100,9 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release -R "^gui\."
 
 ## 4. 第二、三步要先知道的
 
-- **`DropTarget` 方案已实测成立（2026-12-22，沙盒）**：选中 1、15、16、1 000 项都只调用一次 `Drop`，路径齐全。登记写法：`CLSID\{…}\LocalServer32` 指向 `seedarc_shell.exe`（CLSID 见 `shell/shell_verbs.hpp`），`*\shell\<动词>` 与 `Directory\shell\<动词>` 下写 `MUIVerb`、`MultiSelectModel=Player`、`NeverDefault`（空字符串）和子键 `DropTarget` 的 `CLSID`，不需要 `command` 子键。
-- **`NeverDefault` 不能省**：不写时，混选的菜单里我们的项成了加粗的默认项。写了之后，选中超过 15 个文件时第一项仍会加粗，但实测按回车不会触发；加 `Position=Bottom` 能去掉加粗，代价是菜单项排到底部。
+- **`DropTarget` 方案已实测成立（2026-12-22，沙盒）**：选中 1、15、16、1 000 项都只调用一次 `Drop`，路径齐全。登记写法：`CLSID\{…}\LocalServer32` 指向 `seedarc_shell.exe`（CLSID 见 `shell/shell_verbs.hpp`），`*\shell\<动词>` 与 `Directory\shell\<动词>` 下写 `MUIVerb`、`MultiSelectModel=Player`、`NeverDefault`（空字符串）、`Position=Bottom` 和子键 `DropTarget` 的 `CLSID`，不需要 `command` 子键。
+- **`NeverDefault` 与 `Position=Bottom` 都不能省**：几种类型混选（如 `.sarc` + `.zip`）时，资源管理器把菜单第一项当默认项，按回车就会执行，`NeverDefault` 拦不住（沙盒实测真的压出了包）。菜单项放底部后，6 种混选都不再触发。
+- Inno Setup 预处理器：第一个 `#for` 之后用 `#define` / `#dim` 定义的名字，后面的 `#sub` 看不见，要全部定义在前面。
 - 菜单项按动词键名的字母序排列，所以键名要带序号。
 - 小窗能到前台（沙盒里 3 次都是，含冷启动）。COM 服务器在最后一个对象释放后退出，没有客户时最多留 30 秒。
 - 在沙盒里自动试：`.wsb` 映射一个只读输入目录和一个输出目录，`LogonCommand` 跑 PowerShell 5.1 脚本（含中文要存成带 BOM 的 UTF-8）；选中用 `Shell.Application` 的 `SelectItem`，菜单用 `SendKeys` 发 Shift+F10 与助记键。每次发键前先把窗口设到前台，Ctrl+A 不可靠。
@@ -115,10 +116,10 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release -R "^gui\."
 
 | 问题 | 建议 |
 | --- | --- |
-| 右键解压要不要也出现在 zip / 7z / RAR / tar.* 上 | 要，但只加菜单项，不抢这些格式的双击关联 |
+| 右键解压要不要也出现在 zip / 7z / RAR / tar.* 上 | 要，但只加菜单项，不抢这些格式的双击关联（已照此实现，用户 2026-12-22 看过说明后让继续） |
 | “直接压缩”是否允许在设置里改成写 zip / 7z | 默认 `.sarc`，设置里给一个格式选项（已实现，用户 2026-12-22 同意；另加了直接压缩专用的种子设置） |
 | 包里只有一个顶层文件夹时，要不要省掉一层 | 先不省，行为简单可预期；以后再加 |
-| 运行库：随安装包带，还是改静态链接 | 第三步再定，要先量体积并确认 Qt 能配合 |
+| 运行库：随安装包带，还是改静态链接 | 已定：随包带 6 个 DLL（放在程序目录，不需要管理员权限） |
 | 签名 | 第三步再定，选项见计划第 6 节；不签名也能自用 |
 
 ---
