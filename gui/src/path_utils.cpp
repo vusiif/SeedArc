@@ -476,6 +476,11 @@ QString stripArchiveExtension(const QString &name) {
     return name;
 }
 
+bool hasArchiveName(const QString &name) {
+    return stripArchiveExtension(name) != name ||
+           name.endsWith(QStringLiteral(".rar"), Qt::CaseInsensitive);
+}
+
 QString withArchiveExtension(QString path,
                              const std::optional<seedarc::experimental::ForeignLayers> &format) {
     path = path.trimmed();

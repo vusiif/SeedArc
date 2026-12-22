@@ -52,7 +52,8 @@ class CompressDialog final : public QDialog {
     QWidget *createMore(QWidget *parent);
     void connectFields();
     void showMore(bool shown);
-    void grow(); // room for what is shown, as far as sensible; the rest scrolls
+    // Room for what is shown, as far as sensible; the rest scrolls.
+    void fitHeight(bool mayShrink);
     void chooseFolder();
     void takeExtensionFromName();
     void showTotal();

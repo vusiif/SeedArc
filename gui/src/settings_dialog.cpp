@@ -2,6 +2,7 @@
 #include "settings_dialog.hpp"
 
 #include "form_fields.hpp"
+#include "motion.hpp"
 #include "path_utils.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
@@ -219,8 +220,9 @@ void SettingsDialog::showMore(bool shown) {
     moreButton_->setText(shown ? QStringLiteral("收起更多选项") : QStringLiteral("更多选项"));
     if (shown) {
         // Room for it, as far as the screen goes; the rest scrolls.
-        const int wanted = height() + more_->sizeHint().height() + metrics::kSpace3;
-        resize(width(), std::min(wanted, std::max(height(), 720)));
+        const int now = finalHeight(this);
+        const int wanted = now + more_->sizeHint().height() + metrics::kSpace3;
+        animateHeight(this, scroll_, std::min(wanted, std::max(now, 720)));
     }
 }
 

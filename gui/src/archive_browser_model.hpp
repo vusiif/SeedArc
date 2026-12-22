@@ -63,6 +63,8 @@ class ArchiveBrowserModel : public QAbstractTableModel {
                                       int role = Qt::DisplayRole) const override;
 
     void setListing(seedarc::experimental::ArchiveListing listing);
+    // What setListing() was given; directories are empty_directories only when nothing is in them.
+    [[nodiscard]] seedarc::experimental::ArchiveListing listing() const;
     void clear();
 
     bool enterDirectory(const QString &archiveDirPath);

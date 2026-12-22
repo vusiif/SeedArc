@@ -13,6 +13,7 @@ class QLabel;
 class QProgressBar;
 class QPushButton;
 class QTimer;
+class QVariantAnimation;
 
 namespace seedarc::gui {
 
@@ -42,6 +43,9 @@ class TaskBanner final : public QFrame {
     void cancelRequested();
 
   private:
+    void appear(); // rises from the bottom edge
+    void vanish(); // fades
+
     enum class State : std::uint8_t { idle, running, result };
 
     QLabel *text_ = nullptr;
@@ -51,6 +55,7 @@ class TaskBanner final : public QFrame {
     QProgressBar *bar_ = nullptr;
     QTimer *showTimer_ = nullptr;
     QTimer *hideTimer_ = nullptr;
+    QVariantAnimation *rise_ = nullptr; // the share of the way still to go
     std::function<void()> action_;
     State state_ = State::idle;
 };

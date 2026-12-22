@@ -2,6 +2,7 @@
 #include "archive_view.hpp"
 
 #include "archive_browser_model.hpp"
+#include "motion.hpp"
 #include "path_utils.hpp"
 #include "preview_pane.hpp"
 #include "theme.hpp"
@@ -51,11 +52,13 @@ using seedarc::experimental::ForeignNameEncoding;
 constexpr int kRowHeight = 38;
 constexpr int kCellPadding = 12;
 constexpr int kFileIcon = 18;
+constexpr int kFolderFadeMs = 120;
 constexpr int kSearchDelayMs = 150;
 constexpr int kSearchWidth = 220;
 constexpr int kCrumbWidth = 200;
 constexpr int kPreviewFrom = 820; // the pane hides in a narrower window
-constexpr int kShownCrumbs = 4;   // more than this many folders: the middle ones go into a menu
+constexpr std::size_t kShownCrumbs =
+    4; // more than this many folders: the middle ones go into a menu
 
 constexpr std::array<std::pair<const char *, ForeignNameEncoding>, 7> kEncodings{{
     {"自动", ForeignNameEncoding::automatic},
@@ -327,7 +330,7 @@ QWidget *ArchiveView::createTitle() {
     row->addWidget(backButton_);
     row->addWidget(nameLabel_, 1);
     row->addWidget(searchEdit_);
-    connect(backButton_, &QPushButton::clicked, this, &ArchiveView::homeRequested);
+    connect(backButton_, &QPushButton::clicked, this, &ArchiveView::goBack);
     connect(searchEdit_, &QLineEdit::textChanged, searchTimer_, qOverload<>(&QTimer::start));
     return title;
 }
@@ -380,7 +383,7 @@ QWidget *ArchiveView::createTools() {
     row->addWidget(previewButton_);
     row->addWidget(moreButton_);
     connect(previewButton_, &QPushButton::clicked, this, [this](bool shown) {
-        setPreviewShown(shown);
+        crossfade(this, rect(), [&]() { setPreviewShown(shown); });
         emit previewToggled(shown);
     });
     connect(extractButton_, &QPushButton::clicked, this,
@@ -521,8 +524,12 @@ bool ArchiveView::eventFilter(QObject *watched, QEvent *event) {
 
 void ArchiveView::present(const QString &archivePath,
                           seedarc::experimental::ArchiveListing listing) {
-    nameLabel_->setText(QFileInfo(archivePath).fileName());
-    nameLabel_->setToolTip(plainToolTip(archivePath));
+    name_ = QFileInfo(archivePath).fileName();
+    nameLabel_->setText(name_);
+    nameLabel_->setToolTip(plainToolTip(
+        outer_.isEmpty()
+            ? archivePath
+            : (QStringList{outermostPath_} + outer_.sliced(1) + QStringList{name_}).join(u" › ")));
     {
         const QSignalBlocker blocker(searchEdit_);
         searchEdit_->clear();
@@ -562,6 +569,19 @@ void ArchiveView::clear() {
     encodingRow_->setVisible(false);
     present(QString(), {});
 }
+
+void ArchiveView::setOuter(const QStringList &names, const QString &outermostPath) {
+    outer_ = names;
+    outermostPath_ = outermostPath;
+    const QString back =
+        names.isEmpty() ? QStringLiteral("返回首页") : QStringLiteral("返回外层压缩包");
+    backButton_->setToolTip(back);
+    backButton_->setAccessibleName(back);
+}
+
+seedarc::experimental::ArchiveListing ArchiveView::listing() const { return model_->listing(); }
+
+bool ArchiveView::isFixed() const { return foreign_ || !outer_.isEmpty(); }
 
 void ArchiveView::setRunning(bool running) {
     running_ = running;
@@ -610,6 +630,21 @@ QString ArchiveView::currentFolder() const {
 
 void ArchiveView::showFolder(const QString &path) { (void)model_->enterDirectory(path); }
 
+void ArchiveView::showItem(const QString &path) {
+    showFolder(path.section(QLatin1Char('/'), 0, -2));
+    selectItem(path);
+}
+
+void ArchiveView::selectItem(const QString &path) {
+    for (int row = 0; row < proxy_->rowCount(); ++row) {
+        if (model_->archivePathAt(sourceRow(row)) == path) {
+            table_->selectRow(row);
+            table_->scrollTo(proxy_->index(row, 0), QAbstractItemView::PositionAtCenter);
+            break;
+        }
+    }
+}
+
 void ArchiveView::setUndoable(bool undoable) {
     undoable_ = undoable;
     updateActions();
@@ -620,13 +655,26 @@ std::vector<SubtreeItem> ArchiveView::selectedItems() const {
 }
 
 void ArchiveView::enterFolder(const QString &path) {
-    if (!searchEdit_->text().isEmpty()) {
-        const QSignalBlocker blocker(searchEdit_);
-        searchEdit_->clear();
-        searchTimer_->stop();
-        model_->setSearchFilter(QString());
+    crossfade(
+        body_, body_->rect(),
+        [&]() {
+            if (!searchEdit_->text().isEmpty()) {
+                const QSignalBlocker blocker(searchEdit_);
+                searchEdit_->clear();
+                searchTimer_->stop();
+                model_->setSearchFilter(QString());
+            }
+            model_->enterDirectory(path);
+        },
+        kFolderFadeMs);
+}
+
+void ArchiveView::goBack() {
+    if (outer_.isEmpty()) {
+        emit homeRequested();
+    } else {
+        emit outerRequested(static_cast<int>(outer_.size()) - 1);
     }
-    model_->enterDirectory(path);
 }
 
 void ArchiveView::goUp() {
@@ -635,17 +683,20 @@ void ArchiveView::goUp() {
         return;
     }
     const QString left = model_->currentPath();
-    if (!model_->goUp()) {
+    if (left.isEmpty()) {
+        if (!outer_.isEmpty()) {
+            goBack();
+        }
         return;
     }
-    // Back on the folder just left, as Explorer does.
-    for (int row = 0; row < proxy_->rowCount(); ++row) {
-        if (model_->archivePathAt(sourceRow(row)) == left) {
-            table_->selectRow(row);
-            table_->scrollTo(proxy_->index(row, 0), QAbstractItemView::PositionAtCenter);
-            break;
-        }
-    }
+    crossfade(
+        body_, body_->rect(),
+        [&]() {
+            if (model_->goUp()) {
+                selectItem(left); // the folder just left, as Explorer does
+            }
+        },
+        kFolderFadeMs);
 }
 
 void ArchiveView::onActivated(int proxyRow) {
@@ -737,41 +788,49 @@ void ArchiveView::rebuildPath() {
         pathRow_->addWidget(arrow);
     };
 
+    struct Crumb {
+        QString text;
+        std::function<void()> go;
+    };
+    std::vector<Crumb> crumbs;
+    for (int level = 0; level < outer_.size(); ++level) {
+        crumbs.push_back({outer_[level], [this, level]() { emit outerRequested(level); }});
+    }
+    const QString top = outer_.isEmpty() ? QStringLiteral("全部文件") : name_;
     if (model_->isSearching()) {
-        QPushButton *back = add(QStringLiteral("全部文件"), false);
-        connect(back, &QPushButton::clicked, searchEdit_, &QLineEdit::clear);
-        addArrow();
-        add(QStringLiteral("“%1”的结果").arg(model_->searchFilter()), true);
-        pathRow_->addStretch(1);
-        return;
+        crumbs.push_back({top, [this]() { searchEdit_->clear(); }});
+        crumbs.push_back({QStringLiteral("“%1”的结果").arg(model_->searchFilter()), {}});
+    } else {
+        crumbs.push_back({top, [this]() { enterFolder(QString()); }});
+        QString path;
+        for (const QString &name : model_->breadcrumbSegments()) {
+            path += path.isEmpty() ? name : QLatin1Char('/') + name;
+            crumbs.push_back({name, [this, path]() { enterFolder(path); }});
+        }
     }
 
-    const QStringList names = model_->breadcrumbSegments();
-    QStringList paths; // paths[i]: the folder names[i] stands for
-    for (const QString &name : names) {
-        paths += paths.isEmpty() ? name : paths.last() + QLatin1Char('/') + name;
-    }
-    QPushButton *root = add(QStringLiteral("全部文件"), names.isEmpty());
-    connect(root, &QPushButton::clicked, this, [this]() { enterFolder(QString()); });
-    const qsizetype hidden = names.size() > kShownCrumbs ? names.size() - (kShownCrumbs - 1) : 0;
-    if (hidden > 0) {
-        addArrow();
-        QPushButton *more = add(QStringLiteral("…"), false);
-        more->setProperty("noArrow", true);
-        more->setAccessibleName(QStringLiteral("中间的文件夹"));
-        auto *menu = new QMenu(more);
-        for (qsizetype i = 0; i < hidden; ++i) {
-            const QString path = paths[i];
-            menu->addAction(escapeButtonMnemonic(names[i]), this,
-                            [this, path]() { enterFolder(path); });
+    // The first one always shows.
+    const std::size_t rest = crumbs.size() - 1;
+    const std::size_t hidden = rest > kShownCrumbs ? rest - (kShownCrumbs - 1) : 0;
+    for (std::size_t i = 0; i < crumbs.size(); ++i) {
+        if (i > 0) {
+            addArrow();
         }
-        more->setMenu(menu);
-    }
-    for (qsizetype i = hidden; i < names.size(); ++i) {
-        addArrow();
-        const QString path = paths[i];
-        QPushButton *button = add(names[i], i + 1 == names.size());
-        connect(button, &QPushButton::clicked, this, [this, path]() { enterFolder(path); });
+        if (i == 1 && hidden > 0) {
+            QPushButton *more = add(QStringLiteral("…"), false);
+            more->setProperty("noArrow", true);
+            more->setAccessibleName(QStringLiteral("中间的文件夹"));
+            auto *menu = new QMenu(more);
+            for (; i <= hidden; ++i) {
+                menu->addAction(escapeButtonMnemonic(crumbs[i].text), this, crumbs[i].go);
+            }
+            more->setMenu(menu);
+            addArrow();
+        }
+        QPushButton *button = add(crumbs[i].text, i + 1 == crumbs.size());
+        if (crumbs[i].go) {
+            connect(button, &QPushButton::clicked, this, crumbs[i].go);
+        }
     }
     pathRow_->addStretch(1);
 }
@@ -786,15 +845,15 @@ void ArchiveView::updateActions() {
     verifyAction_->setEnabled(!foreign_ && !running_);
     verifyAction_->setVisible(!foreign_);
     for (QAction *action : {consolidateAction_, spliceAction_, splitAction_}) {
-        action->setVisible(!foreign_);
+        action->setVisible(!isFixed());
         action->setEnabled(!running_);
     }
     settingsAction_->setEnabled(!running_); // the dialog would cover the button that cancels
-    addButton_->setVisible(!foreign_);
+    addButton_->setVisible(!isFixed());
     addButton_->setEnabled(!running_);
-    removeButton_->setVisible(!foreign_);
-    removeButton_->setEnabled(some && !running_ && !foreign_);
-    undoAction_->setVisible(!foreign_);
+    removeButton_->setVisible(!isFixed());
+    removeButton_->setEnabled(some && !running_ && !isFixed());
+    undoAction_->setVisible(!isFixed());
     undoAction_->setEnabled(undoable_ && !running_);
     encodingCombo_->setEnabled(!running_);
     backButton_->setEnabled(!running_);
@@ -837,6 +896,11 @@ void ArchiveView::showContextMenu(const QPoint &at) {
     if (const int row = table_->indexAt(at).row(); paths.size() == 1) {
         menu.addAction(QStringLiteral("打开"), this, [this, row]() { onActivated(row); })
             ->setEnabled(model_->isDirectoryAt(sourceRow(row)) || !running_);
+        if (!model_->isDirectoryAt(sourceRow(row)) && hasArchiveName(paths.first())) {
+            menu.addAction(QStringLiteral("用默认程序打开"), this,
+                           [this, paths]() { emit openOutsideRequested(paths.first()); })
+                ->setEnabled(!running_);
+        }
         menu.addSeparator();
     }
     menu.addAction(extractButton_->text(), this, [this, paths]() { emit extractRequested(paths); })
@@ -844,7 +908,7 @@ void ArchiveView::showContextMenu(const QPoint &at) {
     menu.addAction(extractToButton_->text(), this,
                    [this, paths]() { emit extractToRequested(paths); })
         ->setEnabled(extractToButton_->isEnabled());
-    if (!foreign_) {
+    if (!isFixed()) {
         menu.addAction(QStringLiteral("从压缩包删除…"), this,
                        [this, paths]() { emit removeRequested(paths); })
             ->setEnabled(removeButton_->isEnabled());

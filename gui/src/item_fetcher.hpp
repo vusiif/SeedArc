@@ -64,6 +64,11 @@ class ItemFetcher final : public QObject {
     quint64 fetch(FetchRequest request);
     void cancel();
 
+    // Hands over a file fetched() came with: it stays when the archive changes, and the caller
+    // removes the directory returned when done with it, or leaves that to the fetcher's end. Empty:
+    // another program may have the file too, so it stays anyway.
+    [[nodiscard]] QString release(const QString &localPath);
+
     // A place for a directory of the caller's in this process's own one: it does not exist yet.
     // Removed at the latest when the fetcher goes. Empty: no temporary directory could be made.
     [[nodiscard]] QString newDirectory();

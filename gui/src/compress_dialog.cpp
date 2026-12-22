@@ -2,6 +2,7 @@
 #include "compress_dialog.hpp"
 
 #include "form_fields.hpp"
+#include "motion.hpp"
 #include "pack_queue_model.hpp"
 #include "path_utils.hpp"
 #include "seedarc/foreign_archive.hpp"
@@ -318,13 +319,10 @@ void CompressDialog::showTotal() {
 void CompressDialog::showMore(bool shown) {
     more_->setVisible(shown);
     moreButton_->setText(shown ? QStringLiteral("收起更多选项") : QStringLiteral("更多选项"));
-    if (!shown) {
-        resize(width(), 0);
-    }
-    grow();
+    fitHeight(!shown);
 }
 
-void CompressDialog::grow() {
+void CompressDialog::fitHeight(bool mayShrink) {
     const auto heightOf = [this](QWidget *part) {
         QLayout *layout = part->layout();
         layout->activate();
@@ -332,7 +330,8 @@ void CompressDialog::grow() {
                                            : layout->totalSizeHint().height();
     };
     const int wanted = heightOf(content_) + heightOf(footer_);
-    resize(width(), std::max(height(), std::min(wanted, kTallest)));
+    const int least = mayShrink ? minimumHeight() : finalHeight(this);
+    animateHeight(this, scroll_, std::max(least, std::min(wanted, kTallest)));
 }
 
 void CompressDialog::chooseFolder() {
@@ -486,7 +485,7 @@ void CompressDialog::refresh() {
     }
     setHint(hint_, text, found.wrong);
     start_->setEnabled(found.text.isEmpty() && !busy_);
-    grow();
+    fitHeight(false);
 }
 
 void CompressDialog::start() {

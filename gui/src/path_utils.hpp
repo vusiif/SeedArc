@@ -69,6 +69,8 @@ enum class OperationKind : std::uint8_t {
 // `name` without its archive extension (".sarc", ".zip", ".tar.gz" as one ...); unchanged when it
 // has none or is nothing else. RAR, which is never written, is not among them.
 [[nodiscard]] QString stripArchiveExtension(const QString &name);
+// The name says it is an archive this program reads.
+[[nodiscard]] bool hasArchiveName(const QString &name);
 // `path` with the extension of `format` (nullopt: .sarc) in place of another archive extension.
 [[nodiscard]] QString
 withArchiveExtension(QString path,

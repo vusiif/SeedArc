@@ -19,6 +19,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <vector>
 
 class QAction;
 class QLabel;
@@ -52,9 +53,10 @@ class AppWindow final : public FramelessWindow {
     // Extracts into a new folder in `directory` (empty: next to the archive); `paths` empty: all.
     void extract(const QStringList &paths, const QString &directory = {});
 
-    // Takes a file out of the open archive and hands it to its default program; asks first when
-    // that would run code.
+    // Opens a file of the open archive: an archive in this window, anything else as below.
     void openItem(const QString &path);
+    // Takes it out and hands it to its default program; asks first when that would run code.
+    void openOutside(const QString &path);
     // For tests: opens the local file instead of the default program.
     void setOpener(std::function<bool(const QString &)> opener) { opener_ = std::move(opener); }
 
@@ -69,6 +71,7 @@ class AppWindow final : public FramelessWindow {
     void setChangeSystem(ChangeSystem system) { runner_->setChangeSystem(std::move(system)); }
 
     [[nodiscard]] bool isBusy() const { return runner_->isRunning(); }
+    // Of an archive inside another one: its temporary file.
     [[nodiscard]] QString openedArchive() const { return archivePath_; }
 
   protected:
@@ -89,6 +92,8 @@ class AppWindow final : public FramelessWindow {
     void applySettings(const AppSettings &settings);
 
     void showHome();
+    void showArchiveView();
+    void hideDropHint();
     void chooseArchive();
     void chooseFilesToCompress();
     void chooseFolderToCompress();
@@ -120,7 +125,19 @@ class AppWindow final : public FramelessWindow {
     void askFilePassword(bool wrong, std::function<void()> then);
     void onDragTaken(const QString &archive, const QString &problem, bool cancelled);
     [[nodiscard]] FetchRequest fetchRequest(const QString &path) const;
-    void takeOutAndOpen(const QString &path);
+    void takeOutAndOpen(const QString &path, bool inside);
+
+    // An archive inside the open one, taken out into a temporary file and opened from there.
+    void enterInner(const QString &localPath);
+    void abandonInner();             // it did not open; the outer one stays
+    void leaveTo(std::size_t level); // back to that one of outer_
+    void settleOpened();             // pendingPath_ has been read and is the one on screen now
+    void dropOuter();
+    void showOuterNames();
+    void removeInner(const QStringList &directories);
+    [[nodiscard]] bool isChangeable() const { return !foreign_ && outer_.empty(); }
+    // Next to the file the user opened, also for an archive inside it.
+    [[nodiscard]] QString placeBeside() const;
     void stopOpening();
     void fetchPreview();
     void onFetched(quint64 id, const QString &localPath, const QVariant &prepared);
@@ -156,7 +173,31 @@ class AppWindow final : public FramelessWindow {
     bool foreign_ = false;
     seedarc::experimental::ForeignNameEncoding nameEncoding_ =
         seedarc::experimental::ForeignNameEncoding::automatic;
+    std::optional<seedarc::experimental::ForeignNameEncoding> guessedEncoding_;
     ArchiveInfo info_;
+    QString innerDirectory_; // the temporary one it lies in; empty: a file of the user's
+
+    // The archives around it, the outermost first, as they were left.
+    struct Outer {
+        QString path;
+        QString directory; // as innerDirectory_
+        QString item;      // in it: the archive entered
+        bool foreign = false;
+        seedarc::experimental::ForeignNameEncoding nameEncoding =
+            seedarc::experimental::ForeignNameEncoding::automatic;
+        std::optional<seedarc::experimental::ForeignNameEncoding> guessedEncoding;
+        ArchiveInfo info;
+        seedarc::experimental::ArchiveListing listing;
+        std::optional<QString> password;
+    };
+    std::vector<Outer> outer_;
+    struct Inner {
+        QString path;
+        QString directory;
+        QString item;
+        std::optional<QString> outerPassword;
+    };
+    std::optional<Inner> entering_; // being read
 
     // The archive being read; becomes the one on screen only when that works.
     QString pendingPath_;
@@ -168,6 +209,7 @@ class AppWindow final : public FramelessWindow {
     // One file at a time comes out: one to open goes before one to look at.
     quint64 openId_ = 0;
     QString openPath_;
+    bool openInside_ = false; // an archive, to go into
     quint64 previewId_ = 0;
     QString previewPath_; // wanted by the pane; empty: nothing
 

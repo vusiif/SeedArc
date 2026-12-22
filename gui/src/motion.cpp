@@ -8,6 +8,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QProgressBar>
+#include <QScrollArea>
 #include <QStackedWidget>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
@@ -33,6 +34,47 @@ constexpr int kCollapseDurationMs = 180;
 constexpr int kRailSlideDurationMs = 160;
 constexpr int kRailPillWidth = 3;
 constexpr int kRailPillInsetY = 7;
+constexpr int kHeightDurationMs = 180;
+
+const QString kFadingPicture = QStringLiteral("FadingPicture");
+const QString kHeightAnimation = QStringLiteral("HeightAnimation");
+
+class FadingPicture final : public QWidget {
+  public:
+    FadingPicture(QWidget *host, const QRect &area, QPixmap picture, int durationMs)
+        : QWidget(host), picture_(std::move(picture)) {
+        setObjectName(kFadingPicture);
+        setAttribute(Qt::WA_TransparentForMouseEvents, true);
+        setAttribute(Qt::WA_NoSystemBackground, true);
+        setFocusPolicy(Qt::NoFocus);
+        setGeometry(area);
+        auto *fade = new QVariantAnimation(this);
+        fade->setDuration(durationMs);
+        fade->setStartValue(1.0);
+        fade->setEndValue(0.0);
+        fade->setEasingCurve(QEasingCurve::OutCubic);
+        connect(fade, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+            opacity_ = value.toReal();
+            update();
+        });
+        connect(fade, &QVariantAnimation::finished, this, [this]() {
+            hide();
+            deleteLater();
+        });
+        fade->start();
+    }
+
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.setOpacity(opacity_);
+        painter.drawPixmap(0, 0, picture_);
+    }
+
+  private:
+    QPixmap picture_;
+    qreal opacity_ = 1.0;
+};
 
 } // namespace
 
@@ -353,6 +395,71 @@ void CrossfadeOverlay::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setOpacity(opacity_);
     p.drawPixmap(rect(), snapshot_);
+}
+
+// -----------------------------------------------------------------------------
+// crossfade
+// -----------------------------------------------------------------------------
+
+void crossfade(QWidget *host, const QRect &area, const std::function<void()> &change,
+               int durationMs) {
+    const int duration = animDuration(durationMs);
+    const QRect part = area.intersected(host->rect());
+    if (duration <= 0 || !host->isVisible() || part.isEmpty()) {
+        change();
+        return;
+    }
+    const qreal ratio = host->devicePixelRatioF();
+    QPixmap picture((QSizeF(part.size()) * ratio).toSize());
+    picture.setDevicePixelRatio(ratio);
+    picture.fill(activeThemeTokens().bgWindow);
+    host->render(&picture, QPoint(), part, QWidget::DrawChildren);
+    // The new picture holds what was left of these.
+    for (QWidget *old : host->findChildren<QWidget *>(kFadingPicture, Qt::FindDirectChildrenOnly)) {
+        if (part.contains(old->geometry())) {
+            delete old;
+        }
+    }
+    change();
+    auto *overlay = new FadingPicture(host, part, std::move(picture), duration);
+    overlay->show();
+    overlay->raise();
+}
+
+// -----------------------------------------------------------------------------
+// animateHeight
+// -----------------------------------------------------------------------------
+
+int finalHeight(const QWidget *window) {
+    const auto *running =
+        window->findChild<QVariantAnimation *>(kHeightAnimation, Qt::FindDirectChildrenOnly);
+    return running != nullptr ? running->endValue().toInt() : window->height();
+}
+
+void animateHeight(QWidget *window, QScrollArea *scroll, int height) {
+    if (finalHeight(window) == height) {
+        return;
+    }
+    // Deleting it brings the scroll bar back.
+    delete window->findChild<QVariantAnimation *>(kHeightAnimation, Qt::FindDirectChildrenOnly);
+    const int duration = window->isVisible() ? animDuration(kHeightDurationMs) : 0;
+    if (duration <= 0) {
+        window->resize(window->width(), height);
+        return;
+    }
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *animation = new QVariantAnimation(window);
+    animation->setObjectName(kHeightAnimation);
+    animation->setDuration(duration);
+    animation->setStartValue(window->height());
+    animation->setEndValue(height);
+    animation->setEasingCurve(QEasingCurve::OutCubic);
+    QObject::connect(
+        animation, &QVariantAnimation::valueChanged, window,
+        [window](const QVariant &value) { window->resize(window->width(), value.toInt()); });
+    QObject::connect(animation, &QObject::destroyed, scroll,
+                     [scroll]() { scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded); });
+    animation->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 // -----------------------------------------------------------------------------

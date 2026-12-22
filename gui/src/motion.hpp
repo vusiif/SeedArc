@@ -3,9 +3,13 @@
 
 #include <QColor>
 #include <QPointer>
+#include <QRect>
 #include <QWidget>
 
+#include <functional>
+
 class QProgressBar;
+class QScrollArea;
 class QStackedWidget;
 class QVariantAnimation;
 
@@ -84,6 +88,17 @@ class CrossfadeOverlay final : public QWidget {
     QVariantAnimation *fadeAnim_ = nullptr;
     qreal opacity_ = 1.0;
 };
+
+// Makes `change` at once, while a picture of `area` (in `host`) from before it fades out on top.
+// What is new can be used from the start: the picture takes no clicks and no keys.
+void crossfade(QWidget *host, const QRect &area, const std::function<void()> &change,
+               int durationMs = 150);
+
+// Lets a window grow or shrink to `height`. `scroll`, which fills it, shows no scroll bar on the
+// way there.
+void animateHeight(QWidget *window, QScrollArea *scroll, int height);
+// Its height once that is over; the present one when nothing moves.
+[[nodiscard]] int finalHeight(const QWidget *window);
 
 // Smoothly eases determinate QProgressBar values without stalling indeterminate mode or resets.
 void animateProgressBar(QProgressBar *bar, int targetValue, int durationMs = 150);

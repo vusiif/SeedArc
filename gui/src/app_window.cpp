@@ -7,9 +7,11 @@
 #include "foreign_listing.hpp"
 #include "home_view.hpp"
 #include "item_fetcher.hpp"
+#include "motion.hpp"
 #include "path_utils.hpp"
 #include "preview_pane.hpp"
 #include "settings_dialog.hpp"
+#include "take_out.hpp"
 #include "task_banner.hpp"
 #include "theme.hpp"
 #include "tool_window.hpp"
@@ -58,12 +60,11 @@ using seedarc::experimental::ForeignNameEncoding;
 
 constexpr int kMaxRenames = 100;
 constexpr std::size_t kShownSkipped = 50;
+constexpr std::size_t kDeepest = 8; // archives inside one another
 
 bool looksLikeArchive(const QString &path) {
     const QFileInfo info(path);
-    const QString name = info.fileName();
-    return info.isFile() && (stripArchiveExtension(name) != name ||
-                             name.endsWith(QStringLiteral(".rar"), Qt::CaseInsensitive));
+    return info.isFile() && hasArchiveName(info.fileName());
 }
 
 // Opening it would run it, or hand it to something that does what it says.
@@ -233,8 +234,7 @@ void AppWindow::connectViews() {
             [this](const QStringList &paths) { extract(paths); });
     connect(archive_, &ArchiveView::extractToRequested, this, [this](const QStringList &paths) {
         const QString directory = QFileDialog::getExistingDirectory(
-            this, QStringLiteral("选择位置，会在里面新建一个文件夹"),
-            QFileInfo(archivePath_).path());
+            this, QStringLiteral("选择位置，会在里面新建一个文件夹"), placeBeside());
         if (!directory.isEmpty()) {
             extract(paths, directory);
         }
@@ -267,6 +267,9 @@ void AppWindow::connectViews() {
         runner_->cancel();
     });
     connect(archive_, &ArchiveView::openRequested, this, &AppWindow::openItem);
+    connect(archive_, &ArchiveView::openOutsideRequested, this, &AppWindow::openOutside);
+    connect(archive_, &ArchiveView::outerRequested, this,
+            [this](int level) { leaveTo(static_cast<std::size_t>(level)); });
     connect(archive_, &ArchiveView::dragRequested, this, &AppWindow::dragOut);
     connect(archive_, &ArchiveView::addFilesRequested, this, [this]() {
         const QString into = archive_->currentFolder();
@@ -324,6 +327,7 @@ void AppWindow::connectRunner() {
     connect(runner_, &OperationRunner::operationFailed, this, &AppWindow::onFailed);
     connect(runner_, &OperationRunner::operationCancelled, this, [this](OperationKind kind) {
         pendingPath_.clear();
+        abandonInner();
         reload_.reset();
         forgetPackPassword();
         if (!closing_) {
@@ -338,16 +342,14 @@ void AppWindow::connectRunner() {
     connect(runner_, &OperationRunner::inspectFinished, this,
             [this](const seedarc::experimental::ArchiveDescription &description,
                    const seedarc::experimental::ArchiveListing &listing) {
-                archivePath_ = std::exchange(pendingPath_, {});
+                settleOpened();
                 foreign_ = false;
-                fetcher_->setArchive(archivePath_);
                 info_ = archiveInfo(description);
                 forgetPassword();
                 archive_->showArchive(archivePath_, listing);
                 const bool undoable = undo_ && undo_->archive == archivePath_;
                 archive_->setUndoable(undoable);
-                stack_->setCurrentWidget(archive_);
-                home_->setRecent(store_.recordRecentArchive(archivePath_));
+                showArchiveView();
                 if (const auto then = std::exchange(reload_, {})) {
                     archive_->showFolder(then->folder);
                     banner_->showResult(then->text, undoable ? QStringLiteral("撤销") : QString(),
@@ -373,15 +375,14 @@ void AppWindow::connectRunner() {
     });
     connect(runner_, &OperationRunner::foreignInspectFinished, this,
             [this](const seedarc::experimental::ForeignListing &listing, quint64 archiveBytes) {
-                archivePath_ = std::exchange(pendingPath_, {});
+                settleOpened();
                 foreign_ = true;
-                fetcher_->setArchive(archivePath_);
                 nameEncoding_ = pendingEncoding_;
+                guessedEncoding_ = listing.legacy_names;
                 const ForeignView view = foreignView(listing);
                 info_ = foreignArchiveInfo(listing.layers, view, archiveBytes);
                 archive_->showForeign(archivePath_, view, listing.legacy_names, nameEncoding_);
-                stack_->setCurrentWidget(archive_);
-                home_->setRecent(store_.recordRecentArchive(archivePath_));
+                showArchiveView();
             });
     connect(runner_, &OperationRunner::extractFinished, this,
             [this](const seedarc::experimental::ExtractSummary &summary) {
@@ -463,7 +464,7 @@ void AppWindow::showSettings() {
 }
 
 void AppWindow::showTool(Tool tool) {
-    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || foreign_) {
+    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || !isChangeable()) {
         return;
     }
     QPointer<ToolWindow> &window = tools_[static_cast<std::size_t>(tool)];
@@ -494,11 +495,27 @@ void AppWindow::showHome() {
     nameEncoding_ = ForeignNameEncoding::automatic;
     stopOpening();
     archivePath_.clear();
-    archive_->clear();
-    fetcher_->setArchive({});
-    home_->setRecent(store_.loadRecentArchives());
-    stack_->setCurrentWidget(home_);
+    crossfade(stack_, stack_->rect(), [this]() {
+        fetcher_->setArchive({});
+        dropOuter();
+        archive_->clear();
+        home_->setRecent(store_.loadRecentArchives());
+        stack_->setCurrentWidget(home_);
+    });
     home_->setFocus();
+}
+
+void AppWindow::showArchiveView() {
+    if (stack_->currentWidget() != archive_) {
+        crossfade(stack_, stack_->rect(), [this]() { stack_->setCurrentWidget(archive_); });
+    }
+}
+
+void AppWindow::hideDropHint() {
+    home_->setDropHighlight(false);
+    if (dropHint_->isVisible()) {
+        crossfade(this, dropHint_->geometry(), [this]() { dropHint_->hide(); });
+    }
 }
 
 void AppWindow::openArchive(const QString &path) {
@@ -614,15 +631,19 @@ void AppWindow::takeDropped(const QStringList &paths, const QString &into) {
         return;
     }
     const bool archive = paths.size() == 1 && looksLikeArchive(paths.first());
-    if (archive && (archivePath_.isEmpty() || foreign_)) {
+    if (archive && (archivePath_.isEmpty() || !isChangeable())) {
         openArchive(paths.first());
     } else if (archivePath_.isEmpty()) {
         compress(paths);
-    } else if (foreign_) {
+    } else if (!isChangeable()) {
+        const QString why =
+            outer_.empty()
+                ? QStringLiteral("SeedArc 只能往 .sarc 里添加文件。zip、7z、rar 这类压缩包可以"
+                                 "查看和解压。")
+                : QStringLiteral("压缩包里的压缩包只能查看和解压。");
         QMessageBox *box =
             question(QStringLiteral("这种压缩包不能添加文件"),
-                     QStringLiteral("SeedArc 只能往 .sarc 里添加文件。zip、7z、rar 这类压缩包可以"
-                                    "查看和解压。\n\n要把拖进来的文件压缩成一个新的包吗？"));
+                     why + QStringLiteral("\n\n要把拖进来的文件压缩成一个新的包吗？"));
         QPushButton *go = box->addButton(QStringLiteral("压缩成新包"), QMessageBox::AcceptRole);
         QPushButton *no = box->addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
         box->setEscapeButton(no);
@@ -665,7 +686,7 @@ QMessageBox *AppWindow::question(const QString &what, const QString &why) {
 }
 
 bool AppWindow::beginChange() {
-    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || foreign_) {
+    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || !isChangeable()) {
         return false;
     }
     if (const auto drag = drag_.lock(); drag && drag->isBusy()) {
@@ -867,29 +888,29 @@ void AppWindow::dragEnterEvent(QDragEnterEvent *event) {
             const bool archive = paths.size() == 1 && looksLikeArchive(paths.first());
             const QString folder = archive_->currentFolder();
             dropHint_->setText(
-                archive && foreign_ ? QStringLiteral("松手后打开这个压缩包")
-                : archive           ? QStringLiteral("松手后选择：打开它，还是加进来")
-                : foreign_          ? QStringLiteral("这种压缩包不能添加文件，可以压缩成新的包")
+                archive && !isChangeable() ? QStringLiteral("松手后打开这个压缩包")
+                : archive                  ? QStringLiteral("松手后选择：打开它，还是加进来")
+                : !isChangeable() ? QStringLiteral("这种压缩包不能添加文件，可以压缩成新的包")
                 : folder.isEmpty()
                     ? QStringLiteral("添加到“%1”").arg(QFileInfo(archivePath_).fileName())
                     : QStringLiteral("添加到“%1”的“%2”文件夹")
                           .arg(QFileInfo(archivePath_).fileName(), folder));
             placeDropHint();
-            dropHint_->show();
-            dropHint_->raise();
+            crossfade(this, dropHint_->geometry(), [this]() {
+                dropHint_->show();
+                dropHint_->raise();
+            });
         }
     }
 }
 
 void AppWindow::dragLeaveEvent(QDragLeaveEvent *event) {
-    home_->setDropHighlight(false);
-    dropHint_->hide();
+    hideDropHint();
     QWidget::dragLeaveEvent(event);
 }
 
 void AppWindow::dropEvent(QDropEvent *event) {
-    home_->setDropHighlight(false);
-    dropHint_->hide();
+    hideDropHint();
     const QStringList paths = localPaths(event->mimeData());
     event->setDropAction(Qt::CopyAction);
     event->accept();
@@ -905,9 +926,7 @@ void AppWindow::extract(const QStringList &paths, const QString &directory) {
         return;
     }
     extractPlace_ = extractOutputPlace(archivePath_);
-    if (!directory.isEmpty()) {
-        extractPlace_.directory = directory;
-    }
+    extractPlace_.directory = directory.isEmpty() ? placeBeside() : directory;
     renames_ = 0;
     extract_ = {};
     extract_.archivePath = archivePath_;
@@ -946,11 +965,25 @@ void AppWindow::onExtracted(quint64 files, const QStringList &notes) {
 // ---- one file: looking at it, opening it --------------------------------------------------------
 
 void AppWindow::openItem(const QString &path) {
+    if (!hasArchiveName(path)) {
+        openOutside(path);
+    } else if (closing_ || runner_->isRunning() || archivePath_.isEmpty()) {
+        return;
+    } else if (outer_.size() >= kDeepest) {
+        showProblem(QStringLiteral("压缩包套得太深"),
+                    QStringLiteral("已经进到第 %1 层里面了。可以先把它解压出来，再打开。")
+                        .arg(outer_.size()));
+    } else {
+        takeOutAndOpen(path, true);
+    }
+}
+
+void AppWindow::openOutside(const QString &path) {
     if (closing_ || runner_->isRunning() || archivePath_.isEmpty()) {
         return;
     }
     if (!runsCode(path)) {
-        takeOutAndOpen(path);
+        takeOutAndOpen(path, false);
         return;
     }
     auto *box = new QMessageBox(
@@ -968,7 +1001,7 @@ void AppWindow::openItem(const QString &path) {
     connect(box, &QMessageBox::finished, this, [this, box, run, path, archive = archivePath_]() {
         if (box->clickedButton() == run && archive == archivePath_ && !closing_ &&
             !runner_->isRunning()) {
-            takeOutAndOpen(path);
+            takeOutAndOpen(path, false);
         }
     });
     box->open();
@@ -986,9 +1019,10 @@ FetchRequest AppWindow::fetchRequest(const QString &path) const {
     return request;
 }
 
-void AppWindow::takeOutAndOpen(const QString &path) {
+void AppWindow::takeOutAndOpen(const QString &path, bool inside) {
     FetchRequest request = fetchRequest(path);
-    request.keep = true;
+    request.keep = !inside;
+    openInside_ = inside;
     dragShown_ = false;
     previewId_ = 0; // replaced; the pane's wish stays and is served afterwards
     openPath_ = path;
@@ -1029,6 +1063,10 @@ void AppWindow::onFetched(quint64 id, const QString &localPath, const QVariant &
     }
     openId_ = 0;
     banner_->endTask();
+    if (openInside_ && !closing_) {
+        enterInner(localPath);
+        return;
+    }
     const QString name = openPath_.section(QLatin1Char('/'), -1);
     if (!closing_) {
         if (opener_(localPath)) {
@@ -1059,7 +1097,9 @@ void AppWindow::onFetchFailed(quint64 id, const QString &message) {
     openId_ = 0;
     banner_->endTask();
     if (locked) {
-        askFilePassword(wrong, [this, path = openPath_]() { takeOutAndOpen(path); });
+        askFilePassword(wrong, [this, path = openPath_, inside = openInside_]() {
+            takeOutAndOpen(path, inside);
+        });
     } else if (!closing_) {
         forgetPassword(); // a wrong one may show only as damaged data
         showProblem(QStringLiteral("取不出这个文件"), message);
@@ -1089,6 +1129,125 @@ void AppWindow::askFilePassword(bool wrong, std::function<void()> then) {
         archive_->refreshPreview(); // it can be shown now
         then();
     });
+}
+
+// ---- archives inside the open one --------------------------------------------------------------
+
+void AppWindow::enterInner(const QString &localPath) {
+    entering_ = Inner{localPath, fetcher_->release(localPath), openPath_, password_};
+    inspect(localPath, ForeignNameEncoding::automatic);
+    if (pendingPath_.isEmpty()) {
+        abandonInner();
+    }
+}
+
+void AppWindow::abandonInner() {
+    if (!entering_) {
+        return;
+    }
+    Inner inner = *std::exchange(entering_, std::nullopt);
+    removeInner({inner.directory});
+    forgetPassword();
+    if (inner.outerPassword) {
+        password_ = std::move(inner.outerPassword);
+        passwordPath_ = archivePath_;
+    }
+    fetchPreview();
+}
+
+void AppWindow::settleOpened() {
+    const QString path = std::exchange(pendingPath_, {});
+    const bool inner = entering_ && entering_->path == path;
+    const bool other = !inner && path != archivePath_;
+    if (inner) {
+        outer_.push_back(Outer{archivePath_, innerDirectory_, entering_->item, foreign_,
+                               nameEncoding_, guessedEncoding_, info_, archive_->listing(),
+                               std::move(entering_->outerPassword)});
+        innerDirectory_ = entering_->directory;
+        entering_.reset();
+    }
+    archivePath_ = path;
+    fetcher_->setArchive(path);
+    if (other) {
+        dropOuter();
+    }
+    showOuterNames();
+    if (outer_.empty()) {
+        home_->setRecent(store_.recordRecentArchive(path));
+    }
+}
+
+void AppWindow::leaveTo(std::size_t level) {
+    if (closing_ || runner_->isRunning() || level >= outer_.size()) {
+        return;
+    }
+    stopOpening();
+    forgetPassword();
+    QStringList directories{innerDirectory_};
+    for (std::size_t i = level + 1; i < outer_.size(); ++i) {
+        directories += outer_[i].directory;
+        wipePassword(outer_[i].password);
+    }
+    Outer to = std::move(outer_[level]);
+    outer_.erase(outer_.begin() + static_cast<std::ptrdiff_t>(level), outer_.end());
+    archivePath_ = to.path;
+    innerDirectory_ = to.directory;
+    foreign_ = to.foreign;
+    nameEncoding_ = to.nameEncoding;
+    guessedEncoding_ = to.guessedEncoding;
+    info_ = std::move(to.info);
+    if (to.password) {
+        password_ = std::move(to.password);
+        passwordPath_ = archivePath_;
+    }
+    fetcher_->setArchive(archivePath_);
+    crossfade(archive_, archive_->rect(), [&]() {
+        showOuterNames();
+        if (foreign_) {
+            ForeignView view;
+            view.listing = std::move(to.listing);
+            archive_->showForeign(archivePath_, view, guessedEncoding_, nameEncoding_);
+        } else {
+            archive_->showArchive(archivePath_, std::move(to.listing));
+            archive_->setUndoable(undo_ && undo_->archive == archivePath_);
+        }
+        archive_->showItem(to.item);
+    });
+    removeInner(directories);
+}
+
+void AppWindow::dropOuter() {
+    QStringList directories{std::exchange(innerDirectory_, {})};
+    for (Outer &outer : outer_) {
+        directories += outer.directory;
+        wipePassword(outer.password);
+    }
+    outer_.clear();
+    showOuterNames();
+    removeInner(directories);
+}
+
+void AppWindow::showOuterNames() {
+    QStringList names;
+    for (const Outer &outer : outer_) {
+        names += QFileInfo(outer.path).fileName();
+    }
+    archive_->setOuter(names, outer_.empty() ? QString() : outer_.front().path);
+}
+
+void AppWindow::removeInner(const QStringList &directories) {
+    if (const auto drag = drag_.lock(); drag && drag->isBusy()) {
+        return; // it may come from there; they go with the window
+    }
+    for (const QString &directory : directories) {
+        if (!directory.isEmpty()) {
+            (void)removeTree(directory);
+        }
+    }
+}
+
+QString AppWindow::placeBeside() const {
+    return extractOutputPlace(outer_.empty() ? archivePath_ : outer_.front().path).directory;
 }
 
 void AppWindow::dragOut() {
@@ -1256,6 +1415,8 @@ void AppWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QStr
         }
     }
     pendingPath_.clear();
+    const bool inner = entering_.has_value();
+    abandonInner();
     reload_.reset();
     if (kind == OperationKind::Extract && (code == seedarc::ErrorCode::integrity_error ||
                                            code == seedarc::ErrorCode::malformed_archive)) {
@@ -1267,7 +1428,11 @@ void AppWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QStr
                          : kind == OperationKind::Remove ? QStringLiteral("没有删除")
                          : kind == OperationKind::Verify ? QStringLiteral("压缩包有问题")
                                                          : QStringLiteral("打不开这个压缩包");
-    showProblem(what, message.isEmpty() ? title : title + QStringLiteral("\n\n") + message);
+    QString why = message.isEmpty() ? title : title + QStringLiteral("\n\n") + message;
+    if (inner) {
+        why += QStringLiteral("\n\n也可以右键点它，选“用默认程序打开”。");
+    }
+    showProblem(what, why);
 }
 
 void AppWindow::onExpansionPrompt(quint64 promptId, quint64 outputBytes, quint64 archiveBytes) {
@@ -1301,6 +1466,7 @@ void AppWindow::askPassword(OperationKind kind, bool wrong) {
                 typed->fill(QChar(u'\0'));
             }
             pendingPath_.clear();
+            abandonInner();
             return;
         }
         password_ = std::move(typed);
@@ -1372,6 +1538,9 @@ void AppWindow::closeEvent(QCloseEvent *event) {
             }
         }
         forgetPassword();
+        for (Outer &outer : outer_) {
+            wipePassword(outer.password);
+        }
         event->accept();
         return;
     }

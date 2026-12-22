@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "preview_pane.hpp"
 
+#include "motion.hpp"
 #include "path_utils.hpp"
 #include "ui_helpers.hpp"
 
@@ -26,6 +27,7 @@ namespace {
 
 constexpr int kAskDelayMs = 150;  // moving through the list does not start one after another
 constexpr int kSlowDelayMs = 400; // quicker than this, no "being taken out" is shown
+constexpr int kFadeMs = 120;
 constexpr int kBigIcon = 56;
 constexpr qint64 kTextBytes = 64 * 1024;
 constexpr qint64 kImageFileBytes = qint64{256} << 20;
@@ -238,7 +240,6 @@ PreviewPane::PreviewPane(QWidget *parent)
     hint_ = addLabel("muted");
     loadButton_ = new QPushButton(QStringLiteral("预览"), this);
     openButton_ = new QPushButton(QStringLiteral("打开"), this);
-    openButton_->setToolTip(QStringLiteral("用默认程序打开，改动不会存回压缩包"));
     auto *buttons = new QHBoxLayout();
     buttons->setSpacing(metrics::kSpace2);
     buttons->addWidget(openButton_);
@@ -270,7 +271,15 @@ void PreviewPane::drop() {
     }
 }
 
+void PreviewPane::change(const std::function<void()> &what) {
+    crossfade(this, rect().adjusted(1, 0, 0, 0), what, kFadeMs); // not the line on its left
+}
+
 void PreviewPane::showMessage(const QString &text) {
+    change([&]() { clearTo(text); });
+}
+
+void PreviewPane::clearTo(const QString &text) {
     drop();
     item_ = {};
     done_ = false;
@@ -290,15 +299,20 @@ void PreviewPane::showItem(const Item &item) {
     if (item.path == item_.path && !item.path.isEmpty()) {
         return;
     }
-    showMessage({});
-    item_ = item;
-    name_->setText(breakable(item.path.section(QLatin1Char('/'), -1)));
-    name_->show();
-    details_->setText(item.details);
-    details_->show();
-    openButton_->setVisible(!item.folder);
-    updateIcon();
-    askIfCheap();
+    change([&]() {
+        clearTo({});
+        item_ = item;
+        name_->setText(breakable(item.path.section(QLatin1Char('/'), -1)));
+        name_->show();
+        details_->setText(item.details);
+        details_->show();
+        openButton_->setVisible(!item.folder);
+        openButton_->setToolTip(hasArchiveName(item.path)
+                                    ? QStringLiteral("在这个窗口里打开，看看里面有什么")
+                                    : QStringLiteral("用默认程序打开，改动不会存回压缩包"));
+        updateIcon();
+        askIfCheap();
+    });
 }
 
 void PreviewPane::askIfCheap() {
@@ -336,15 +350,17 @@ void PreviewPane::showContent(const QString &path, const Preview &preview) {
     asked_ = false;
     done_ = true;
     slowTimer_->stop();
-    if (!preview.image.isNull()) {
-        image_->setImage(preview.image);
-        body_->setCurrentWidget(image_);
-        setHint({});
-        return;
-    }
-    text_->setPlainText(preview.text);
-    body_->setCurrentWidget(text_);
-    setHint(preview.textCut ? QStringLiteral("只显示开头一部分") : QString());
+    change([&]() {
+        if (!preview.image.isNull()) {
+            image_->setImage(preview.image);
+            body_->setCurrentWidget(image_);
+            setHint({});
+            return;
+        }
+        text_->setPlainText(preview.text);
+        body_->setCurrentWidget(text_);
+        setHint(preview.textCut ? QStringLiteral("只显示开头一部分") : QString());
+    });
 }
 
 void PreviewPane::showProblem(const QString &path, const QString &problem) {

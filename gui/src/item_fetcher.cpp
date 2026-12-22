@@ -157,6 +157,16 @@ void ItemFetcher::cancel() {
     }
 }
 
+QString ItemFetcher::release(const QString &localPath) {
+    const auto entry = std::ranges::find(cache_, localPath, &Entry::file);
+    if (entry == cache_.end() || entry->keep) {
+        return {};
+    }
+    const QString directory = entry->directory;
+    cache_.erase(entry);
+    return directory;
+}
+
 QString ItemFetcher::newDirectory() {
     return openDirectory() ? directory_ + QLatin1Char('/') + QString::number(++nextDirectory_)
                            : QString();

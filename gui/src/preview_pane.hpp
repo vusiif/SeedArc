@@ -11,6 +11,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <functional>
 
 class QLabel;
 class QPlainTextEdit;
@@ -79,6 +80,8 @@ class PreviewPane final : public QFrame {
 
     void ask();
     void askIfCheap();
+    void clearTo(const QString &text);
+    void change(const std::function<void()> &what); // with a short fade
     void drop();
     void setHint(const QString &text);
     void updateIcon();

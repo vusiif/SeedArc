@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "task_banner.hpp"
 
+#include "motion.hpp"
 #include "theme.hpp"
 
 #include <QHBoxLayout>
@@ -9,6 +10,7 @@
 #include <QPushButton>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
 
 #include <algorithm>
 #include <utility>
@@ -23,11 +25,14 @@ constexpr int kWidth = 460;
 constexpr int kMargin = 16;
 constexpr int kAboveBottom = 52; // clear of the status line
 constexpr int kSteps = 1000;
+constexpr int kRiseMs = 200;
+constexpr int kProgressMs = 150;
 
 } // namespace
 
 TaskBanner::TaskBanner(QWidget *parent)
-    : QFrame(parent), showTimer_(new QTimer(this)), hideTimer_(new QTimer(this)) {
+    : QFrame(parent), showTimer_(new QTimer(this)), hideTimer_(new QTimer(this)),
+      rise_(new QVariantAnimation(this)) {
     setObjectName(QStringLiteral("TaskBanner"));
     auto *column = new QVBoxLayout(this);
     column->setContentsMargins(metrics::kSpace4, metrics::kSpace2, metrics::kSpace2,
@@ -53,11 +58,11 @@ TaskBanner::TaskBanner(QWidget *parent)
 
     showTimer_->setSingleShot(true);
     showTimer_->setInterval(kShowDelayMs);
-    connect(showTimer_, &QTimer::timeout, this, [this]() {
-        place();
-        show();
-        raise();
-    });
+    connect(showTimer_, &QTimer::timeout, this, &TaskBanner::appear);
+    rise_->setStartValue(1.0);
+    rise_->setEndValue(0.0);
+    rise_->setEasingCurve(QEasingCurve::OutCubic);
+    connect(rise_, &QVariantAnimation::valueChanged, this, &TaskBanner::place);
     hideTimer_->setSingleShot(true);
     hideTimer_->setInterval(kResultMs);
     connect(hideTimer_, &QTimer::timeout, this, [this]() {
@@ -85,6 +90,7 @@ TaskBanner::TaskBanner(QWidget *parent)
 }
 
 void TaskBanner::startTask(const QString &text) {
+    vanish();
     hideTimer_->stop();
     action_ = {};
     state_ = State::running;
@@ -96,8 +102,8 @@ void TaskBanner::startTask(const QString &text) {
     button_->setVisible(true);
     closeButton_->setVisible(false);
     bar_->setRange(0, 0);
+    animateProgressBar(bar_, 0);
     bar_->setVisible(true);
-    hide();
     showTimer_->start();
 }
 
@@ -113,7 +119,8 @@ void TaskBanner::setProgress(const QString &phase, std::uint64_t done, std::uint
     }
     const double share = std::min(1.0, static_cast<double>(done) / static_cast<double>(total));
     bar_->setRange(0, kSteps);
-    bar_->setValue(static_cast<int>(share * kSteps));
+    const int value = static_cast<int>(share * kSteps);
+    animateProgressBar(bar_, value, value > bar_->value() ? kProgressMs : 0);
     percent_->setText(QStringLiteral("%1 %2%").arg(phase).arg(static_cast<int>(share * 100.0)));
 }
 
@@ -136,10 +143,28 @@ void TaskBanner::showResult(const QString &text, const QString &actionName,
     button_->setEnabled(true);
     button_->setVisible(!actionName.isEmpty());
     closeButton_->setVisible(true);
+    appear();
+    hideTimer_->start();
+}
+
+void TaskBanner::appear() {
+    const int duration = isVisible() || !parentWidget()->isVisible() ? 0 : animDuration(kRiseMs);
+    if (duration > 0) {
+        rise_->setDuration(duration);
+        rise_->start();
+    }
     place();
     show();
     raise();
-    hideTimer_->start();
+}
+
+void TaskBanner::vanish() {
+    if (isVisible()) {
+        crossfade(parentWidget(), geometry(), [this]() { hide(); });
+    } else {
+        hide();
+    }
+    rise_->stop();
 }
 
 void TaskBanner::dismiss() {
@@ -147,7 +172,7 @@ void TaskBanner::dismiss() {
     hideTimer_->stop();
     action_ = {};
     state_ = State::idle;
-    hide();
+    vanish();
 }
 
 void TaskBanner::place() {
@@ -155,7 +180,10 @@ void TaskBanner::place() {
     const int w = std::min(kWidth, area->width() - 2 * kMargin);
     layout()->activate();
     const int h = std::max(layout()->heightForWidth(w), layout()->minimumSize().height());
-    setGeometry((area->width() - w) / 2, area->height() - kAboveBottom - h, w, h);
+    const double below =
+        rise_->state() == QAbstractAnimation::Running ? rise_->currentValue().toDouble() : 0.0;
+    setGeometry((area->width() - w) / 2,
+                area->height() - kAboveBottom - h + qRound(below * (kAboveBottom + h)), w, h);
 }
 
 QString TaskBanner::text() const { return text_->text(); }

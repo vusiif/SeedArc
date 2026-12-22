@@ -375,6 +375,17 @@ void ArchiveBrowserModel::computeSubtreeStatsIterative() {
     }
 }
 
+seedarc::experimental::ArchiveListing ArchiveBrowserModel::listing() const {
+    seedarc::experimental::ArchiveListing out;
+    out.files = files_;
+    for (std::size_t i = 1; i < nodes_.size(); ++i) { // 0: the top
+        if (nodes_[i].childDirs.empty() && nodes_[i].fileIndices.empty()) {
+            out.empty_directories.push_back(nodes_[i].archivePath.toUtf8().toStdString());
+        }
+    }
+    return out;
+}
+
 void ArchiveBrowserModel::setListing(seedarc::experimental::ArchiveListing listing) {
     files_ = std::move(listing.files);
     nodes_.clear();

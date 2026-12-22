@@ -45,6 +45,10 @@ class ArchiveView final : public QWidget {
                      const std::optional<seedarc::experimental::ForeignNameEncoding> &guessed,
                      seedarc::experimental::ForeignNameEncoding chosen);
     void clear();
+    // Of an archive inside others: their names, the outermost first, and the outermost one's path.
+    // Comes before showArchive() or showForeign(). Such an archive is not changed here.
+    void setOuter(const QStringList &names, const QString &outermostPath);
+    [[nodiscard]] seedarc::experimental::ArchiveListing listing() const;
 
     // While an operation runs: looking around stays possible, starting another does not.
     void setRunning(bool running);
@@ -59,6 +63,7 @@ class ArchiveView final : public QWidget {
     // Where files dropped now belong: the folder shown, or the top for search results.
     [[nodiscard]] QString currentFolder() const;
     void showFolder(const QString &path); // stays where it is when there is no such folder
+    void showItem(const QString &path);   // selects it in its folder
     void setUndoable(bool undoable);
     [[nodiscard]] std::vector<SubtreeItem> selectedItems() const;
 
@@ -66,7 +71,9 @@ class ArchiveView final : public QWidget {
     void homeRequested();
     void extractRequested(const QStringList &paths);   // next to the archive; empty: everything
     void extractToRequested(const QStringList &paths); // asks where to
-    void openRequested(const QString &path);           // a file, with its default program
+    void openRequested(const QString &path);           // a file
+    void openOutsideRequested(const QString &path);    // an archive, with its default program
+    void outerRequested(int level);                    // back to that one of setOuter()
     void dragRequested(); // of the selected rows, with the mouse button still down
     void addFilesRequested();
     void addFolderRequested();
@@ -95,6 +102,9 @@ class ArchiveView final : public QWidget {
     void present(const QString &archivePath, seedarc::experimental::ArchiveListing listing);
     void enterFolder(const QString &path);
     void goUp();
+    void goBack();
+    void selectItem(const QString &path); // when it is listed now
+    [[nodiscard]] bool isFixed() const;   // cannot be changed
     void onActivated(int proxyRow);
     void onNavigated();
     void rebuildPath();
@@ -138,6 +148,9 @@ class ArchiveView final : public QWidget {
     QLabel *statusLabel_ = nullptr;
     PreviewPane *preview_ = nullptr;
 
+    QString name_;
+    QStringList outer_;
+    QString outermostPath_;
     bool foreign_ = false;
     bool running_ = false;
     bool undoable_ = false;
