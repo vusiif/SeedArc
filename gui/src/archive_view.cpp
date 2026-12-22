@@ -602,6 +602,11 @@ void ArchiveView::resizeEvent(QResizeEvent *event) {
     previewButton_->setVisible(room);
 }
 
+void ArchiveView::refreshPreview() {
+    preview_->showMessage({});
+    updatePreview();
+}
+
 void ArchiveView::updatePreview() {
     const QModelIndexList rows = table_->selectionModel()->selectedRows();
     if (rows.size() != 1) {
@@ -618,9 +623,7 @@ void ArchiveView::updatePreview() {
     item.details = index.siblingAtColumn(ArchiveBrowserModel::ColumnSize).data().toString() +
                    QStringLiteral(" · ") +
                    index.siblingAtColumn(ArchiveBrowserModel::ColumnModified).data().toString();
-    preview_->showItem(item, foreign_ && !item.folder
-                                 ? QStringLiteral("这种压缩包要先解压，才能看里面的文件")
-                                 : QString());
+    preview_->showItem(item);
 }
 
 void ArchiveView::rebuildPath() {
@@ -691,9 +694,7 @@ void ArchiveView::rebuildPath() {
 void ArchiveView::updateActions() {
     const bool some = table_->selectionModel()->hasSelection();
     const bool any = model_->rowCount() > 0 || model_->isSearching();
-    // zip, 7z, RAR and the like are extracted whole; the button says so before it is pressed.
-    extractButton_->setText(some && !foreign_ ? QStringLiteral("解压所选")
-                                              : QStringLiteral("全部解压"));
+    extractButton_->setText(some ? QStringLiteral("解压所选") : QStringLiteral("全部解压"));
     extractButton_->setToolTip(QStringLiteral("解压到压缩包旁边的新文件夹（Ctrl+E）"));
     extractButton_->setEnabled(any && !running_);
     extractToButton_->setEnabled(any && !running_);
@@ -713,11 +714,8 @@ void ArchiveView::updateStatus() {
                                   .toULongLong();
             bytes += std::min<std::uint64_t>(size, UINT64_MAX - bytes);
         }
-        QString text = QStringLiteral("已选 %1 项 · %2").arg(rows.size()).arg(formatBytes(bytes));
-        if (foreign_) {
-            text += QStringLiteral(" · 这种压缩包只能全部解压");
-        }
-        statusLabel_->setText(text);
+        statusLabel_->setText(
+            QStringLiteral("已选 %1 项 · %2").arg(rows.size()).arg(formatBytes(bytes)));
         return;
     }
     QStringList parts;
@@ -742,7 +740,7 @@ void ArchiveView::showContextMenu(const QPoint &at) {
     const QStringList paths = selectedPaths();
     if (const int row = table_->indexAt(at).row(); paths.size() == 1) {
         menu.addAction(QStringLiteral("打开"), this, [this, row]() { onActivated(row); })
-            ->setEnabled(model_->isDirectoryAt(sourceRow(row)) || (!foreign_ && !running_));
+            ->setEnabled(model_->isDirectoryAt(sourceRow(row)) || !running_);
         menu.addSeparator();
     }
     menu.addAction(extractButton_->text(), this, [this, paths]() { emit extractRequested(paths); })

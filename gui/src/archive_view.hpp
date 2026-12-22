@@ -50,6 +50,7 @@ class ArchiveView final : public QWidget {
     void applyColors();
     void setPreviewShown(bool shown);
     [[nodiscard]] PreviewPane *preview() const { return preview_; }
+    void refreshPreview(); // asks for the content once more
 
     // Archive paths of the selected rows; a folder stands for everything in it.
     [[nodiscard]] QStringList selectedPaths() const;

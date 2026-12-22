@@ -18,6 +18,78 @@ std::string utf8(const std::filesystem::path &p) {
     return {s.begin(), s.end()};
 }
 
+namespace {
+// The components of a path, in NFC; empty ones and '.' are dropped, ".." is kept.
+std::vector<std::string> split(std::u32string_view rest) {
+    std::vector<std::string> out;
+    while (!rest.empty()) {
+        const auto slash = rest.find(U'/');
+        const auto part = rest.substr(0, slash);
+        rest = slash == std::u32string_view::npos ? std::u32string_view{} : rest.substr(slash + 1);
+        if (!part.empty() && part != U".") {
+            out.push_back(internal::unicode::encode_utf8(internal::unicode::to_nfc(part)));
+        }
+    }
+    return out;
+}
+
+std::string join(const std::vector<std::string> &components) {
+    std::string joined;
+    for (const auto &c : components) {
+        joined += joined.empty() ? "" : "/";
+        joined += c;
+    }
+    return joined;
+}
+} // namespace
+
+std::expected<Selection, Error> Selection::of(std::span<const std::string> paths) {
+    Selection s;
+    for (const auto &p : paths) {
+        const auto decoded = internal::unicode::decode_utf8(p);
+        auto key = decoded ? join(split(*decoded)) : std::string{};
+        if (key.empty()) {
+            return std::unexpected(
+                Error{ErrorCode::invalid_argument,
+                      "not a path to extract: " + (p.empty() ? std::string{"(empty)"} : p)});
+        }
+        s.wanted_.emplace(std::move(key), false);
+    }
+    return s;
+}
+
+bool Selection::wants(const std::string &path) {
+    if (everything()) {
+        return true;
+    }
+    const auto decoded = internal::unicode::decode_utf8(path);
+    if (!decoded) {
+        return false;
+    }
+    const auto key = join(split(*decoded));
+    bool found = false;
+    // The path itself and every directory above it: overlapping selections are all met.
+    for (auto end = key.size(); end != 0 && end != std::string::npos;
+         end = key.rfind('/', end - 1)) {
+        if (const auto it = wanted_.find(std::string_view{key}.substr(0, end));
+            it != wanted_.end()) {
+            it->second = true;
+            found = true;
+        }
+    }
+    return found;
+}
+
+std::expected<void, Error> Selection::all_met() const {
+    for (const auto &[path, met] : wanted_) {
+        if (!met) {
+            return std::unexpected(
+                Error{ErrorCode::invalid_argument, "not in the archive: " + path});
+        }
+    }
+    return {};
+}
+
 std::expected<void, Error> Run::count_entry() {
     if (++entries > limits.max_entries) {
         return std::unexpected(
@@ -61,29 +133,15 @@ std::expected<std::vector<std::string>, Error> components_for(const std::string 
     if (!path.empty() && path.front() == '/') {
         run.stripped_root = true;
     }
-    std::vector<std::string> out;
-    std::u32string_view rest{*decoded};
-    while (!rest.empty()) {
-        const auto slash = rest.find(U'/');
-        const auto part = rest.substr(0, slash);
-        rest = slash == std::u32string_view::npos ? std::u32string_view{} : rest.substr(slash + 1);
-        if (part.empty() || part == U".") {
-            continue;
-        }
-        if (part == U"..") {
-            return std::unexpected(
-                Error{ErrorCode::unsafe_path, "archive path leaves the target: " + shown()});
-        }
-        out.push_back(internal::unicode::encode_utf8(internal::unicode::to_nfc(part)));
+    auto out = split(*decoded);
+    if (std::ranges::find(out, "..") != out.end()) {
+        return std::unexpected(
+            Error{ErrorCode::unsafe_path, "archive path leaves the target: " + shown()});
     }
     if (out.empty()) {
         return out;
     }
-    std::string joined;
-    for (const auto &c : out) {
-        joined += joined.empty() ? "" : "/";
-        joined += c;
-    }
+    const auto joined = join(out);
     PathLimits limits;
     limits.max_entries = std::max<std::size_t>(run.limits.max_entries, 1);
     if (auto r = validate_archive_path(joined, limits); !r) {

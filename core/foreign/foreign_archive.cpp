@@ -314,18 +314,47 @@ void decode_streamed_names(Run &run) {
     }
 }
 
-// The sizes the archive records for the files it writes: the total of the decoding phase.
-std::uint64_t recorded_bytes(IInArchive *archive, UInt32 items) {
-    std::uint64_t total = 0;
+// What a run extracts from an archive whose items are known.
+struct Plan {
+    std::vector<UInt32> items; // with a selection: the items to extract, ascending
+    // The sizes the archive records for the files written: the total of the decoding phase.
+    std::uint64_t bytes = 0;
+};
+
+std::expected<Plan, Error> plan_items(IInArchive *archive, UInt32 items, Run &run) {
+    Plan plan;
     for (UInt32 i = 0; i < items; ++i) {
-        const auto e = read_entry(archive, i);
-        if (e.kind != ForeignEntryKind::file) {
-            continue; // directories, and links and the like, which are not written
+        if (run.stopped()) {
+            return std::unexpected(*run.error);
         }
-        const auto size = e.size.value_or(0);
-        total = size > UINT64_MAX - total ? UINT64_MAX : total + size;
+        const auto e = entry_at(archive, i, run);
+        if (!run.selection.everything()) {
+            if (!run.selection.wants(e.path)) {
+                continue;
+            }
+            plan.items.push_back(i);
+        }
+        if (e.kind == ForeignEntryKind::file) { // links and the like are not written
+            plan.bytes = add_sizes(plan.bytes, e.size.value_or(0));
+        }
     }
-    return total;
+    if (auto r = run.selection.all_met(); !r) {
+        return std::unexpected(r.error());
+    }
+    return plan;
+}
+
+// ForeignEntry::decode_bytes of a compressed stream's entries: each needs all of it.
+void whole_stream_decoded(std::vector<ForeignEntry> &entries) {
+    std::uint64_t total = 0;
+    for (const auto &e : entries) {
+        if (e.kind == ForeignEntryKind::file) {
+            total = add_sizes(total, e.size.value_or(0));
+        }
+    }
+    for (auto &e : entries) {
+        e.decode_bytes = e.kind == ForeignEntryKind::file ? total : 0;
+    }
 }
 
 // Extraction (or, in list mode, the sequential tar's entries) on this thread.
@@ -395,6 +424,10 @@ HRESULT ExtractCallback::entry(UInt32 index, ISequentialOutStream **out) {
     }
     if (run_.mode == Run::Mode::list) {
         run_.listing->push_back(std::move(e));
+        return S_OK;
+    }
+    // A streamed tar is read past what is not wanted; elsewhere only wanted items are asked for.
+    if (run_.streamed_tar && !run_.selection.wants(e.path)) {
         return S_OK;
     }
     switch (e.kind) {
@@ -825,6 +858,8 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
             }
         }
         if (run.mode == Run::Mode::list) {
+            std::optional<std::uint64_t> block; // 7z: the solid block of the item before
+            std::uint64_t block_bytes = 0;      // and what it holds so far
             for (UInt32 i = 0; i < items; ++i) {
                 if (run.stopped()) {
                     return std::unexpected(*run.error);
@@ -832,14 +867,34 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
                 if (auto r = run.count_entry(); !r) {
                     return std::unexpected(r.error());
                 }
-                run.listing->push_back(entry_at(*archive, i, run));
+                auto e = entry_at(*archive, i, run);
+                const auto size = e.size.value_or(0);
+                if (*format == ForeignFormat::seven_zip) {
+                    // Items of a block follow one another; an empty file is in none.
+                    if (const auto own = uint_property(*archive, i, kpidBlock)) {
+                        block_bytes = add_sizes(own == block ? block_bytes : 0, size);
+                        block = own;
+                        e.decode_bytes = e.kind == ForeignEntryKind::file ? block_bytes : 0;
+                    }
+                } else if (e.kind == ForeignEntryKind::file) {
+                    e.decode_bytes = size;
+                }
+                run.listing->push_back(std::move(e));
             }
         } else {
+            const auto plan = plan_items(*archive, items, run);
+            if (!plan) {
+                return std::unexpected(plan.error());
+            }
             if (run.progress != nullptr) {
-                run.progress->begin(ProgressPhase::decoding, recorded_bytes(*archive, items));
+                run.progress->begin(ProgressPhase::decoding, plan->bytes);
             }
             CMyComPtr<IArchiveExtractCallback> callback = new ExtractCallback(run, *archive);
-            const auto hr = (*archive)->Extract(nullptr, all_items, 0, callback);
+            const auto hr =
+                run.selection.everything()
+                    ? (*archive)->Extract(nullptr, all_items, 0, callback)
+                    : (*archive)->Extract(plan->items.data(),
+                                          static_cast<UInt32>(plan->items.size()), 0, callback);
             if (run.error) {
                 return std::unexpected(*run.error);
             }
@@ -905,6 +960,10 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
             if (!name) {
                 return std::unexpected(name.error());
             }
+            (void)run.selection.wants(*name); // the only entry
+            if (auto r = run.selection.all_met(); !r) {
+                return r;
+            }
             const std::array parts{*name};
             auto file = run.tree->begin_file(parts);
             if (!file) {
@@ -933,6 +992,11 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
     (*file)->report_reads(nullptr);
     if (!streamed) {
         return std::unexpected(streamed.error());
+    }
+    if (run.mode == Run::Mode::list) {
+        whole_stream_decoded(*run.listing);
+    } else if (auto r = run.selection.all_met(); !r) {
+        return std::unexpected(r.error()); // a tar's names are known only now
     }
     if (run.progress != nullptr) {
         run.progress->end();
@@ -1187,6 +1251,10 @@ extract_once(const std::filesystem::path &archive, const std::filesystem::path &
              solid::ProgressReporter &progress, bool &names_needed, std::stop_token stop) {
     names_needed = false;
     std::error_code ec;
+    auto selection = foreign::Selection::of(options.paths);
+    if (!selection) {
+        return std::unexpected(selection.error());
+    }
     const auto target = std::filesystem::absolute(new_directory, ec);
     if (ec || !target.has_filename()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "bad target directory"});
@@ -1207,6 +1275,7 @@ extract_once(const std::filesystem::path &archive, const std::filesystem::path &
     run.password = &options.password;
     run.name_encoding = name_encoding;
     run.tree = &tree;
+    run.selection = std::move(*selection);
     run.progress = &progress;
     auto layers = foreign::read_all(archive, run);
     std::expected<void, Error> r;

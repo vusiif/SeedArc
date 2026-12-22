@@ -268,7 +268,7 @@ void AppWindow::connectRunner() {
             [this](const seedarc::experimental::ForeignListing &listing, quint64 archiveBytes) {
                 archivePath_ = std::exchange(pendingPath_, {});
                 foreign_ = true;
-                fetcher_->setArchive({}); // extracted whole only, for now
+                fetcher_->setArchive(archivePath_);
                 nameEncoding_ = pendingEncoding_;
                 const ForeignView view = foreignView(listing);
                 info_ = foreignArchiveInfo(listing.layers, view, archiveBytes);
@@ -515,11 +515,8 @@ void AppWindow::extract(const QStringList &paths, const QString &directory) {
     extract_.archivePath = archivePath_;
     extract_.runtime = settings_.runtime;
     extract_.foreign = foreign_;
-    if (foreign_) {
-        extract_.nameEncoding = nameEncoding_; // extracted whole: no selection
-    } else {
-        extract_.selectedArchivePaths = paths;
-    }
+    extract_.nameEncoding = nameEncoding_;
+    extract_.selectedArchivePaths = paths;
     extract_.targetDir = freeOutputPath(extractPlace_, QString());
     if (extract_.targetDir.isEmpty()) {
         showProblem(QStringLiteral("没有解压"),
@@ -554,10 +551,6 @@ void AppWindow::openItem(const QString &path) {
     if (closing_ || runner_->isRunning() || archivePath_.isEmpty()) {
         return;
     }
-    if (foreign_) {
-        banner_->showResult(QStringLiteral("这种压缩包要先解压，才能打开里面的文件"));
-        return;
-    }
     if (!runsCode(path)) {
         takeOutAndOpen(path);
         return;
@@ -583,10 +576,20 @@ void AppWindow::openItem(const QString &path) {
     box->open();
 }
 
-void AppWindow::takeOutAndOpen(const QString &path) {
+FetchRequest AppWindow::fetchRequest(const QString &path) const {
     FetchRequest request;
     request.item = path;
     request.runtime = settings_.runtime;
+    if (foreign_) {
+        request.foreign = true;
+        request.password = password_;
+        request.nameEncoding = nameEncoding_;
+    }
+    return request;
+}
+
+void AppWindow::takeOutAndOpen(const QString &path) {
+    FetchRequest request = fetchRequest(path);
     request.keep = true;
     previewId_ = 0; // replaced; the pane's wish stays and is served afterwards
     openPath_ = path;
@@ -608,9 +611,7 @@ void AppWindow::fetchPreview() {
     if (previewPath_.isEmpty() || openId_ != 0 || closing_) {
         return;
     }
-    FetchRequest request;
-    request.item = previewPath_;
-    request.runtime = settings_.runtime;
+    FetchRequest request = fetchRequest(previewPath_);
     request.prepare = [kind = previewKind(previewPath_)](const QString &file) {
         return QVariant::fromValue(loadPreview(file, kind));
     };
@@ -642,9 +643,15 @@ void AppWindow::onFetched(quint64 id, const QString &localPath, const QVariant &
 }
 
 void AppWindow::onFetchFailed(quint64 id, const QString &message) {
+    using namespace seedarc::experimental;
+    const bool wrong = message == QLatin1StringView(foreign_wrong_password);
+    const bool locked = wrong || message == QLatin1StringView(foreign_password_needed);
     if (id == previewId_) {
         previewId_ = 0;
-        archive_->preview()->showProblem(std::exchange(previewPath_, {}), message);
+        // Looking around asks for nothing; opening the file does.
+        archive_->preview()->showProblem(std::exchange(previewPath_, {}),
+                                         locked ? QStringLiteral("这个文件加了密，打开时会问密码。")
+                                                : message);
         return;
     }
     if (id != openId_) {
@@ -652,10 +659,37 @@ void AppWindow::onFetchFailed(quint64 id, const QString &message) {
     }
     openId_ = 0;
     banner_->endTask();
-    if (!closing_) {
+    if (locked) {
+        askPasswordToOpen(openPath_, wrong);
+    } else if (!closing_) {
+        forgetPassword(); // a wrong one may show only as damaged data
         showProblem(QStringLiteral("取不出这个文件"), message);
     }
     fetchPreview();
+}
+
+void AppWindow::askPasswordToOpen(const QString &path, bool wrong) {
+    // After the fetcher's signal has returned: the dialog runs its own event loop.
+    QTimer::singleShot(0, this, [this, path, wrong, archive = archivePath_]() {
+        const auto current = [&]() {
+            return !closing_ && !runner_->isRunning() && archive == archivePath_;
+        };
+        if (!current()) {
+            return;
+        }
+        std::optional<QString> typed = askArchivePassword(this, archive, wrong);
+        if (!typed || !current()) {
+            if (typed) {
+                typed->fill(QChar(u'\0'));
+            }
+            return;
+        }
+        forgetPassword();
+        password_ = std::move(typed);
+        passwordPath_ = archive;
+        archive_->refreshPreview(); // it can be shown now
+        takeOutAndOpen(path);
+    });
 }
 
 void AppWindow::verify() {
@@ -713,6 +747,10 @@ void AppWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QStr
         }
     }
     pendingPath_.clear();
+    if (kind == OperationKind::Extract && (code == seedarc::ErrorCode::integrity_error ||
+                                           code == seedarc::ErrorCode::malformed_archive)) {
+        forgetPassword(); // a wrong one may show only as damaged data
+    }
     const QString what = kind == OperationKind::Extract  ? QStringLiteral("没有解压")
                          : kind == OperationKind::Verify ? QStringLiteral("压缩包有问题")
                                                          : QStringLiteral("打不开这个压缩包");

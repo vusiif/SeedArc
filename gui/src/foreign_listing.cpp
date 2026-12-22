@@ -60,6 +60,7 @@ ForeignView foreignView(const seedarc::experimental::ForeignListing &listing) {
             seedarc::experimental::ListedFile file;
             file.path = path.empty() ? std::string{"(no name)"} : std::move(path);
             file.size = e.size.value_or(0);
+            file.decode_bytes = e.decode_bytes;
             file.modified = e.modified.value_or(ArchiveBrowserModel::kNoTime);
             view.listing.files.push_back(std::move(file));
         } else {

@@ -43,8 +43,8 @@ struct ExtractRequest {
     QString targetDir;
     QStringList selectedArchivePaths;
     RuntimeConfig runtime;
-    // ADR-0023 / ADR-0024: an archive of another program (zip, 7z, tar, RAR...). It is extracted
-    // whole (no selection, no jobs or memory budget); the password is the user's, held only in
+    // ADR-0023 / ADR-0024: an archive of another program (zip, 7z, tar, RAR...). No jobs or
+    // memory budget apply to it; the password is the user's, held only in
     // memory for the open archive.
     bool foreign = false;
     std::optional<QString> password;

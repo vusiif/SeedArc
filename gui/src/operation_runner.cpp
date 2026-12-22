@@ -476,8 +476,9 @@ bool OperationRunner::startForeignPack(const PackRequest &request) {
         });
 }
 
-// ADR-0023 / ADR-0024: the whole archive of another program, with the runtime's output limit and
-// recheck setting, and the name encoding the browse page shows; progress: decoding, then checking.
+// ADR-0023 / ADR-0024: an archive of another program or some paths of it, with the runtime's output
+// limit and recheck setting, and the name encoding the browse page shows; progress: decoding, then
+// checking.
 bool OperationRunner::startForeignExtract(const ExtractRequest &request) {
     auto archiveFs = toFsPath(request.archivePath);
     auto targetFs = toFsPath(request.targetDir);
@@ -485,6 +486,9 @@ bool OperationRunner::startForeignExtract(const ExtractRequest &request) {
     options.limits.max_output_bytes = request.runtime.maxOutputBytes;
     options.recheck_contents = request.runtime.recheckContents;
     options.name_encoding = request.nameEncoding;
+    for (const QString &path : request.selectedArchivePaths) {
+        options.paths.push_back(path.toUtf8().toStdString());
+    }
     if (request.password) {
         options.password = request.password->toUtf8().toStdString();
     }

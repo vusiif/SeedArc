@@ -74,7 +74,8 @@ constexpr std::string_view help =
     "list and extract also read archives of other programs: zip, 7z, tar, and gzip, bzip2, xz\n"
     "and zstd files, also tar inside one (.tar.gz and the like), and RAR 5 / RAR 7, a\n"
     "multi-volume set from any of its parts (RAR 4 and older are refused; RAR is never written).\n"
-    "They are extracted whole (no <path> selection, no --jobs or --memory-budget); names are\n"
+    "--jobs and --memory-budget do not apply to them. Extracting a <path> decodes what comes\n"
+    "before it in its solid block (7z, RAR), or all of a compressed tar. Names are\n"
     "checked as for SeedArc archives and must be UTF-8, except zip and tar names that the archive\n"
     "does not mark as Unicode: --name-encoding auto (default: UTF-8 if they all are, otherwise a\n"
     "guess from all of them), utf-8, gbk, big5, shift_jis, euc-kr or cp437 reads them (list and\n"
@@ -893,13 +894,15 @@ int foreign_list(const fs::path &archive, seedarc::experimental::ForeignNameEnco
 
 int foreign_extract(const Operands &operands, const fs::path &archive,
                     seedarc::experimental::ForeignNameEncoding encoding, std::stop_token stop) {
-    if (operands.positional.size() > 1) {
-        return usage_error("extracting selected paths applies only to SeedArc archives");
+    auto selected = archive_paths(std::span{operands.positional}.subspan(1));
+    if (!selected) {
+        return usage_error("a path to extract is not valid Unicode");
     }
     if (operands.jobs_given || operands.memory_budget) {
         return usage_error("--jobs and --memory-budget apply only to SeedArc archives");
     }
     seedarc::experimental::ForeignExtractOptions options;
+    options.paths = std::move(*selected);
     options.limits.max_output_bytes = operands.max_output;
     options.recheck_contents = !operands.no_recheck;
     options.name_encoding = encoding;

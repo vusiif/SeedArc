@@ -6,11 +6,13 @@
 // publishes the target or leaves no target, and never leaves a temporary behind.
 #include "seedarc/foreign_archive.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <system_error>
 
@@ -65,7 +67,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     limits.max_output_bytes = std::uint64_t{64} << 20;
     limits.max_dictionary_bytes = std::uint64_t{64} << 20; // RAR windows are allocated whole
     (void)detect_foreign_archive(input);
-    (void)list_foreign_archive(input, limits);
+    const std::optional<std::string> password{"pw"};
+    const auto listing = list_foreign_archive(input, limits, password);
 
     const auto target = dir / "out";
     std::error_code ec;
@@ -77,5 +80,21 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     require(r ? fs::is_directory(target) : !fs::exists(target));
     require(no_temporaries(dir));
     fs::remove_all(target, ec);
+    // One listed file by itself: whatever comes out of the whole archive comes out alone too.
+    if (listing) {
+        const auto &entries = listing->entries;
+        const auto file = std::find_if(entries.rbegin(), entries.rend(), [](const auto &e) {
+            return e.kind == ForeignEntryKind::file && !e.path.empty();
+        });
+        if (file != entries.rend()) {
+            options.paths = {file->path};
+            const auto one = extract_foreign_archive(input, target, options);
+            require(one || !r);
+            require(!one || (one->files == 1 && fs::is_directory(target)));
+            require(one || !fs::exists(target));
+            require(no_temporaries(dir));
+            fs::remove_all(target, ec);
+        }
+    }
     return 0;
 }

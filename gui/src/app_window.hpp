@@ -28,6 +28,7 @@ namespace seedarc::gui {
 class ArchiveView;
 class HomeView;
 class ItemFetcher;
+struct FetchRequest;
 class TaskBanner;
 
 class AppWindow final : public FramelessWindow {
@@ -78,6 +79,8 @@ class AppWindow final : public FramelessWindow {
 
     void inspect(const QString &path, seedarc::experimental::ForeignNameEncoding encoding);
     void startExtract();
+    void askPasswordToOpen(const QString &path, bool wrong);
+    [[nodiscard]] FetchRequest fetchRequest(const QString &path) const;
     void takeOutAndOpen(const QString &path);
     void stopOpening();
     void fetchPreview();

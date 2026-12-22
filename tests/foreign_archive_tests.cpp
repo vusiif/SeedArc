@@ -1304,6 +1304,186 @@ void embedded_tests() {
     }
     check(no_temporaries(), "no temporaries after the embedded cases");
 }
+// ForeignExtractOptions::paths: only what is asked for, from every kind of reader.
+Tree part_of(const std::vector<std::string> &paths) {
+    Tree t;
+    for (const auto &[path, contents] : expected_tree) {
+        for (const auto &p : paths) {
+            if (path == p || path.starts_with(p + "/")) {
+                t[path] = contents;
+                for (auto at = path.find('/'); at != std::string::npos;
+                     at = path.find('/', at + 1)) {
+                    t[path.substr(0, at)] = std::nullopt; // the directories above it
+                }
+            }
+        }
+    }
+    return t;
+}
+
+void selection_tests() {
+    const std::string zi = "dir/\xE5\xAD\x90.txt";
+    const std::string e_nfc = "\xC3\xA9.txt";
+    const std::vector<std::vector<std::string>> selections{
+        {"a.txt"}, {zi}, {e_nfc}, {"dir"}, {"dir/sub/empty"}, {"a.txt", "dir", zi}};
+    for (const auto *fixture :
+         {"tree.tar", "tree.tar.gz", "tree.tar.bz2", "tree.tar.xz", "tree.tar.zst", "tree.zip",
+          "tree.7z", "tree.rar", "vol.part1.rar", "store.rar"}) {
+        for (const auto &paths : selections) {
+            const auto name = std::string{fixture} + " (" + paths.front() + ")";
+            ForeignExtractOptions o;
+            o.paths = paths;
+            std::uint64_t last_done = 0;
+            std::uint64_t last_total = 0;
+            o.on_progress = [&](const Progress &x) {
+                if (x.phase == ProgressPhase::decoding) {
+                    last_done = x.done;
+                    last_total = x.total;
+                }
+            };
+            const auto target = fresh_target();
+            const auto r = extract(fixture, target, o);
+            check(r.has_value(), name + ": extracts" + (r ? "" : ": " + r.error().message));
+            if (!r) {
+                continue;
+            }
+            const auto want = part_of(paths);
+            check(read_tree(target) == want, name + ": only what was asked for");
+            const auto files = std::ranges::count_if(
+                want, [](const auto &item) { return item.second.has_value(); });
+            check(r->files == static_cast<std::uint64_t>(files) &&
+                      r->directories == want.size() - static_cast<std::uint64_t>(files),
+                  name + ": files and directories counted");
+            check(r->skipped.empty(), name + ": links not asked for are not reported");
+            check(last_done == last_total, name + ": progress reaches its total");
+        }
+        // Whatever names nothing refuses the whole request.
+        for (const auto &bad : {std::vector<std::string>{"nope"},
+                                {"a.txt", "dir/nope"},
+                                {"a.tx"},
+                                {"a.txt/x"},
+                                {""},
+                                {"."},
+                                {"\xFF"}}) {
+            ForeignExtractOptions o;
+            o.paths = bad;
+            refused(fixture, ErrorCode::invalid_argument, o);
+        }
+    }
+    // As a listing gives the paths, "./" and a decomposed letter included.
+    for (const auto *fixture : {"tree.tar.gz", "tree.zip", "tree.7z", "tree.rar"}) {
+        const auto l = list_foreign_archive(fixtures / fixture);
+        check(l.has_value(), std::string{fixture} + ": lists");
+        for (const auto &e : l ? l->entries : std::vector<ForeignEntry>{}) {
+            if (e.kind != ForeignEntryKind::file) {
+                continue;
+            }
+            ForeignExtractOptions o;
+            o.paths = {e.path};
+            const auto r = extract(fixture, fresh_target(), o);
+            check(r && r->files == 1 && r->bytes == e.size,
+                  std::string{fixture} + ": one listed file: " + e.path);
+        }
+    }
+    // A link that is asked for is reported.
+    ForeignExtractOptions link;
+    link.paths = {"link"};
+    const auto linked = extract("tree.tar.gz", fresh_target(), link);
+    check(linked && linked->files == 0 && linked->skipped.size() == 1,
+          "a selected link is skipped and listed");
+    // One stream, one name.
+    ForeignExtractOptions one;
+    one.paths = {"single.txt"};
+    check(extract("single.txt.gz", fresh_target(), one).has_value(), "single.txt.gz by its name");
+    one.paths = {"other.txt"};
+    refused("single.txt.gz", ErrorCode::invalid_argument, one);
+    // The output limit counts what is written, not what is decoded on the way.
+    for (const auto *fixture : {"tree.7z", "tree.rar", "tree.tar.xz"}) {
+        ForeignExtractOptions o;
+        o.paths = {"a.txt", e_nfc};
+        o.limits.max_output_bytes = 15;
+        check(extract(fixture, fresh_target(), o).has_value(),
+              std::string{fixture} + ": 15 bytes fit a limit of 15");
+        o.limits.max_output_bytes = 14;
+        refused(fixture, ErrorCode::resource_limit, o);
+    }
+    // Names in a legacy encoding, as they are listed.
+    ForeignExtractOptions legacy;
+    legacy.paths = {"\xE6\x8A\xA5\xE5\x91\x8A.txt"}; // 报告.txt
+    const auto target = fresh_target();
+    check(extract("gbk.zip", target, legacy).has_value() && read_tree(target).size() == 1,
+          "gbk.zip: one file by its decoded name");
+    // An encrypted file still needs the password.
+    ForeignExtractOptions secret;
+    const auto locked = list_foreign_archive(fixtures / "enc-aes.zip");
+    check(locked && !locked->entries.empty(), "enc-aes.zip lists");
+    if (locked && !locked->entries.empty()) {
+        secret.paths = {locked->entries.front().path};
+        const auto r = extract("enc-aes.zip", fresh_target(), secret);
+        check(!r && r.error().message == foreign_password_needed,
+              "enc-aes.zip: a selected file asks for the password");
+        secret.password = "pw";
+        check(extract("enc-aes.zip", fresh_target(), secret).has_value(),
+              "enc-aes.zip: a selected file with the password");
+    }
+    // A bad name refuses the archive only when it is asked for.
+    for (const auto *fixture : {"dotdot.tar", "dotdot.rar"}) {
+        const auto l = list_foreign_archive(fixtures / fixture);
+        check(l && !l->entries.empty(), std::string{fixture} + ": lists");
+        for (const auto &e : l ? l->entries : std::vector<ForeignEntry>{}) {
+            ForeignExtractOptions o;
+            o.paths = {e.path};
+            if (e.path.find("..") != std::string::npos) {
+                refused(fixture, ErrorCode::unsafe_path, o);
+            } else {
+                check(extract(fixture, fresh_target(), o).has_value(),
+                      std::string{fixture} + ": a good name next to a bad one");
+            }
+        }
+    }
+    // Two entries of one name are both asked for: refused as in the whole archive.
+    const auto dup = list_foreign_archive(fixtures / "dup.zip");
+    check(dup && !dup->entries.empty(), "dup.zip lists");
+    if (dup && !dup->entries.empty()) {
+        ForeignExtractOptions o;
+        o.paths = {dup->entries.front().path};
+        check(!extract("dup.zip", fresh_target(), o), "dup.zip: refused");
+    }
+    check(no_temporaries(), "no temporaries after the selection cases");
+}
+
+// ForeignEntry::decode_bytes.
+void decode_bytes_tests() {
+    const auto cost = [](std::string_view fixture) {
+        std::map<std::string, std::uint64_t> out;
+        const auto l = list_foreign_archive(fixtures / fixture);
+        check(l.has_value(), std::string{fixture} + ": lists");
+        for (const auto &e : l ? l->entries : std::vector<ForeignEntry>{}) {
+            check(e.kind == ForeignEntryKind::file || e.decode_bytes == 0,
+                  std::string{fixture} + ": only files are decoded");
+            check(e.kind != ForeignEntryKind::file || e.decode_bytes >= e.size,
+                  std::string{fixture} + ": at least the file itself");
+            if (e.kind == ForeignEntryKind::file) {
+                out[std::to_string(*e.size)] = e.decode_bytes; // 6, 9 and 4000 bytes
+            }
+        }
+        return out;
+    };
+    const std::map<std::string, std::uint64_t> own{{"6", 6}, {"9", 9}, {"4000", 4000}};
+    check(cost("tree.zip") == own && cost("tree.tar") == own && cost("store.rar") == own,
+          "decode_bytes: each file by itself");
+    check(cost("tree.tar.gz") ==
+              std::map<std::string, std::uint64_t>{{"6", 4015}, {"9", 4015}, {"4000", 4015}},
+          "decode_bytes: a compressed tar whole");
+    for (const auto *fixture : {"tree.7z", "tree.rar"}) { // solid: the last needs all of it
+        std::uint64_t most = 0;
+        for (const auto &[size, bytes] : cost(fixture)) {
+            most = std::max(most, bytes);
+        }
+        check(most == 4015, std::string{fixture} + ": decode_bytes: a solid block adds up");
+    }
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -1319,6 +1499,8 @@ int main(int argc, char **argv) {
         tree_tests();
         single_stream_tests();
         list_tests();
+        selection_tests();
+        decode_bytes_tests();
         legacy_name_tests();
         decoder_memory_tests();
         progress_tests();

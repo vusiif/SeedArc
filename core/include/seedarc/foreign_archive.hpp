@@ -73,6 +73,10 @@ struct ForeignEntry {
     // The Unix mode the archive records (type and permission bits), when it records one: tar
     // always, zip and 7z when made on Unix; RAR never (unrarun does not tell).
     std::optional<std::uint32_t> posix_mode;
+    // Bytes decoded to extract this file alone (ForeignExtractOptions::paths), from the sizes the
+    // archive records: its own; in a solid block (7z, RAR) also what comes before it there; in a
+    // compressed tar everything. 0 for what is not a file.
+    std::uint64_t decode_bytes = 0;
 };
 
 struct ForeignLimits {
@@ -142,6 +146,14 @@ struct ForeignSkipped {
 
 struct ForeignExtractOptions {
     ForeignLimits limits;
+    // Extract only these; empty: everything. Each is a file, or a directory with everything below
+    // it, as listed (ForeignEntry::path; leading '/', empty components and '.' do not matter, nor
+    // does the Unicode normal form). They keep their paths inside the archive. One that names
+    // nothing in the archive fails with invalid_argument and nothing is written. Entries not asked
+    // for are neither written, reported in ForeignExtractSummary::skipped nor refused for their
+    // names; what is decoded on the way to those asked for is ForeignEntry::decode_bytes. The
+    // time of a directory that is not itself asked for is not restored.
+    std::vector<std::string> paths;
     // UTF-8; given only by the user (never stored or logged). Without one an encrypted archive
     // fails with invalid_argument.
     std::optional<std::string> password;
@@ -196,9 +208,9 @@ list_foreign_archive(const std::filesystem::path &archive, const ForeignLimits &
 list_foreign_archive(const std::filesystem::path &archive, const ForeignListOptions &options,
                      std::stop_token stop = {});
 
-// Extracts the whole archive into `new_directory`, which must not exist yet (its parent must).
-// A gzip / bzip2 / xz / zstd stream that holds no tar becomes one file in it, named (as gunzip
-// does by default) by the archive's file name without its last extension.
+// Extracts the archive, or ForeignExtractOptions::paths of it, into `new_directory`, which must not
+// exist yet (its parent must). A gzip / bzip2 / xz / zstd stream that holds no tar becomes one file
+// in it, named (as gunzip does by default) by the archive's file name without its last extension.
 [[nodiscard]] std::expected<ForeignExtractSummary, Error>
 extract_foreign_archive(const std::filesystem::path &archive,
                         const std::filesystem::path &new_directory,

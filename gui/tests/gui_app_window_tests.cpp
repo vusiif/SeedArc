@@ -110,6 +110,7 @@ class GuiAppWindowTests final : public QObject {
     void droppedFilesAreCompressed();
     void selectedFilesArePreviewed();
     void filesOpenOutsideTheArchive();
+    void encryptedFileAsksWhenOpened();
     void nothingIsCutOff();
     void appearanceIsRemembered();
     void paletteIsReadable();
@@ -371,14 +372,13 @@ void GuiAppWindowTests::otherProgramsArchive() {
     waitIdle();
     QCOMPARE(names(), guessed);
 
-    // Whole only, whatever is selected; no test.
-    table()->selectRow(0);
-    QVERIFY(button(*window_, QStringLiteral("解压所选")) == nullptr);
-    button(*window_, QStringLiteral("全部解压"))->click();
+    // One file by the name it is listed under.
+    table()->selectRow(static_cast<int>(names().indexOf(QStringLiteral("报告.txt"))));
+    button(*window_, QStringLiteral("解压所选"))->click();
     waitIdle();
-    const auto all = snapshotTree(temp_->fsChild(QStringLiteral("gbk")));
-    QVERIFY(all.has_value());
-    QVERIFY(!all->files.empty());
+    const auto one = snapshotTree(temp_->fsChild(QStringLiteral("gbk")));
+    QVERIFY(one.has_value());
+    QCOMPARE(one->files.size(), std::size_t{1});
 
     // A .sarc afterwards hides the choice again.
     open(sarc_);
@@ -628,15 +628,62 @@ void GuiAppWindowTests::filesOpenOutsideTheArchive() {
     QTRY_COMPARE_WITH_TIMEOUT(opened.size(), 2, 60'000);
     QVERIFY(opened[1].endsWith(QStringLiteral("/setup.exe")));
 
-    // Of other programs' archives nothing comes out singly yet.
+    // Of other programs' archives too.
     const QString zip = temp_->filePath(QStringLiteral("tree.zip"));
     QVERIFY(QFile::copy(foreignFixture("tree.zip"), zip));
     open(zip);
     table()->selectRow(static_cast<int>(names().indexOf(QStringLiteral("a.txt"))));
+    auto *text = window_->findChild<PreviewPane *>()->findChild<QPlainTextEdit *>();
+    QTRY_VERIFY_WITH_TIMEOUT(text->isVisible(), 60'000);
+    QCOMPARE(text->toPlainText(), QStringLiteral("hello\n"));
     shot("preview-zip");
     enter(QStringLiteral("a.txt"));
-    QTest::qWait(300);
-    QCOMPARE(opened.size(), 2);
+    QTRY_COMPARE_WITH_TIMEOUT(opened.size(), 3, 60'000);
+}
+
+void GuiAppWindowTests::encryptedFileAsksWhenOpened() {
+    QStringList opened;
+    window_->setOpener([&opened](const QString &file) {
+        opened += file;
+        return true;
+    });
+    // Listed without a password: only its contents are encrypted.
+    const QString archive = temp_->filePath(QStringLiteral("enc.zip"));
+    {
+        seedarc::experimental::ForeignCreateOptions options;
+        options.tier = "fastest";
+        options.password = "open sesame";
+        const std::array inputs{shared_->fsChild(QStringLiteral("src/说明.txt"))};
+        QVERIFY(seedarc::experimental::create_foreign_archive(inputs, toFsPath(archive), options)
+                    .has_value());
+    }
+    int asked = 0;
+    QTimer typist;
+    connect(&typist, &QTimer::timeout, this, [&asked]() {
+        if (auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget())) {
+            dialog->setTextValue(++asked == 1 ? QStringLiteral("wrong")
+                                              : QStringLiteral("open sesame"));
+            dialog->accept();
+        }
+    });
+    typist.start(20);
+    open(archive);
+    table()->selectRow(0);
+    auto *pane = window_->findChild<PreviewPane *>();
+    const auto says = [pane](const QString &what) {
+        return std::ranges::any_of(pane->findChildren<QLabel *>(), [&what](const QLabel *label) {
+            return label->isVisible() && label->text().contains(what);
+        });
+    };
+    QTRY_VERIFY_WITH_TIMEOUT(says(QStringLiteral("打开时会问密码")), 60'000);
+    QCOMPARE(asked, 0); // looking at it does not ask
+    shot("preview-locked");
+    enter(QStringLiteral("说明.txt"));
+    QTRY_COMPARE_WITH_TIMEOUT(opened.size(), 1, 60'000);
+    QCOMPARE(asked, 2);
+    // And now it can be shown.
+    QTRY_VERIFY_WITH_TIMEOUT(pane->findChild<QPlainTextEdit *>()->isVisible(), 60'000);
+    QCOMPARE(asked, 2);
 }
 
 // Every button and label has the room its text needs, also in the smallest window.

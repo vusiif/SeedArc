@@ -60,6 +60,8 @@ class GuiPreviewTests final : public QObject {
     void openedFilesStay();
     void leftDirectoriesAreRemoved();
     void markOfTheWebIsPassedOn();
+    void otherFormatsGiveSingleFiles();
+    void passwordsAreAskedFor();
     void failuresAreReported();
 
     void kindsByName();
@@ -263,6 +265,64 @@ void GuiPreviewTests::markOfTheWebIsPassedOn() {
 #endif
 }
 
+void GuiPreviewTests::otherFormatsGiveSingleFiles() {
+    const QString fixtures = QStringLiteral(SEEDARC_FOREIGN_FIXTURES_DIR);
+    ItemFetcher fetcher(nullptr, root_);
+    for (const char *name : {"tree.zip", "tree.7z", "tree.rar", "tree.tar.gz", "vol.part1.rar"}) {
+        fetcher.setArchive(fixtures + QLatin1Char('/') + QString::fromLatin1(name));
+        for (const auto &[item, bytes] :
+             {std::pair{"a.txt", QByteArray("hello\n")},
+              std::pair{"é.txt", QByteArray("nfd name\n")},
+              std::pair{"dir/子.txt", QByteArray("子\n").repeated(1000)}}) {
+            FetchRequest request = want(QString::fromUtf8(item));
+            request.foreign = true;
+            const QString file = take(fetcher, request);
+            QVERIFY2(contents(file) == bytes, name);
+            QVERIFY(!QFileInfo(file).isWritable());
+        }
+    }
+#ifdef Q_OS_WIN
+    const QString marked = temp_->filePath(QStringLiteral("marked.zip"));
+    QVERIFY(QFile::copy(fixtures + QStringLiteral("/tree.zip"), marked));
+    const QByteArray mark("[ZoneTransfer]\r\nZoneId=3\r\n");
+    fs::path stream = toFsPath(marked);
+    stream += L":Zone.Identifier";
+    {
+        std::ofstream out(stream, std::ios::binary);
+        out.write(mark.constData(), mark.size());
+        QVERIFY(out.good());
+    }
+    fetcher.setArchive(marked);
+    FetchRequest request = want(QStringLiteral("a.txt"));
+    request.foreign = true;
+    fs::path passed = toFsPath(take(fetcher, request));
+    passed += L":Zone.Identifier";
+    std::ifstream in(passed, std::ios::binary);
+    QCOMPARE(QByteArray::fromStdString(std::string(std::istreambuf_iterator<char>(in), {})), mark);
+#endif
+}
+
+void GuiPreviewTests::passwordsAreAskedFor() {
+    using namespace seedarc::experimental;
+    const QString archive =
+        QStringLiteral(SEEDARC_FOREIGN_FIXTURES_DIR) + QStringLiteral("/enc-aes.zip");
+    const auto listing = list_foreign_archive(toFsPath(archive));
+    QVERIFY(listing && !listing->entries.empty());
+    ItemFetcher fetcher(nullptr, root_);
+    fetcher.setArchive(archive);
+    QSignalSpy failed(&fetcher, &ItemFetcher::failed);
+    FetchRequest request = want(QString::fromStdString(listing->entries.front().path));
+    request.foreign = true;
+    QVERIFY(take(fetcher, request).isEmpty());
+    QCOMPARE(failed.last()[1].toString(), QString(QLatin1StringView(foreign_password_needed)));
+    request.password = QStringLiteral("nope");
+    QVERIFY(take(fetcher, request).isEmpty());
+    QCOMPARE(failed.last()[1].toString(), QString(QLatin1StringView(foreign_wrong_password)));
+    request.password = QStringLiteral("pw");
+    QVERIFY(!take(fetcher, request).isEmpty());
+    QCOMPARE(request.password, QStringLiteral("pw")); // the caller's own copy stays
+}
+
 void GuiPreviewTests::failuresAreReported() {
     ItemFetcher fetcher(nullptr, root_);
     fetcher.setArchive(archive_);
@@ -381,32 +441,26 @@ void GuiPreviewTests::paneAsksOnlyWhenItShould() {
         return nullptr;
     };
     // Passing over files asks for none but the last.
-    pane.showItem(item("a.txt", 10), {});
-    pane.showItem(item("b.txt", 10), {});
+    pane.showItem(item("a.txt", 10));
+    pane.showItem(item("b.txt", 10));
     QTRY_COMPARE(wanted.size(), 1);
     QCOMPARE(wanted[0][0].toString(), QStringLiteral("b.txt"));
-    pane.showItem(item("c.mp4", 10), {}); // no longer waiting for b
+    pane.showItem(item("c.mp4", 10)); // no longer waiting for b
     QCOMPARE(dropped.size(), 1);
     QTest::qWait(300);
     QCOMPARE(wanted.size(), 1);
 
     // Much to decode, nothing without a click.
-    pane.showItem(item("d.txt", PreviewPane::kAutoDecodeBytes + 1), {});
+    pane.showItem(item("d.txt", PreviewPane::kAutoDecodeBytes + 1));
     QTest::qWait(300);
     QCOMPARE(wanted.size(), 1);
     QVERIFY(button("预览")->isVisible());
     button("预览")->click();
     QCOMPARE(wanted.size(), 2);
 
-    // Not to be had at all.
-    pane.showItem(item("e.txt", 1), QStringLiteral("先解压"));
-    QTest::qWait(300);
-    QCOMPARE(wanted.size(), 2);
-    QVERIFY(!button("打开")->isVisible());
-
     // Hidden it asks for nothing, shown again it does.
     pane.hide();
-    pane.showItem(item("f.txt", 1), {});
+    pane.showItem(item("f.txt", 1));
     QTest::qWait(300);
     QCOMPARE(wanted.size(), 2);
     pane.show();

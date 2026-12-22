@@ -4,6 +4,7 @@
 // at them or to open them (docs/gui-redesign-plan.md, section 5). It runs beside OperationRunner,
 // one file at a time; a new request takes the place of the one before.
 
+#include "seedarc/foreign_archive.hpp"
 #include "settings_store.hpp"
 
 #include <QList>
@@ -29,6 +30,12 @@ struct FetchRequest {
     std::function<QVariant(const QString &)> prepare;
     // The file goes to another program: it is not removed while this process runs.
     bool keep = false;
+    // An archive of another program (ExtractRequest). When it needs a password, or another one,
+    // failed() carries foreign_password_needed or foreign_wrong_password as its message.
+    bool foreign = false;
+    std::optional<QString> password;
+    seedarc::experimental::ForeignNameEncoding nameEncoding =
+        seedarc::experimental::ForeignNameEncoding::automatic;
 };
 
 class ItemFetcher final : public QObject {

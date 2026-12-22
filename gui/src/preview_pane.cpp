@@ -286,25 +286,23 @@ void PreviewPane::showMessage(const QString &text) {
     setHint(text);
 }
 
-void PreviewPane::showItem(const Item &item, const QString &blocked) {
+void PreviewPane::showItem(const Item &item) {
     if (item.path == item_.path && !item.path.isEmpty()) {
         return;
     }
     showMessage({});
     item_ = item;
-    blocked_ = !blocked.isEmpty();
     name_->setText(breakable(item.path.section(QLatin1Char('/'), -1)));
     name_->show();
     details_->setText(item.details);
     details_->show();
-    openButton_->setVisible(!item.folder && !blocked_);
+    openButton_->setVisible(!item.folder);
     updateIcon();
-    setHint(blocked);
     askIfCheap();
 }
 
 void PreviewPane::askIfCheap() {
-    if (item_.path.isEmpty() || item_.folder || blocked_ || done_ || asked_ ||
+    if (item_.path.isEmpty() || item_.folder || done_ || asked_ ||
         previewKind(item_.path) == PreviewKind::none) {
         return;
     }

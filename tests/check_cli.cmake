@@ -284,8 +284,12 @@ elseif(CASE STREQUAL "foreign")
     if(NOT EXISTS "${work}/one/single.txt")
         message(FATAL_ERROR "${CASE}: single.txt.gz did not give single.txt")
     endif()
-    expect_cli(2 "" "extracting selected paths applies only to SeedArc archives"
-        extract "${fx}/tree.zip" -o "${work}/o2" a.txt)
+    # Selected paths: a folder means everything below it.
+    foreach(name IN ITEMS tree.zip tree.7z tree.rar tree.tar.gz)
+        expect_cli(0 "): 1 files, 6 bytes, 3 directories, 0 skipped" ""
+            extract "${fx}/${name}" -o "${work}/some-${name}" a.txt ./dir/sub/empty)
+    endforeach()
+    expect_cli(2 "" "not in the archive: nope" extract "${fx}/tree.zip" -o "${work}/o2" a.txt nope)
     expect_cli(2 "" "--jobs and --memory-budget apply only to SeedArc archives"
         extract "${fx}/tree.zip" -o "${work}/o3" --jobs 2)
     expect_cli(5 "" "archive path leaves the target" extract "${fx}/dotdot.tar" -o "${work}/o4")

@@ -18,6 +18,7 @@
 #include <stop_token>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace seedarc::experimental::foreign {
 namespace {
@@ -191,8 +192,10 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
     open.limits.max_dictionary_bytes = run.limits.max_dictionary_bytes;
     open.limits.max_entries = run.limits.max_entries;
     // unrarun counts what it decodes (skipped solid members too); Run::count_bytes still checks
-    // what is written. 0 means no limit to unrarun.
-    open.limits.max_total_unpacked_bytes = run.limits.max_output_bytes.value_or(0);
+    // what is written. 0 means no limit to unrarun: with a selection the skipped members are not
+    // output, so only Run::count_bytes applies.
+    open.limits.max_total_unpacked_bytes =
+        run.selection.everything() ? run.limits.max_output_bytes.value_or(0) : 0;
     open.allow_sfx = false; // only byte 0 of what unrarun is given
     open.open_volumes = true;
     open.cancel_flag = &cancel;
@@ -226,6 +229,7 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
         return std::unexpected(to_error(archive.error()));
     }
     if (run.mode == Run::Mode::list) {
+        std::uint64_t chain = 0; // the solid chain up to this entry
         for (const auto &e : archive->entries()) {
             if (run.stopped()) {
                 return std::unexpected(*run.error);
@@ -233,9 +237,27 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
             if (auto r = run.count_entry(); !r) {
                 return r;
             }
-            run.listing->push_back(to_entry(e));
+            auto entry = to_entry(e);
+            chain = add_sizes(e.is_solid ? chain : 0, entry.size.value_or(0));
+            entry.decode_bytes = entry.kind == ForeignEntryKind::file ? chain : 0;
+            run.listing->push_back(std::move(entry));
         }
         return {};
+    }
+    const auto &entries = archive->entries();
+    std::vector<bool> wanted(entries.size(), false);
+    std::size_t end_of_wanted = 0; // one past the last wanted entry
+    std::uint64_t total = 0;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const auto e = to_entry(entries[i]);
+        if (run.selection.wants(e.path)) {
+            wanted[i] = true;
+            end_of_wanted = i + 1;
+            total = add_sizes(total, e.size.value_or(0));
+        }
+    }
+    if (auto r = run.selection.all_met(); !r) {
+        return r;
     }
     if (archive->needs_password()) {
         if (!open.password) {
@@ -249,7 +271,8 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
 
     std::optional<Writing> current;
     std::optional<FileSink> sink;
-    const auto begin = [&](std::size_t,
+    bool finished = false;
+    const auto begin = [&](std::size_t index,
                            const unrarun::EntryInfo &info) -> unrarun::Result<unrarun::Sink *> {
         auto halt = [&](Error e) {
             run.fail(std::move(e));
@@ -257,6 +280,13 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
         };
         if (run.stopped()) {
             return std::unexpected(halted());
+        }
+        if (index >= end_of_wanted) {
+            finished = true; // or unrarun would decode the rest of a solid chain
+            return std::unexpected(halted());
+        }
+        if (!wanted[index]) {
+            return nullptr;
         }
         if (auto r = run.count_entry(); !r) {
             return halt(r.error());
@@ -314,11 +344,6 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
     };
 
     if (run.progress != nullptr) {
-        std::uint64_t total = 0;
-        for (const auto &e : archive->entries()) {
-            const auto size = to_entry(e).size.value_or(0);
-            total = size > UINT64_MAX - total ? UINT64_MAX : total + size;
-        }
         run.progress->begin(ProgressPhase::decoding, total);
     }
     unrarun::ExtractOptions extract;
@@ -329,7 +354,7 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
     if (run.error) {
         return std::unexpected(*run.error);
     }
-    if (!r) {
+    if (!r && !finished) {
         return std::unexpected(to_error(r.error()));
     }
     if (run.progress != nullptr) {

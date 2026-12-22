@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -25,6 +27,27 @@ namespace seedarc::experimental::foreign {
 [[nodiscard]] Error cancelled();
 [[nodiscard]] Error malformed(std::string message);
 [[nodiscard]] std::string utf8(const std::filesystem::path &p);
+
+// a + b, or the largest value where that does not fit.
+[[nodiscard]] constexpr std::uint64_t add_sizes(std::uint64_t a, std::uint64_t b) noexcept {
+    return b > UINT64_MAX - a ? UINT64_MAX : a + b;
+}
+
+// The entries to extract (ForeignExtractOptions::paths).
+class Selection {
+  public:
+    [[nodiscard]] static std::expected<Selection, Error> of(std::span<const std::string> paths);
+
+    // Nothing was selected: everything is wanted.
+    [[nodiscard]] bool everything() const noexcept { return wanted_.empty(); }
+    // Whether the entry `path` or a directory above it is selected; remembers which was met.
+    [[nodiscard]] bool wants(const std::string &path);
+    // An error naming a selected path that no entry seen so far belongs to, if there is one.
+    [[nodiscard]] std::expected<void, Error> all_met() const;
+
+  private:
+    std::map<std::string, bool, std::less<>> wanted_; // path -> met
+};
 
 // What one run collects; shared by the callbacks of this thread.
 struct Run {
@@ -39,6 +62,7 @@ struct Run {
     // A handler asked for the password and got it: an open that then fails means a wrong one.
     bool password_given = false;
     OutputTree *tree = nullptr;                   // extract
+    Selection selection;                          // extract
     ForeignExtractSummary summary;                // extract
     std::vector<ForeignEntry> *listing = nullptr; // list
     std::uint64_t entries = 0;

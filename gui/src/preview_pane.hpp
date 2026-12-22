@@ -59,7 +59,7 @@ class PreviewPane final : public QFrame {
     void showMessage(const QString &text);
     // `blocked`: why the file cannot be taken out; empty when it can. The same item again
     // changes nothing.
-    void showItem(const Item &item, const QString &blocked);
+    void showItem(const Item &item);
     // The answers to contentWanted(); ignored when another item is shown by now.
     void showContent(const QString &path, const Preview &preview);
     void showProblem(const QString &path, const QString &problem);
@@ -96,7 +96,6 @@ class PreviewPane final : public QFrame {
     QTimer *slowTimer_ = nullptr;
 
     Item item_;
-    bool blocked_ = false;
     bool asked_ = false; // an answer is on its way
     bool done_ = false;  // content or problem shown
 };
