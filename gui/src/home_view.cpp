@@ -28,7 +28,7 @@ constexpr int kNameWidth = 260;
 
 } // namespace
 
-HomeView::HomeView(QMenu *settingsMenu, QWidget *parent) : QWidget(parent) {
+HomeView::HomeView(QWidget *parent) : QWidget(parent) {
     setObjectName(QStringLiteral("HomeView"));
     setAttribute(Qt::WA_StyledBackground, true);
     auto *page = new QVBoxLayout(this);
@@ -46,7 +46,7 @@ HomeView::HomeView(QMenu *settingsMenu, QWidget *parent) : QWidget(parent) {
     settingsButton_->setProperty("iconOnly", true);
     settingsButton_->setToolTip(QStringLiteral("设置"));
     settingsButton_->setAccessibleName(QStringLiteral("设置"));
-    settingsButton_->setMenu(settingsMenu);
+    connect(settingsButton_, &QPushButton::clicked, this, &HomeView::settingsRequested);
     titleRow->addWidget(name);
     titleRow->addStretch(1);
     titleRow->addWidget(settingsButton_);

@@ -359,6 +359,9 @@ QWidget *ArchiveView::createTools() {
         moreMenu_->addAction(QStringLiteral("测试压缩包"), this, &ArchiveView::verifyRequested);
     infoAction_ =
         moreMenu_->addAction(QStringLiteral("压缩包信息"), this, &ArchiveView::infoRequested);
+    moreMenu_->addSeparator();
+    settingsAction_ =
+        moreMenu_->addAction(QStringLiteral("设置…"), this, &ArchiveView::settingsRequested);
     moreButton_->setMenu(moreMenu_);
     row->addWidget(extractButton_);
     row->addWidget(extractToButton_);
@@ -572,6 +575,7 @@ void ArchiveView::applyColors() {
     removeButton_->setIcon(makeIcon(IconKind::Remove, tokens.textSecondary, 16));
     undoAction_->setIcon(makeIcon(IconKind::History, tokens.textSecondary, 16));
     verifyAction_->setIcon(makeIcon(IconKind::Check, tokens.textSecondary, 16));
+    settingsAction_->setIcon(makeIcon(IconKind::Settings, tokens.textSecondary, 16));
     infoAction_->setIcon(makeIcon(IconKind::Info, tokens.textSecondary, 16));
     previewButton_->setIcon(makeIcon(IconKind::SidePane, tokens.textSecondary, 18));
     preview_->applyColors();
@@ -771,6 +775,7 @@ void ArchiveView::updateActions() {
     extractToButton_->setEnabled(any && !running_);
     verifyAction_->setEnabled(!foreign_ && !running_);
     verifyAction_->setVisible(!foreign_);
+    settingsAction_->setEnabled(!running_); // the dialog would cover the button that cancels
     addButton_->setVisible(!foreign_);
     addButton_->setEnabled(!running_);
     removeButton_->setVisible(!foreign_);

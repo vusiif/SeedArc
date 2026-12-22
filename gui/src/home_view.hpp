@@ -9,7 +9,6 @@
 
 class QFrame;
 class QLabel;
-class QMenu;
 class QPushButton;
 class QVBoxLayout;
 
@@ -19,7 +18,7 @@ class HomeView final : public QWidget {
     Q_OBJECT
 
   public:
-    explicit HomeView(QMenu *settingsMenu, QWidget *parent = nullptr);
+    explicit HomeView(QWidget *parent = nullptr);
 
     void setRecent(const QStringList &archives);
     // While files are held over the window.
@@ -31,6 +30,7 @@ class HomeView final : public QWidget {
     void compressFilesRequested();
     void compressFolderRequested();
     void recentChosen(const QString &archive);
+    void settingsRequested();
 
   private:
     QPushButton *settingsButton_ = nullptr;

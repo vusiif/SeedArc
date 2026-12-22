@@ -11,11 +11,13 @@
 #include "preview_pane.hpp"
 #include "quick_window.hpp"
 #include "seedarc/foreign_archive.hpp"
+#include "settings_dialog.hpp"
 #include "task_banner.hpp"
 #include "test_support.hpp"
 #include "theme.hpp"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
 #include <QDialog>
@@ -113,6 +115,8 @@ class GuiAppWindowTests final : public QObject {
     void encryptedFileAsksWhenOpened();
     void nothingIsCutOff();
     void appearanceIsRemembered();
+    void settingsAreTakenAndExplained();
+    void settingsCanBeReset();
     void paletteIsReadable();
 
   private:
@@ -743,23 +747,159 @@ void GuiAppWindowTests::appearanceIsRemembered() {
     shot("archive-dark", &dark);
     named<QPushButton>(dark, QStringLiteral("返回首页"))->click();
     shot("home-dark", &dark);
-    for (QAction *action : dark.findChildren<QAction *>()) {
-        if (action->text() == QStringLiteral("所有设置…")) {
-            action->trigger();
-        }
-    }
-    auto *settings = dark.findChild<QDialog *>();
+    named<QPushButton>(dark, QStringLiteral("设置"))->click();
+    auto *settings = dark.findChild<SettingsDialog *>();
     QVERIFY(settings != nullptr);
     QVERIFY(QTest::qWaitForWindowExposed(settings));
     shot("settings-dark", settings);
-    settings->close();
-    for (QAction *action : dark.findChildren<QAction *>()) {
-        if (action->text() == QStringLiteral("浅色")) {
-            action->trigger();
-        }
-    }
+    auto *look = named<QComboBox>(*settings, QStringLiteral("颜色"));
+    look->setCurrentIndex(look->findText(QStringLiteral("浅色")));
     QVERIFY(!activeThemeTokens().darkMode);
     QVERIFY(!store.load().appearance.darkMode);
+    look->setCurrentIndex(look->findText(QStringLiteral("跟随系统")));
+    QVERIFY(store.load().appearance.followSystem);
+    settings->close();
+}
+
+void GuiAppWindowTests::settingsAreTakenAndExplained() {
+    const SettingsStore store(temp_->filePath(QStringLiteral("own.ini")));
+    AppSettings start = SettingsStore::factoryDefaults();
+    start.appearance.paletteId = QStringLiteral("graphite"); // the old window's, kept
+    start.compression.maxPackMemory = 3ULL << 30;            // not among the choices
+    store.save(start);
+    start = store.load();
+    AppWindow window(store, false);
+    window.show();
+    named<QPushButton>(window, QStringLiteral("设置"))->click();
+    auto *dialog = window.findChild<SettingsDialog *>();
+    QVERIFY(dialog != nullptr);
+    QVERIFY(QTest::qWaitForWindowExposed(dialog));
+    QVERIFY(store.load() == start); // looking changes nothing
+    shot("settings", dialog);
+    QPushButton *more = nullptr;
+    QPushButton *finish = nullptr;
+    for (QPushButton *b : dialog->findChildren<QPushButton *>()) {
+        more = b->text() == QStringLiteral("更多选项") ? b : more;
+        finish = b->text() == QStringLiteral("完成") ? b : finish;
+    }
+    QVERIFY(more != nullptr && finish != nullptr);
+    more->click();
+    QCoreApplication::processEvents();
+    shot("settings-more", dialog);
+    for (const QLabel *label : dialog->findChildren<QLabel *>()) {
+        QVERIFY2(!label->isVisible() || label->wordWrap() ||
+                     label->width() >= label->sizeHint().width(),
+                 qPrintable(label->text()));
+    }
+    for (const QComboBox *combo : dialog->findChildren<QComboBox *>()) {
+        QVERIFY2(!combo->accessibleName().isEmpty(), qPrintable(combo->currentText()));
+    }
+
+    // Every field reaches the file.
+    const auto pick = [dialog, this](const QString &name, const QString &text) {
+        auto *combo = named<QComboBox>(*dialog, name);
+        combo->setCurrentIndex(combo->findText(text));
+    };
+    const auto type = [dialog, this](const QString &name, const QString &text) {
+        auto *edit = named<QLineEdit>(*dialog, name);
+        edit->setText(text);
+        emit edit->editingFinished();
+    };
+    const auto tick = [dialog](const QString &start) {
+        for (QCheckBox *check : dialog->findChildren<QCheckBox *>()) {
+            if (check->text().startsWith(start)) {
+                check->toggle();
+            }
+        }
+    };
+    pick(QStringLiteral("压缩线程"), QStringLiteral("2 线程"));
+    pick(QStringLiteral("解压线程"), QStringLiteral("4 线程"));
+    named<QComboBox>(*dialog, QStringLiteral("最多用多少内存"))->setCurrentIndex(1);
+    pick(QStringLiteral("右键“直接压缩”存成"), QStringLiteral(".zip"));
+    QVERIFY(!named<QLineEdit>(*dialog, QStringLiteral("右键“直接压缩”使用"))->isEnabled());
+    named<QComboBox>(*dialog, QStringLiteral("压缩程度"))->setCurrentIndex(0);
+    tick(QStringLiteral("修改时间按 UTC"));
+    tick(QStringLiteral("解压后再读"));
+    tick(QStringLiteral("修改时间保留"));
+    type(QStringLiteral("一次最多处理多少个文件"), QStringLiteral("1234"));
+    type(QStringLiteral("一次最多解压出多少"), QStringLiteral("4 GiB"));
+    AppSettings now = store.load();
+    QCOMPARE(now.runtime.packJobs, std::optional<unsigned>(2));
+    QCOMPARE(now.runtime.extractJobs, std::optional<std::size_t>(4));
+    QVERIFY(now.runtime.memoryBudgetBytes.has_value());
+    QCOMPARE(now.shell.archiveFormat, QStringLiteral("zip"));
+    QCOMPARE(now.compression.tierName.toStdString(),
+             std::string(seedarc::experimental::tiers().front().name));
+    QVERIFY(now.appearance.utcTimes && !now.runtime.recheckContents && now.compression.exactTimes);
+    QCOMPARE(now.runtime.maxFiles, std::uint64_t{1234});
+    QCOMPARE(now.runtime.maxOutputBytes, std::optional<std::uint64_t>(4ULL << 30));
+    QCOMPARE(now.compression.maxPackMemory, start.compression.maxPackMemory);
+    QCOMPARE(now.appearance.paletteId, start.appearance.paletteId);
+
+    // Typing alone takes nothing; leaving the field does. A Seed takes the place of the tier.
+    auto *seed = named<QLineEdit>(*dialog, QStringLiteral("默认使用"));
+    seed->setText(QStringLiteral("0x00048565"));
+    QVERIFY(store.load().compression.customRecipeOrSeed.isEmpty());
+    emit seed->editingFinished();
+    QCOMPARE(store.load().compression.customRecipeOrSeed, QStringLiteral("0x00048565"));
+    QVERIFY(!named<QComboBox>(*dialog, QStringLiteral("压缩程度"))->isEnabled());
+
+    // What cannot be used is explained, not taken, and 完成 leads back to it.
+    now = store.load();
+    type(QStringLiteral("默认使用"), QStringLiteral("no such recipe"));
+    type(QStringLiteral("一次最多处理多少个文件"), QStringLiteral("0"));
+    type(QStringLiteral("一次最多解压出多少"), QStringLiteral("lots"));
+    QVERIFY(store.load() == now);
+    shot("settings-wrong", dialog);
+    finish->click();
+    QVERIFY(dialog->isVisible());
+    type(QStringLiteral("默认使用"), QString());
+    type(QStringLiteral("一次最多处理多少个文件"), QStringLiteral("99"));
+    named<QLineEdit>(*dialog, QStringLiteral("一次最多解压出多少"))->clear();
+    finish->click(); // the field was not left before
+    QVERIFY(!dialog->isVisible());
+    now = store.load();
+    QVERIFY(now.compression.customRecipeOrSeed.isEmpty());
+    QCOMPARE(now.runtime.maxFiles, std::uint64_t{99});
+    QVERIFY(!now.runtime.maxOutputBytes.has_value());
+}
+
+void GuiAppWindowTests::settingsCanBeReset() {
+    const SettingsStore store(temp_->filePath(QStringLiteral("reset.ini")));
+    AppSettings changed = SettingsStore::factoryDefaults();
+    changed.runtime.maxFiles = 5;
+    changed.appearance.previewPane = false;
+    store.save(changed);
+    AppWindow window(store, false);
+    window.show();
+    named<QPushButton>(window, QStringLiteral("设置"))->click();
+    auto *dialog = window.findChild<SettingsDialog *>();
+    QVERIFY(dialog != nullptr);
+    const auto reset = [this, dialog](const QString &answer) {
+        QTimer::singleShot(0, dialog, [dialog, answer]() {
+            for (QMessageBox *box : dialog->findChildren<QMessageBox *>()) {
+                for (QAbstractButton *b : box->buttons()) {
+                    if (b->text() == answer) {
+                        b->click();
+                        return;
+                    }
+                }
+            }
+        });
+        for (QPushButton *b : dialog->findChildren<QPushButton *>()) {
+            if (b->text() == QStringLiteral("恢复默认…")) {
+                b->click();
+                return;
+            }
+        }
+    };
+    reset(QStringLiteral("取消"));
+    QVERIFY(store.load() == changed);
+    reset(QStringLiteral("恢复默认"));
+    QVERIFY(store.load() == SettingsStore::factoryDefaults());
+    QVERIFY(dialog->settings() == SettingsStore::factoryDefaults());
+    dialog->close();
+    QVERIFY(store.load() == SettingsStore::factoryDefaults());
 }
 
 void GuiAppWindowTests::paletteIsReadable() {

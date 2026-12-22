@@ -75,6 +75,7 @@ class ArchiveView final : public QWidget {
     void previewToggled(bool shown);
     void verifyRequested();
     void infoRequested();
+    void settingsRequested();
     void nameEncodingChosen(seedarc::experimental::ForeignNameEncoding encoding);
 
   protected:
@@ -119,6 +120,7 @@ class ArchiveView final : public QWidget {
     QAction *undoAction_ = nullptr;
     QAction *verifyAction_ = nullptr;
     QAction *infoAction_ = nullptr;
+    QAction *settingsAction_ = nullptr;
 
     QHBoxLayout *pathRow_ = nullptr;
     QFrame *encodingRow_ = nullptr;

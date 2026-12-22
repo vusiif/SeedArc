@@ -20,7 +20,6 @@
 #include <optional>
 
 class QAction;
-class QDialog;
 class QLabel;
 class QMenu;
 class QMessageBox;
@@ -33,6 +32,7 @@ class DragOut;
 class HomeView;
 class ItemFetcher;
 struct FetchRequest;
+class SettingsDialog;
 class TaskBanner;
 
 class AppWindow final : public FramelessWindow {
@@ -75,14 +75,12 @@ class AppWindow final : public FramelessWindow {
     void dropEvent(QDropEvent *event) override;
 
   private:
-    void createSettingsMenu();
     void connectViews();
     void connectRunner();
     void connectFetcher();
 
     void applyAppearance();
-    void saveAppearance(bool followSystem, bool dark);
-    void showAllSettings();
+    void showSettings();
     void applySettings(const AppSettings &settings);
 
     void showHome();
@@ -139,10 +137,6 @@ class AppWindow final : public FramelessWindow {
     std::weak_ptr<DragOut> drag_; // the last one; the receiving program keeps it alive
     bool dragShown_ = false;      // the banner speaks of it
 
-    QMenu *settingsMenu_ = nullptr;
-    QAction *followSystemAction_ = nullptr;
-    QAction *lightAction_ = nullptr;
-    QAction *darkAction_ = nullptr;
     QStackedWidget *stack_ = nullptr;
     HomeView *home_ = nullptr;
     ArchiveView *archive_ = nullptr;
@@ -184,7 +178,7 @@ class AppWindow final : public FramelessWindow {
 
     QPointer<QMessageBox> expansionBox_;
     QPointer<QMessageBox> closeBox_;
-    QPointer<QDialog> settingsDialog_;
+    QPointer<SettingsDialog> settingsDialog_;
     bool closing_ = false;
 };
 

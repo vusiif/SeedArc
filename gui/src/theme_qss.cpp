@@ -1220,6 +1220,10 @@ QLabel[role="archiveName"] {
     color: @BG_WINDOW@;
 }
 
+#SettingsDialog QScrollArea, #SettingsDialog QScrollArea > QWidget > QWidget {
+    background-color: transparent;
+}
+
 #DropHint {
     background-color: @BG_SELECTED@;
     border: 2px dashed @ACCENT_FG@;

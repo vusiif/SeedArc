@@ -9,13 +9,12 @@
 #include "path_utils.hpp"
 #include "preview_pane.hpp"
 #include "quick_window.hpp"
-#include "settings_page.hpp"
+#include "settings_dialog.hpp"
 #include "task_banner.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
 
 #include <QAction>
-#include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDesktopServices>
@@ -186,11 +185,10 @@ AppWindow::AppWindow(const SettingsStore &store, std::optional<bool> darkOverrid
     resize(1040, 700);
     setMinimumSize(640, 460);
 
-    createSettingsMenu();
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     stack_ = new QStackedWidget(this);
-    home_ = new HomeView(settingsMenu_, stack_);
+    home_ = new HomeView(stack_);
     archive_ = new ArchiveView(stack_);
     stack_->addWidget(home_);
     stack_->addWidget(archive_);
@@ -219,30 +217,15 @@ AppWindow::~AppWindow() {
     }
 }
 
-void AppWindow::createSettingsMenu() {
-    settingsMenu_ = new QMenu(this);
-    auto *group = new QActionGroup(this);
-    const auto add = [this, group](const QString &name, bool follow, bool dark) {
-        QAction *action = settingsMenu_->addAction(
-            name, this, [this, follow, dark]() { saveAppearance(follow, dark); });
-        action->setCheckable(true);
-        group->addAction(action);
-        return action;
-    };
-    followSystemAction_ = add(QStringLiteral("外观跟随系统"), true, settings_.appearance.darkMode);
-    lightAction_ = add(QStringLiteral("浅色"), false, false);
-    darkAction_ = add(QStringLiteral("深色"), false, true);
-    settingsMenu_->addSeparator();
-    settingsMenu_->addAction(QStringLiteral("所有设置…"), this, &AppWindow::showAllSettings);
-    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
-            &AppWindow::applyAppearance);
-}
-
 void AppWindow::connectViews() {
     connect(home_, &HomeView::openRequested, this, &AppWindow::chooseArchive);
     connect(home_, &HomeView::compressFilesRequested, this, &AppWindow::chooseFilesToCompress);
     connect(home_, &HomeView::compressFolderRequested, this, &AppWindow::chooseFolderToCompress);
     connect(home_, &HomeView::recentChosen, this, &AppWindow::openArchive);
+    connect(home_, &HomeView::settingsRequested, this, &AppWindow::showSettings);
+    connect(archive_, &ArchiveView::settingsRequested, this, &AppWindow::showSettings);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
+            &AppWindow::applyAppearance);
 
     connect(archive_, &ArchiveView::homeRequested, this, &AppWindow::showHome);
     connect(archive_, &ArchiveView::extractRequested, this,
@@ -419,89 +402,46 @@ void AppWindow::applyAppearance() {
     const AppearanceConfig &look = settings_.appearance;
     const bool system = QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
     const bool dark = darkOverride_.value_or(look.followSystem ? system : look.darkMode);
-    (look.followSystem ? followSystemAction_
-     : look.darkMode   ? darkAction_
-                       : lightAction_)
-        ->setChecked(true);
     applyAppTheme(*qApp, dark);
     applyFrameTheme();
     home_->applyColors();
     archive_->applyColors();
-}
-
-void AppWindow::saveAppearance(bool followSystem, bool dark) {
-    darkOverride_.reset();
-    settings_.appearance.followSystem = followSystem;
-    settings_.appearance.darkMode = dark;
-    store_.save(settings_);
-    applyAppearance();
+    if (settingsDialog_ != nullptr) {
+        settingsDialog_->applyColors();
+    }
 }
 
 void AppWindow::applySettings(const AppSettings &settings) {
-    const AppearanceConfig before = settings_.appearance;
-    settings_ = settings;
-    if (settings_.appearance.darkMode != before.darkMode) {
-        settings_.appearance.followSystem = false; // light or dark was picked on the page
-        darkOverride_.reset();
-    }
+    const AppearanceConfig before = std::exchange(settings_, settings).appearance;
+    const AppearanceConfig &now = settings_.appearance;
     store_.save(settings_);
-    archive_->setUtcTimes(settings_.appearance.utcTimes);
-    if (settings_.appearance != before) {
+    archive_->setUtcTimes(now.utcTimes);
+    if (now.followSystem != before.followSystem || now.darkMode != before.darkMode) {
+        darkOverride_.reset(); // chosen here, so it counts more than the command line
         applyAppearance();
     }
 }
 
-// The old settings page in a window of its own, until the new settings dialog replaces it.
-void AppWindow::showAllSettings() {
+void AppWindow::showSettings() {
     if (settingsDialog_ != nullptr) {
         settingsDialog_->raise();
         settingsDialog_->activateWindow();
         return;
     }
-    auto *dialog = new QDialog(this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose, true);
-    dialog->setWindowModality(Qt::WindowModal); // the menu here changes settings as well
-    dialog->setWindowTitle(QStringLiteral("设置"));
-    dialog->resize(1080, 680);
-    auto *layout = new QVBoxLayout(dialog);
-    layout->setContentsMargins(0, 0, 0, 0);
-    auto *page = new SettingsPage(dialog);
-    page->setSettings(settings_);
-    page->applyThemeColors(activeThemeTokens());
-    page->setControlsEnabled(!runner_->isRunning());
-    layout->addWidget(page);
-    connect(runner_, &OperationRunner::runningChanged, page,
-            [page](bool running) { page->setControlsEnabled(!running); });
-    connect(page, &SettingsPage::backToPackRequested, dialog, &QDialog::close);
-    connect(page, &SettingsPage::settingsChanged, this, [this, page](const AppSettings &settings) {
-        applySettings(settings);
-        page->applyThemeColors(activeThemeTokens());
-    });
-    connect(page, &SettingsPage::resetToFactoryRequested, dialog, [this, dialog, page]() {
-        QMessageBox box(QMessageBox::Question, QStringLiteral("恢复默认设置"),
-                        QStringLiteral("所有设置都会恢复成默认值，最近打开的记录也会清空。"),
-                        QMessageBox::NoButton, dialog);
-        QPushButton *reset =
-            box.addButton(QStringLiteral("恢复默认"), QMessageBox::DestructiveRole);
-        QPushButton *keep = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
-        box.setDefaultButton(keep);
-        box.setEscapeButton(keep);
-        styleThemedMessageBox(&box, nullptr, reset);
-        box.exec();
-        if (box.clickedButton() != reset || runner_->isRunning()) {
-            return;
-        }
+    settingsDialog_ = new SettingsDialog(settings_, this);
+    settingsDialog_->setAttribute(Qt::WA_DeleteOnClose, true);
+    connect(settingsDialog_, &SettingsDialog::settingsChanged, this, &AppWindow::applySettings);
+    connect(settingsDialog_, &SettingsDialog::resetRequested, this, [this]() {
         store_.resetToFactory();
         settings_ = SettingsStore::factoryDefaults();
         darkOverride_.reset();
-        page->setSettings(settings_);
+        settingsDialog_->setSettings(settings_);
         home_->setRecent({});
         archive_->setUtcTimes(settings_.appearance.utcTimes);
+        archive_->setPreviewShown(settings_.appearance.previewPane);
         applyAppearance();
-        page->applyThemeColors(activeThemeTokens());
     });
-    settingsDialog_ = dialog;
-    dialog->show();
+    settingsDialog_->open();
 }
 
 // ---- opening and compressing ------------------------------------------------------------------

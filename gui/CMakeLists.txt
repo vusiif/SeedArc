@@ -84,6 +84,8 @@ add_library(seedarc_gui_widgets STATIC
     src/archive_view.cpp
     src/archive_info_dialog.hpp
     src/archive_info_dialog.cpp
+    src/settings_dialog.hpp
+    src/settings_dialog.cpp
     src/app_window.hpp
     src/app_window.cpp
 )
