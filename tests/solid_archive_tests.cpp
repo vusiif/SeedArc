@@ -578,6 +578,46 @@ void input_names_tests(const fs::path &work) {
     const std::vector<fs::path> again{base / "solo.txt"};
     check_code(append_tree(base / "lone.sarc", again, base / "lone-3.sarc", one),
                ErrorCode::output_conflict, "append refuses a named input the archive holds");
+
+    // Below a folder of the archive (ADR-0025).
+    PackOptions below = one;
+    below.into = "new/place";
+    const auto placed = append_tree(base / "m1.sarc", mixed, base / "into.sarc", below);
+    check(placed && placed->added.files == 6,
+          "append below a folder" + (placed ? "" : ": " + placed.error().message));
+    const auto placed_out = extract_archive(base / "into.sarc", base / "into-out");
+    check(placed_out.has_value(), "it extracts");
+    if (placed_out) {
+        check(snapshot(base / "into-out" / "new" / "place") == snapshot(base / "m-out") &&
+                  fs::is_empty(base / "into-out" / "new" / "place" / "hollow"),
+              "the same tree below the folder");
+        check(read_all(base / "into-out" / "solo.txt") == read_all(base / "solo.txt"),
+              "what was there stays");
+    }
+    const auto packed_below = pack_tree(base / "tree", base / "into-pack.sarc", below);
+    const auto packed_out = extract_archive(base / "into-pack.sarc", base / "into-pack-out");
+    check(packed_below && packed_out, "pack below a folder");
+    if (packed_out) {
+        check_same_tree(snapshot(base / "into-pack-out" / "new" / "place"), snapshot(base / "tree"),
+                        "a tree packed below a folder");
+    }
+    check_code(append_tree(base / "into.sarc", mixed, base / "into-no.sarc", below),
+               ErrorCode::output_conflict, "the same files below the same folder are refused");
+    below.into = "solo.txt";
+    check_code(append_tree(base / "m1.sarc", again, base / "into-no.sarc", below),
+               ErrorCode::output_conflict, "a file is no folder");
+    for (const auto *bad : {"..", "a/../b", "/a", "a/", "a//b", "C:/x", "a\\b", "nul"}) {
+        below.into = bad;
+        check_code(append_tree(base / "m1.sarc", again, base / "into-no.sarc", below),
+                   ErrorCode::invalid_argument, std::string{"not a folder path: "} + bad);
+        check_code(pack_tree(again, base / "into-no.sarc", below), ErrorCode::invalid_argument,
+                   std::string{"not a folder path to pack below: "} + bad);
+    }
+    below.into = "x";
+    check_code(consolidate_archive(base / "into.sarc", base / "into-no.sarc", below),
+               ErrorCode::invalid_argument, "consolidate takes no folder");
+    check(!fs::exists(base / "into-no.sarc"), "refused: no output");
+
     for (const auto *name : {"twice.sarc", "cased.sarc", "none.sarc", "lone-3.sarc"}) {
         check(!fs::exists(base / name), std::string{"no output: "} + name);
     }

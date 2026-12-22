@@ -162,6 +162,8 @@ elseif(CASE STREQUAL "usage")
     expect_cli(2 "" "extract requires an archive" extract -o out)
     expect_cli(2 "" "append requires an archive and an input" append archive -o out)
     expect_cli(2 "" "append requires -o <path>" append archive input)
+    expect_cli(2 "" "--into applies only to append" compress input -o out --into x)
+    expect_cli(2 "" "--into requires a folder" append archive input -o out --into /)
     expect_cli(2 "" "consolidate requires exactly one input path" consolidate a b -o out)
     expect_cli(2 "" "consolidate requires -o <path>" consolidate archive)
     # ADR-0020: splice and split.

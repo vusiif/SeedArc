@@ -21,7 +21,7 @@ ctest --preset msvc-vs2026-debug
 seedarc compress <输入>... -o out.sarc [--tier smallest|smaller|medium|faster|fastest [约束] | --recipe <配方>]
                  [--jobs N|auto] [--memory-budget <字节>] [--max-files N] [--exact-times]
 seedarc compress <输入>... -o out.zip [--format zip|7z|tar|tar.gz|tar.bz2|tar.xz|tar.zst|gz|bz2|xz|zst] [--tier ...] [--jobs N|auto] [--max-files N]
-seedarc append out.sarc <输入>... -o new.sarc [同上的 --tier / --recipe 与选项]
+seedarc append out.sarc <输入>... -o new.sarc [--into <包内文件夹>] [同上的 --tier / --recipe 与选项]
 seedarc consolidate out.sarc -o new.sarc [--tier ... | --recipe ...] [--jobs N|auto] [--memory-budget <字节>] [--max-files N]
 seedarc splice a.sarc b.sarc... -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
 seedarc split out.sarc --generations <i,j,...> -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]

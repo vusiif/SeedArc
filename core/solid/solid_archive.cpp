@@ -4,6 +4,7 @@
 #include "seedarc/solid_archive.hpp"
 
 #include "filesystem/input_tree.hpp"
+#include "seedarc/archive_path.hpp"
 #include "seedarc/crc32c.hpp"
 #include "seedarc/kind_probe.hpp"
 #include "seedarc/safe_output.hpp"
@@ -307,6 +308,31 @@ std::vector<std::string_view> paths_of(const std::vector<InputEntry> &files) {
     }
     return out;
 }
+
+std::expected<void, Error> check_into(const std::string &into) {
+    if (into.empty()) {
+        return {};
+    }
+    if (auto ok = validate_archive_path(into); !ok) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "not a folder path for an archive: " + ok.error().message});
+    }
+    return {};
+}
+
+// The paths of `listing` moved below `into`: its directories in place, its files as a copy, since
+// the originals are what the input trees open them by. One prefix for all keeps their order.
+std::vector<InputEntry> move_below(const std::string &into, Listing &listing) {
+    const auto prefix = into + "/";
+    auto files = listing.files;
+    for (auto &f : files) {
+        f.path.insert(0, prefix);
+    }
+    for (auto &d : listing.directories) {
+        d.insert(0, prefix);
+    }
+    return files;
+}
 } // namespace
 
 solid::Grouping solid::grouping_of(const solid::Recipe &recipe,
@@ -381,11 +407,18 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     if (auto ok = check_time_resolution(options.time_resolution_ns); !ok) {
         return std::unexpected(ok.error());
     }
+    if (auto ok = check_into(options.into); !ok) {
+        return std::unexpected(ok.error());
+    }
     auto listing = list_input(inputs, &out->identity(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
     }
-    auto &files = listing->files;
+    std::vector<InputEntry> moved;
+    if (!options.into.empty()) {
+        moved = move_below(options.into, *listing);
+    }
+    const auto &files = options.into.empty() ? listing->files : moved; // as stored
     auto directories = solid::empty_directories(std::move(listing->directories), paths_of(files));
     if (files.empty() && directories.empty()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "the input is empty"});
@@ -407,13 +440,13 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
         return std::unexpected(input_bytes.error());
     }
     index.directories = std::move(directories);
-    if (listing->named) {
+    if (listing->named || !options.into.empty()) {
         if (auto ok = check_paths(index); !ok) {
             return std::unexpected(Error{ErrorCode::invalid_argument,
                                          "the inputs' paths clash: " + ok.error().message});
         }
     }
-    TreeFiles source{listing->trees, files, listing->owner};
+    TreeFiles source{listing->trees, listing->files, listing->owner};
     auto store_flags = probe_if_needed(source, *recipe, options, stop);
     if (!store_flags) {
         return std::unexpected(store_flags.error());
@@ -497,6 +530,9 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (auto ok = check_time_resolution(options.time_resolution_ns); !ok) {
         return std::unexpected(ok.error());
     }
+    if (auto ok = check_into(options.into); !ok) {
+        return std::unexpected(ok.error());
+    }
     auto out = solid::begin_output(output);
     if (!out) {
         return std::unexpected(out.error());
@@ -505,7 +541,11 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (!listing) {
         return std::unexpected(listing.error());
     }
-    const auto &files = listing->files;
+    std::vector<InputEntry> moved;
+    if (!options.into.empty()) {
+        moved = move_below(options.into, *listing);
+    }
+    const auto &files = options.into.empty() ? listing->files : moved; // as stored
     if (files.empty()) {
         return std::unexpected(
             Error{ErrorCode::invalid_argument, "nothing to append: the input holds no files"});
@@ -564,7 +604,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
             Error{ErrorCode::output_conflict,
                   "the new files clash with the archive's paths: " + ok.error().message});
     }
-    TreeFiles source{listing->trees, files, listing->owner};
+    TreeFiles source{listing->trees, listing->files, listing->owner};
     auto store_flags = solid::probe_if_needed(source, *chosen, options, stop);
     if (!store_flags) {
         return std::unexpected(store_flags.error());

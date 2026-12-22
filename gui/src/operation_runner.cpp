@@ -819,6 +819,49 @@ bool OperationRunner::startAppend(const AppendRequest &request) {
         });
 }
 
+bool OperationRunner::startChange(const ChangeRequest &request) {
+    return launchOperation(OperationKind::Append, [this, request, system = changeSystem_](
+                                                      std::uint64_t opId,
+                                                      std::stop_source opStopSource) mutable {
+        std::expected<ChangeOutcome, seedarc::Error> result =
+            std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+        try {
+            result =
+                addToArchive(request, makeProgressCallback(opId), opStopSource.get_token(), system);
+        } catch (const std::exception &ex) {
+            result = std::unexpected(errorFromException(ex));
+        }
+        finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
+            if (result) {
+                emit changeFinished(*result);
+            } else {
+                emitErrorOrCancel(kind, result.error());
+            }
+        });
+    });
+}
+
+bool OperationRunner::startUndoChange(const ChangeUndo &undo) {
+    return launchOperation(
+        OperationKind::Append,
+        [this, undo, system = changeSystem_](std::uint64_t opId, std::stop_source) mutable {
+            std::expected<ChangeOutcome, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                result = undoChange(undo, system);
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            }
+            finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
+                if (result) {
+                    emit changeUndone(*result);
+                } else {
+                    emitErrorOrCancel(kind, result.error());
+                }
+            });
+        });
+}
+
 bool OperationRunner::startConsolidate(const ConsolidateRequest &request) {
     if (running_) {
         return false;

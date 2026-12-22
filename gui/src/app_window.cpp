@@ -26,6 +26,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -176,6 +177,12 @@ AppWindow::AppWindow(const SettingsStore &store, std::optional<bool> darkOverrid
     stack_->addWidget(home_);
     stack_->addWidget(archive_);
     layout->addWidget(stack_);
+    dropHint_ = new QLabel(this);
+    dropHint_->setObjectName(QStringLiteral("DropHint"));
+    dropHint_->setTextFormat(Qt::PlainText);
+    dropHint_->setAlignment(Qt::AlignCenter);
+    dropHint_->setWordWrap(true);
+    dropHint_->hide();
     banner_ = new TaskBanner(this);
 
     connectViews();
@@ -255,6 +262,23 @@ void AppWindow::connectViews() {
     });
     connect(archive_, &ArchiveView::openRequested, this, &AppWindow::openItem);
     connect(archive_, &ArchiveView::dragRequested, this, &AppWindow::dragOut);
+    connect(archive_, &ArchiveView::addFilesRequested, this, [this]() {
+        const QString into = archive_->currentFolder();
+        const QStringList files =
+            QFileDialog::getOpenFileNames(this, QStringLiteral("选择要添加的文件"));
+        if (!files.isEmpty()) {
+            addToOpen(files, into);
+        }
+    });
+    connect(archive_, &ArchiveView::addFolderRequested, this, [this]() {
+        const QString into = archive_->currentFolder();
+        const QString folder =
+            QFileDialog::getExistingDirectory(this, QStringLiteral("选择要添加的文件夹"));
+        if (!folder.isEmpty()) {
+            addToOpen({folder}, into);
+        }
+    });
+    connect(archive_, &ArchiveView::undoRequested, this, &AppWindow::undoLastChange);
     connect(archive_, &ArchiveView::previewToggled, this, [this](bool shown) {
         settings_.appearance.previewPane = shown;
         store_.save(settings_);
@@ -294,10 +318,12 @@ void AppWindow::connectRunner() {
     connect(runner_, &OperationRunner::operationFailed, this, &AppWindow::onFailed);
     connect(runner_, &OperationRunner::operationCancelled, this, [this](OperationKind kind) {
         pendingPath_.clear();
+        reload_.reset();
         if (!closing_) {
-            banner_->showResult(kind == OperationKind::Extract
-                                    ? QStringLiteral("已取消，没有留下文件")
-                                    : QStringLiteral("已取消"));
+            banner_->showResult(
+                kind == OperationKind::Extract  ? QStringLiteral("已取消，没有留下文件")
+                : kind == OperationKind::Append ? QStringLiteral("已取消，压缩包没有改动")
+                                                : QStringLiteral("已取消"));
         }
     });
 
@@ -310,9 +336,25 @@ void AppWindow::connectRunner() {
                 info_ = archiveInfo(description);
                 forgetPassword();
                 archive_->showArchive(archivePath_, listing);
+                const bool undoable = undo_ && undo_->archive == archivePath_;
+                archive_->setUndoable(undoable);
                 stack_->setCurrentWidget(archive_);
                 home_->setRecent(store_.recordRecentArchive(archivePath_));
+                if (const auto then = std::exchange(reload_, {})) {
+                    archive_->showFolder(then->folder);
+                    banner_->showResult(then->text, undoable ? QStringLiteral("撤销") : QString(),
+                                        [this]() { undoLastChange(); });
+                }
             });
+    connect(runner_, &OperationRunner::changeFinished, this, &AppWindow::onChanged);
+    connect(runner_, &OperationRunner::changeUndone, this, [this](const ChangeOutcome &outcome) {
+        undo_.reset();
+        reload(
+            archive_->currentFolder(),
+            outcome.leftBeside.isEmpty()
+                ? QStringLiteral("已撤销，刚才的改动放进了回收站")
+                : QStringLiteral("已撤销，改动过的那份留在旁边，叫“%1”").arg(outcome.leftBeside));
+    });
     connect(runner_, &OperationRunner::foreignInspectFinished, this,
             [this](const seedarc::experimental::ForeignListing &listing, quint64 archiveBytes) {
                 archivePath_ = std::exchange(pendingPath_, {});
@@ -519,12 +561,187 @@ void AppWindow::compress(const QStringList &paths) {
     window->start();
 }
 
-void AppWindow::takeDropped(const QStringList &paths) {
-    if (paths.size() == 1 && looksLikeArchive(paths.first())) {
-        openArchive(paths.first());
-    } else {
-        compress(paths);
+void AppWindow::takeDropped(const QStringList &paths, const QString &into) {
+    if (closing_ || paths.isEmpty()) {
+        return;
     }
+    const bool archive = paths.size() == 1 && looksLikeArchive(paths.first());
+    if (archive && (archivePath_.isEmpty() || foreign_)) {
+        openArchive(paths.first());
+    } else if (archivePath_.isEmpty()) {
+        compress(paths);
+    } else if (foreign_) {
+        QMessageBox *box =
+            question(QStringLiteral("这种压缩包不能添加文件"),
+                     QStringLiteral("SeedArc 只能往 .sarc 里添加文件。zip、7z、rar 这类压缩包可以"
+                                    "查看和解压。\n\n要把拖进来的文件压缩成一个新的包吗？"));
+        QPushButton *go = box->addButton(QStringLiteral("压缩成新包"), QMessageBox::AcceptRole);
+        QPushButton *no = box->addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        box->setEscapeButton(no);
+        styleThemedMessageBox(box, go);
+        connect(box, &QMessageBox::finished, this, [this, box, go, paths]() {
+            if (box->clickedButton() == go) {
+                compress(paths);
+            }
+        });
+        box->open();
+    } else if (archive) {
+        QMessageBox *box = question(QStringLiteral("拖进来的也是压缩包"),
+                                    QStringLiteral("要打开“%1”，还是把它加进现在这个包里？")
+                                        .arg(QFileInfo(paths.first()).fileName()));
+        QPushButton *open = box->addButton(QStringLiteral("打开它"), QMessageBox::AcceptRole);
+        QPushButton *add = box->addButton(QStringLiteral("加进来"), QMessageBox::ActionRole);
+        QPushButton *no = box->addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+        box->setEscapeButton(no);
+        styleThemedMessageBox(box, open);
+        connect(box, &QMessageBox::finished, this, [this, box, open, add, paths, into]() {
+            if (box->clickedButton() == open) {
+                openArchive(paths.first());
+            } else if (box->clickedButton() == add) {
+                addToOpen(paths, into);
+            }
+        });
+        box->open();
+    } else {
+        addToOpen(paths, into);
+    }
+}
+
+// ---- changing the open archive ------------------------------------------------------------------
+
+QMessageBox *AppWindow::question(const QString &what, const QString &why) {
+    auto *box = new QMessageBox(QMessageBox::Question, what, why, QMessageBox::NoButton, this);
+    box->setTextFormat(Qt::PlainText);
+    box->setAttribute(Qt::WA_DeleteOnClose, true);
+    return box;
+}
+
+void AppWindow::addToOpen(const QStringList &paths, const QString &into) {
+    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || foreign_) {
+        return;
+    }
+    if (const auto drag = drag_.lock(); drag && drag->isBusy()) {
+        banner_->showResult(QStringLiteral("拖出的文件还没复制完，等一下再添加"));
+        return;
+    }
+    change_ = {};
+    change_.archive = archivePath_;
+    change_.inputs = paths;
+    change_.into = into;
+    change_.runtime = settings_.runtime;
+    const auto now = fileStamp(archivePath_);
+    if (now && !runner_->changeSystem().recycles(archivePath_, now->size)) {
+        askWithoutRecycleBin();
+    } else {
+        startChange();
+    }
+}
+
+void AppWindow::startChange() {
+    if (closing_ || runner_->isRunning() || change_.archive != archivePath_) {
+        return; // something else was begun while a question stood
+    }
+    undoing_ = false;
+    (void)runner_->startChange(change_);
+}
+
+void AppWindow::askWithoutRecycleBin() {
+    QMessageBox *box =
+        question(QStringLiteral("原来的压缩包放不进回收站"),
+                 QStringLiteral("原来的压缩包放不进回收站：它可能在网络盘或 U "
+                                "盘上，或者比回收站还大。可以直接修改，并把原来的那份"
+                                "留在旁边；也可以另存为新的包，原来的不动。"));
+    QPushButton *save = box->addButton(QStringLiteral("另存为新包…"), QMessageBox::AcceptRole);
+    QPushButton *keep = box->addButton(QStringLiteral("修改并留下旧包"), QMessageBox::ActionRole);
+    QPushButton *no = box->addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+    box->setEscapeButton(no);
+    styleThemedMessageBox(box, save);
+    connect(box, &QMessageBox::finished, this, [this, box, save, keep]() {
+        if (box->clickedButton() == keep) {
+            change_.keepOldBeside = true;
+            startChange();
+        } else if (box->clickedButton() == save) {
+            const QString path = QFileDialog::getSaveFileName(
+                this, QStringLiteral("另存为新的压缩包"), QFileInfo(archivePath_).path(),
+                QStringLiteral("SeedArc 压缩包 (*.sarc)"), nullptr,
+                QFileDialog::DontConfirmOverwrite); // existing files are refused
+            if (!path.isEmpty()) {
+                change_.saveAs = path;
+                startChange();
+            }
+        }
+    });
+    box->open();
+}
+
+void AppWindow::askSameNames(const QStringList &names) {
+    constexpr qsizetype shown = 8;
+    QString list = names.first(std::min(names.size(), shown)).join(QLatin1Char('\n'));
+    if (names.size() > shown) {
+        list += QStringLiteral("\n…… 共 %1 个").arg(names.size());
+    }
+    QMessageBox *box =
+        question(QStringLiteral("包里已经有同名的文件"),
+                 QStringLiteral("包里已经有同名的文件，要用新的替换吗？\n\n") + list);
+    QPushButton *go = box->addButton(QStringLiteral("替换"), QMessageBox::AcceptRole);
+    QPushButton *no = box->addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
+    box->setDefaultButton(no);
+    box->setEscapeButton(no);
+    styleThemedMessageBox(box, go);
+    connect(box, &QMessageBox::finished, this, [this, box, go]() {
+        if (box->clickedButton() == go) {
+            change_.replaceSameNames = true;
+            startChange();
+        }
+    });
+    box->open();
+}
+
+void AppWindow::onChanged(const ChangeOutcome &outcome) {
+    if (closing_) {
+        return;
+    }
+    if (!outcome.sameNames.isEmpty()) {
+        askSameNames(outcome.sameNames);
+        return;
+    }
+    QString text = QStringLiteral("已添加 %1 个文件").arg(outcome.added);
+    if (outcome.replaced != 0) {
+        text += QStringLiteral("，其中 %1 个换掉了同名的").arg(outcome.replaced);
+    }
+    if (!change_.saveAs.isEmpty()) {
+        reload_ = Reload{change_.into, text + QStringLiteral("，这是新存的包")};
+        inspect(QDir::fromNativeSeparators(change_.saveAs), ForeignNameEncoding::automatic);
+        return;
+    }
+    undo_ = outcome.undo;
+    text += outcome.leftBeside.isEmpty()
+                ? QStringLiteral("。原来的包（%1）在回收站").arg(formatBytes(outcome.oldBytes))
+                : QStringLiteral("。原来的包留在旁边，叫“%1”").arg(outcome.leftBeside);
+    reload(change_.into, text);
+}
+
+void AppWindow::undoLastChange() {
+    if (closing_ || runner_->isRunning() || !undo_ || undo_->archive != archivePath_) {
+        return;
+    }
+    undoing_ = true;
+    (void)runner_->startUndoChange(*undo_);
+}
+
+void AppWindow::reload(const QString &folder, const QString &text) {
+    if (closing_) {
+        return;
+    }
+    reload_ = Reload{folder, text};
+    inspect(archivePath_, ForeignNameEncoding::automatic);
+}
+
+// ---- dropping -----------------------------------------------------------------------------------
+
+void AppWindow::placeDropHint() {
+    constexpr int margin = 24;
+    dropHint_->setGeometry(rect().adjusted(margin, height() / 3, -margin, -height() / 3));
 }
 
 void AppWindow::dragEnterEvent(QDragEnterEvent *event) {
@@ -532,21 +749,40 @@ void AppWindow::dragEnterEvent(QDragEnterEvent *event) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
         home_->setDropHighlight(true);
+        if (!archivePath_.isEmpty()) {
+            const QStringList paths = localPaths(event->mimeData());
+            const bool archive = paths.size() == 1 && looksLikeArchive(paths.first());
+            const QString folder = archive_->currentFolder();
+            dropHint_->setText(
+                archive && foreign_ ? QStringLiteral("松手后打开这个压缩包")
+                : archive           ? QStringLiteral("松手后选择：打开它，还是加进来")
+                : foreign_          ? QStringLiteral("这种压缩包不能添加文件，可以压缩成新的包")
+                : folder.isEmpty()
+                    ? QStringLiteral("添加到“%1”").arg(QFileInfo(archivePath_).fileName())
+                    : QStringLiteral("添加到“%1”的“%2”文件夹")
+                          .arg(QFileInfo(archivePath_).fileName(), folder));
+            placeDropHint();
+            dropHint_->show();
+            dropHint_->raise();
+        }
     }
 }
 
 void AppWindow::dragLeaveEvent(QDragLeaveEvent *event) {
     home_->setDropHighlight(false);
+    dropHint_->hide();
     QWidget::dragLeaveEvent(event);
 }
 
 void AppWindow::dropEvent(QDropEvent *event) {
     home_->setDropHighlight(false);
+    dropHint_->hide();
     const QStringList paths = localPaths(event->mimeData());
     event->setDropAction(Qt::CopyAction);
     event->accept();
     // After the drop has returned: the program dragged from waits for it.
-    QTimer::singleShot(0, this, [this, paths]() { takeDropped(paths); });
+    QTimer::singleShot(
+        0, this, [this, paths, into = archive_->currentFolder()]() { takeDropped(paths, into); });
 }
 
 // ---- extracting and testing -------------------------------------------------------------------
@@ -844,10 +1080,13 @@ void AppWindow::onRunningChanged(bool running) {
         const QString file =
             QFileInfo(pendingPath_.isEmpty() ? archivePath_ : pendingPath_).fileName();
         const OperationKind kind = runner_->currentOperation();
-        banner_->startTask((kind == OperationKind::Extract  ? QStringLiteral("正在解压 ")
-                            : kind == OperationKind::Verify ? QStringLiteral("正在测试 ")
-                                                            : QStringLiteral("正在打开 ")) +
-                           file);
+        banner_->startTask(
+            (kind == OperationKind::Extract ? QStringLiteral("正在解压 ")
+             : kind == OperationKind::Append
+                 ? (undoing_ ? QStringLiteral("正在撤销 ") : QStringLiteral("正在添加到 "))
+             : kind == OperationKind::Verify ? QStringLiteral("正在测试 ")
+                                             : QStringLiteral("正在打开 ")) +
+            file);
         return;
     }
     banner_->endTask();
@@ -882,11 +1121,14 @@ void AppWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QStr
         }
     }
     pendingPath_.clear();
+    reload_.reset();
     if (kind == OperationKind::Extract && (code == seedarc::ErrorCode::integrity_error ||
                                            code == seedarc::ErrorCode::malformed_archive)) {
         forgetPassword(); // a wrong one may show only as damaged data
     }
-    const QString what = kind == OperationKind::Extract  ? QStringLiteral("没有解压")
+    const QString what = kind == OperationKind::Extract ? QStringLiteral("没有解压")
+                         : kind == OperationKind::Append
+                             ? (undoing_ ? QStringLiteral("没有撤销") : QStringLiteral("没有添加"))
                          : kind == OperationKind::Verify ? QStringLiteral("压缩包有问题")
                                                          : QStringLiteral("打不开这个压缩包");
     showProblem(what, message.isEmpty() ? title : title + QStringLiteral("\n\n") + message);
@@ -972,6 +1214,7 @@ void AppWindow::showNotes(const QStringList &notes) {
 
 void AppWindow::resizeEvent(QResizeEvent *event) {
     FramelessWindow::resizeEvent(event);
+    placeDropHint();
     banner_->place();
 }
 

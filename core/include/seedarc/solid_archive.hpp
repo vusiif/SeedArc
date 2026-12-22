@@ -161,6 +161,10 @@ struct PackOptions {
     // gives. Other values fail with invalid_argument. consolidate_archive ignores this: it keeps
     // the times its archive records.
     std::uint32_t time_resolution_ns = default_time_resolution_ns;
+    // pack_tree and append_tree: the archive folder the inputs are stored below, a valid archive
+    // path ("photos/2025"); empty: the top (ADR-0025). It need not exist yet; naming a file of the
+    // archive is a clash. consolidate_archive refuses it.
+    std::string into;
     // Optional; see ProgressCallback.
     ProgressCallback on_progress;
 };

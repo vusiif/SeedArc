@@ -3,6 +3,7 @@
 // The redesigned main window (GUI-006, docs/gui-redesign-plan.md): the home view, or one open
 // archive. It owns the one operation that can run at a time and everything asked along the way.
 
+#include "archive_change.hpp"
 #include "archive_info_dialog.hpp"
 #include "operation_runner.hpp"
 #include "settings_store.hpp"
@@ -20,6 +21,7 @@
 
 class QAction;
 class QDialog;
+class QLabel;
 class QMenu;
 class QMessageBox;
 class QStackedWidget;
@@ -59,6 +61,9 @@ class AppWindow final : public FramelessWindow {
         dragger_ = std::move(dragger);
     }
 
+    // For tests: takes the place of what replaces and recycles files.
+    void setChangeSystem(ChangeSystem system) { runner_->setChangeSystem(std::move(system)); }
+
     [[nodiscard]] bool isBusy() const { return runner_->isRunning(); }
     [[nodiscard]] QString openedArchive() const { return archivePath_; }
 
@@ -85,7 +90,18 @@ class AppWindow final : public FramelessWindow {
     void chooseFilesToCompress();
     void chooseFolderToCompress();
     void compress(const QStringList &paths);
-    void takeDropped(const QStringList &paths);
+    void takeDropped(const QStringList &paths, const QString &into);
+    void placeDropHint();
+    // Into the open archive, below its folder `into`.
+    void addToOpen(const QStringList &paths, const QString &into);
+    void startChange();
+    void askWithoutRecycleBin();
+    void askSameNames(const QStringList &names);
+    void onChanged(const ChangeOutcome &outcome);
+    void undoLastChange();
+    // Reads the open archive again, stays in `folder` and then says `text`.
+    void reload(const QString &folder, const QString &text);
+    QMessageBox *question(const QString &what, const QString &why);
 
     void inspect(const QString &path, seedarc::experimental::ForeignNameEncoding encoding);
     void startExtract();
@@ -147,6 +163,16 @@ class AppWindow final : public FramelessWindow {
     QString openPath_;
     quint64 previewId_ = 0;
     QString previewPath_; // wanted by the pane; empty: nothing
+
+    ChangeRequest change_;
+    std::optional<ChangeUndo> undo_; // the last change, of whichever archive
+    bool undoing_ = false;
+    struct Reload {
+        QString folder;
+        QString text;
+    };
+    std::optional<Reload> reload_; // what follows once the archive has been read again
+    QLabel *dropHint_ = nullptr;
 
     ExtractRequest extract_;
     OutputPlace extractPlace_;

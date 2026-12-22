@@ -201,6 +201,12 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             flag = true;
+        } else if (is(a, "--into")) {
+            const auto *v = value(i, operands.into.has_value(), "--into");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.into = fs::path{*v};
         } else if (is(a, "--max-files")) {
             const auto *v = value(i, operands.max_files.has_value(), "--max-files");
             if (v == nullptr) {

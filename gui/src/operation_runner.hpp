@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "archive_change.hpp"
 #include "path_utils.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/foreign_archive.hpp"
@@ -20,6 +21,7 @@
 #include <optional>
 #include <stop_token>
 #include <thread>
+#include <utility>
 
 namespace seedarc::gui {
 
@@ -129,6 +131,8 @@ class OperationRunner : public QObject {
     [[nodiscard]] OperationKind currentOperation() const noexcept;
 
     void setExpansionPredicate(ExpansionPredicate predicate);
+    void setChangeSystem(ChangeSystem system) { changeSystem_ = std::move(system); } // for tests
+    [[nodiscard]] const ChangeSystem &changeSystem() const { return changeSystem_; }
 
   public slots:
     bool startPack(const PackRequest &request);
@@ -146,6 +150,9 @@ class OperationRunner : public QObject {
     // core refuses it when it is not.
     bool startDetect(const QString &archivePath);
     bool startAppend(const AppendRequest &request);
+    // Adds to an archive in place, or goes back (archive_change.hpp); both run as Append.
+    bool startChange(const ChangeRequest &request);
+    bool startUndoChange(const ChangeUndo &undo);
     bool startConsolidate(const ConsolidateRequest &request);
     bool startCheckSplice(const SpliceCheckRequest &request);
     bool startSplice(const SpliceRequest &request);
@@ -175,6 +182,8 @@ class OperationRunner : public QObject {
                           const seedarc::experimental::ArchiveDescription &description);
     void detectFinished(const QString &archivePath, bool foreign);
     void appendFinished(const seedarc::experimental::AppendSummary &summary);
+    void changeFinished(const seedarc::gui::ChangeOutcome &outcome);
+    void changeUndone(const seedarc::gui::ChangeOutcome &outcome);
     void consolidateFinished(const seedarc::experimental::ConsolidateSummary &summary);
     void spliceCheckFinished(const QStringList &archivePaths, const QString &outputArchive,
                              const seedarc::experimental::GenerationsCheck &check);
@@ -214,6 +223,7 @@ class OperationRunner : public QObject {
     std::stop_source stopSource_;
     std::thread worker_;
     ExpansionPredicate expansionPredicate_;
+    ChangeSystem changeSystem_ = windowsChangeSystem();
 
     std::mutex promptMutex_;
     std::condition_variable promptCv_;

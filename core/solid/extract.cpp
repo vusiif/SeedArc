@@ -226,6 +226,10 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     if (ec || !target.has_filename() || !target.has_parent_path()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid output path"});
     }
+    if (!options.into.empty()) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "consolidating keeps every path as it is"});
+    }
     auto a = solid::open_archive(archive);
     if (!a) {
         return std::unexpected(a.error());

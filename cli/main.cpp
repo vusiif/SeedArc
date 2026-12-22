@@ -50,7 +50,7 @@ constexpr std::string_view help =
     "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc compress <input>... -o <archive> --format <format> [--tier <name>] [--jobs N|auto]\n"
     "                   [--max-files N] [--encrypt [--encrypt-names] [--password-stdin]]\n"
-    "  seedarc append <archive> <input>... -o <new-archive>\n"
+    "  seedarc append <archive> <input>... -o <new-archive> [--into <folder>]\n"
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe "
@@ -143,7 +143,8 @@ constexpr std::string_view help =
     "\n"
     "append writes a new archive: the old one's contents as they are plus a new generation\n"
     "with the files of the inputs, named as compress names them; paths already in the archive\n"
-    "are refused. Without --tier or --recipe the new generation uses the last generation's\n"
+    "are refused. --into puts them below that folder of the archive, new or not.\n"
+    "Without --tier or --recipe the new generation uses the last generation's\n"
     "recipe. consolidate\n"
     "repacks every generation into one (by default with the last generation's recipe); it\n"
     "extracts into a temporary directory next to the new archive first, so it needs free space\n"
@@ -422,6 +423,16 @@ int append(const Operands &o, std::stop_token stop) {
     PackChoice choice;
     if (const auto bad = pack_options(o, false, options, choice)) {
         return *bad;
+    }
+    if (o.into) {
+        const auto text = o.into->generic_u8string();
+        options.into.assign(text.begin(), text.end());
+        if (options.into.ends_with('/')) {
+            options.into.pop_back();
+        }
+        if (options.into.empty()) {
+            return usage_error("--into requires a folder of the archive");
+        }
     }
     const auto r = append_tree(o.positional.front(), std::span{o.positional}.subspan(1), *o.output,
                                options, stop);
@@ -1004,6 +1015,9 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (!is_compress && operands->format) {
         return usage_error("--format applies only to compress");
+    }
+    if (!is_append && operands->into) {
+        return usage_error("--into applies only to append");
     }
     if (!moves && !is_remove && (operands->check_only || operands->json)) {
         return usage_error("--check and --json apply only to splice, split and remove");

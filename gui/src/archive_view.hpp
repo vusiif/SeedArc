@@ -56,6 +56,10 @@ class ArchiveView final : public QWidget {
 
     // Archive paths of the selected rows; a folder stands for everything in it.
     [[nodiscard]] QStringList selectedPaths() const;
+    // Where files dropped now belong: the folder shown, or the top for search results.
+    [[nodiscard]] QString currentFolder() const;
+    void showFolder(const QString &path); // stays where it is when there is no such folder
+    void setUndoable(bool undoable);
     [[nodiscard]] std::vector<SubtreeItem> selectedItems() const;
 
   signals:
@@ -64,6 +68,9 @@ class ArchiveView final : public QWidget {
     void extractToRequested(const QStringList &paths); // asks where to
     void openRequested(const QString &path);           // a file, with its default program
     void dragRequested(); // of the selected rows, with the mouse button still down
+    void addFilesRequested();
+    void addFolderRequested();
+    void undoRequested();
     void previewToggled(bool shown);
     void verifyRequested();
     void infoRequested();
@@ -103,9 +110,11 @@ class ArchiveView final : public QWidget {
 
     QPushButton *extractButton_ = nullptr;
     QPushButton *extractToButton_ = nullptr;
+    QPushButton *addButton_ = nullptr;
     QPushButton *previewButton_ = nullptr;
     QPushButton *moreButton_ = nullptr;
     QMenu *moreMenu_ = nullptr;
+    QAction *undoAction_ = nullptr;
     QAction *verifyAction_ = nullptr;
     QAction *infoAction_ = nullptr;
 
@@ -121,6 +130,7 @@ class ArchiveView final : public QWidget {
 
     bool foreign_ = false;
     bool running_ = false;
+    bool undoable_ = false;
     bool previewWanted_ = true;
 };
 

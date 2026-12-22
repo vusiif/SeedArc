@@ -1220,6 +1220,15 @@ QLabel[role="archiveName"] {
     color: @BG_WINDOW@;
 }
 
+#DropHint {
+    background-color: @BG_SELECTED@;
+    border: 2px dashed @ACCENT_FG@;
+    border-radius: 16px;
+    color: @TEXT@;
+    font-weight: 600;
+    padding: 16px;
+}
+
 #TaskBanner QPushButton {
     background-color: transparent;
     border: 1px solid transparent;

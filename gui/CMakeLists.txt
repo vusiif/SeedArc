@@ -22,10 +22,15 @@ add_library(seedarc_gui_core STATIC
     src/item_fetcher.cpp
     src/take_out.hpp
     src/take_out.cpp
+    src/archive_change.hpp
+    src/archive_change.cpp
 )
 set_target_properties(seedarc_gui_core PROPERTIES AUTOMOC ON)
 target_include_directories(seedarc_gui_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(seedarc_gui_core PUBLIC SeedArc::core Qt6::Core)
+if(WIN32)
+    target_link_libraries(seedarc_gui_core PUBLIC advapi32 ole32 shell32)
+endif()
 seedarc_target_defaults(seedarc_gui_core)
 
 # Pages, dialogs and theme (Qt Widgets). A library so the widget tests can link it; the

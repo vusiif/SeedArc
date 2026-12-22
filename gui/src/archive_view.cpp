@@ -341,7 +341,16 @@ QWidget *ArchiveView::createTools() {
     extractButton_->setProperty("variant", QStringLiteral("primary"));
     extractToButton_ = new QPushButton(QStringLiteral("解压到…"), tools);
     moreButton_ = makeIconButton(QStringLiteral("更多"), tools);
+    addButton_ = new QPushButton(QStringLiteral("添加"), tools);
+    addButton_->setToolTip(QStringLiteral("把文件加进这个压缩包，也可以直接拖进来"));
+    auto *addMenu = new QMenu(addButton_);
+    addMenu->addAction(QStringLiteral("添加文件…"), this, &ArchiveView::addFilesRequested);
+    addMenu->addAction(QStringLiteral("添加文件夹…"), this, &ArchiveView::addFolderRequested);
+    addButton_->setMenu(addMenu);
+    addButton_->setProperty("noArrow", true);
     moreMenu_ = new QMenu(moreButton_);
+    undoAction_ =
+        moreMenu_->addAction(QStringLiteral("撤销上次添加"), this, &ArchiveView::undoRequested);
     verifyAction_ =
         moreMenu_->addAction(QStringLiteral("测试压缩包"), this, &ArchiveView::verifyRequested);
     infoAction_ =
@@ -349,6 +358,7 @@ QWidget *ArchiveView::createTools() {
     moreButton_->setMenu(moreMenu_);
     row->addWidget(extractButton_);
     row->addWidget(extractToButton_);
+    row->addWidget(addButton_);
     row->addStretch(1);
     previewButton_ = makeIconButton(QStringLiteral("预览栏"), tools);
     previewButton_->setCheckable(true);
@@ -550,6 +560,8 @@ void ArchiveView::applyColors() {
     searchIcon_->setIcon(makeIcon(IconKind::Search, tokens.iconMuted, 16));
     extractButton_->setIcon(makeIcon(IconKind::Pack, tokens.accentText, 16));
     extractToButton_->setIcon(makeIcon(IconKind::ExtractTo, tokens.textSecondary, 16));
+    addButton_->setIcon(makeIcon(IconKind::Plus, tokens.textSecondary, 16));
+    undoAction_->setIcon(makeIcon(IconKind::History, tokens.textSecondary, 16));
     verifyAction_->setIcon(makeIcon(IconKind::Check, tokens.textSecondary, 16));
     infoAction_->setIcon(makeIcon(IconKind::Info, tokens.textSecondary, 16));
     previewButton_->setIcon(makeIcon(IconKind::SidePane, tokens.textSecondary, 18));
@@ -567,6 +579,17 @@ QStringList ArchiveView::selectedPaths() const {
         paths += model_->archivePathAt(sourceRow(index.row()));
     }
     return paths;
+}
+
+QString ArchiveView::currentFolder() const {
+    return model_->isSearching() ? QString() : model_->currentPath();
+}
+
+void ArchiveView::showFolder(const QString &path) { (void)model_->enterDirectory(path); }
+
+void ArchiveView::setUndoable(bool undoable) {
+    undoable_ = undoable;
+    updateActions();
 }
 
 std::vector<SubtreeItem> ArchiveView::selectedItems() const {
@@ -739,6 +762,10 @@ void ArchiveView::updateActions() {
     extractToButton_->setEnabled(any && !running_);
     verifyAction_->setEnabled(!foreign_ && !running_);
     verifyAction_->setVisible(!foreign_);
+    addButton_->setVisible(!foreign_);
+    addButton_->setEnabled(!running_);
+    undoAction_->setVisible(!foreign_);
+    undoAction_->setEnabled(undoable_ && !running_);
     encodingCombo_->setEnabled(!running_);
     backButton_->setEnabled(!running_);
 }
