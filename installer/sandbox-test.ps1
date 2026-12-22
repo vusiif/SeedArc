@@ -36,7 +36,8 @@ $clock = [Diagnostics.Stopwatch]::StartNew()
 $done = $false
 while (-not $done -and $clock.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     Start-Sleep 2
-    $done = (Test-Path $log) -and (Select-String -Quiet '^done' $log)
+    # Unreadable for the moment while the sandbox writes to it: looked at again next time.
+    $done = (Test-Path $log) -and (Select-String -Quiet '^done' $log -ErrorAction SilentlyContinue)
 }
 # None ran before this script, so these are the ones started here.
 Get-Process WindowsSandbox* -ErrorAction SilentlyContinue | Stop-Process

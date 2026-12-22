@@ -9,8 +9,8 @@
 #include <QApplication>
 #include <QBrush>
 #include <QClipboard>
-#include <QComboBox>
 #include <QColor>
+#include <QComboBox>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDragLeaveEvent>
@@ -771,9 +771,9 @@ QWidget *BrowsePage::createLeftControlPane() {
         if (!archiveLoaded_ || !foreign_) {
             return;
         }
-        emit foreignNameEncodingChosen(
-            loadedArchivePath_, static_cast<seedarc::experimental::ForeignNameEncoding>(
-                                    foreignNameCombo_->itemData(index).toInt()));
+        emit foreignNameEncodingChosen(loadedArchivePath_,
+                                       static_cast<seedarc::experimental::ForeignNameEncoding>(
+                                           foreignNameCombo_->itemData(index).toInt()));
     });
     foreignLayout->addWidget(foreignNoteLabel_);
     foreignCard_->setVisible(false);
@@ -1040,6 +1040,12 @@ QWidget *BrowsePage::createRightCanvasPane() {
     genTableView_->setColumnWidth(ArchiveGenerationsModel::ColumnRawBytes, kGenColRawBytesWidth);
     genTableView_->setColumnWidth(ArchiveGenerationsModel::ColumnSeed, kGenColSeedWidth);
 
+    keepColumnsReadable(genTableView_,
+                        {ArchiveGenerationsModel::ColumnIndex, ArchiveGenerationsModel::ColumnFiles,
+                         ArchiveGenerationsModel::ColumnFrames,
+                         ArchiveGenerationsModel::ColumnRawBytes,
+                         ArchiveGenerationsModel::ColumnSeed});
+
     genCardLayout->addWidget(genTableView_);
     genContainerLayout->addWidget(genHistoryCard);
 
@@ -1095,8 +1101,8 @@ QWidget *BrowsePage::createRightCanvasPane() {
 
     emptyFrame_ = new QFrame(emptyPage);
     emptyFrame_->setProperty("dropWell", true);
-    emptyFrame_->setMinimumWidth(380);
-    emptyFrame_->setMaximumWidth(460);
+    emptyFrame_->setMinimumWidth(460);
+    emptyFrame_->setMaximumWidth(520);
     auto *emptyInner = new QVBoxLayout(emptyFrame_);
     emptyInner->setContentsMargins(metrics::kSpace8, metrics::kSpace8, metrics::kSpace8,
                                    metrics::kSpace8);
@@ -1130,7 +1136,7 @@ QWidget *BrowsePage::createRightCanvasPane() {
     emptyInner->addWidget(emptyOpenButton_, 0, Qt::AlignCenter);
 
     emptyLayout->addStretch(1);
-    emptyLayout->addWidget(emptyFrame_, 0, Qt::AlignCenter);
+    emptyLayout->addLayout(makeCenteredRow(emptyFrame_));
     emptyLayout->addStretch(1);
 
     // Index 1: Archive explorer table
@@ -1170,6 +1176,10 @@ QWidget *BrowsePage::createRightCanvasPane() {
     fileTableView_->setColumnWidth(ArchiveBrowserModel::ColumnFrames, kColFramesWidth);
     fileTableView_->setColumnWidth(ArchiveBrowserModel::ColumnAlias, kColAliasWidth);
     fileTableView_->sortByColumn(ArchiveBrowserModel::ColumnName, Qt::AscendingOrder);
+    keepColumnsReadable(fileTableView_,
+                        {ArchiveBrowserModel::ColumnSize, ArchiveBrowserModel::ColumnModified,
+                         ArchiveBrowserModel::ColumnGeneration, ArchiveBrowserModel::ColumnFrames,
+                         ArchiveBrowserModel::ColumnAlias});
 
     // Index 2: Empty folder / zero search results state
     auto *emptyDirPage = new QWidget(tableStack_);
@@ -1211,7 +1221,7 @@ QWidget *BrowsePage::createRightCanvasPane() {
     emptyDirInner->addWidget(emptyDirUpButton_, 0, Qt::AlignCenter);
 
     emptyDirLayout->addStretch(1);
-    emptyDirLayout->addWidget(emptyDirFrame, 0, Qt::AlignCenter);
+    emptyDirLayout->addLayout(makeCenteredRow(emptyDirFrame));
     emptyDirLayout->addStretch(1);
 
     // Index 3: Loading state
@@ -1257,7 +1267,7 @@ QWidget *BrowsePage::createRightCanvasPane() {
     loadingInner->addWidget(loadingProgressBar_, 0, Qt::AlignCenter);
 
     loadingLayout->addStretch(1);
-    loadingLayout->addWidget(loadingFrame, 0, Qt::AlignCenter);
+    loadingLayout->addLayout(makeCenteredRow(loadingFrame));
     loadingLayout->addStretch(1);
 
     tableStack_->addWidget(emptyPage);
@@ -1439,8 +1449,9 @@ void BrowsePage::setForeignArchiveData(const QString &archivePath,
         foreignNameCombo_->setItemText(
             0, nameEncoding == ForeignNameEncoding::automatic && legacy
                    ? QStringLiteral("自动（猜测为 %1）")
-                         .arg(foreignNameCombo_->itemText(foreignNameCombo_->findData(
-                             static_cast<int>(*listing.legacy_names)))
+                         .arg(foreignNameCombo_
+                                  ->itemText(foreignNameCombo_->findData(
+                                      static_cast<int>(*listing.legacy_names)))
                                   .section(QStringLiteral("（"), 0, 0))
                    : QStringLiteral("自动"));
         foreignNameCombo_->setCurrentIndex(

@@ -624,7 +624,7 @@ QWidget *AppendPage::createRightCanvasPane() {
     dropInner->addLayout(ctaRow);
 
     emptyLayout->addStretch(1);
-    emptyLayout->addWidget(dropFrame_, 0, Qt::AlignCenter);
+    emptyLayout->addLayout(makeCenteredRow(dropFrame_));
     emptyLayout->addStretch(1);
 
     queueTable_ = new QTableView(canvasStack_);
@@ -653,6 +653,7 @@ QWidget *AppendPage::createRightCanvasPane() {
     queueTable_->setColumnWidth(PackQueueModel::ColumnKind, kColKindWidth);
     queueTable_->setColumnWidth(PackQueueModel::ColumnArchivePath, kColArchivePathWidth);
     queueTable_->setColumnWidth(PackQueueModel::ColumnSize, kColSizeWidth);
+    keepColumnsReadable(queueTable_, {PackQueueModel::ColumnKind, PackQueueModel::ColumnSize});
 
     canvasStack_->addWidget(emptyPage);
     canvasStack_->addWidget(queueTable_);

@@ -677,7 +677,7 @@ QWidget *SplicePage::createRightCanvasPane() {
     dropInner->addWidget(emptyAddButton_, 0, Qt::AlignCenter);
 
     emptyLayout->addStretch(1);
-    emptyLayout->addWidget(dropFrame_, 0, Qt::AlignCenter);
+    emptyLayout->addLayout(makeCenteredRow(dropFrame_));
     emptyLayout->addStretch(1);
 
     // Page 1: Input archives table

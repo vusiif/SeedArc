@@ -676,7 +676,7 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
     dropInner->addWidget(sourceErrorLabel_);
 
     emptyLayout->addStretch(1);
-    emptyLayout->addWidget(dropFrame_, 0, Qt::AlignCenter);
+    emptyLayout->addLayout(makeCenteredRow(dropFrame_));
     emptyLayout->addStretch(1);
 
     // Page 1: Generations table
@@ -712,6 +712,11 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
     generationsTable_->setColumnWidth(ArchiveGenerationsModel::ColumnRawBytes,
                                       kGenColRawBytesWidth);
     generationsTable_->setColumnWidth(ArchiveGenerationsModel::ColumnSeed, kGenColSeedWidth);
+    keepColumnsReadable(generationsTable_,
+                        {ArchiveGenerationsModel::ColumnIndex, ArchiveGenerationsModel::ColumnFiles,
+                         ArchiveGenerationsModel::ColumnFrames,
+                         ArchiveGenerationsModel::ColumnRawBytes,
+                         ArchiveGenerationsModel::ColumnSeed});
 
     generationsStack_->addWidget(emptyPage);
     generationsStack_->addWidget(generationsTable_);

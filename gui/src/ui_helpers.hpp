@@ -4,6 +4,7 @@
 #include "theme.hpp"
 
 #include <QLineEdit>
+#include <QList>
 #include <QString>
 
 #include <cstdint>
@@ -17,6 +18,7 @@ class QLineEdit;
 class QMessageBox;
 class QMimeData;
 class QPushButton;
+class QTableView;
 class QVBoxLayout;
 class QWidget;
 
@@ -70,6 +72,14 @@ void styleThemedMessageBox(QMessageBox *box, QAbstractButton *primaryButton = nu
                                                 QPushButton *&continueButton);
 
 [[nodiscard]] QLabel *makeKvValue(QWidget *parent, bool mono = false);
+// `widget` centred between two stretches. Not addWidget(widget, 0, Qt::AlignCenter): a layout then
+// asks for the height at the full width of the row, and wrapped text in a widget with a maximum
+// width is cut off.
+[[nodiscard]] QHBoxLayout *makeCenteredRow(QWidget *widget);
+// Widens `columns` whenever their texts or header need more than they have, so that none is cut
+// off; never narrows them. For columns of short texts, called after the first widths are set.
+void keepColumnsReadable(QTableView *view, const QList<int> &columns);
+
 [[nodiscard]] QHBoxLayout *makeKvRow(const QString &keyText, QLabel *valueLabel, QWidget *parent);
 [[nodiscard]] QLabel *makeRecipeLineLabel(QWidget *parent);
 

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Widget-level checks for layout behaviour that unit tests of the models cannot see: what is
 // folded away, what shows only when it says something, and what the empty states hide.
+#include "append_page.hpp"
 #include "archive_browser_model.hpp"
 #include "browse_page.hpp"
 #include "compression_strategy_widget.hpp"
+#include "consolidate_page.hpp"
 #include "operation_runner.hpp"
 #include "pack_page.hpp"
 #include "path_utils.hpp"
@@ -13,19 +15,26 @@
 #include "splice_page.hpp"
 #include "test_support.hpp"
 
+#include <QAbstractItemDelegate>
 #include <QAbstractItemModel>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QFrame>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QSize>
 #include <QString>
+#include <QStringList>
+#include <QStyleOptionViewItem>
 #include <QTableView>
 #include <QWidget>
 #include <QtTest/QtTest>
 
 #include <cstddef>
+#include <initializer_list>
 
 using namespace seedarc::gui;
 using namespace seedarc::gui::test_support;
@@ -83,6 +92,8 @@ class GuiWidgetsTests final : public QObject {
     void settingsUtcSwitchReachesSettings();
     void browseHistoryAndFormatRow();
     void browseForeignArchiveIsReadOnly();
+    void browseColumnsFitTheirTexts();
+    void emptyStatesShowTheirWholeText();
 };
 
 void GuiWidgetsTests::strategySeedFieldsFoldOnTaskPages() {
@@ -263,6 +274,101 @@ void GuiWidgetsTests::browseHistoryAndFormatRow() {
     QCOMPARE(header(), QStringLiteral("修改时间 (UTC)"));
 }
 
+// No text in the fixed columns may be cut off: "去重副本" and, in every folder, "上级目录" were.
+void GuiWidgetsTests::browseColumnsFitTheirTexts() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString dir = temp.filePath(QStringLiteral("d"));
+    for (const char *name : {"a.txt", "b.txt", "sub/c.txt"}) {
+        QVERIFY(writeUtf8Text(toFsPath(dir) / name, "the same text\n"));
+    }
+    const QString archive = temp.filePath(QStringLiteral("d.sarc"));
+    OperationRunner runner;
+    {
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(makePackReq(dir, archive, QStringLiteral("medium"))));
+        QVERIFY(waiter.wait());
+    }
+    const auto desc = describe_archive(toFsPath(archive));
+    const auto listing = list_archive(toFsPath(archive));
+    QVERIFY(desc.has_value());
+    QVERIFY(listing.has_value());
+
+    BrowsePage page;
+    showAndWait(page);
+    page.setArchiveData(archive, *desc, *listing);
+    auto *table = findByAccessibleName<QTableView>(page, QStringLiteral("归档文件列表"));
+    QVERIFY(table != nullptr);
+
+    QStringList seen;
+    const auto check = [&seen, table]() {
+        const QAbstractItemModel *model = table->model();
+        for (int column = ArchiveBrowserModel::ColumnSize; column < model->columnCount();
+             ++column) {
+            const int width = table->columnWidth(column);
+            const QString header = model->headerData(column, Qt::Horizontal).toString();
+            QVERIFY2(table->horizontalHeader()->fontMetrics().horizontalAdvance(header) < width,
+                     qPrintable(header));
+            for (int row = 0; row < model->rowCount(); ++row) {
+                const QModelIndex index = model->index(row, column);
+                const QString text = index.data().toString();
+                QStyleOptionViewItem option;
+                option.initFrom(table);
+                QVERIFY2(table->itemDelegateForIndex(index)->sizeHint(option, index).width() <=
+                             width,
+                         qPrintable(text));
+                seen.append(text);
+            }
+        }
+    };
+    check();
+    QVERIFY(seen.contains(QStringLiteral("去重副本")));
+
+    // Into the folder: the first row is it, folders come first.
+    emit table->doubleClicked(table->model()->index(0, 0));
+    check();
+    QVERIFY(seen.contains(QStringLiteral("上级目录")));
+
+    // A longer header, and an arrow on the narrowest column.
+    page.setUtcTimes(true);
+    table->sortByColumn(ArchiveBrowserModel::ColumnGeneration, Qt::DescendingOrder);
+    check();
+}
+
+// The card of an empty page is narrower than the page: its wrapped text needs the height at the
+// width of the card.
+void GuiWidgetsTests::emptyStatesShowTheirWholeText() {
+    BrowsePage browse;
+    PackPage pack;
+    AppendPage append;
+    ConsolidatePage consolidate;
+    SplicePage splice;
+    for (QWidget *page :
+         std::initializer_list<QWidget *>{&browse, &pack, &append, &consolidate, &splice}) {
+        for (const QSize size : {QSize(1400, 900), QSize(1000, 700)}) {
+            page->resize(size);
+            page->show();
+            QVERIFY(QTest::qWaitForWindowExposed(page));
+            QCoreApplication::processEvents();
+            int cards = 0;
+            for (const QFrame *frame : page->findChildren<QFrame *>()) {
+                if (!frame->property("dropWell").toBool() || !frame->isVisible()) {
+                    continue;
+                }
+                ++cards;
+                for (const QLabel *label : frame->findChildren<QLabel *>()) {
+                    if (label->isVisible() && label->wordWrap()) {
+                        QVERIFY2(label->height() >= label->heightForWidth(label->width()),
+                                 qPrintable(label->text()));
+                    }
+                }
+            }
+            QVERIFY2(cards >= 1, page->metaObject()->className());
+        }
+        page->hide();
+    }
+}
+
 // ADR-0023 / ADR-0024: a foreign archive shows its own card and only 全部解压; the SeedArc
 // columns and actions come back when a SeedArc archive is opened after it.
 void GuiWidgetsTests::browseForeignArchiveIsReadOnly() {
@@ -302,8 +408,9 @@ void GuiWidgetsTests::browseForeignArchiveIsReadOnly() {
     QVERIFY(nameCombo->isVisible());
     QCOMPARE(nameCombo->currentText(), QStringLiteral("自动（猜测为 GBK）"));
     std::optional<seedarc::experimental::ForeignNameEncoding> chosen;
-    connect(&page, &BrowsePage::foreignNameEncodingChosen, &page,
-            [&chosen](const QString &, seedarc::experimental::ForeignNameEncoding e) { chosen = e; });
+    connect(
+        &page, &BrowsePage::foreignNameEncodingChosen, &page,
+        [&chosen](const QString &, seedarc::experimental::ForeignNameEncoding e) { chosen = e; });
     emit nameCombo->activated(nameCombo->findText(QStringLiteral("Big5（繁体中文）")));
     QVERIFY(chosen == seedarc::experimental::ForeignNameEncoding::big5);
 

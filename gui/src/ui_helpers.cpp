@@ -4,11 +4,13 @@
 #include "path_utils.hpp"
 
 #include <QAbstractButton>
+#include <QAbstractItemModel>
 #include <QAction>
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -19,6 +21,7 @@
 #include <QPushButton>
 #include <QStyle>
 #include <QStyleOptionFrame>
+#include <QTableView>
 #include <QTextDocument>
 #include <QToolButton>
 #include <QUrl>
@@ -247,6 +250,38 @@ QLabel *makeKvValue(QWidget *parent, bool mono) {
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
     label->setFont(mono ? monoFont() : uiFont());
     return label;
+}
+
+QHBoxLayout *makeCenteredRow(QWidget *widget) {
+    auto *row = new QHBoxLayout();
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(0);
+    row->addStretch(1);
+    row->addWidget(widget);
+    row->addStretch(1);
+    return row;
+}
+
+void keepColumnsReadable(QTableView *view, const QList<int> &columns) {
+    const auto widen = [view, columns]() {
+        for (const int column : columns) {
+            if (view->isColumnHidden(column)) {
+                continue;
+            }
+            // Measures the header with its sort arrow and up to 1000 rows from the first visible.
+            const int width = view->columnWidth(column);
+            view->resizeColumnToContents(column);
+            if (view->columnWidth(column) < width) {
+                view->setColumnWidth(column, width);
+            }
+        }
+    };
+    const QAbstractItemModel *model = view->model();
+    QObject::connect(model, &QAbstractItemModel::modelReset, view, widen);
+    QObject::connect(model, &QAbstractItemModel::rowsInserted, view, widen);
+    QObject::connect(model, &QAbstractItemModel::headerDataChanged, view, widen);
+    QObject::connect(view->horizontalHeader(), &QHeaderView::sortIndicatorChanged, view, widen);
+    widen();
 }
 
 QHBoxLayout *makeKvRow(const QString &keyText, QLabel *valueLabel, QWidget *parent) {
