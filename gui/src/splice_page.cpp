@@ -463,7 +463,7 @@ QWidget *SplicePage::createLeftControlPane() {
         makeKvRow(QStringLiteral("文件 / 空目录"), resultCountsValue_, resultCard_));
     resultLayout->addLayout(makeKvRow(QStringLiteral("归档体积"), resultSizeValue_, resultCard_));
 
-    openOutputButton_ = new QPushButton(QStringLiteral("在浏览页打开"), resultCard_);
+    openOutputButton_ = new QPushButton(QStringLiteral("打开新归档"), resultCard_);
     openOutputButton_->setProperty("size", QStringLiteral("sm"));
     resultLayout->addWidget(openOutputButton_);
 

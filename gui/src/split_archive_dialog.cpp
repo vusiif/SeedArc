@@ -182,6 +182,7 @@ void SplitArchiveDialog::setCheckFailed(const QString &message) {
 
 void SplitArchiveDialog::showEvent(QShowEvent *event) {
     QDialog::showEvent(event);
+    growToFit();
     if (!initialCheckScheduled_) {
         initialCheckScheduled_ = true;
         if (!generations_.isEmpty() && !outputArchivePath().isEmpty()) {
@@ -647,7 +648,7 @@ void SplitArchiveDialog::showEmptyGenerationsState() {
     preflightStatusLabel_->setProperty("role", QStringLiteral("errorHint"));
     repolish(preflightStatusLabel_);
     preflightStatusLabel_->setText(
-        QStringLiteral("未选择任何代。请返回代历史列表勾选至少一代后再执行拆包。"));
+        QStringLiteral("未选择任何代。请返回列表勾选至少一代后再执行拆包。"));
     preflightStatusLabel_->setVisible(true);
 }
 
@@ -826,6 +827,14 @@ void SplitArchiveDialog::updateActionStates() {
             !checking_ && hasGens && hasOutput && hasMatchingValidCheck_ && lastCheckOk_;
         startButton_->setEnabled(canStart);
     }
+    if (isVisible()) {
+        growToFit();
+    }
+}
+
+void SplitArchiveDialog::growToFit() {
+    layout()->activate();
+    resize(width(), std::max(height(), layout()->totalHeightForWidth(width())));
 }
 
 } // namespace seedarc::gui

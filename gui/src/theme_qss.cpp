@@ -1291,6 +1291,10 @@ QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled {
     padding: 3px 8px;
 }
 
+#ToolWindow {
+    background-color: @BG_WINDOW@;
+}
+
 #QuickWindow {
     background-color: @BG_OVERLAY@;
 }

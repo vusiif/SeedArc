@@ -79,6 +79,7 @@ class SplitArchiveDialog : public QDialog {
     void showCheckFailedState(const QString &message);
     void showIdleNeedRecheckState();
     void updateActionStates();
+    void growToFit(); // the texts of a result need more room than those before it
 
     QString archivePath_;
     QList<std::uint32_t> generations_;

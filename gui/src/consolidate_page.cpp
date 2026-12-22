@@ -571,8 +571,8 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
     recompressCostLabel_->setMinimumWidth(0);
     setProseText(recompressCostLabel_,
                  QStringLiteral("2. 全部重压耗时：整理会将所有代解压并重新压缩为 1 代，耗时接近"
-                                "从头重新打包；初始解压阶段不上报百分比进度（底部状态栏显示忙碌"
-                                "进度与已用时间），进入重压阶段后切换为百分比进度。"));
+                                "从头重新打包；初始解压阶段不上报百分比进度（底部只显示忙碌"
+                                "进度），进入重压阶段后切换为百分比进度。"));
 
     preflightLayout->addWidget(stagingSpaceLabel_);
     preflightLayout->addWidget(recompressCostLabel_);
@@ -745,7 +745,7 @@ QWidget *ConsolidatePage::createRightCanvasPane() {
     resultStatusBadge_ = new QLabel(QStringLiteral("已整理为 1 代"), resultCard_);
     resultStatusBadge_->setProperty("badge", QStringLiteral("ok"));
 
-    openOutputButton_ = new QPushButton(QStringLiteral("在浏览页打开"), resultCard_);
+    openOutputButton_ = new QPushButton(QStringLiteral("打开新归档"), resultCard_);
     openOutputButton_->setProperty("size", QStringLiteral("sm"));
 
     resultHeader->addWidget(resultTitle);

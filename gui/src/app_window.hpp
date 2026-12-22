@@ -14,6 +14,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -35,6 +36,8 @@ struct FetchRequest;
 class CompressDialog;
 class SettingsDialog;
 class TaskBanner;
+class ToolWindow;
+enum class Tool : std::uint8_t;
 
 class AppWindow final : public FramelessWindow {
     Q_OBJECT
@@ -82,6 +85,7 @@ class AppWindow final : public FramelessWindow {
 
     void applyAppearance();
     void showSettings();
+    void showTool(Tool tool); // for the open archive, in a window of its own
     void applySettings(const AppSettings &settings);
 
     void showHome();
@@ -186,6 +190,7 @@ class AppWindow final : public FramelessWindow {
     QPointer<QMessageBox> closeBox_;
     QPointer<SettingsDialog> settingsDialog_;
     QPointer<CompressDialog> compressDialog_;
+    std::array<QPointer<ToolWindow>, 3> tools_;
     bool closing_ = false;
 };
 

@@ -75,6 +75,9 @@ class ArchiveView final : public QWidget {
     void previewToggled(bool shown);
     void verifyRequested();
     void infoRequested();
+    void consolidateRequested();
+    void spliceRequested();
+    void splitRequested();
     void settingsRequested();
     void nameEncodingChosen(seedarc::experimental::ForeignNameEncoding encoding);
 
@@ -120,6 +123,9 @@ class ArchiveView final : public QWidget {
     QAction *undoAction_ = nullptr;
     QAction *verifyAction_ = nullptr;
     QAction *infoAction_ = nullptr;
+    QAction *consolidateAction_ = nullptr;
+    QAction *spliceAction_ = nullptr;
+    QAction *splitAction_ = nullptr;
     QAction *settingsAction_ = nullptr;
 
     QHBoxLayout *pathRow_ = nullptr;

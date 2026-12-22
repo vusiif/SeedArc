@@ -40,6 +40,7 @@ class SplicePage : public QWidget {
 
     void initializeDefaults(const AppSettings &defaults);
     void syncDefaults(const AppSettings &previousDefaults, const AppSettings &newDefaults);
+    void addArchivePaths(const QStringList &paths);
     void setRunning(bool running);
     void applyThemeColors(const ThemeTokens &tokens);
     void setSpliceCheckResult(const QStringList &archivePaths, const QString &outputArchive,
@@ -73,7 +74,6 @@ class SplicePage : public QWidget {
     QWidget *createRightCanvasPane();
     void populateRuntimeCombos();
     void applyRuntimeToWidgets(const RuntimeConfig &runtime);
-    void addArchivePaths(const QStringList &paths);
     void rebuildInputTable(int selectRow = -1);
     void maybeSuggestOutputPath();
 

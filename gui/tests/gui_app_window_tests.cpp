@@ -15,6 +15,7 @@
 #include "task_banner.hpp"
 #include "test_support.hpp"
 #include "theme.hpp"
+#include "tool_window.hpp"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -28,6 +29,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
@@ -35,6 +37,7 @@
 #include <QSettings>
 #include <QSlider>
 #include <QTableView>
+#include <QTableWidget>
 #include <QTimer>
 #include <QUrl>
 #include <QtTest/QtTest>
@@ -122,6 +125,11 @@ class GuiAppWindowTests final : public QObject {
     void appearanceIsRemembered();
     void settingsAreTakenAndExplained();
     void settingsCanBeReset();
+    void toolsAreForOwnArchivesOnly();
+    void consolidatesInItsOwnWindow();
+    void splicesInItsOwnWindow();
+    void splitsInItsOwnWindow();
+    void toolThatRunsAsksBeforeClosing();
     void paletteIsReadable();
 
   private:
@@ -132,6 +140,10 @@ class GuiAppWindowTests final : public QObject {
     [[nodiscard]] QTableView *table() const;
     [[nodiscard]] QStringList names() const;
     void enter(const QString &folder);
+    // From the 更多 menu; nullptr when it does not offer that.
+    [[nodiscard]] ToolWindow *tool(const QString &name);
+    // Three generations: a.txt, b.txt, c.txt.
+    [[nodiscard]] QString grownArchive(const QString &name);
 
     std::unique_ptr<ScopedTempDir> shared_; // the archives, built once
     QString sarc_;
@@ -1100,6 +1112,179 @@ void GuiAppWindowTests::settingsCanBeReset() {
     QVERIFY(dialog->settings() == SettingsStore::factoryDefaults());
     dialog->close();
     QVERIFY(store.load() == SettingsStore::factoryDefaults());
+}
+
+ToolWindow *GuiAppWindowTests::tool(const QString &name) {
+    for (QMenu *menu : window_->findChildren<QMenu *>()) {
+        for (QAction *action : menu->actions()) {
+            if (action->text().startsWith(name) && action->isVisible() && action->isEnabled()) {
+                action->trigger();
+                for (ToolWindow *w : window_->findChildren<ToolWindow *>()) {
+                    if (w->isVisible() && w->windowTitle().startsWith(name)) {
+                        return w;
+                    }
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+QString GuiAppWindowTests::grownArchive(const QString &name) {
+    QString last;
+    for (const char *letter : {"a", "b", "c"}) {
+        const QString file = temp_->filePath(name + QString::fromUtf8(letter) + ".txt");
+        const QString next = temp_->filePath(name + QString::fromUtf8(letter) + ".sarc");
+        if (!writeUtf8Text(toFsPath(file), letter)) {
+            return {};
+        }
+        OperationRunner runner;
+        OperationWaiter waiter(runner);
+        const bool started = last.isEmpty() ? runner.startPack(makePackReq(file, next, "fastest"))
+                                            : runner.startAppend(makeAppendReq(last, {file}, next));
+        if (!started || !waiter.wait() || !fs::exists(toFsPath(next))) {
+            return {};
+        }
+        last = next;
+    }
+    return last;
+}
+
+void GuiAppWindowTests::toolsAreForOwnArchivesOnly() {
+    open(foreignFixture("tree.zip"));
+    for (const char *name : {"整理", "拼包", "拆包"}) {
+        QVERIFY2(tool(QString::fromUtf8(name)) == nullptr, name);
+    }
+}
+
+void GuiAppWindowTests::consolidatesInItsOwnWindow() {
+    const QString archive = grownArchive(QStringLiteral("x"));
+    QVERIFY(!archive.isEmpty());
+    open(archive);
+    ToolWindow *tools = tool(QStringLiteral("整理"));
+    QVERIFY(tools != nullptr);
+    QCOMPARE(tool(QStringLiteral("整理")), tools); // the same window again
+    auto *start = button(*tools, QStringLiteral("开始整理"));
+    QVERIFY(start != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
+    QTRY_VERIFY_WITH_TIMEOUT(
+        std::ranges::any_of(tools->findChildren<QLabel *>(),
+                            [](const QLabel *l) { return l->text() == QStringLiteral("3 代"); }),
+        30'000);
+    shot("tool-consolidate", tools);
+    applyAppTheme(*qApp, true);
+    tools->applyColors();
+    shot("tool-consolidate-dark", tools);
+    applyAppTheme(*qApp, false);
+    tools->applyColors();
+    start->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!tools->isBusy(), 60'000);
+    auto *banner = tools->findChild<TaskBanner *>();
+    QVERIFY2(banner->text().startsWith(QStringLiteral("整理好了")), qPrintable(banner->text()));
+    shot("tool-consolidated", tools);
+
+    // The result opens in the main window: one generation, the same three files.
+    button(*banner, QStringLiteral("打开"))->click();
+    waitIdle();
+    QVERIFY(window_->openedArchive() != archive);
+    QCOMPARE(names().size(), 3);
+    const auto description =
+        seedarc::experimental::describe_archive(toFsPath(window_->openedArchive()));
+    QVERIFY(description.has_value());
+    QCOMPARE(description->generations.size(), std::size_t{1});
+}
+
+void GuiAppWindowTests::splicesInItsOwnWindow() {
+    const QString first = grownArchive(QStringLiteral("x"));
+    const QString second = grownArchive(QStringLiteral("y"));
+    QVERIFY(!first.isEmpty() && !second.isEmpty());
+    open(first);
+    ToolWindow *tools = tool(QStringLiteral("拼包"));
+    QVERIFY(tools != nullptr);
+    // Each archive it is opened for joins the list.
+    open(second);
+    QCOMPARE(tool(QStringLiteral("拼包")), tools);
+    auto *start = button(*tools, QStringLiteral("开始拼包"));
+    QVERIFY(start != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
+    shot("tool-splice", tools);
+    start->click();
+    QTRY_VERIFY_WITH_TIMEOUT(!tools->isBusy(), 60'000);
+    auto *banner = tools->findChild<TaskBanner *>();
+    QVERIFY2(banner->text().startsWith(QStringLiteral("拼好了")), qPrintable(banner->text()));
+    shot("tool-spliced", tools);
+    button(*banner, QStringLiteral("打开"))->click();
+    waitIdle();
+    QCOMPARE(names().size(), 6);
+}
+
+void GuiAppWindowTests::splitsInItsOwnWindow() {
+    const QString archive = grownArchive(QStringLiteral("x"));
+    QVERIFY(!archive.isEmpty());
+    open(archive);
+    ToolWindow *tools = tool(QStringLiteral("拆包"));
+    QVERIFY(tools != nullptr);
+    auto *list = named<QTableWidget>(*tools, QStringLiteral("压缩包里的各代"));
+    QVERIFY(list != nullptr);
+    QTRY_COMPARE_WITH_TIMEOUT(list->rowCount(), 3, 30'000);
+    QVERIFY(!button(*tools, QStringLiteral("拆成新的压缩包…"))->isEnabled());
+    list->item(0, 0)->setCheckState(Qt::Checked);
+    list->item(2, 0)->setCheckState(Qt::Checked);
+    shot("tool-split", tools);
+    button(*tools, QStringLiteral("把 2 代拆成新的压缩包…"))->click();
+    auto *dialog = tools->findChild<QDialog *>();
+    QVERIFY(dialog != nullptr);
+    auto *start = button(*dialog, QStringLiteral("开始拆包"));
+    QVERIFY(start != nullptr);
+    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
+    for (const QLabel *label : dialog->findChildren<QLabel *>()) {
+        QVERIFY2(!label->isVisible() || label->height() >= label->heightForWidth(label->width()),
+                 qPrintable(label->text()));
+    }
+    shot("tool-split-dialog", dialog);
+    start->click();
+    auto *banner = tools->findChild<TaskBanner *>();
+    QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith(QStringLiteral("拆好了")), 60'000);
+    shot("tool-split-done", tools);
+    // Dark, as the main window switches.
+    applyAppTheme(*qApp, true);
+    tools->applyColors();
+    shot("tool-split-dark", tools);
+    applyAppTheme(*qApp, false);
+    button(*banner, QStringLiteral("打开"))->click();
+    waitIdle();
+    QCOMPARE(names(), (QStringList{QStringLiteral("xa.txt"), QStringLiteral("xc.txt")}));
+}
+
+void GuiAppWindowTests::toolThatRunsAsksBeforeClosing() {
+    // Large enough to be still at it when the answer comes.
+    QVERIFY(writeBytes(temp_->fsChild(QStringLiteral("big.bin")),
+                       makeDeterministicBytes(64 * 1024 * 1024, 11)));
+    const QString archive = temp_->filePath(QStringLiteral("x.sarc"));
+    {
+        OperationRunner runner;
+        OperationWaiter waiter(runner);
+        QVERIFY(runner.startPack(
+            makePackReq(temp_->filePath(QStringLiteral("big.bin")), archive, "fastest")));
+        QVERIFY(waiter.wait());
+    }
+    open(archive);
+    QPointer<ToolWindow> tools = tool(QStringLiteral("整理"));
+    QVERIFY(tools != nullptr);
+    auto *start = button(*tools, QStringLiteral("开始整理"));
+    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
+    start->click();
+    QVERIFY(tools->isBusy());
+    // Closing the main window comes to the same question.
+    QVERIFY(!window_->close());
+    QVERIFY(window_->isVisible());
+    auto *box = tools->findChild<QMessageBox *>();
+    QVERIFY(box != nullptr);
+    button(*box, QStringLiteral("取消并关闭"))->click();
+    QTRY_VERIFY_WITH_TIMEOUT(tools == nullptr, 60'000);
+    QVERIFY(!hasSeedarcTempLeftovers(temp_->fsPath()));
+    QCOMPARE(QDir(temp_->fsPath()).entryList({QStringLiteral("*.sarc")}).size(), 1);
+    QVERIFY(window_->close());
 }
 
 void GuiAppWindowTests::paletteIsReadable() {

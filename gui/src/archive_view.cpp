@@ -360,6 +360,13 @@ QWidget *ArchiveView::createTools() {
     infoAction_ =
         moreMenu_->addAction(QStringLiteral("压缩包信息"), this, &ArchiveView::infoRequested);
     moreMenu_->addSeparator();
+    consolidateAction_ = moreMenu_->addAction(QStringLiteral("整理：重新压缩成一代…"), this,
+                                              &ArchiveView::consolidateRequested);
+    spliceAction_ = moreMenu_->addAction(QStringLiteral("拼包：合并几个 .sarc…"), this,
+                                         &ArchiveView::spliceRequested);
+    splitAction_ = moreMenu_->addAction(QStringLiteral("拆包：把几代另存为新包…"), this,
+                                        &ArchiveView::splitRequested);
+    moreMenu_->addSeparator();
     settingsAction_ =
         moreMenu_->addAction(QStringLiteral("设置…"), this, &ArchiveView::settingsRequested);
     moreButton_->setMenu(moreMenu_);
@@ -577,6 +584,9 @@ void ArchiveView::applyColors() {
     verifyAction_->setIcon(makeIcon(IconKind::Check, tokens.textSecondary, 16));
     settingsAction_->setIcon(makeIcon(IconKind::Settings, tokens.textSecondary, 16));
     infoAction_->setIcon(makeIcon(IconKind::Info, tokens.textSecondary, 16));
+    consolidateAction_->setIcon(makeIcon(IconKind::Consolidate, tokens.textSecondary, 16));
+    spliceAction_->setIcon(makeIcon(IconKind::Splice, tokens.textSecondary, 16));
+    splitAction_->setIcon(makeIcon(IconKind::Split, tokens.textSecondary, 16));
     previewButton_->setIcon(makeIcon(IconKind::SidePane, tokens.textSecondary, 18));
     preview_->applyColors();
     table_->viewport()->update();
@@ -775,6 +785,10 @@ void ArchiveView::updateActions() {
     extractToButton_->setEnabled(any && !running_);
     verifyAction_->setEnabled(!foreign_ && !running_);
     verifyAction_->setVisible(!foreign_);
+    for (QAction *action : {consolidateAction_, spliceAction_, splitAction_}) {
+        action->setVisible(!foreign_);
+        action->setEnabled(!running_);
+    }
     settingsAction_->setEnabled(!running_); // the dialog would cover the button that cancels
     addButton_->setVisible(!foreign_);
     addButton_->setEnabled(!running_);

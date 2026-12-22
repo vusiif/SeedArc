@@ -12,6 +12,7 @@
 #include "settings_dialog.hpp"
 #include "task_banner.hpp"
 #include "theme.hpp"
+#include "tool_window.hpp"
 #include "ui_helpers.hpp"
 
 #include <QAction>
@@ -244,6 +245,10 @@ void AppWindow::connectViews() {
         dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         dialog->open();
     });
+    connect(archive_, &ArchiveView::consolidateRequested, this,
+            [this]() { showTool(Tool::Consolidate); });
+    connect(archive_, &ArchiveView::spliceRequested, this, [this]() { showTool(Tool::Splice); });
+    connect(archive_, &ArchiveView::splitRequested, this, [this]() { showTool(Tool::Split); });
     connect(archive_, &ArchiveView::nameEncodingChosen, this,
             [this](ForeignNameEncoding encoding) { inspect(archivePath_, encoding); });
     connect(banner_, &TaskBanner::cancelRequested, this, [this]() {
@@ -417,6 +422,11 @@ void AppWindow::applyAppearance() {
     if (settingsDialog_ != nullptr) {
         settingsDialog_->applyColors();
     }
+    for (const auto &tool : tools_) {
+        if (tool != nullptr) {
+            tool->applyColors();
+        }
+    }
 }
 
 void AppWindow::applySettings(const AppSettings &settings) {
@@ -450,6 +460,28 @@ void AppWindow::showSettings() {
         applyAppearance();
     });
     settingsDialog_->open();
+}
+
+void AppWindow::showTool(Tool tool) {
+    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || foreign_) {
+        return;
+    }
+    QPointer<ToolWindow> &window = tools_[static_cast<std::size_t>(tool)];
+    if (window == nullptr) {
+        window = new ToolWindow(tool, settings_, store_, this);
+        window->setAttribute(Qt::WA_DeleteOnClose, true);
+        connect(window, &ToolWindow::openRequested, this, [this](const QString &path) {
+            raise();
+            activateWindow();
+            openArchive(path);
+        });
+        connect(window, &ToolWindow::archiveWritten, this,
+                [this]() { home_->setRecent(store_.loadRecentArchives()); });
+    }
+    window->setArchive(archivePath_);
+    window->show();
+    window->raise();
+    window->activateWindow();
 }
 
 // ---- opening and compressing ------------------------------------------------------------------
@@ -1323,9 +1355,22 @@ void AppWindow::resizeEvent(QResizeEvent *event) {
 }
 
 void AppWindow::closeEvent(QCloseEvent *event) {
+    for (const auto &tool : tools_) {
+        if (tool != nullptr && tool->isBusy() && !tool->close()) { // it asks
+            tool->raise();
+            tool->activateWindow();
+            event->ignore();
+            return;
+        }
+    }
     const auto drag = drag_.lock();
     const bool dragging = !closing_ && drag && drag->isBusy();
     if (!runner_->isRunning() && !dragging) {
+        for (const auto &tool : tools_) {
+            if (tool != nullptr) {
+                tool->close();
+            }
+        }
         forgetPassword();
         event->accept();
         return;

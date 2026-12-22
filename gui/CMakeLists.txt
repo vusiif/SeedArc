@@ -90,6 +90,8 @@ add_library(seedarc_gui_widgets STATIC
     src/compress_dialog.cpp
     src/settings_dialog.hpp
     src/settings_dialog.cpp
+    src/tool_window.hpp
+    src/tool_window.cpp
     src/app_window.hpp
     src/app_window.cpp
 )
