@@ -1,14 +1,55 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "main_window.hpp"
+#include "quick_window.hpp"
+#include "settings_store.hpp"
+#include "shell_request.hpp"
 #include "theme.hpp"
+#include "ui_helpers.hpp"
 
 #include <QApplication>
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QString>
 #include <QStyleFactory>
 
 #include <optional>
+
+namespace {
+
+// Explorer's right-click commands (SHELL-001): a small window of its own, no main window.
+int runShellAction(QApplication &app, const QString &actionName, const QString &listFile,
+                   const QString &paletteKey, std::optional<bool> darkOverride) {
+    using namespace seedarc::gui;
+    const SettingsStore store;
+    const AppSettings settings = store.load();
+    applyTheme(app,
+               paletteFromKey(paletteKey.isEmpty() ? settings.appearance.paletteId : paletteKey),
+               darkOverride.value_or(settings.appearance.darkMode));
+
+    const auto action = parseShellAction(actionName);
+    const ShellList list =
+        action ? readShellList(listFile)
+               : ShellList{{}, QStringLiteral("不认识的右键操作：%1").arg(actionName.left(100))};
+    if (!list.error.isEmpty()) {
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("SeedArc"), list.error);
+        box.setTextFormat(Qt::PlainText);
+        styleThemedMessageBox(&box, box.addButton(QStringLiteral("确定"), QMessageBox::AcceptRole));
+        box.exec();
+        return 2;
+    }
+
+    QuickWindow window(*action, list.paths, settings, store);
+    window.show();
+    window.raise();
+    window.activateWindow();
+    window.start();
+    app.exec();
+    return window.exitCode();
+}
+
+} // namespace
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
@@ -33,13 +74,22 @@ int main(int argc, char *argv[]) {
     const QCommandLineOption openOpt(QStringLiteral("open"),
                                      QStringLiteral("Open an archive in Browse page"),
                                      QStringLiteral("path"));
+    const QCommandLineOption shellOpt(
+        QStringLiteral("shell"),
+        QStringLiteral(
+            "Explorer command (compress-quick|compress-dialog|extract-quick|extract-dialog)"),
+        QStringLiteral("action"));
+    const QCommandLineOption listOpt(
+        QStringLiteral("list"),
+        QStringLiteral("File in %TEMP%\\SeedArc with the selected paths (read once, then deleted)"),
+        QStringLiteral("file"));
     parser.addOption(paletteOpt);
     parser.addOption(themeOpt);
     parser.addOption(pageOpt);
     parser.addOption(openOpt);
+    parser.addOption(shellOpt);
+    parser.addOption(listOpt);
     parser.parse(app.arguments());
-
-    seedarc::gui::MainWindow window;
 
     const QString paletteKey = parser.value(paletteOpt).trimmed();
     const QString themeStr = parser.value(themeOpt).trimmed().toLower();
@@ -49,6 +99,12 @@ int main(int argc, char *argv[]) {
     } else if (themeStr == QStringLiteral("light")) {
         darkOverride = false;
     }
+    if (parser.isSet(shellOpt)) {
+        return runShellAction(app, parser.value(shellOpt), parser.value(listOpt), paletteKey,
+                              darkOverride);
+    }
+
+    seedarc::gui::MainWindow window;
     if (!paletteKey.isEmpty() || darkOverride.has_value()) {
         window.applyStartupThemeOverride(paletteKey, darkOverride);
     }

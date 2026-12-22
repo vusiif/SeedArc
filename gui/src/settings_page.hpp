@@ -54,6 +54,7 @@ class SettingsPage : public QWidget {
     void populateRuntimeCombos();
     void applySettingsToWidgets(const AppSettings &settings);
     void applyAppearanceToWidgets(const AppearanceConfig &appearance);
+    void updateShellSeed();
     void updateSummaryCard();
     void onUserEdited(bool fromAppearance);
 
@@ -95,6 +96,9 @@ class SettingsPage : public QWidget {
     QPushButton *darkModeButton_ = nullptr;
     QPushButton *lightModeButton_ = nullptr;
     QCheckBox *utcTimesCheck_ = nullptr;
+    QComboBox *shellFormatCombo_ = nullptr;
+    QLineEdit *shellSeedEdit_ = nullptr;
+    QLabel *shellSeedHint_ = nullptr;
 };
 
 } // namespace seedarc::gui

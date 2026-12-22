@@ -1,0 +1,663 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Explorer's right-click commands (SHELL-001): the list file, the output names, and the quick
+// window from the selected paths to the files on disk.
+#include "compression_strategy_widget.hpp"
+#include "extract_target_dialog.hpp"
+#include "operation_runner.hpp"
+#include "path_utils.hpp"
+#include "quick_window.hpp"
+#include "seedarc/foreign_archive.hpp"
+#include "settings_page.hpp"
+#include "settings_store.hpp"
+#include "shell_request.hpp"
+#include "test_support.hpp"
+
+#include <QApplication>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QFile>
+#include <QFileDialog>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QString>
+#include <QStringList>
+#include <QTimer>
+#include <QtTest/QtTest>
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+
+using namespace seedarc::gui;
+using namespace seedarc::gui::test_support;
+
+namespace {
+
+constexpr int kTimeoutMs = 30'000;
+
+QString fixture(const char *name) {
+    return QString::fromUtf8(SEEDARC_FOREIGN_FIXTURES_DIR) + QLatin1Char('/') +
+           QString::fromLatin1(name);
+}
+
+QPushButton *button(QWidget &root, const QString &text) {
+    for (QPushButton *b : root.findChildren<QPushButton *>()) {
+        if (b->text() == text) {
+            return b;
+        }
+    }
+    return nullptr;
+}
+
+// A quick window with its own settings file, so that the user's is never touched.
+struct Quick {
+    Quick(ShellAction action, const QStringList &paths, const ScopedTempDir &temp,
+          AppSettings settings = {})
+        : store(temp.filePath(QStringLiteral("settings.ini"))) {
+        settings.compression.tierName = QStringLiteral("fastest");
+        window = std::make_unique<QuickWindow>(action, paths, settings, store);
+        runner = window->findChild<OperationRunner *>();
+        window->show();
+    }
+
+    [[nodiscard]] bool waitClosed() const {
+        return QTest::qWaitFor([this]() { return !window->isVisible(); }, kTimeoutMs);
+    }
+    // The text it stays open with.
+    [[nodiscard]] QString waitResult() const {
+        auto *text = window->findChild<QPlainTextEdit *>();
+        return QTest::qWaitFor([text]() { return text->isVisible(); }, kTimeoutMs)
+                   ? text->toPlainText()
+                   : QString();
+    }
+
+    SettingsStore store;
+    std::unique_ptr<QuickWindow> window;
+    OperationRunner *runner = nullptr;
+};
+
+// Runs `act` on the next dialog of type T, once it is visible.
+template <typename T> void onDialog(QObject *context, std::function<void(T *)> act) {
+    auto *timer = new QTimer(context);
+    timer->setInterval(20);
+    QObject::connect(timer, &QTimer::timeout, context, [timer, act = std::move(act)]() {
+        for (QWidget *w : QApplication::topLevelWidgets()) {
+            if (auto *dialog = qobject_cast<T *>(w); dialog != nullptr && dialog->isVisible()) {
+                timer->stop();
+                act(dialog);
+                return;
+            }
+        }
+    });
+    timer->start();
+}
+
+// Names, bytes, times and directories; both must exist.
+bool sameTree(const fs::path &a, const fs::path &b) {
+    const auto left = snapshotTree(a);
+    const auto right = snapshotTree(b);
+    return fs::is_directory(a) && left && right && !left->files.empty() &&
+           left->files == right->files && left->mtimesNs == right->mtimesNs &&
+           left->directories == right->directories;
+}
+
+bool extractTo(const QString &archive, const QString &target) {
+    OperationRunner runner;
+    OperationWaiter waiter(runner);
+    return runner.startExtract(makeExtractReq(archive, target)) && waiter.wait() &&
+           waiter.extractSummary.has_value();
+}
+
+} // namespace
+
+class GuiShellTests final : public QObject {
+    Q_OBJECT
+
+  private slots:
+    void listFileIsReadOnceAndDeleted();
+    void listFileRefusals();
+    void outputNames();
+    void compressSingleFileAndRename();
+    void compressSeveralItemsIntoOneArchive();
+    void compressTakesTheNextNameInARace();
+    void compressCollidingItemsFails();
+    void compressAsZipFromSettings();
+    void cancelLeavesNothing();
+    void closingAsksThenCancels();
+    void compressDialogRenamesAndStarts();
+    void driveRootAsksForAPlace();
+    void extractRoundTripAndRename();
+    void extractSeveralKeepsGoingAfterAFailure();
+    void extractAsksForThePassword();
+    void extractAnswersTheExpansionWarning();
+    void extractDialogAsksWhereTo();
+    void settingsPageStoresTheFormat();
+    void quickCompressUsesItsOwnSeed();
+
+  private:
+    QString gotRecipe_;
+};
+
+void GuiShellTests::listFileIsReadOnceAndDeleted() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString list = temp.filePath(QStringLiteral("a.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(list), "\xEF\xBB\xBF"
+                                          "C:\\数据\\一 二.txt\r\n\r\n"
+                                          "D:\\\n\\\\srv\\share\\x\n\\\\?\\C:\\long\\y\n"
+                                          "C:\\数据\\一 二.txt"));
+    const ShellList got = readShellList(list, temp.path());
+    QCOMPARE(got.error, QString());
+    QCOMPARE(got.paths,
+             (QStringList{QStringLiteral("C:/数据/一 二.txt"), QStringLiteral("D:/"),
+                          QStringLiteral("//srv/share/x"), QStringLiteral("C:/long/y")}));
+    QVERIFY(!QFile::exists(list));
+
+    QCOMPARE(parseShellAction(QStringLiteral("extract-quick")), ShellAction::ExtractQuick);
+    QVERIFY(!parseShellAction(QStringLiteral("delete")).has_value());
+    QVERIFY(!parseShellAction(QString()).has_value());
+}
+
+void GuiShellTests::listFileRefusals() {
+    ScopedTempDir temp;
+    ScopedTempDir other;
+    QVERIFY(temp.isValid() && other.isValid());
+    const auto refuse = [&temp](std::string_view text) {
+        const QString list = temp.filePath(QStringLiteral("bad.txt"));
+        return writeUtf8Text(toFsPath(list), text) && [&]() {
+            const ShellList got = readShellList(list, temp.path());
+            return !got.error.isEmpty() && got.paths.isEmpty() && !QFile::exists(list);
+        }();
+    };
+    QVERIFY(refuse(""));
+    QVERIFY(refuse("\r\n\n"));
+    QVERIFY(refuse("a.txt"));
+    QVERIFY(refuse("C:a.txt"));
+    QVERIFY(refuse("\\a.txt"));
+    QVERIFY(refuse("C:\\ok.txt\n..\\a.txt")); // one bad line refuses all
+    QVERIFY(refuse("\\\\.\\PhysicalDrive0"));
+    QVERIFY(refuse("\\\\?\\GLOBALROOT\\x"));
+    QVERIFY(refuse("C:\\a.txt:stream"));
+    QVERIFY(refuse("C:\\a\tb"));
+    QVERIFY(refuse("C:\\\xFF\xFE"));
+    QVERIFY(refuse(std::string("C:\\") + std::string(40'000, 'a')));
+    std::string many;
+    for (int i = 0; i <= 100'000; ++i) {
+        many += "C:\\" + std::to_string(i) + "\n";
+    }
+    QVERIFY(refuse(many));
+    QVERIFY(refuse(std::string(32 * 1024 * 1024 + 1, '\n')));
+
+    // Outside the directory (also below it): refused and left alone.
+    const QString outside = other.filePath(QStringLiteral("a.txt"));
+    const QString below = temp.filePath(QStringLiteral("sub/a.txt"));
+    for (const QString &path : {outside, below}) {
+        QVERIFY(writeUtf8Text(toFsPath(path), "C:\\a.txt"));
+        QVERIFY(!readShellList(path, temp.path()).error.isEmpty());
+        QVERIFY(QFile::exists(path));
+    }
+    QVERIFY(!readShellList(temp.filePath(QStringLiteral("none.txt")), temp.path()).error.isEmpty());
+    QVERIFY(!readShellList(temp.filePath(QStringLiteral("sub")), temp.path()).error.isEmpty());
+    QVERIFY(!readShellList(QStringLiteral("a.txt"), temp.path()).error.isEmpty());
+}
+
+void GuiShellTests::outputNames() {
+    const auto stem = [](const char *path) {
+        return extractOutputPlace(QString::fromUtf8(path)).stem;
+    };
+    QCOMPARE(stem("C:/x/a.sarc"), QStringLiteral("a"));
+    QCOMPARE(stem("C:/x/a.tar.gz"), QStringLiteral("a"));
+    QCOMPARE(stem("C:/x/v1.2.TGZ"), QStringLiteral("v1.2"));
+    QCOMPARE(stem("C:/x/b.part01.rar"), QStringLiteral("b"));
+    QCOMPARE(stem("C:/x/b.rar"), QStringLiteral("b"));
+    QCOMPARE(stem("C:/x/图.jpg"), QStringLiteral("图"));
+    QCOMPARE(stem("C:/x/noext"), QStringLiteral("noext"));
+    QCOMPARE(stem("C:/x/a. .zip"), QStringLiteral("a"));
+    QCOMPARE(stem("C:/x/con.zip"), QStringLiteral("_con"));
+    QCOMPARE(extractOutputPlace(QStringLiteral("C:/x/a.zip")).directory, QStringLiteral("C:/x"));
+
+    const auto one = compressOutputPlace({QStringLiteral("C:/x/a.txt")});
+    QVERIFY(one.has_value());
+    QCOMPARE(one->stem, QStringLiteral("a.txt"));
+    const auto several =
+        compressOutputPlace({QStringLiteral("C:/x/a.txt"), QStringLiteral("C:/x/b")});
+    QVERIFY(several.has_value());
+    QCOMPARE(several->stem, QStringLiteral("x"));
+    QCOMPARE(several->directory, QStringLiteral("C:/x"));
+    const auto atRoot = compressOutputPlace({QStringLiteral("C:/a"), QStringLiteral("C:/b")});
+    QVERIFY(atRoot.has_value());
+    QCOMPARE(atRoot->stem, QStringLiteral("归档"));
+    QVERIFY(!compressOutputPlace({QStringLiteral("D:/")}).has_value());
+    QVERIFY(!compressOutputPlace({QStringLiteral("//srv/share")}).has_value());
+
+    const auto onShare = compressOutputPlace({QStringLiteral("//srv/share/a")});
+    QVERIFY(onShare.has_value());
+    QCOMPARE(onShare->stem, QStringLiteral("a"));
+
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const OutputPlace place{temp.path(), QStringLiteral("100%1")};
+    const auto name = [&place]() {
+        return fromFsPath(toFsPath(freeOutputPath(place, QStringLiteral(".sarc"))).filename());
+    };
+    QCOMPARE(name(), QStringLiteral("100%1.sarc"));
+    QVERIFY(writeUtf8Text(temp.fsChild(QStringLiteral("100%1.sarc")), "x"));
+    QCOMPARE(name(), QStringLiteral("100%1 (2).sarc"));
+    fs::create_directory(temp.fsChild(QStringLiteral("100%1 (2).sarc")));
+    QCOMPARE(name(), QStringLiteral("100%1 (3).sarc"));
+
+    const QStringList set{QStringLiteral("C:/v.part2.rar"), QStringLiteral("C:/v.part1.rar"),
+                          QStringLiteral("C:/w.part2.rar"), QStringLiteral("C:/z.zip")};
+    QCOMPARE(withoutFollowingVolumes(set), (QStringList{set[1], set[2], set[3]}));
+}
+
+void GuiShellTests::compressSingleFileAndRename() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString file = temp.filePath(QStringLiteral("一 二.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "hello"));
+    const QString first = file + QStringLiteral(".sarc");
+    QVERIFY(writeUtf8Text(toFsPath(first), "taken"));
+
+    Quick q(ShellAction::CompressQuick, {file}, temp);
+    q.window->start();
+    QVERIFY(q.waitClosed());
+    QCOMPARE(q.window->exitCode(), 0);
+
+    const QString second = temp.filePath(QStringLiteral("一 二.txt (2).sarc"));
+    QVERIFY(QFile::exists(second));
+    QCOMPARE(readBytes(toFsPath(first))->size(), std::size_t{5}); // never overwritten
+    const QString out = temp.filePath(QStringLiteral("out"));
+    QVERIFY(extractTo(second, out));
+    QCOMPARE(readBytes(toFsPath(out) / toFsPath(QStringLiteral("一 二.txt"))),
+             readBytes(toFsPath(file)));
+    QCOMPARE(q.store.loadRecentArchives().size(), qsizetype{1});
+}
+
+void GuiShellTests::compressSeveralItemsIntoOneArchive() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const fs::path box = temp.fsChild(QStringLiteral("box"));
+    QVERIFY(writeUtf8Text(box / "a.txt", "a"));
+    QVERIFY(writeUtf8Text(box / "dir" / "b.txt", "b"));
+
+    Quick q(ShellAction::CompressQuick,
+            {temp.filePath(QStringLiteral("box/a.txt")), temp.filePath(QStringLiteral("box/dir"))},
+            temp);
+    q.window->start();
+    QVERIFY(q.waitClosed());
+    QCOMPARE(q.window->exitCode(), 0);
+    // Out of the folder it was written into, which then is what was packed.
+    const QString archive = temp.filePath(QStringLiteral("moved.sarc"));
+    QVERIFY(QFile::rename(temp.filePath(QStringLiteral("box/box.sarc")), archive));
+    const QString out = temp.filePath(QStringLiteral("out"));
+    QVERIFY(extractTo(archive, out));
+    QVERIFY(sameTree(toFsPath(out), box));
+}
+
+// The name is picked, then taken before the archive is published.
+void GuiShellTests::compressTakesTheNextNameInARace() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString file = temp.filePath(QStringLiteral("a.bin"));
+    QVERIFY(writeBytes(toFsPath(file), makeDeterministicBytes(8U << 20U, 1)));
+    Quick q(ShellAction::CompressQuick, {file}, temp);
+    q.window->start();
+    QVERIFY(writeUtf8Text(temp.fsChild(QStringLiteral("a.bin.sarc")), "taken"));
+    QVERIFY(q.waitClosed());
+    QCOMPARE(q.window->exitCode(), 0);
+    QCOMPARE(readBytes(temp.fsChild(QStringLiteral("a.bin.sarc")))->size(), std::size_t{5});
+    QVERIFY(QFile::exists(temp.filePath(QStringLiteral("a.bin (2).sarc"))));
+    QVERIFY(!hasSeedarcTempLeftovers(temp.fsPath()));
+}
+
+// Two items of one name clash inside the archive: a failure, not a reason to rename the output.
+void GuiShellTests::compressCollidingItemsFails() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    QVERIFY(writeUtf8Text(temp.fsChild(QStringLiteral("p/a.txt")), "1"));
+    QVERIFY(writeUtf8Text(temp.fsChild(QStringLiteral("q/a.txt")), "2"));
+    Quick q(ShellAction::CompressQuick,
+            {temp.filePath(QStringLiteral("p/a.txt")), temp.filePath(QStringLiteral("q/a.txt"))},
+            temp);
+    q.window->start();
+    QVERIFY(!q.waitResult().isEmpty());
+    QCOMPARE(q.window->exitCode(), 1);
+    QVERIFY(!QFile::exists(temp.filePath(QStringLiteral("p/p.sarc"))));
+    QVERIFY(!hasSeedarcTempLeftovers(temp.fsChild(QStringLiteral("p"))));
+}
+
+void GuiShellTests::compressAsZipFromSettings() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString file = temp.filePath(QStringLiteral("a.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "zip me"));
+    AppSettings settings;
+    settings.shell.archiveFormat = QStringLiteral("zip");
+    Quick q(ShellAction::CompressQuick, {file}, temp, settings);
+    q.window->start();
+    QVERIFY(q.waitClosed());
+    QCOMPARE(q.window->exitCode(), 0);
+    const auto listing =
+        seedarc::experimental::list_foreign_archive(temp.fsChild(QStringLiteral("a.txt.zip")));
+    QVERIFY(listing.has_value());
+    QCOMPARE(listing->entries.size(), std::size_t{1});
+}
+
+void GuiShellTests::cancelLeavesNothing() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString file = temp.filePath(QStringLiteral("a.bin"));
+    QVERIFY(writeBytes(toFsPath(file), makeDeterministicBytes(48U << 20U, 1)));
+    Quick q(ShellAction::CompressQuick, {file}, temp);
+    // Once data is being encoded, so the temporary output exists.
+    bool clicked = false;
+    connect(q.runner, &OperationRunner::progressChanged, q.window.get(),
+            [&](seedarc::experimental::ProgressPhase phase) {
+                if (phase == seedarc::experimental::ProgressPhase::encoding && !clicked) {
+                    clicked = true;
+                    button(*q.window, QStringLiteral("取消"))->click();
+                }
+            });
+    q.window->start();
+    QVERIFY(q.waitClosed());
+    QVERIFY(clicked);
+    QCOMPARE(q.window->exitCode(), 1);
+    QVERIFY(!QFile::exists(file + QStringLiteral(".sarc")));
+    QVERIFY(!hasSeedarcTempLeftovers(temp.fsPath()));
+}
+
+void GuiShellTests::closingAsksThenCancels() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString file = temp.filePath(QStringLiteral("a.bin"));
+    QVERIFY(writeBytes(toFsPath(file), makeDeterministicBytes(48U << 20U, 1)));
+    Quick q(ShellAction::CompressQuick, {file}, temp);
+    q.window->start();
+    q.window->close();
+    QVERIFY(q.window->isVisible()); // asks first
+    auto *box = q.window->findChild<QMessageBox *>();
+    QVERIFY(box != nullptr);
+    button(*box, QStringLiteral("取消并关闭"))->click();
+    QVERIFY(q.waitClosed());
+    QVERIFY(!q.runner->isRunning());
+    QVERIFY(!QFile::exists(file + QStringLiteral(".sarc")));
+    QVERIFY(!hasSeedarcTempLeftovers(temp.fsPath()));
+}
+
+void GuiShellTests::compressDialogRenamesAndStarts() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString file = temp.filePath(QStringLiteral("a.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "dialog"));
+    QVERIFY(writeUtf8Text(temp.fsChild(QStringLiteral("b.7z")), "taken"));
+    Quick q(ShellAction::CompressDialog, {file}, temp);
+    q.window->start();
+    QVERIFY(!q.runner->isRunning()); // waits for the user
+    QLineEdit *output = nullptr;
+    for (QLineEdit *edit : q.window->findChildren<QLineEdit *>()) {
+        if (edit->accessibleName() == QStringLiteral("输出归档路径")) {
+            output = edit;
+        }
+    }
+    QVERIFY(output != nullptr);
+    QVERIFY(output->text().endsWith(QStringLiteral("a.txt.sarc")));
+    QPushButton *startButton = button(*q.window, QStringLiteral("开始压缩"));
+
+    output->setText(QStringLiteral("a.sarc")); // no folder
+    QVERIFY(!startButton->isEnabled());
+    output->clear();
+    QTest::keyClicks(output, temp.filePath(QStringLiteral("b.7z"))); // picks 7z; the name is taken
+    QVERIFY(startButton->isEnabled());
+    startButton->click();
+    QVERIFY(q.waitClosed());
+    QCOMPARE(q.window->exitCode(), 0);
+    QVERIFY(seedarc::experimental::list_foreign_archive(temp.fsChild(QStringLiteral("b (2).7z")))
+                .has_value());
+}
+
+void GuiShellTests::driveRootAsksForAPlace() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    Quick one(ShellAction::CompressQuick, {QStringLiteral("C:/")}, temp);
+    one.window->start();
+    QVERIFY(!one.runner->isRunning());
+    QVERIFY(button(*one.window, QStringLiteral("开始压缩")) != nullptr);
+    one.window->close();
+    QVERIFY(!one.window->isVisible());
+    QCOMPARE(one.window->exitCode(), 1);
+
+    Quick several(ShellAction::CompressQuick, {QStringLiteral("C:/"), QStringLiteral("D:/")}, temp);
+    several.window->start();
+    QVERIFY(!several.waitResult().isEmpty());
+}
+
+void GuiShellTests::extractRoundTripAndRename() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const fs::path source = temp.fsChild(QStringLiteral("src"));
+    QVERIFY(writeUtf8Text(source / "a.txt", "a"));
+    QVERIFY(writeUtf8Text(source / "sub" / "b.txt", "b"));
+    Quick pack(ShellAction::CompressQuick, {fromFsPath(source)}, temp);
+    pack.window->start();
+    QVERIFY(pack.waitClosed());
+
+    Quick q(ShellAction::ExtractQuick, {temp.filePath(QStringLiteral("src.sarc"))}, temp);
+    q.window->start();
+    QVERIFY(q.waitClosed());
+    QCOMPARE(q.window->exitCode(), 0);
+    // "src" is the source itself.
+    QVERIFY(sameTree(temp.fsChild(QStringLiteral("src (2)")), source));
+}
+
+void GuiShellTests::extractSeveralKeepsGoingAfterAFailure() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString bad = temp.filePath(QStringLiteral("bad.zip"));
+    QVERIFY(writeUtf8Text(toFsPath(bad), "not an archive"));
+    const QString good = temp.filePath(QStringLiteral("tree.tar.gz"));
+    QVERIFY(QFile::copy(fixture("tree.tar.gz"), good));
+    Quick q(ShellAction::ExtractQuick, {bad, good}, temp);
+    q.window->start();
+    QVERIFY(q.waitResult().contains(QStringLiteral("bad.zip")));
+    QCOMPARE(q.window->exitCode(), 1);
+    QVERIFY(QFile::exists(temp.filePath(QStringLiteral("tree/a.txt"))));
+    QVERIFY(!QFile::exists(temp.filePath(QStringLiteral("bad"))));
+}
+
+void GuiShellTests::extractAsksForThePassword() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString archive = temp.filePath(QStringLiteral("e.zip"));
+    QVERIFY(QFile::copy(fixture("enc-aes.zip"), archive));
+    Quick q(ShellAction::ExtractQuick, {archive}, temp);
+    int asked = 0;
+    onDialog<QInputDialog>(q.window.get(), [&](QInputDialog *first) {
+        ++asked;
+        QCOMPARE(first->windowTitle(), QStringLiteral("需要密码"));
+        onDialog<QInputDialog>(q.window.get(), [&asked, first](QInputDialog *second) {
+            Q_UNUSED(first);
+            ++asked;
+            QCOMPARE(second->windowTitle(), QStringLiteral("密码不正确"));
+            second->setTextValue(QStringLiteral("pw"));
+            second->accept();
+        });
+        first->setTextValue(QStringLiteral("nope"));
+        first->accept();
+    });
+    q.window->start();
+    QVERIFY(q.waitClosed());
+    QCOMPARE(asked, 2);
+    QCOMPARE(q.window->exitCode(), 0);
+    QVERIFY(fs::is_directory(temp.fsChild(QStringLiteral("e"))));
+
+    // Giving up says so and leaves nothing.
+    Quick no(ShellAction::ExtractQuick, {archive}, temp);
+    onDialog<QInputDialog>(no.window.get(), [](QInputDialog *dialog) { dialog->reject(); });
+    no.window->start();
+    QVERIFY(no.waitResult().contains(QStringLiteral("需要密码")));
+    QVERIFY(!QFile::exists(temp.filePath(QStringLiteral("e (2)"))));
+}
+
+void GuiShellTests::extractAnswersTheExpansionWarning() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString file = temp.filePath(QStringLiteral("a.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "small"));
+    Quick pack(ShellAction::CompressQuick, {file}, temp);
+    pack.window->start();
+    QVERIFY(pack.waitClosed());
+
+    const auto run = [&temp](const QString &answer) {
+        Quick q(ShellAction::ExtractQuick, {temp.filePath(QStringLiteral("a.txt.sarc"))}, temp);
+        q.runner->setExpansionPredicate([](std::uint64_t, std::uint64_t) { return true; });
+        onDialog<QMessageBox>(q.window.get(),
+                              [answer](QMessageBox *box) { button(*box, answer)->click(); });
+        q.window->start();
+        return q.waitClosed() ? q.window->exitCode() : -1;
+    };
+    const QString out = temp.filePath(QStringLiteral("a.txt (2)"));
+    QCOMPARE(run(QStringLiteral("取消解压")), 1);
+    QVERIFY(!QFile::exists(out));
+    QCOMPARE(run(QStringLiteral("继续解压")), 0);
+    QVERIFY(QFile::exists(out + QStringLiteral("/a.txt")));
+    QVERIFY(!hasSeedarcTempLeftovers(temp.fsPath()));
+}
+
+void GuiShellTests::settingsPageStoresTheFormat() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const SettingsStore store(temp.filePath(QStringLiteral("s.ini")));
+    SettingsPage page;
+    page.setSettings(store.load());
+    QComboBox *combo = nullptr;
+    for (QComboBox *c : page.findChildren<QComboBox *>()) {
+        if (c->accessibleName() == QStringLiteral("右键直接压缩的格式")) {
+            combo = c;
+        }
+    }
+    QVERIFY(combo != nullptr);
+    QCOMPARE(combo->currentData().toString(), QStringLiteral("sarc"));
+    combo->setCurrentIndex(combo->findData(QStringLiteral("7z")));
+    store.save(page.settings());
+    QCOMPARE(store.load().shell.archiveFormat, QStringLiteral("7z"));
+
+    AppSettings bad;
+    bad.shell.archiveFormat = QStringLiteral("rar");
+    store.save(bad);
+    QCOMPARE(store.load().shell.archiveFormat, QStringLiteral("sarc"));
+}
+
+void GuiShellTests::extractDialogAsksWhereTo() {
+    QCOMPARE(parseShellAction(QStringLiteral("extract-dialog")), ShellAction::ExtractDialog);
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString archive = temp.filePath(QStringLiteral("tree.zip"));
+    QVERIFY(QFile::copy(fixture("tree.zip"), archive));
+    fs::create_directory(temp.fsChild(QStringLiteral("tree")));
+    fs::create_directory(temp.fsChild(QStringLiteral("elsewhere")));
+
+    // One archive: its folder can be moved and renamed.
+    {
+        Quick q(ShellAction::ExtractDialog, {archive}, temp);
+        onDialog<QDialog>(q.window.get(), [&temp](QDialog *dialog) {
+            for (QLineEdit *edit : dialog->findChildren<QLineEdit *>()) {
+                if (edit->accessibleName() == QStringLiteral("解压上级目录")) {
+                    edit->setText(temp.filePath(QStringLiteral("elsewhere")));
+                } else {
+                    QCOMPARE(edit->text(), QStringLiteral("tree (2)"));
+                    edit->setText(QStringLiteral("新"));
+                }
+            }
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok)->click();
+        });
+        q.window->start();
+        QVERIFY(q.waitClosed());
+        QCOMPARE(q.window->exitCode(), 0);
+        QVERIFY(QFile::exists(temp.filePath(QStringLiteral("elsewhere/新/a.txt"))));
+    }
+    // Giving up extracts nothing.
+    {
+        Quick q(ShellAction::ExtractDialog, {archive}, temp);
+        onDialog<QDialog>(q.window.get(), [](QDialog *dialog) { dialog->reject(); });
+        q.window->start();
+        QVERIFY(q.waitClosed());
+        QCOMPARE(q.window->exitCode(), 1);
+        QVERIFY(!QFile::exists(temp.filePath(QStringLiteral("tree (2)"))));
+    }
+    // Several: one folder for all, a folder of its name for each.
+    {
+        const QString other = temp.filePath(QStringLiteral("b.zip"));
+        QVERIFY(QFile::copy(fixture("tree.zip"), other));
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        Quick q(ShellAction::ExtractDialog, {archive, other}, temp);
+        onDialog<QFileDialog>(q.window.get(), [&temp](QFileDialog *dialog) {
+            dialog->findChild<QLineEdit *>(QStringLiteral("fileNameEdit"))
+                ->setText(temp.filePath(QStringLiteral("elsewhere")));
+            QMetaObject::invokeMethod(dialog, "accept");
+        });
+        q.window->start();
+        QVERIFY2(q.waitClosed(),
+                 qPrintable(q.window->findChild<QPlainTextEdit *>()->toPlainText()));
+        QCOMPARE(q.window->exitCode(), 0);
+        QVERIFY(QFile::exists(temp.filePath(QStringLiteral("elsewhere/tree/a.txt"))));
+        QVERIFY(QFile::exists(temp.filePath(QStringLiteral("elsewhere/b/a.txt"))));
+    }
+}
+
+// The Seed set for 直接压缩 is what the archive records, not the default tier's.
+void GuiShellTests::quickCompressUsesItsOwnSeed() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const auto own = resolveCompressionConfig({.tierName = QStringLiteral("smaller")});
+    const auto fallback = resolveCompressionConfig({.tierName = QStringLiteral("fastest")});
+    QVERIFY(own.valid && own.canonicalSeed && own.canonicalSeed != fallback.canonicalSeed);
+
+    // Set on the settings page; an invalid Seed is not taken over.
+    const SettingsStore store(temp.filePath(QStringLiteral("s.ini")));
+    SettingsPage page;
+    page.setSettings(store.load());
+    QLineEdit *edit = nullptr;
+    for (QLineEdit *e : page.findChildren<QLineEdit *>()) {
+        if (e->accessibleName() == QStringLiteral("右键直接压缩的种子")) {
+            edit = e;
+        }
+    }
+    QVERIFY(edit != nullptr);
+    edit->setText(formatSeedHex(*own.canonicalSeed));
+    edit->setText(QStringLiteral("nonsense"));
+    store.save(page.settings());
+    AppSettings settings = store.load();
+    QCOMPARE(settings.shell.recipeOrSeed, formatSeedHex(*own.canonicalSeed));
+    QVERIFY(settings.compression == SettingsStore::factoryDefaults().compression);
+
+    const QString file = temp.filePath(QStringLiteral("a.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "seeded"));
+    const auto seedOf = [&](const AppSettings &with, const char *name) {
+        Quick q(ShellAction::CompressQuick, {file}, temp, with);
+        q.window->start();
+        QVERIFY(q.waitClosed());
+        const auto description =
+            seedarc::experimental::describe_archive(temp.fsChild(QString::fromUtf8(name)));
+        QVERIFY(description.has_value());
+        gotRecipe_ = fromArchivePath(description->generations.front().recipe);
+    };
+    seedOf(settings, "a.txt.sarc");
+    QCOMPARE(gotRecipe_, own.effectiveRecipe);
+    settings.shell.recipeOrSeed.clear();
+    seedOf(settings, "a.txt (2).sarc");
+    QCOMPARE(gotRecipe_, fallback.effectiveRecipe);
+
+    // zip has no Seed: neither this one nor a custom default stands in its way.
+    settings.shell.archiveFormat = QStringLiteral("zip");
+    settings.shell.recipeOrSeed = own.effectiveRecipe;
+    settings.compression.customRecipeOrSeed = own.effectiveRecipe;
+    QVERIFY(shellCompression(settings).customRecipeOrSeed.isEmpty());
+}
+
+QTEST_MAIN(GuiShellTests)
+#include "gui_shell_tests.moc"

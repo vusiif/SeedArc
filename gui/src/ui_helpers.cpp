@@ -9,12 +9,14 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QList>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
+#include <QPushButton>
 #include <QStyle>
 #include <QStyleOptionFrame>
 #include <QTextDocument>
@@ -185,6 +187,55 @@ void styleThemedMessageBox(QMessageBox *box, QAbstractButton *primaryButton,
         destructiveButton->setProperty("variant", QStringLiteral("destructive"));
         repolish(destructiveButton);
     }
+}
+
+std::optional<QString> askArchivePassword(QWidget *parent, const QString &archivePath, bool wrong) {
+    QInputDialog dialog(parent);
+    dialog.setWindowTitle(wrong ? QStringLiteral("密码不正确") : QStringLiteral("需要密码"));
+    dialog.setLabelText((wrong ? QStringLiteral("密码不正确，请重新输入「%1」的密码：")
+                               : QStringLiteral("「%1」已加密，请输入密码："))
+                            .arg(QFileInfo(archivePath).fileName()));
+    dialog.setTextEchoMode(QLineEdit::Password);
+    dialog.setOkButtonText(QStringLiteral("确定"));
+    dialog.setCancelButtonText(QStringLiteral("取消"));
+    const bool accepted = dialog.exec() == QDialog::Accepted;
+    QString typed = dialog.textValue();
+    dialog.setTextValue(QString());
+    if (!accepted) {
+        typed.fill(QChar(u'\0'));
+        return std::nullopt;
+    }
+    return typed;
+}
+
+QMessageBox *makeExpansionWarning(QWidget *parent, std::uint64_t outputBytes,
+                                  std::uint64_t archiveBytes, QPushButton *&continueButton) {
+    QString ratioText;
+    if (archiveBytes > 0) {
+        const double ratio = static_cast<double>(outputBytes) / static_cast<double>(archiveBytes);
+        ratioText = QStringLiteral("约 %1 倍").arg(QString::number(ratio, 'f', 1));
+    } else {
+        ratioText = QStringLiteral("极高（归档大小为 0）");
+    }
+
+    const QString message =
+        QStringLiteral("检测到可疑的高膨胀率，继续解压可能会占用大量磁盘空间：\n\n"
+                       "预计写入大小：%1\n"
+                       "归档文件大小：%2\n"
+                       "膨胀倍数：%3\n\n"
+                       "是否确认继续解压？")
+            .arg(formatBytesDetailed(outputBytes), formatBytesDetailed(archiveBytes), ratioText);
+
+    auto *box = new QMessageBox(QMessageBox::Warning, QStringLiteral("可疑解压膨胀警告"), message,
+                                QMessageBox::NoButton, parent);
+    box->setTextFormat(Qt::PlainText);
+    continueButton = box->addButton(QStringLiteral("继续解压"), QMessageBox::DestructiveRole);
+    QPushButton *cancelBtn = box->addButton(QStringLiteral("取消解压"), QMessageBox::RejectRole);
+    box->setDefaultButton(cancelBtn);
+    box->setEscapeButton(cancelBtn);
+    styleThemedMessageBox(box, nullptr, continueButton);
+    box->setAttribute(Qt::WA_DeleteOnClose, true);
+    return box;
 }
 
 QLabel *makeKvValue(QWidget *parent, bool mono) {

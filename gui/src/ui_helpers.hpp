@@ -16,6 +16,7 @@ class QLabel;
 class QLineEdit;
 class QMessageBox;
 class QMimeData;
+class QPushButton;
 class QVBoxLayout;
 class QWidget;
 
@@ -57,6 +58,16 @@ void configureLineEditClearIcon(QLineEdit *edit, const ThemeTokens &tokens);
 // §8.1).
 void styleThemedMessageBox(QMessageBox *box, QAbstractButton *primaryButton = nullptr,
                            QAbstractButton *destructiveButton = nullptr);
+
+// Asks for the password of an encrypted archive (`wrong`: the last one did not fit); nullopt when
+// the user cancels. Runs its own event loop. The caller wipes the result.
+[[nodiscard]] std::optional<QString> askArchivePassword(QWidget *parent, const QString &archivePath,
+                                                        bool wrong);
+// The question for OperationRunner::expansionConfirmationRequired, not yet shown; it deletes
+// itself when closed. The answer is yes only when `continueButton` was clicked.
+[[nodiscard]] QMessageBox *makeExpansionWarning(QWidget *parent, std::uint64_t outputBytes,
+                                                std::uint64_t archiveBytes,
+                                                QPushButton *&continueButton);
 
 [[nodiscard]] QLabel *makeKvValue(QWidget *parent, bool mono = false);
 [[nodiscard]] QHBoxLayout *makeKvRow(const QString &keyText, QLabel *valueLabel, QWidget *parent);

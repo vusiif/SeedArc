@@ -717,6 +717,43 @@ bool OperationRunner::startDescribe(const QString &archivePath) {
         });
 }
 
+bool OperationRunner::startDetect(const QString &archivePath) {
+    if (running_) {
+        return false;
+    }
+
+    return launchOperation(
+        OperationKind::Detect, [this, archivePath, archiveFs = toFsPath(archivePath)](
+                                   std::uint64_t opId, std::stop_source opStopSource) mutable {
+            std::expected<bool, seedarc::Error> result =
+                std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
+            try {
+                const auto detected = seedarc::experimental::detect_foreign_archive(
+                    archiveFs, opStopSource.get_token());
+                if (detected) {
+                    result = detected->has_value();
+                } else {
+                    result = std::unexpected(detected.error());
+                }
+            } catch (const std::exception &ex) {
+                result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
+            }
+
+            finishOnUiThread(opId, true,
+                             [this, archivePath = std::move(archivePath),
+                              result = std::move(result)](OperationKind kind) {
+                                 if (result) {
+                                     emit detectFinished(archivePath, *result);
+                                 } else {
+                                     emitErrorOrCancel(kind, result.error());
+                                 }
+                             });
+        });
+}
+
 bool OperationRunner::startAppend(const AppendRequest &request) {
     if (running_) {
         return false;

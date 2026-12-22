@@ -41,6 +41,7 @@ SeedArc 轻量桌面界面（任务 `GUI-001`、`GUI-002` 阶段 A / B 与 `GUI-
   - `--theme=<dark|light>`
   - `--page=<browse|pack|append|consolidate|splice|settings>`
   - `--open=<archive.sarc>`（启动后直接切换至浏览页并打开指定归档）
+- 供资源管理器右键使用的快捷模式（SHELL-001，不建主窗口）：`--shell <compress-quick|compress-dialog|extract-quick|extract-dialog> --list <参数文件>`。参数文件为 UTF-8、每行一个绝对路径，必须直接放在 `%TEMP%\SeedArc\` 下，读完即删；输出重名时改成 `名字 (2)`，从不覆盖。退出码：0 完成，1 失败或取消，2 参数有误。
 
 ## 架构边界与安全约束
 
@@ -70,7 +71,7 @@ GUI 默认关闭（`SEEDARC_BUILD_GUI=OFF`），不影响现有 CLI 与核心库
 $env:VCPKG_ROOT = '<vcpkg root>'
 $env:SEEDARC_QT_ROOT = '<Qt 6.12.0 msvc2022_64 root>'
 
-# Release 构建与 GUI Qt Test（CTest：gui.controller + gui.models）
+# Release 构建与 GUI Qt Test（CTest：gui.controller、gui.models、gui.widgets、gui.shell）
 cmake --preset msvc-vs2026-gui-release
 cmake --build --preset msvc-vs2026-gui-release --parallel
 ctest --preset msvc-vs2026-gui-release -R "^gui\." --output-on-failure
@@ -105,4 +106,4 @@ Debug 构建可替换为 `--debug` 与 `build\msvc-vs2026-gui-debug\gui\Debug\se
 
 - 不包含文件树导出、按预算搜索 Seed（UI-2）与其他格式压缩包支持。
 - 不包含 8 项参数双向 Seed 编辑器（待核心库公开字段查询 API 后启用）。
-- 仅支持 Windows 构建与运行（Linux 侧仅提供 CLI）；不包含 Windows 资源管理器右键菜单 / 文件关联（涉及系统注册表）、安装包或自动更新。
+- 仅支持 Windows 构建与运行（Linux 侧仅提供 CLI）；右键菜单与文件关联尚未登记（只有上面的 `--shell` 参数），没有安装包或自动更新。

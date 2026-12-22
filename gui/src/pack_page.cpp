@@ -46,6 +46,7 @@
 #include <array>
 #include <filesystem>
 #include <string>
+#include <utility>
 
 namespace seedarc::gui {
 
@@ -94,11 +95,6 @@ constexpr std::array<FormatChoice, 11> kForeignFormats{{
     {"xz", "xz（单个文件）"},
     {"zst", "zst（单个文件）"},
 }};
-
-// Extensions replaced when the format changes, longest first (".tar.gz" before ".gz").
-constexpr std::array<const char *, 17> kArchiveExtensions{
-    ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".tbz", ".txz", ".tzst",
-    ".sarc",   ".zip",     ".7z",     ".tar",     ".gz",  ".bz2",  ".xz",  ".zst"};
 
 bool isSingleStream(const seedarc::experimental::ForeignLayers &format) {
     using seedarc::experimental::ForeignFormat;
@@ -989,26 +985,7 @@ std::optional<seedarc::experimental::ForeignLayers> PackPage::currentForeignForm
 }
 
 QString PackPage::withFormatExtension(QString path) const {
-    path = path.trimmed();
-    if (path.isEmpty()) {
-        return path;
-    }
-    const auto format = currentForeignFormat();
-    if (format) {
-        if (seedarc::experimental::foreign_format_for_name(toFsPath(path)) == format) {
-            return path; // .tgz stays .tgz
-        }
-    } else if (path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
-        return path;
-    }
-    for (const char *extension : kArchiveExtensions) {
-        const QString ext = QString::fromLatin1(extension);
-        if (path.size() > ext.size() && path.endsWith(ext, Qt::CaseInsensitive)) {
-            path.chop(ext.size());
-            break;
-        }
-    }
-    return path + (format ? QStringLiteral(".") + formatLabel(*format) : QStringLiteral(".sarc"));
+    return withArchiveExtension(std::move(path), currentForeignFormat());
 }
 
 void PackPage::selectFormatForName(const QString &path) {

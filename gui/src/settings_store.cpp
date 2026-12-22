@@ -41,6 +41,9 @@ constexpr auto kKeyPaletteId = "appearance/paletteId";
 constexpr auto kKeyDarkMode = "appearance/darkMode";
 constexpr auto kKeyUtcTimes = "appearance/utcTimes";
 
+constexpr auto kKeyShellArchiveFormat = "shell/archiveFormat";
+constexpr auto kKeyShellRecipeOrSeed = "shell/recipeOrSeed";
+
 constexpr auto kKeyRecentArchives = "recent/archives";
 
 [[nodiscard]] bool isAsciiHexDigit(QChar ch) noexcept {
@@ -80,6 +83,14 @@ constexpr auto kKeyRecentArchives = "recent/archives";
         }
     }
     return QStringLiteral("cobalt");
+}
+
+[[nodiscard]] QString sanitizeShellArchiveFormat(const QString &raw) {
+    const QString normalized = raw.trimmed().toLower();
+    if (normalized == QStringLiteral("zip") || normalized == QStringLiteral("7z")) {
+        return normalized;
+    }
+    return QStringLiteral("sarc");
 }
 
 [[nodiscard]] std::uint64_t sanitizeMaxFiles(std::uint64_t value) noexcept {
@@ -254,6 +265,16 @@ QString normalizeSeedOrRecipeInput(const QString &raw) {
     return trimmed;
 }
 
+CompressionConfig shellCompression(const AppSettings &settings) {
+    CompressionConfig out = settings.compression;
+    if (settings.shell.archiveFormat != QStringLiteral("sarc")) {
+        out.customRecipeOrSeed.clear();
+    } else if (!settings.shell.recipeOrSeed.isEmpty()) {
+        out.customRecipeOrSeed = settings.shell.recipeOrSeed;
+    }
+    return out;
+}
+
 CompressionResolution resolveCompressionConfig(const CompressionConfig &config) {
     CompressionResolution resolution;
 
@@ -383,6 +404,12 @@ AppSettings SettingsStore::load() const {
     out.appearance.darkMode = readStrictBool(*settings, kKeyDarkMode, out.appearance.darkMode);
     out.appearance.utcTimes = readStrictBool(*settings, kKeyUtcTimes, out.appearance.utcTimes);
 
+    out.shell.archiveFormat = sanitizeShellArchiveFormat(
+        settings->value(QLatin1StringView(kKeyShellArchiveFormat), out.shell.archiveFormat)
+            .toString());
+    out.shell.recipeOrSeed = sanitizeCustomRecipeOrSeed(
+        settings->value(QLatin1StringView(kKeyShellRecipeOrSeed)).toString());
+
     return out;
 }
 
@@ -423,6 +450,11 @@ void SettingsStore::save(const AppSettings &settings) const {
                     sanitizePaletteId(settings.appearance.paletteId));
     store->setValue(QLatin1StringView(kKeyDarkMode), settings.appearance.darkMode);
     store->setValue(QLatin1StringView(kKeyUtcTimes), settings.appearance.utcTimes);
+
+    store->setValue(QLatin1StringView(kKeyShellArchiveFormat),
+                    sanitizeShellArchiveFormat(settings.shell.archiveFormat));
+    store->setValue(QLatin1StringView(kKeyShellRecipeOrSeed),
+                    sanitizeCustomRecipeOrSeed(settings.shell.recipeOrSeed));
 
     store->sync();
 }

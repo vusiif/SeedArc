@@ -1,6 +1,6 @@
 # 安装包与资源管理器集成：修改计划（草案）
 
-> 状态：草案，2026-12-15，主 Agent（Claude）。**尚未实现**。
+> 状态：草案，2026-12-15，主 Agent（Claude）。第 5 节第 1 步（GUI 参数与小窗）已于 2026-12-22 实现；其余**尚未实现**。
 > 用户的决定见 [gui-feature-plan.md](gui-feature-plan.md) §5 第 4 问。
 > 只针对 Windows，GUI 也只有 Windows 版（Linux 只做 CLI）。
 > 2026-12-22：排为下一个任务（SHELL-001）。本计划写于外来格式支持之前；之后的变化、现有代码入口和待定问题见 [HANDOFF.md](../HANDOFF.md) 第 2～4 节。

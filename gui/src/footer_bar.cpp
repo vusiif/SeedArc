@@ -57,6 +57,7 @@ constexpr int kDrawerMaxHeight = 140;
         return QStringLiteral("校验中…");
     case OperationKind::Inspect:
     case OperationKind::Describe:
+    case OperationKind::Detect:
         return QStringLiteral("读取中…");
     case OperationKind::Append:
         return QStringLiteral("追加中…");

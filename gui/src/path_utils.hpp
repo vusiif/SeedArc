@@ -2,6 +2,7 @@
 #pragma once
 
 #include "seedarc/error.hpp"
+#include "seedarc/foreign_archive.hpp"
 #include "seedarc/solid_archive.hpp"
 
 #include <QMetaType>
@@ -30,6 +31,7 @@ enum class OperationKind : std::uint8_t {
     Split,
     CheckRemove,
     Remove,
+    Detect,
 };
 
 [[nodiscard]] std::filesystem::path toFsPath(const QString &path);
@@ -56,6 +58,16 @@ enum class OperationKind : std::uint8_t {
                                         OperationKind kind);
 [[nodiscard]] QString formatRecipeFeatures(std::string_view canonicalRecipe);
 [[nodiscard]] QString suggestedRemoveOutputPath(const QString &archivePath);
+
+// Whether Windows reserves `name` for a device ("con", "NUL.txt").
+[[nodiscard]] bool isWindowsReservedDeviceName(const QString &name);
+// `name` without its archive extension (".sarc", ".zip", ".tar.gz" as one ...); unchanged when it
+// has none or is nothing else. RAR, which is never written, is not among them.
+[[nodiscard]] QString stripArchiveExtension(const QString &name);
+// `path` with the extension of `format` (nullopt: .sarc) in place of another archive extension.
+[[nodiscard]] QString
+withArchiveExtension(QString path,
+                     const std::optional<seedarc::experimental::ForeignLayers> &format);
 
 [[nodiscard]] std::size_t defaultParallelJobs() noexcept;
 

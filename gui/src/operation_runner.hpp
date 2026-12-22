@@ -141,6 +141,10 @@ class OperationRunner : public QObject {
                       seedarc::experimental::ForeignNameEncoding nameEncoding =
                           seedarc::experimental::ForeignNameEncoding::automatic);
     bool startDescribe(const QString &archivePath);
+    // Whether the file is an archive of another program (detect_foreign_archive, which may search
+    // the first 1 GiB); reported through detectFinished. Anything else counts as SeedArc's: the
+    // core refuses it when it is not.
+    bool startDetect(const QString &archivePath);
     bool startAppend(const AppendRequest &request);
     bool startConsolidate(const ConsolidateRequest &request);
     bool startCheckSplice(const SpliceCheckRequest &request);
@@ -169,6 +173,7 @@ class OperationRunner : public QObject {
     void foreignPackFinished(const seedarc::experimental::ForeignCreateSummary &summary);
     void describeFinished(const QString &archivePath,
                           const seedarc::experimental::ArchiveDescription &description);
+    void detectFinished(const QString &archivePath, bool foreign);
     void appendFinished(const seedarc::experimental::AppendSummary &summary);
     void consolidateFinished(const seedarc::experimental::ConsolidateSummary &summary);
     void spliceCheckFinished(const QStringList &archivePaths, const QString &outputArchive,

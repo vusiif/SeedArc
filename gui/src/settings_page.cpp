@@ -445,9 +445,44 @@ QWidget *SettingsPage::createRightCanvasPane() {
         QStringLiteral("默认按本机时区显示；勾选后按 UTC 显示。只影响显示，不改变归档。"));
     appearanceSection->addWidget(utcTimesCheck_);
 
+    // Explorer's right-click commands (SHELL-001).
+    auto *shellCard = new QFrame(pageContainer_);
+    shellCard->setProperty("settingCard", true);
+    auto *shellLayout = new QVBoxLayout(shellCard);
+    shellLayout->setContentsMargins(metrics::kSpace4, metrics::kSpace4, metrics::kSpace4,
+                                    metrics::kSpace4);
+    shellLayout->setSpacing(metrics::kSpace3);
+    shellLayout->addLayout(makeCardHeading(
+        QStringLiteral("资源管理器右键"),
+        QStringLiteral("「直接压缩」照此执行，「压缩…」以此为初始值；线程与限额沿用上面的设置"),
+        shellCard));
+    shellFormatCombo_ = makeComboBox(shellCard);
+    shellFormatCombo_->setAccessibleName(QStringLiteral("右键直接压缩的格式"));
+    shellFormatCombo_->addItem(QStringLiteral("SeedArc (.sarc)"), QStringLiteral("sarc"));
+    shellFormatCombo_->addItem(QStringLiteral("zip"), QStringLiteral("zip"));
+    shellFormatCombo_->addItem(QStringLiteral("7z"), QStringLiteral("7z"));
+    shellFormatCombo_->setMaximumWidth(320);
+    shellLayout->addLayout(
+        makeFieldGroup(QStringLiteral("直接压缩写成"), shellFormatCombo_, shellCard,
+                       QStringLiteral("zip 与 7z 只用默认档位；自定义配方或 Seed 只用于 .sarc。")));
+
+    shellSeedEdit_ = new QLineEdit(shellCard);
+    shellSeedEdit_->setFont(monoFont());
+    shellSeedEdit_->setPlaceholderText(QStringLiteral("留空则沿用默认压缩方式"));
+    shellSeedEdit_->setAccessibleName(QStringLiteral("右键直接压缩的种子"));
+    shellSeedEdit_->setMaximumWidth(480);
+    configureLineEditClearIcon(shellSeedEdit_, tokens_);
+    shellLayout->addLayout(
+        makeFieldGroup(QStringLiteral("直接压缩的种子 (Seed / 配方)"), shellSeedEdit_, shellCard));
+    shellSeedHint_ = new QLabel(shellCard);
+    shellSeedHint_->setTextFormat(Qt::PlainText);
+    shellSeedHint_->setWordWrap(true);
+    shellLayout->addWidget(shellSeedHint_);
+
     columnsLayout_->addWidget(leftSettingCard_, 1, Qt::AlignTop);
     columnsLayout_->addWidget(rightSettingCard_, 1, Qt::AlignTop);
     pageLayout->addWidget(columnsContainer_);
+    pageLayout->addWidget(shellCard);
     pageLayout->addWidget(appearanceCard_);
 
     // Restore factory defaults: last thing on the page, quiet until hovered, and confirmed in a
@@ -505,6 +540,18 @@ QWidget *SettingsPage::createRightCanvasPane() {
         }
     });
     connect(recheckContentsCheck_, &QCheckBox::toggled, this, [this](bool) {
+        if (!updatingUi_) {
+            onUserEdited(false);
+        }
+    });
+
+    connect(shellFormatCombo_, &QComboBox::currentIndexChanged, this, [this](int) {
+        if (!updatingUi_) {
+            onUserEdited(false);
+        }
+    });
+
+    connect(shellSeedEdit_, &QLineEdit::textChanged, this, [this](const QString &) {
         if (!updatingUi_) {
             onUserEdited(false);
         }
@@ -640,6 +687,11 @@ void SettingsPage::applySettingsToWidgets(const AppSettings &s) {
     recheckContentsCheck_->setChecked(s.runtime.recheckContents);
     runtimeValidationHint_->setVisible(false);
 
+    shellFormatCombo_->setCurrentIndex(
+        std::max(0, shellFormatCombo_->findData(s.shell.archiveFormat)));
+    shellSeedEdit_->setText(s.shell.recipeOrSeed);
+    updateShellSeed();
+
     applyAppearanceToWidgets(s.appearance);
 }
 
@@ -660,6 +712,9 @@ void SettingsPage::setControlsEnabled(bool enabled) {
     darkModeButton_->setEnabled(enabled);
     lightModeButton_->setEnabled(enabled);
     utcTimesCheck_->setEnabled(enabled);
+    shellFormatCombo_->setEnabled(enabled);
+    shellSeedEdit_->setEnabled(enabled &&
+                               currentSettings_.shell.archiveFormat == QStringLiteral("sarc"));
 }
 
 void SettingsPage::applyThemeColors(const ThemeTokens &tokens) {
@@ -758,6 +813,13 @@ void SettingsPage::onUserEdited(bool fromAppearance) {
     }
     repolish(maxOutputEdit_);
     next.runtime.recheckContents = recheckContentsCheck_->isChecked();
+    next.shell.archiveFormat = shellFormatCombo_->currentData().toString();
+    if (const QString seed = shellSeedEdit_->text().trimmed();
+        seed.isEmpty() ||
+        resolveCompressionConfig({.tierName = {}, .customRecipeOrSeed = seed}).valid) {
+        next.shell.recipeOrSeed = seed;
+    }
+    updateShellSeed();
 
     if (validationErrors.isEmpty()) {
         runtimeValidationHint_->setVisible(false);
@@ -774,6 +836,35 @@ void SettingsPage::onUserEdited(bool fromAppearance) {
     if (changed) {
         emit settingsChanged(currentSettings_);
     }
+}
+
+// What the Seed field means, or why it is not saved.
+void SettingsPage::updateShellSeed() {
+    const bool sarc = shellFormatCombo_->currentData().toString() == QStringLiteral("sarc");
+    const QString seed = shellSeedEdit_->text().trimmed();
+    QString text;
+    bool problem = false;
+    if (!sarc) {
+        text = QStringLiteral("种子只用于 .sarc；zip 与 7z 使用默认档位。");
+    } else if (seed.isEmpty()) {
+        text = QStringLiteral("沿用默认压缩方式。");
+    } else {
+        const CompressionResolution res =
+            resolveCompressionConfig({.tierName = {}, .customRecipeOrSeed = seed});
+        problem = !res.valid;
+        text = problem ? QStringLiteral("无效（未保存）：") + res.errorMessage
+                       : QStringLiteral("规范 Seed ") +
+                             (res.canonicalSeed ? formatSeedHex(*res.canonicalSeed)
+                                                : QStringLiteral("—")) +
+                             QStringLiteral(" · ") + res.effectiveRecipe;
+    }
+    shellSeedEdit_->setEnabled(sarc);
+    shellSeedEdit_->setProperty("invalid", problem);
+    repolish(shellSeedEdit_);
+    shellSeedHint_->setProperty("role",
+                                problem ? QStringLiteral("errorHint") : QStringLiteral("muted"));
+    repolish(shellSeedHint_);
+    shellSeedHint_->setText(text);
 }
 
 void SettingsPage::updateSummaryCard() {

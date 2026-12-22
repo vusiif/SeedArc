@@ -11,13 +11,11 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLatin1StringView>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QVBoxLayout>
 
-#include <array>
 #include <filesystem>
 
 namespace seedarc::gui {
@@ -26,27 +24,6 @@ namespace {
 
 constexpr int kExtractDialogMinWidth = 540;
 constexpr int kMaxSuggestedSuffix = 200;
-
-bool isWindowsReservedDeviceName(const QString &name) {
-    const qsizetype dotPos = name.indexOf(QLatin1Char('.'));
-    const QString stem = (dotPos >= 0 ? name.left(dotPos) : name).trimmed().toUpper();
-    static constexpr std::array<QLatin1StringView, 22> kReserved{
-        QLatin1StringView("CON"),  QLatin1StringView("PRN"),  QLatin1StringView("AUX"),
-        QLatin1StringView("NUL"),  QLatin1StringView("COM1"), QLatin1StringView("COM2"),
-        QLatin1StringView("COM3"), QLatin1StringView("COM4"), QLatin1StringView("COM5"),
-        QLatin1StringView("COM6"), QLatin1StringView("COM7"), QLatin1StringView("COM8"),
-        QLatin1StringView("COM9"), QLatin1StringView("LPT1"), QLatin1StringView("LPT2"),
-        QLatin1StringView("LPT3"), QLatin1StringView("LPT4"), QLatin1StringView("LPT5"),
-        QLatin1StringView("LPT6"), QLatin1StringView("LPT7"), QLatin1StringView("LPT8"),
-        QLatin1StringView("LPT9"),
-    };
-    for (const QLatin1StringView reserved : kReserved) {
-        if (stem == reserved) {
-            return true;
-        }
-    }
-    return false;
-}
 
 bool isValidNewFolderName(const QString &name) {
     if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")) {

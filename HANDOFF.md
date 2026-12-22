@@ -2,6 +2,8 @@
 
 更新：2026-12-22。**下一个任务是资源管理器右键集成（SHELL-001）**，用户 2026-12-22：“之后做右键集成，你先写一个交接文档”。新会话的 Agent 从这里开始读。
 
+**第一步已完成（2026-12-22）**，结果与未验证项见 STATUS 的 SHELL-001 一行；第 3 节留作背景。下一步是第 4 节的 `DropTarget` 原型。第二步要调用的接口：把选中项的绝对路径按 UTF-8、每行一个写进 `%TEMP%\SeedArc\<随机名>`，再启动 `seedarc_gui.exe --shell compress-quick|compress-dialog|extract-quick|extract-dialog --list <该文件>`；GUI 读完就删。
+
 **当前进度的唯一入口是 [STATUS.md](STATUS.md)**，本文件只是快照：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照（FMT 系列、精简审查的细节）：`git show 06292ce:HANDOFF.md`。
 
 ---
@@ -20,7 +22,7 @@ cmake --build --preset msvc-vs2026-gui-release --parallel
 ctest --test-dir build/msvc-vs2026-gui-release -C Release -R "^gui\."
 ```
 
-全量 CTest 共 46 项，`-j 4` 约 2～4 分钟。
+全量 CTest 共 47 项，`-j 4` 约 2～4 分钟。
 
 ---
 
@@ -100,7 +102,7 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release -R "^gui\."
 
 - **`DropTarget` 方案尚未实测。** 计划推荐它（一次拿到全部选中项，不往资源管理器注入 DLL），但只是查资料得出的。第二步先做最小原型，验证选中 1、15、16、1 000 项时 `Drop` 都只来一次、路径齐全，再写完整程序。不成立就回到计划第 2 节重选。
 - 由 COM 服务器启动的 GUI 可能拿不到前台焦点，小窗会被压在后面；原型阶段一起验证。COM 服务器空闲后要自己退出，否则升级时文件被占用。
-- **沙盒现在用不了**：2026-12-22 查过，本机没有 `WindowsSandbox.exe`，说明这个 Windows 功能没有启用。启用它是系统级改动，由用户决定并操作；也可以用虚拟机。没有隔离环境就不要登记注册表，先问用户。
+- **Windows 沙盒已由用户启用（2026-12-22）**。登记注册表只在沙盒里做，不要写本机的，除非用户另外同意。
 - **Inno Setup 6 已装**（`C:\Program Files (x86)\Inno Setup 6\ISCC.exe`，不在 PATH）。
 - **VC 运行库**：两个 exe 都动态链接 `MSVCP140.dll`、`MSVCP140_ATOMIC_WAIT.dll`、`VCRUNTIME140.dll`、`VCRUNTIME140_1.dll`，干净机器上可能没有，安装包必须解决。
 - **许可文本**比计划列的多：还有 7-Zip（LGPL 等，`third_party/7zip/DOC/`）、unrarun、unicode-codepages（Unicode License V3）、KindProbe。以 `third_party/*/UPSTREAM.md` 为准逐项核对。
@@ -111,7 +113,7 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release -R "^gui\."
 | 问题 | 建议 |
 | --- | --- |
 | 右键解压要不要也出现在 zip / 7z / RAR / tar.* 上 | 要，但只加菜单项，不抢这些格式的双击关联 |
-| “直接压缩”是否允许在设置里改成写 zip / 7z | 默认 `.sarc`，设置里给一个格式选项 |
+| “直接压缩”是否允许在设置里改成写 zip / 7z | 默认 `.sarc`，设置里给一个格式选项（已实现，用户 2026-12-22 同意；另加了直接压缩专用的种子设置） |
 | 包里只有一个顶层文件夹时，要不要省掉一层 | 先不省，行为简单可预期；以后再加 |
 | 运行库：随安装包带，还是改静态链接 | 第三步再定，要先量体积并确认 Qt 能配合 |
 | 签名 | 第三步再定，选项见计划第 6 节；不签名也能自用 |

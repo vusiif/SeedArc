@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
+#include <QLatin1StringView>
 #include <QStringList>
 #include <QTimeZone>
 
@@ -313,6 +314,9 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
     if (kind == OperationKind::CheckRemove) {
         return QStringLiteral("预检删除…");
     }
+    if (kind == OperationKind::Detect) {
+        return QStringLiteral("识别格式…");
+    }
     switch (phase) {
     case seedarc::experimental::ProgressPhase::preparing:
         if (kind == OperationKind::Append) {
@@ -409,6 +413,59 @@ QString suggestedRemoveOutputPath(const QString &archivePath) {
 std::size_t defaultParallelJobs() noexcept {
     const auto hw = static_cast<std::size_t>(std::thread::hardware_concurrency());
     return std::clamp<std::size_t>(hw, 1, 8);
+}
+
+bool isWindowsReservedDeviceName(const QString &name) {
+    const qsizetype dotPos = name.indexOf(QLatin1Char('.'));
+    const QString stem = (dotPos >= 0 ? name.left(dotPos) : name).trimmed().toUpper();
+    static constexpr std::array<QLatin1StringView, 22> kReserved{
+        QLatin1StringView("CON"),  QLatin1StringView("PRN"),  QLatin1StringView("AUX"),
+        QLatin1StringView("NUL"),  QLatin1StringView("COM1"), QLatin1StringView("COM2"),
+        QLatin1StringView("COM3"), QLatin1StringView("COM4"), QLatin1StringView("COM5"),
+        QLatin1StringView("COM6"), QLatin1StringView("COM7"), QLatin1StringView("COM8"),
+        QLatin1StringView("COM9"), QLatin1StringView("LPT1"), QLatin1StringView("LPT2"),
+        QLatin1StringView("LPT3"), QLatin1StringView("LPT4"), QLatin1StringView("LPT5"),
+        QLatin1StringView("LPT6"), QLatin1StringView("LPT7"), QLatin1StringView("LPT8"),
+        QLatin1StringView("LPT9"),
+    };
+    for (const QLatin1StringView reserved : kReserved) {
+        if (stem == reserved) {
+            return true;
+        }
+    }
+    return false;
+}
+
+QString stripArchiveExtension(const QString &name) {
+    // Longest first (".tar.gz" before ".gz").
+    static constexpr std::array<const char *, 17> kArchiveExtensions{
+        ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".tbz", ".txz", ".tzst",
+        ".sarc",   ".zip",     ".7z",     ".tar",     ".gz",  ".bz2",  ".xz",  ".zst"};
+    for (const char *extension : kArchiveExtensions) {
+        const QLatin1StringView ext(extension);
+        if (name.size() > ext.size() && name.endsWith(ext, Qt::CaseInsensitive)) {
+            return name.chopped(ext.size());
+        }
+    }
+    return name;
+}
+
+QString withArchiveExtension(QString path,
+                             const std::optional<seedarc::experimental::ForeignLayers> &format) {
+    path = path.trimmed();
+    if (path.isEmpty()) {
+        return path;
+    }
+    if (format) {
+        if (seedarc::experimental::foreign_format_for_name(toFsPath(path)) == format) {
+            return path; // .tgz stays .tgz
+        }
+    } else if (path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
+        return path;
+    }
+    return stripArchiveExtension(path) + QLatin1Char('.') +
+           (format ? QString::fromStdString(seedarc::experimental::foreign_format_label(*format))
+                   : QStringLiteral("sarc"));
 }
 
 } // namespace seedarc::gui

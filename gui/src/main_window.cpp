@@ -25,7 +25,6 @@
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -104,6 +103,8 @@ QString operationDisplayName(OperationKind kind) {
         return QStringLiteral("预检删除");
     case OperationKind::Remove:
         return QStringLiteral("删除归档内容");
+    case OperationKind::Detect:
+        return QStringLiteral("识别归档格式");
     case OperationKind::None:
         break;
     }
@@ -1493,35 +1494,10 @@ void MainWindow::onExpansionConfirmationRequired(quint64 promptId, quint64 outpu
 
     dismissActiveExpansionDialog();
 
-    QString ratioText;
-    if (archiveBytes > 0) {
-        const double ratio = static_cast<double>(outputBytes) / static_cast<double>(archiveBytes);
-        ratioText = QStringLiteral("约 %1 倍").arg(QString::number(ratio, 'f', 1));
-    } else {
-        ratioText = QStringLiteral("极高（归档大小为 0）");
-    }
-
-    const QString message =
-        QStringLiteral("检测到可疑的高膨胀率，继续解压可能会占用大量磁盘空间：\n\n"
-                       "预计写入大小：%1\n"
-                       "归档文件大小：%2\n"
-                       "膨胀倍数：%3\n\n"
-                       "是否确认继续解压？")
-            .arg(formatBytesDetailed(static_cast<std::uint64_t>(outputBytes)),
-                 formatBytesDetailed(static_cast<std::uint64_t>(archiveBytes)), ratioText);
-
     // Non-modal child dialog so the user can also click the footer Cancel button at any time.
-    auto *box = new QMessageBox(QMessageBox::Warning, QStringLiteral("可疑解压膨胀警告"), message,
-                                QMessageBox::NoButton, this);
-    box->setTextFormat(Qt::PlainText);
-    QPushButton *continueBtn =
-        box->addButton(QStringLiteral("继续解压"), QMessageBox::DestructiveRole);
-    QPushButton *cancelBtn = box->addButton(QStringLiteral("取消解压"), QMessageBox::RejectRole);
-    box->setDefaultButton(cancelBtn);
-    box->setEscapeButton(cancelBtn);
-    styleThemedMessageBox(box, nullptr, continueBtn);
+    QPushButton *continueBtn = nullptr;
+    QMessageBox *box = makeExpansionWarning(this, outputBytes, archiveBytes, continueBtn);
     box->setWindowModality(Qt::NonModal);
-    box->setAttribute(Qt::WA_DeleteOnClose, true);
     activeExpansionDialog_ = box;
     activeExpansionPromptId_ = static_cast<std::uint64_t>(promptId);
 
@@ -2091,20 +2067,11 @@ bool MainWindow::retryForeignWithPassword(OperationKind kind, seedarc::ErrorCode
             if (closing_ || runner_->isRunning()) {
                 return;
             }
-            QInputDialog dialog(this);
-            dialog.setWindowTitle(wrong ? QStringLiteral("密码不正确")
-                                        : QStringLiteral("需要密码"));
-            dialog.setLabelText((wrong ? QStringLiteral("密码不正确，请重新输入「%1」的密码：")
-                                       : QStringLiteral("「%1」已加密，请输入密码："))
-                                    .arg(QFileInfo(archivePath).fileName()));
-            dialog.setTextEchoMode(QLineEdit::Password);
-            dialog.setOkButtonText(QStringLiteral("确定"));
-            dialog.setCancelButtonText(QStringLiteral("取消"));
-            const bool accepted = dialog.exec() == QDialog::Accepted;
-            QString typed = dialog.textValue();
-            dialog.setTextValue(QString());
-            if (!accepted || closing_ || runner_->isRunning()) {
-                typed.fill(QChar(u'\0'));
+            std::optional<QString> typed = askArchivePassword(this, archivePath, wrong);
+            if (!typed || closing_ || runner_->isRunning()) {
+                if (typed) {
+                    typed->fill(QChar(u'\0'));
+                }
                 forgetForeignPassword();
                 if (!closing_) {
                     reportOperationFailure(
@@ -2115,8 +2082,7 @@ bool MainWindow::retryForeignWithPassword(OperationKind kind, seedarc::ErrorCode
             }
             forgetForeignPassword();
             foreignPasswordArchive_ = archivePath;
-            foreignPassword_ = typed;
-            typed.fill(QChar(u'\0'));
+            foreignPassword_ = std::move(typed);
             if (kind == OperationKind::Inspect) {
                 browsePage_->openArchivePath(archivePath, true);
                 return;

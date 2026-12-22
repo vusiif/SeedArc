@@ -57,13 +57,28 @@ struct AppearanceConfig {
     [[nodiscard]] bool operator==(const AppearanceConfig &) const = default;
 };
 
+// What Explorer's right-click commands do beyond the defaults above (SHELL-001).
+struct ShellConfig {
+    // The format 直接压缩 writes: "sarc", "zip" or "7z".
+    QString archiveFormat = QStringLiteral("sarc");
+    // The Seed or recipe 直接压缩 uses for a .sarc; empty: the default compression above.
+    QString recipeOrSeed;
+
+    [[nodiscard]] bool operator==(const ShellConfig &) const = default;
+};
+
 struct AppSettings {
     CompressionConfig compression;
     RuntimeConfig runtime;
     AppearanceConfig appearance;
+    ShellConfig shell;
 
     [[nodiscard]] bool operator==(const AppSettings &) const = default;
 };
+
+// The compression the right-click commands start from: ShellConfig::recipeOrSeed in place of the
+// default. zip and 7z know no recipe or Seed, so for them it is the default tier.
+[[nodiscard]] CompressionConfig shellCompression(const AppSettings &settings);
 
 struct CompressionResolution {
     bool valid = false;
@@ -107,4 +122,5 @@ class SettingsStore {
 Q_DECLARE_METATYPE(seedarc::gui::CompressionConfig)
 Q_DECLARE_METATYPE(seedarc::gui::RuntimeConfig)
 Q_DECLARE_METATYPE(seedarc::gui::AppearanceConfig)
+Q_DECLARE_METATYPE(seedarc::gui::ShellConfig)
 Q_DECLARE_METATYPE(seedarc::gui::AppSettings)
