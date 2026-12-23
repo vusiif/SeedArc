@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Asks what to compress files into (GUI-006): name, format, place and level; Seed, limits and
-// encryption are below 更多选项, each only for the formats that know it. It starts nothing itself.
+// encryption are below 更多选项, each only for the formats that know it. More files and folders can
+// be added, from anywhere, and taken out again. It starts nothing itself.
 
 #include "form_fields.hpp"
 #include "operation_runner.hpp"
@@ -16,6 +17,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QListWidget;
 class QPushButton;
 class QScrollArea;
 
@@ -29,7 +31,7 @@ class CompressDialog final : public QDialog {
     Q_OBJECT
 
   public:
-    // `paths` not empty, and no drive among several. `format`: the one to start with.
+    // `format`: the one to start with.
     CompressDialog(const QStringList &paths, const AppSettings &settings, QWidget *parent = nullptr,
                    const QString &format = QStringLiteral("sarc"));
 
@@ -43,13 +45,27 @@ class CompressDialog final : public QDialog {
     // is the receiver's to wipe.
     void packRequested(const seedarc::gui::PackRequest &request);
 
+  protected:
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+
   private:
+    QWidget *createInputs(QWidget *parent);
     QWidget *createMain(QWidget *parent);
     QWidget *createMore(QWidget *parent);
     void connectFields();
     void showMore(bool shown);
     // Room for what is shown, as far as sensible; the rest scrolls.
     void fitHeight(bool mayShrink);
+    void addFiles();
+    void addFolder();
+    void addInputs(const QStringList &paths);
+    void removeSelected();
+    // After what is to be compressed has changed: title, list, formats, and the name and the folder
+    // as long as the user has not chosen them.
+    void showInputs();
+    void offerFormats(const QString &wanted);
+    [[nodiscard]] QString inputsProblem() const; // why these cannot go into one archive
     void chooseFolder();
     void takeExtensionFromName();
     void showTotal();
@@ -63,15 +79,21 @@ class CompressDialog final : public QDialog {
     // Free, with native separators; empty when there is none.
     [[nodiscard]] QString outputPath() const;
 
-    QStringList paths_;
     AppSettings settings_;
-    PackQueueModel *inputs_ = nullptr; // counts them in the background
+    PackQueueModel *inputs_ = nullptr; // what to compress; counts it in the background
     bool busy_ = false;
     bool wholeDrive_ = false; // has no place next to it
+    bool nameChosen_ = false; // by the user, as the next one
+    bool folderChosen_ = false;
 
     QScrollArea *scroll_ = nullptr;
     QWidget *content_ = nullptr;
+    QLabel *title_ = nullptr;
     QLabel *total_ = nullptr;
+    QPushButton *add_ = nullptr;
+    QPushButton *remove_ = nullptr;
+    QListWidget *list_ = nullptr; // a row for each of `inputs_`, shown for more than one
+    QLabel *leftOut_ = nullptr;
     QLineEdit *name_ = nullptr;
     QComboBox *format_ = nullptr;
     QLineEdit *folder_ = nullptr;

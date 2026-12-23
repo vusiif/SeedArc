@@ -5,6 +5,7 @@
 
 #include <QLineEdit>
 #include <QString>
+#include <QStringList>
 
 #include <cstdint>
 #include <optional>
@@ -14,6 +15,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class QMessageBox;
+class QMimeData;
 class QPushButton;
 class QVBoxLayout;
 class QWidget;
@@ -69,6 +71,9 @@ void selectJobCombo(QComboBox *combo, std::optional<unsigned> jobs);
 
 void populateMemBudgetCombo(QComboBox *combo);
 void selectMemBudgetCombo(QComboBox *combo, std::optional<std::uint64_t> bytes);
+
+// The files and folders in something dragged here.
+[[nodiscard]] QStringList localPaths(const QMimeData *mime);
 
 [[nodiscard]] bool fsPathExists(const QString &path);
 [[nodiscard]] bool fsPathIsDirectory(const QString &path);

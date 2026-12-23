@@ -16,18 +16,24 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -455,6 +461,37 @@ void GuiShellTests::compressDialogRenamesAndStarts() {
         QVERIFY(
             seedarc::experimental::list_foreign_archive(temp.fsChild(QStringLiteral("b (2).7z")))
                 .has_value());
+    }
+    // What was added in the dialog is compressed too.
+    {
+        const QString more = temp.filePath(QStringLiteral("more"));
+        QVERIFY(QDir().mkpath(more));
+        QVERIFY(writeUtf8Text(toFsPath(more) / "c.txt", "added"));
+        Quick q(ShellAction::CompressDialog, {file}, temp);
+        q.window->start();
+        CompressDialog *dialog = compressDialog();
+        QVERIFY(dialog != nullptr);
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(more)});
+        QDragEnterEvent entered(QPointF(20, 20), Qt::CopyAction, &mime, Qt::LeftButton,
+                                Qt::NoModifier);
+        QCoreApplication::sendEvent(dialog, &entered);
+        QDropEvent dropped(QPointF(20, 20), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(dialog, &dropped);
+        auto *list = dialog->findChild<QListWidget *>();
+        QTRY_COMPARE(list->count(), 2);
+        auto *name = named<QLineEdit>(*dialog, QStringLiteral("名称"));
+        name->selectAll();
+        QTest::keyClicks(name, QStringLiteral("both.zip"));
+        button(*dialog, QStringLiteral("开始压缩"))->click();
+        QVERIFY(q.waitClosed());
+        const auto made =
+            seedarc::experimental::list_foreign_archive(temp.fsChild(QStringLiteral("both.zip")));
+        QVERIFY(made.has_value());
+        QVERIFY(std::ranges::any_of(made->entries,
+                                    [](const auto &entry) { return entry.path == "more/c.txt"; }));
+        QVERIFY(std::ranges::any_of(made->entries,
+                                    [](const auto &entry) { return entry.path == "a.txt"; }));
     }
     // Giving up writes nothing and shows no other window.
     Quick q(ShellAction::CompressDialog, {file}, temp);

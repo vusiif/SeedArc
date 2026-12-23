@@ -214,6 +214,7 @@ void QuickWindow::start() {
     place_ = *place;
     extension_ = QLatin1Char('.') + settings_.shell.archiveFormat;
 
+    pack_.inputPaths = paths_;
     pack_.outputArchive = freeOutputPath(place_, extension_);
     pack_.compression = shellCompression(settings_);
     pack_.foreignFormat = formatOf(settings_.shell.archiveFormat);
@@ -263,7 +264,6 @@ void QuickWindow::startPack() {
         return;
     }
     setHeading(QStringLiteral("正在压缩成 ") + fileNameOf(pack_.outputArchive));
-    pack_.inputPaths = paths_;
     pack_.runtime = settings_.runtime;
     clock_.start();
     elapsedTimer_->start();

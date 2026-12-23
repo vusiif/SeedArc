@@ -26,7 +26,7 @@ SeedArc 的桌面界面，基于 C++23 与 Qt 6 Widgets 实现，面向 Windows 
 
 ### 默认设置与单次选择
 
-- **默认与单次**：默认设置通过 `QSettings` 保存（Windows 上在用户注册表，指定路径时用 INI）；加载与保存都会检查每个值，不能用的不保存。压缩窗口从默认值开始，在里面改的只影响这一次。
+- **默认与单次**：默认设置通过 `QSettings` 保存（Windows 上在用户注册表，指定路径时用 INI）；加载与保存都会检查每个值，不能用的不保存。压缩窗口从默认值开始，在里面改的只影响这一次。要压缩的文件可以在压缩窗口里继续添加或移除，来自哪个文件夹都行。
 - **物理分离**：
   - **决定种子与归档字节的压缩配置（`CompressionConfig`）**：档位（`tiers()`）、自定义配方文本或 `0xSeed`、显式约束（`fast-decode`、`max-extract`、`max-decode-memory`、`max-pack-memory`）与修改时间精度（`--exact-times`：1 ns vs 默认 100 ns）。
   - **不影响种子的运行配置与安全限额（`RuntimeConfig`）**：打包线程数（`auto` 或 1–16）、解压/校验线程数（`auto ≤ 8` 或 1–16）、内存预算（`--memory-budget`）、最大文件数（`max_files`）、解压输出字节上限（`max_output_bytes`）与解压落盘重读校验开关（`ExtractOptions::recheck_contents`，默认开启，关闭对应 CLI `--no-recheck`）。

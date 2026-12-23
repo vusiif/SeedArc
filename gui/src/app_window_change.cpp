@@ -21,7 +21,6 @@
 #include <QMimeData>
 #include <QPushButton>
 #include <QTimer>
-#include <QUrl>
 
 #include <algorithm>
 #include <utility>
@@ -35,16 +34,6 @@ using seedarc::experimental::ForeignNameEncoding;
 bool looksLikeArchive(const QString &path) {
     const QFileInfo info(path);
     return info.isFile() && hasArchiveName(info.fileName());
-}
-
-QStringList localPaths(const QMimeData *mime) {
-    QStringList paths;
-    for (const QUrl &url : mime->urls()) {
-        if (url.isLocalFile()) {
-            paths += url.toLocalFile();
-        }
-    }
-    return paths;
 }
 
 } // namespace

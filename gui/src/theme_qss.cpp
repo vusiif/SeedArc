@@ -777,7 +777,7 @@ QLabel[role="archiveName"] {
     color: @TEXT@;
 }
 
-#MergeList {
+#MergeList, #CompressList {
     background-color: @BG_INPUT@;
     border: 1px solid @BORDER@;
     border-radius: 6px;
@@ -785,17 +785,17 @@ QLabel[role="archiveName"] {
     outline: none;
 }
 
-#MergeList::item {
+#MergeList::item, #CompressList::item {
     padding: 6px 8px;
     border-radius: 4px;
     color: @TEXT@;
 }
 
-#MergeList::item:hover {
+#MergeList::item:hover, #CompressList::item:hover {
     background-color: @BG_HOVER@;
 }
 
-#MergeList::item:selected {
+#MergeList::item:selected, #CompressList::item:selected {
     background-color: @BG_SELECTED@;
 }
 

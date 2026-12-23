@@ -12,11 +12,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
 #include <QStyle>
 #include <QStyleOptionFrame>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QVariant>
 #include <QWidget>
@@ -267,6 +269,16 @@ void selectMemBudgetCombo(QComboBox *combo, std::optional<std::uint64_t> bytes) 
     }
     combo->addItem(formatCompactByteLimit(*bytes), QVariant::fromValue(target));
     combo->setCurrentIndex(combo->count() - 1);
+}
+
+QStringList localPaths(const QMimeData *mime) {
+    QStringList paths;
+    for (const QUrl &url : mime->urls()) {
+        if (url.isLocalFile()) {
+            paths += url.toLocalFile();
+        }
+    }
+    return paths;
 }
 
 bool fsPathExists(const QString &path) {

@@ -12,14 +12,22 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QShortcut>
+#include <QSignalBlocker>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -32,6 +40,7 @@ namespace seedarc::gui {
 namespace {
 
 constexpr qsizetype kLongestZipPassword = 99;
+constexpr int kListedRows = 5; // the rest scrolls
 
 // "sarc", then names parse_foreign_format knows. The last ones hold one file and nothing else.
 constexpr std::array<const char *, 8> kFormats{"sarc",   "zip",     "7z",      "tar.gz",
@@ -41,12 +50,31 @@ constexpr std::array<const char *, 4> kSingleFileFormats{"gz", "xz", "zst", "bz2
 QString fileNameOf(const QString &path) { return fromFsPath(toFsPath(path).filename()); }
 
 QString titleFor(const QStringList &paths) {
+    if (paths.isEmpty()) {
+        return QStringLiteral("压缩");
+    }
     if (paths.size() > 1) {
         return QStringLiteral("压缩 %1 个项目").arg(paths.size());
     }
     const QString name = fileNameOf(paths.front());
     return QStringLiteral("压缩“") +
            (name.isEmpty() ? QDir::toNativeSeparators(paths.front()) : name) + QStringLiteral("”");
+}
+
+QString leftOutText(const AddPathsResult &result) {
+    QStringList parts;
+    if (result.skippedDuplicates > 0) {
+        parts += QStringLiteral("%1 个已经在里面").arg(result.skippedDuplicates);
+    }
+    if (result.skippedReparseOrSymlink > 0) {
+        parts += QStringLiteral("%1 个是指向别处的链接").arg(result.skippedReparseOrSymlink);
+    }
+    if (result.skippedMissingOrUnsupported > 0) {
+        parts += QStringLiteral("%1 个找不到或者读不了").arg(result.skippedMissingOrUnsupported);
+    }
+    return parts.isEmpty() ? QString()
+                           : QStringLiteral("没有加进来的：") + parts.join(QStringLiteral("，")) +
+                                 QStringLiteral("。");
 }
 
 // As 7-Zip: other characters have no agreed encoding in a zip password.
@@ -66,9 +94,10 @@ void wipe(QString &text) {
 
 CompressDialog::CompressDialog(const QStringList &paths, const AppSettings &settings,
                                QWidget *parent, const QString &format)
-    : QDialog(parent), paths_(paths), settings_(settings), inputs_(new PackQueueModel(this)) {
+    : QDialog(parent), settings_(settings), inputs_(new PackQueueModel(this)) {
     setObjectName(QStringLiteral("CompressDialog"));
     setWindowTitle(QStringLiteral("压缩"));
+    setAcceptDrops(true);
     auto *page = new QVBoxLayout(this);
     page->setContentsMargins(0, 0, 0, 0);
     page->setSpacing(0);
@@ -82,6 +111,7 @@ CompressDialog::CompressDialog(const QStringList &paths, const AppSettings &sett
     column->setContentsMargins(metrics::kSpace6, metrics::kSpace4, metrics::kSpace6,
                                metrics::kSpace3);
     column->setSpacing(metrics::kSpace3);
+    column->addWidget(createInputs(content_));
     column->addWidget(createMain(content_));
     moreButton_ = new QPushButton(QStringLiteral("更多选项"), content_);
     moreButton_->setCheckable(true);
@@ -112,21 +142,21 @@ CompressDialog::CompressDialog(const QStringList &paths, const AppSettings &sett
     bottom->addLayout(buttons);
     page->addWidget(footer_);
 
-    const auto place = compressOutputPlace(paths_);
-    name_->setText(place ? place->stem : QStringLiteral("归档"));
-    wholeDrive_ = !place;
-    folder_->setText(QDir::toNativeSeparators(place ? place->directory : QDir::homePath()));
-    format_->setCurrentIndex(std::max(0, format_->findData(format)));
     level_->setTierName(settings_.compression.tierName);
     seed_->setText(settings_.compression.customRecipeOrSeed);
     limits_->setConfig(settings_.compression);
     for (QLineEdit *edit : {name_, seed_, password_, again_}) {
         configureLineEditClearIcon(edit, activeThemeTokens());
     }
+    for (QLineEdit *edit : {name_, folder_, seed_}) {
+        edit->setAcceptDrops(false); // or a dropped file would become text in it
+    }
+    setHint(leftOut_, leftOutText(inputs_->addPathsDetailed(paths)));
+    showInputs();
+    offerFormats(format);
 
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connectFields();
-    (void)inputs_->addPathsDetailed(paths_);
     showTotal();
 
     // Wide enough for the longest row, whatever the font.
@@ -140,29 +170,61 @@ CompressDialog::CompressDialog(const QStringList &paths, const AppSettings &sett
     name_->selectAll();
 }
 
+QWidget *CompressDialog::createInputs(QWidget *parent) {
+    auto *box = new QWidget(parent);
+    auto *column = new QVBoxLayout(box);
+    column->setContentsMargins(0, 0, 0, 0);
+    column->setSpacing(metrics::kSpace2);
+    title_ = new QLabel(box);
+    title_->setTextFormat(Qt::PlainText);
+    title_->setProperty("role", QStringLiteral("cardTitle"));
+    column->addWidget(title_);
+
+    auto *row = new QHBoxLayout();
+    row->setSpacing(metrics::kSpace2);
+    total_ = new QLabel(box);
+    total_->setTextFormat(Qt::PlainText);
+    total_->setProperty("role", QStringLiteral("muted"));
+    row->addWidget(total_, 1);
+    remove_ = new QPushButton(QStringLiteral("移除"), box);
+    remove_->setAutoDefault(false);
+    connect(remove_, &QPushButton::clicked, this, &CompressDialog::removeSelected);
+    row->addWidget(remove_);
+    add_ = new QPushButton(QStringLiteral("添加"), box);
+    add_->setAutoDefault(false);
+    auto *menu = new QMenu(add_);
+    menu->addAction(QStringLiteral("添加文件…"), this, &CompressDialog::addFiles);
+    menu->addAction(QStringLiteral("添加文件夹…"), this, &CompressDialog::addFolder);
+    add_->setMenu(menu);
+    add_->setProperty("noArrow", true);
+    add_->setToolTip(QStringLiteral("也可以直接拖进来"));
+    row->addWidget(add_);
+    column->addLayout(row);
+
+    list_ = new QListWidget(box);
+    list_->setObjectName(QStringLiteral("CompressList"));
+    list_->setAccessibleName(QStringLiteral("要压缩的文件"));
+    list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    list_->setTextElideMode(Qt::ElideMiddle);
+    list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list_->setUniformItemSizes(true);
+    connect(list_, &QListWidget::itemSelectionChanged, this,
+            [this]() { remove_->setEnabled(!list_->selectedItems().isEmpty()); });
+    auto *del = new QShortcut(QKeySequence::Delete, list_);
+    del->setContext(Qt::WidgetShortcut);
+    connect(del, &QShortcut::activated, this, &CompressDialog::removeSelected);
+    remove_->hide();
+    list_->hide(); // before the layout asks for its size
+    column->addWidget(list_);
+    leftOut_ = addHint(column, box);
+    return box;
+}
+
 QWidget *CompressDialog::createMain(QWidget *parent) {
     auto *box = new QWidget(parent);
     auto *column = new QVBoxLayout(box);
     column->setContentsMargins(0, 0, 0, 0);
     column->setSpacing(metrics::kSpace3);
-
-    auto *title = new QLabel(box);
-    title->setTextFormat(Qt::PlainText);
-    title->setProperty("role", QStringLiteral("cardTitle"));
-    title->setWordWrap(true);
-    // Broken anywhere: a file name may be one long word.
-    QString text = titleFor(paths_);
-    title->setToolTip(plainToolTip(text));
-    title->ensurePolished();
-    text = title->fontMetrics().elidedText(text, Qt::ElideMiddle,
-                                           title->fontMetrics().averageCharWidth() * 60);
-    title->setWordWrap(false);
-    title->setText(text);
-    column->addWidget(title);
-    total_ = new QLabel(box);
-    total_->setTextFormat(Qt::PlainText);
-    total_->setProperty("role", QStringLiteral("muted"));
-    column->addWidget(total_);
 
     auto *nameRow = new QWidget(box);
     auto *nameLayout = new QHBoxLayout(nameRow);
@@ -172,14 +234,6 @@ QWidget *CompressDialog::createMain(QWidget *parent) {
     name_->setAccessibleName(QStringLiteral("名称"));
     format_ = makeComboBox(nameRow);
     format_->setAccessibleName(QStringLiteral("格式"));
-    const auto offer = [this](const char *format) {
-        const QString name = QString::fromLatin1(format);
-        format_->addItem(QLatin1Char('.') + name, name);
-    };
-    std::ranges::for_each(kFormats, offer);
-    if (paths_.size() == 1 && QFileInfo(paths_.front()).isFile()) {
-        std::ranges::for_each(kSingleFileFormats, offer);
-    }
     nameLayout->addWidget(name_, 1);
     nameLayout->addWidget(format_);
     column->addLayout(makeFieldGroup(QStringLiteral("名称"), nameRow, box));
@@ -250,6 +304,8 @@ void CompressDialog::connectFields() {
     for (QLineEdit *edit : {name_, folder_, seed_, password_, again_}) {
         connect(edit, &QLineEdit::textChanged, this, &CompressDialog::refresh);
     }
+    connect(name_, &QLineEdit::textEdited, this, [this]() { nameChosen_ = true; });
+    connect(folder_, &QLineEdit::textEdited, this, [this]() { folderChosen_ = true; });
     connect(name_, &QLineEdit::editingFinished, this, &CompressDialog::takeExtensionFromName);
     connect(format_, &QComboBox::currentIndexChanged, this, &CompressDialog::refresh);
     connect(level_, &LevelSlider::changed, this, &CompressDialog::refresh);
@@ -266,6 +322,148 @@ void CompressDialog::connectFields() {
     connect(start_, &QPushButton::clicked, this, &CompressDialog::start);
     connect(inputs_, &PackQueueModel::queueChanged, this, &CompressDialog::showTotal);
     connect(inputs_, &PackQueueModel::scanningChanged, this, &CompressDialog::showTotal);
+}
+
+// ---- what to compress
+// ----------------------------------------------------------------------------
+
+void CompressDialog::addFiles() {
+    const auto &items = inputs_->items();
+    addInputs(QFileDialog::getOpenFileNames(
+        this, QStringLiteral("选择要加进来的文件"),
+        items.empty() ? QString() : QFileInfo(items.back().sourcePath).path()));
+}
+
+void CompressDialog::addFolder() {
+    const auto &items = inputs_->items();
+    const QString folder = QFileDialog::getExistingDirectory(
+        this, QStringLiteral("选择要加进来的文件夹"),
+        items.empty() ? QString() : QFileInfo(items.back().sourcePath).path());
+    if (!folder.isEmpty()) {
+        addInputs({folder});
+    }
+}
+
+void CompressDialog::addInputs(const QStringList &paths) {
+    if (paths.isEmpty()) {
+        return;
+    }
+    const AddPathsResult result = inputs_->addPathsDetailed(paths);
+    setHint(leftOut_, leftOutText(result));
+    if (result.added > 0) {
+        showInputs();
+        list_->scrollToBottom();
+    }
+    refresh();
+}
+
+void CompressDialog::removeSelected() {
+    QList<int> rows;
+    for (const QModelIndex &index : list_->selectionModel()->selectedIndexes()) {
+        rows += index.row();
+    }
+    if (rows.isEmpty()) {
+        return;
+    }
+    inputs_->removeRowsByIndices(rows);
+    setHint(leftOut_, {});
+    showInputs();
+    refresh();
+    fitHeight(true);
+}
+
+void CompressDialog::dragEnterEvent(QDragEnterEvent *event) {
+    if (!localPaths(event->mimeData()).isEmpty()) {
+        event->setDropAction(Qt::CopyAction);
+        event->accept();
+    }
+}
+
+void CompressDialog::dropEvent(QDropEvent *event) {
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    // After the drop has returned: the program dragged from waits for it.
+    QTimer::singleShot(0, this,
+                       [this, paths = localPaths(event->mimeData())]() { addInputs(paths); });
+}
+
+void CompressDialog::showInputs() {
+    const QStringList paths = inputs_->sourcePaths();
+    const QString title = titleFor(paths);
+    title_->setToolTip(plainToolTip(title));
+    title_->ensurePolished();
+    int room = title_->fontMetrics().averageCharWidth() * 60;
+    if (const int width = scroll_->minimumWidth(); width > 0) { // it stays that wide
+        room = std::min(room, width - 2 * metrics::kSpace6 - metrics::kSpace4);
+    }
+    title_->setText(title_->fontMetrics().elidedText(title, Qt::ElideMiddle, room));
+
+    list_->clear();
+    for (const PackQueueItem &item : inputs_->items()) {
+        const QString path = QDir::toNativeSeparators(item.sourcePath);
+        // The folder tells files of the same name apart.
+        auto *row = new QListWidgetItem(
+            item.displayName.isEmpty()
+                ? path
+                : QStringLiteral("%1　%2").arg(
+                      item.displayName,
+                      QDir::toNativeSeparators(QFileInfo(item.sourcePath).path())),
+            list_);
+        row->setToolTip(plainToolTip(path));
+    }
+    const bool several = paths.size() > 1;
+    if (several) {
+        list_->ensurePolished();
+        const int rows = std::min<int>(list_->count(), kListedRows);
+        list_->setFixedHeight(rows * list_->sizeHintForRow(0) + 2 * metrics::kSpace1 + 2);
+    }
+    list_->setVisible(several);
+    remove_->setVisible(several);
+    remove_->setEnabled(false);
+
+    if (!paths.isEmpty()) {
+        const auto place = compressOutputPlace(paths);
+        wholeDrive_ = !place;
+        if (!nameChosen_) {
+            name_->setText(place ? place->stem : QStringLiteral("归档"));
+        }
+        if (!folderChosen_) {
+            folder_->setText(QDir::toNativeSeparators(place ? place->directory : QDir::homePath()));
+        }
+    }
+    offerFormats(formatName());
+}
+
+void CompressDialog::offerFormats(const QString &wanted) {
+    const auto &items = inputs_->items();
+    const bool single = items.size() == 1 && items.front().kind == PackItemKind::File;
+    const QSignalBlocker quiet(format_);
+    format_->clear();
+    const auto offer = [this](const char *format) {
+        const QString name = QString::fromLatin1(format);
+        format_->addItem(QLatin1Char('.') + name, name);
+    };
+    std::ranges::for_each(kFormats, offer);
+    if (single) {
+        std::ranges::for_each(kSingleFileFormats, offer);
+    }
+    int index = format_->findData(wanted);
+    if (index < 0) { // .gz holds one file: .tar.gz for more
+        index = format_->findData(QStringLiteral("tar.") + wanted);
+    }
+    format_->setCurrentIndex(std::max(0, index));
+}
+
+QString CompressDialog::inputsProblem() const {
+    const QStringList paths = inputs_->sourcePaths();
+    if (paths.size() > 1 && !compressOutputPlace(paths)) {
+        return QStringLiteral("里面有整个盘，不能和其他项目压成一个包，请移除一些。");
+    }
+    const auto &items = inputs_->items();
+    const auto twice = std::ranges::find_if(items, &PackQueueItem::hasNameCollision);
+    return twice == items.end() ? QString()
+                                : QStringLiteral("有几个项目都叫“%1”，放不进同一个包，请移除一些。")
+                                      .arg(twice->displayName);
 }
 
 void CompressDialog::showTotal() {
@@ -287,6 +485,7 @@ void CompressDialog::showMore(bool shown) {
 }
 
 void CompressDialog::fitHeight(bool mayShrink) {
+    list_->parentWidget()->layout()->activate(); // it may just have come or gone
     fitFormHeight(this, scroll_, content_, footer_, mayShrink);
 }
 
@@ -295,6 +494,7 @@ void CompressDialog::chooseFolder() {
                                                              folder_->text().trimmed());
     if (!chosen.isEmpty()) {
         folder_->setText(QDir::toNativeSeparators(chosen));
+        folderChosen_ = true;
     }
 }
 
@@ -337,6 +537,12 @@ QString CompressDialog::outputPath() const {
 }
 
 FormProblem CompressDialog::problem() const {
+    if (inputs_->items().empty()) {
+        return {QStringLiteral("请添加要压缩的文件，可以直接拖进来。")};
+    }
+    if (const QString why = inputsProblem(); !why.isEmpty()) {
+        return {why, true};
+    }
     const QString name = name_->text().trimmed();
     if (name.isEmpty()) {
         return {QStringLiteral("请填写名称。")};
@@ -426,7 +632,7 @@ void CompressDialog::refresh() {
         const QString output = fileNameOf(outputPath());
         if (output != name + QLatin1Char('.') + format) {
             text = QStringLiteral("已经有同名的，会存成“%1”。").arg(output);
-        } else if (wholeDrive_ && !folder_->isModified()) {
+        } else if (wholeDrive_ && !folderChosen_) {
             text = QStringLiteral("选中的是整个盘，旁边放不下压缩包，请看看要保存到哪里。");
         }
     }
@@ -443,7 +649,7 @@ void CompressDialog::start() {
     }
     const QString format = formatName();
     PackRequest request;
-    request.inputPaths = paths_;
+    request.inputPaths = inputs_->sourcePaths();
     request.outputArchive = outputPath();
     request.runtime = settings_.runtime;
     request.compression.tierName = tierName();

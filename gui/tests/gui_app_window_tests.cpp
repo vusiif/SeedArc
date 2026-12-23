@@ -48,6 +48,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QSlider>
 #include <QTableView>
@@ -151,6 +153,7 @@ class GuiAppWindowTests final : public QObject {
     void droppedFilesAreCompressed();
     void compressesIntoOtherFormats();
     void compressDialogExplains();
+    void compressDialogTakesMore();
     void compressCanBeCancelled();
     void selectedFilesArePreviewed();
     void spaceMapShowsTheSameFiles();
@@ -827,6 +830,106 @@ void GuiAppWindowTests::compressesIntoOtherFormats() {
     const auto closed = seedarc::experimental::list_foreign_archive(locked);
     QVERIFY(!closed.has_value());
     QCOMPARE(closed.error().message, std::string(seedarc::experimental::foreign_password_needed));
+}
+
+// Files from several folders, one after another, into one archive.
+void GuiAppWindowTests::compressDialogTakesMore() {
+    const auto put = [this](const char *path) {
+        const fs::path file = temp_->fsPath() / fs::path(reinterpret_cast<const char8_t *>(path));
+        fs::create_directories(file.parent_path());
+        return writeUtf8Text(file, path) ? fromFsPath(file) : QString();
+    };
+    const QString a = put("甲/a.txt");
+    const QString b = put("乙/b.txt");
+    const QString clash = put("丙/A.TXT");
+    const QString folder = QFileInfo(put("丁/照片/c.txt")).path();
+    CompressDialog *dialog = drop({a});
+    QVERIFY(dialog != nullptr);
+    auto *list = dialog->findChild<QListWidget *>();
+    auto *name = named<QLineEdit>(*dialog, QStringLiteral("名称"));
+    auto *place = named<QLineEdit>(*dialog, QStringLiteral("保存到"));
+    auto *formats = named<QComboBox>(*dialog, QStringLiteral("格式"));
+    auto *go = button(*dialog, QStringLiteral("开始压缩"));
+    const auto says = [dialog](const QString &text) {
+        return std::ranges::any_of(dialog->findChildren<QLabel *>(), [&](const QLabel *label) {
+            return label->isVisible() && label->text().contains(text);
+        });
+    };
+    QVERIFY(!list->isVisible());
+    QCOMPARE(name->text(), QStringLiteral("a.txt"));
+    formats->setCurrentIndex(formats->findData(QStringLiteral("gz")));
+
+    const int small = dialog->height();
+    dropOn(*dialog, {b, folder});
+    QTRY_COMPARE(list->count(), 3);
+    QVERIFY(list->isVisible());
+    QCOMPARE(formats->currentData().toString(), QStringLiteral("tar.gz")); // .gz holds one file
+    QCOMPARE(name->text(), QStringLiteral("甲"));
+    QVERIFY(says(QStringLiteral("压缩 3 个项目")));
+    QTRY_VERIFY(says(QStringLiteral("3 个文件，共 ")));
+    QTest::qWait(300); // the window grows
+    QVERIFY(dialog->height() > small);
+    QCOMPARE(dialog->findChild<QScrollArea *>()->verticalScrollBar()->maximum(), 0);
+    shot("compress-several", dialog);
+
+    // Again, and one that is not there: said, and nothing else happens.
+    dropOn(*dialog, {b, temp_->filePath(QStringLiteral("没有.txt"))});
+    QTRY_VERIFY(says(QStringLiteral("1 个已经在里面，1 个找不到")));
+    QCOMPARE(list->count(), 3);
+    QVERIFY(go->isEnabled());
+
+    // Two of one name cannot be in one archive.
+    dropOn(*dialog, {clash});
+    QTRY_COMPARE(list->count(), 4);
+    QVERIFY(!go->isEnabled());
+    QVERIFY(says(QStringLiteral("放不进同一个包")));
+    QVERIFY(!says(QStringLiteral("没有加进来的")));
+    QTest::qWait(300);
+    shot("compress-clash", dialog);
+    list->item(3)->setSelected(true);
+    button(*dialog, QStringLiteral("移除"))->click();
+    QCOMPARE(list->count(), 3);
+    QVERIFY(go->isEnabled());
+
+    // Nor a drive with anything else.
+    dropOn(*dialog, {QStringLiteral("C:/")});
+    QTRY_COMPARE(list->count(), 4);
+    QVERIFY(!go->isEnabled());
+    QVERIFY(says(QStringLiteral("整个盘")));
+    list->item(3)->setSelected(true);
+    list->setFocus();
+    QTest::keyClick(list, Qt::Key_Delete);
+    QTRY_COMPARE(list->count(), 3);
+
+    // A name the user has typed stays.
+    name->setFocus();
+    name->selectAll();
+    QTest::keyClicks(name, QStringLiteral("all.zip"));
+    list->setFocus(); // leaving the name takes the format out of it
+    list->selectAll();
+    button(*dialog, QStringLiteral("移除"))->click();
+    QCOMPARE(list->count(), 0);
+    QVERIFY(!go->isEnabled());
+    QVERIFY(says(QStringLiteral("请添加要压缩的文件")));
+    dropOn(*dialog, {b, a, folder});
+    QTRY_COMPARE(list->count(), 3);
+    QCOMPARE(name->text(), QStringLiteral("all"));
+    QCOMPARE(formats->currentData().toString(), QStringLiteral("zip"));
+    QCOMPARE(QDir::fromNativeSeparators(place->text()), QFileInfo(b).path());
+    go->click();
+    waitIdle();
+    const auto made =
+        seedarc::experimental::list_foreign_archive(toFsPath(QFileInfo(b).path()) / "all.zip");
+    QVERIFY(made.has_value());
+    QStringList names;
+    for (const auto &entry : made->entries) {
+        if (entry.kind == seedarc::experimental::ForeignEntryKind::file) {
+            names += QString::fromStdString(entry.path);
+        }
+    }
+    names.sort();
+    QCOMPARE(names, QStringList({QStringLiteral("a.txt"), QStringLiteral("b.txt"),
+                                 QStringLiteral("照片/c.txt")}));
 }
 
 void GuiAppWindowTests::compressDialogExplains() {
