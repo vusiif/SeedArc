@@ -16,11 +16,21 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace seedarc::experimental {
 namespace solid {
+namespace {
+std::string_view without_slashes(std::string_view path) {
+    while (path.ends_with('/')) {
+        path.remove_suffix(1);
+    }
+    return path;
+}
+} // namespace
+
 std::expected<Pick, Error> pick(const Index &index, std::span<const std::string> paths) {
     Pick p;
     try {
@@ -28,34 +38,38 @@ std::expected<Pick, Error> pick(const Index &index, std::span<const std::string>
         p.files.assign(index.entries.size(), all ? 1 : 0);
         p.directories.assign(index.directories.size(), all ? 1 : 0);
         p.frames.assign(index.frames.size(), 0);
+        // Looked up by path, not path by path: a front end may name every file (GUI-006 3.3).
+        std::unordered_map<std::string_view, bool> wanted; // whether something has that path
+        wanted.reserve(paths.size());
         for (const auto &given : paths) {
-            std::string_view want = given;
-            while (want.ends_with('/')) {
-                want.remove_suffix(1);
+            wanted.emplace(without_slashes(given), false);
+        }
+        // The path itself, or a directory it is below, is wanted.
+        const auto covered = [&wanted](std::string_view path) {
+            bool any = false;
+            for (std::size_t end = 0; end != std::string_view::npos;) {
+                end = path.find('/', end + 1);
+                if (const auto it = wanted.find(path.substr(0, end)); it != wanted.end()) {
+                    it->second = any = true;
+                }
             }
+            return any;
+        };
+        if (!all) {
+            for (std::size_t i = 0; i < index.entries.size(); ++i) {
+                p.files[i] = covered(index.entries[i].path) ? 1 : 0;
+            }
+            for (std::size_t i = 0; i < index.directories.size(); ++i) {
+                p.directories[i] = covered(index.directories[i]) ? 1 : 0;
+            }
+        }
+        for (const auto &given : paths) {
+            const auto want = without_slashes(given);
             if (want.empty()) {
                 return std::unexpected(Error{ErrorCode::invalid_argument,
                                              "an empty path selects nothing: '" + given + "'"});
             }
-            // `want` itself, or anything below it as a directory.
-            const auto covers = [want](std::string_view path) {
-                return path.starts_with(want) &&
-                       (path.size() == want.size() || path[want.size()] == '/');
-            };
-            bool found = false;
-            for (std::size_t i = 0; i < index.entries.size(); ++i) {
-                if (covers(index.entries[i].path)) {
-                    p.files[i] = 1;
-                    found = true;
-                }
-            }
-            for (std::size_t i = 0; i < index.directories.size(); ++i) {
-                if (covers(index.directories[i])) {
-                    p.directories[i] = 1;
-                    found = true;
-                }
-            }
-            if (!found) {
+            if (!wanted.find(want)->second) {
                 return std::unexpected(
                     Error{ErrorCode::invalid_argument, "not in the archive: " + given});
             }

@@ -3,6 +3,7 @@
 
 #include "archive_browser_model.hpp"
 #include "file_table.hpp"
+#include "history_strip.hpp"
 #include "motion.hpp"
 #include "path_utils.hpp"
 #include "preview_pane.hpp"
@@ -41,6 +42,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <iterator>
 #include <utility>
 
 namespace seedarc::gui {
@@ -102,6 +104,10 @@ ArchiveView::ArchiveView(QWidget *parent)
     where->addWidget(path, 1);
     where->addWidget(createViewButtons());
     page->addLayout(where);
+    history_ = new HistoryStrip(this);
+    history_->setVisible(false);
+    connect(history_, &HistoryStrip::stepChosen, this, &ArchiveView::showStep);
+    page->addWidget(history_);
     page->addWidget(createEncodingRow());
     auto *content = new QHBoxLayout();
     content->setSpacing(0);
@@ -194,14 +200,12 @@ QWidget *ArchiveView::createTools() {
     extractToButton_ = new QPushButton(QStringLiteral("解压到…"), tools);
     moreButton_ = makeIconButton(QStringLiteral("更多"), tools);
     addButton_ = new QPushButton(QStringLiteral("添加"), tools);
-    addButton_->setToolTip(QStringLiteral("把文件加进这个压缩包，也可以直接拖进来"));
     auto *addMenu = new QMenu(addButton_);
     addMenu->addAction(QStringLiteral("添加文件…"), this, &ArchiveView::addFilesRequested);
     addMenu->addAction(QStringLiteral("添加文件夹…"), this, &ArchiveView::addFolderRequested);
     addButton_->setMenu(addMenu);
     addButton_->setProperty("noArrow", true);
     removeButton_ = new QPushButton(QStringLiteral("删除"), tools);
-    removeButton_->setToolTip(QStringLiteral("从压缩包里删除选中的项（Delete）"));
     connect(removeButton_, &QPushButton::clicked, this,
             [this]() { emit removeRequested(selectedPaths()); });
     moreMenu_ = new QMenu(moreButton_);
@@ -227,6 +231,14 @@ QWidget *ArchiveView::createTools() {
     row->addWidget(addButton_);
     row->addWidget(removeButton_);
     row->addStretch(1);
+    historyButton_ = makeIconButton(QStringLiteral("历史"), tools);
+    historyButton_->setToolTip(QStringLiteral("历史：看以前每次添加之后的样子"));
+    historyButton_->setCheckable(true);
+    row->addWidget(historyButton_);
+    connect(historyButton_, &QPushButton::clicked, this, [this](bool shown) {
+        crossfade(this, rect(), [&]() { setHistoryShown(shown); });
+        emit historyToggled(shown);
+    });
     previewButton_ = makeIconButton(QStringLiteral("预览栏"), tools);
     previewButton_->setCheckable(true);
     row->addWidget(previewButton_);
@@ -236,9 +248,9 @@ QWidget *ArchiveView::createTools() {
         emit previewToggled(shown);
     });
     connect(extractButton_, &QPushButton::clicked, this,
-            [this]() { emit extractRequested(selectedPaths()); });
+            [this]() { emit extractRequested(pathsToExtract(selectedPaths())); });
     connect(extractToButton_, &QPushButton::clicked, this,
-            [this]() { emit extractToRequested(selectedPaths()); });
+            [this]() { emit extractToRequested(pathsToExtract(selectedPaths())); });
     return tools;
 }
 
@@ -449,6 +461,9 @@ void ArchiveView::present(const QString &archivePath,
     searchTimer_->stop();
     model_->setSearchFilter(QString());
     map_->setSizesMayBeMissing(foreign_);
+    latest_.reset();
+    history_->setSteps(historySteps(listing.files));
+    setHistoryShown(historyWanted_);
     model_->setListing(std::move(listing));
     onNavigated();
     fileWidget()->setFocus();
@@ -492,7 +507,9 @@ void ArchiveView::setOuter(const QStringList &names, const QString &outermostPat
     backButton_->setAccessibleName(back);
 }
 
-seedarc::experimental::ArchiveListing ArchiveView::listing() const { return model_->listing(); }
+seedarc::experimental::ArchiveListing ArchiveView::listing() const {
+    return latest_ ? *latest_ : model_->listing();
+}
 
 bool ArchiveView::isFixed() const { return foreign_ || !outer_.isEmpty(); }
 
@@ -501,7 +518,10 @@ void ArchiveView::setRunning(bool running) {
     updateActions();
 }
 
-void ArchiveView::setUtcTimes(bool utc) { model_->setUtcTimes(utc); }
+void ArchiveView::setUtcTimes(bool utc) {
+    model_->setUtcTimes(utc);
+    history_->setUtcTimes(utc);
+}
 
 void ArchiveView::applyColors() {
     const ThemeTokens &tokens = activeThemeTokens();
@@ -523,6 +543,8 @@ void ArchiveView::applyColors() {
     listButton_->setIcon(makeIcon(IconKind::List, tokens.textSecondary, 18));
     tilesButton_->setIcon(makeIcon(IconKind::Tiles, tokens.textSecondary, 18));
     mapButton_->setIcon(makeIcon(IconKind::Blocks, tokens.textSecondary, 18));
+    historyButton_->setIcon(makeIcon(IconKind::History, tokens.textSecondary, 18));
+    history_->applyColors();
     previewButton_->setIcon(makeIcon(IconKind::SidePane, tokens.textSecondary, 18));
     preview_->applyColors();
     table_->viewport()->update();
@@ -540,6 +562,58 @@ QStringList ArchiveView::selectedPaths() const {
         paths += model_->archivePathAt(sourceRow(index.row()));
     }
     return paths;
+}
+
+int ArchiveView::step() const { return history_->step(); }
+
+QStringList ArchiveView::pathsToExtract(const QStringList &chosen) const {
+    return isPast() ? model_->filesUnder(chosen) : chosen;
+}
+
+void ArchiveView::setHistoryShown(bool shown) {
+    historyWanted_ = shown;
+    if (!shown && isPast()) {
+        history_->showStep(history_->lastStep());
+        showStep(history_->lastStep());
+    }
+    historyButton_->setChecked(shown);
+    historyButton_->setVisible(!foreign_);
+    history_->setVisible(shown && !foreign_);
+}
+
+void ArchiveView::showStep(int step) {
+    seedarc::experimental::ArchiveListing listing;
+    if (step == history_->lastStep()) {
+        if (!latest_) {
+            return;
+        }
+        listing = std::move(*latest_);
+        latest_.reset();
+    } else {
+        if (!latest_) {
+            latest_ = model_->listing();
+        }
+        // Empty folders belong to no addition, so they are left out.
+        std::ranges::copy_if(latest_->files, std::back_inserter(listing.files),
+                             [step](const seedarc::experimental::ListedFile &file) {
+                                 return file.generation <= static_cast<std::uint32_t>(step);
+                             });
+    }
+    QString folder = model_->currentPath();
+    const QStringList chosen = selectedPaths();
+    crossfade(
+        body_, body_->rect(),
+        [&]() {
+            model_->setListing(std::move(listing));
+            while (!model_->enterDirectory(folder)) {
+                folder = folder.section(QLatin1Char('/'), 0, -2); // not there yet
+            }
+            model_->setSearchFilter(searchEdit_->text());
+            if (chosen.size() == 1) {
+                selectItem(chosen.first());
+            }
+        },
+        kFolderFadeMs);
 }
 
 QString ArchiveView::currentFolder() const {
@@ -883,17 +957,22 @@ void ArchiveView::updateActions() {
     extractToButton_->setEnabled(any && !running_);
     verifyAction_->setEnabled(!foreign_ && !running_);
     verifyAction_->setVisible(!foreign_);
+    const bool changeable = !running_ && !isPast();
     for (QAction *action : {consolidateAction_, spliceAction_, splitAction_}) {
         action->setVisible(!isFixed());
-        action->setEnabled(!running_);
+        action->setEnabled(changeable);
     }
     settingsAction_->setEnabled(!running_); // the dialog would cover the button that cancels
     addButton_->setVisible(!isFixed());
-    addButton_->setEnabled(!running_);
+    addButton_->setEnabled(changeable);
+    addButton_->setToolTip(isPast() ? QStringLiteral("正在看以前的样子，回到最新才能添加")
+                                    : QStringLiteral("把文件加进这个压缩包，也可以直接拖进来"));
     removeButton_->setVisible(!isFixed());
-    removeButton_->setEnabled(some && !running_ && !isFixed());
+    removeButton_->setEnabled(some && changeable && !isFixed());
+    removeButton_->setToolTip(isPast() ? QStringLiteral("正在看以前的样子，回到最新才能删除")
+                                       : QStringLiteral("从压缩包里删除选中的项（Delete）"));
     undoAction_->setVisible(!isFixed());
-    undoAction_->setEnabled(undoable_ && !running_);
+    undoAction_->setEnabled(undoable_ && changeable);
     encodingCombo_->setEnabled(!running_);
     backButton_->setEnabled(!running_);
 }
@@ -940,10 +1019,11 @@ void ArchiveView::showContextMenu(int proxyRow, const QPoint &at) {
         }
         menu.addSeparator();
     }
-    menu.addAction(extractButton_->text(), this, [this, paths]() { emit extractRequested(paths); })
+    menu.addAction(extractButton_->text(), this,
+                   [this, paths]() { emit extractRequested(pathsToExtract(paths)); })
         ->setEnabled(extractButton_->isEnabled());
     menu.addAction(extractToButton_->text(), this,
-                   [this, paths]() { emit extractToRequested(paths); })
+                   [this, paths]() { emit extractToRequested(pathsToExtract(paths)); })
         ->setEnabled(extractToButton_->isEnabled());
     if (!isFixed()) {
         menu.addAction(QStringLiteral("从压缩包删除…"), this,

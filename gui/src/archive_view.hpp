@@ -33,6 +33,7 @@ namespace seedarc::gui {
 
 class ArchiveBrowserModel;
 class ArchiveSortProxyModel;
+class HistoryStrip;
 class PreviewPane;
 class SpaceMap;
 class ThumbnailLoader;
@@ -60,6 +61,7 @@ class ArchiveView final : public QWidget {
     void setUtcTimes(bool utc);
     void applyColors();
     void setPreviewShown(bool shown);
+    void setHistoryShown(bool shown); // of an own archive; hiding it goes back to the latest
     // Search results are always a list; this counts again when the search is over.
     void setFileView(FileView view);
     // Where the tiles get their pictures from. Outlives this view's use of it.
@@ -69,6 +71,12 @@ class ArchiveView final : public QWidget {
 
     // Archive paths of the selected rows; a folder stands for everything in it.
     [[nodiscard]] QStringList selectedPaths() const;
+    // The archive is shown as it was after an earlier addition, so it cannot be changed now.
+    [[nodiscard]] bool isPast() const { return latest_.has_value(); }
+    [[nodiscard]] int step() const; // which addition, from 0
+    // What to extract for `chosen` rows (none: everything). In the past every file by itself: a
+    // folder would bring along what was added later.
+    [[nodiscard]] QStringList pathsToExtract(const QStringList &chosen) const;
     // Where files dropped now belong: the folder shown, or the top for search results.
     [[nodiscard]] QString currentFolder() const;
     void showFolder(const QString &path); // stays where it is when there is no such folder
@@ -89,6 +97,7 @@ class ArchiveView final : public QWidget {
     void removeRequested(const QStringList &paths);
     void undoRequested();
     void previewToggled(bool shown);
+    void historyToggled(bool shown);
     void fileViewChosen(seedarc::gui::FileView view);
     void verifyRequested();
     void infoRequested();
@@ -125,6 +134,7 @@ class ArchiveView final : public QWidget {
     void updateStatus();
     void updatePreview();
     void showContextMenu(int proxyRow, const QPoint &at); // global
+    void showStep(int step);
     void showBody();
     void showLegend();
     void changeView(FileView view);
@@ -149,6 +159,7 @@ class ArchiveView final : public QWidget {
     QPushButton *extractToButton_ = nullptr;
     QPushButton *addButton_ = nullptr;
     QPushButton *removeButton_ = nullptr;
+    QPushButton *historyButton_ = nullptr;
     QPushButton *previewButton_ = nullptr;
     QPushButton *moreButton_ = nullptr;
     QMenu *moreMenu_ = nullptr;
@@ -161,6 +172,7 @@ class ArchiveView final : public QWidget {
     QAction *settingsAction_ = nullptr;
 
     QHBoxLayout *pathRow_ = nullptr;
+    HistoryStrip *history_ = nullptr;
     QFrame *encodingRow_ = nullptr;
     QComboBox *encodingCombo_ = nullptr;
 
@@ -188,6 +200,8 @@ class ArchiveView final : public QWidget {
     bool running_ = false;
     bool undoable_ = false;
     bool previewWanted_ = true;
+    bool historyWanted_ = false;
+    std::optional<seedarc::experimental::ArchiveListing> latest_; // while the past is shown
     FileView view_ = FileView::List;
 };
 

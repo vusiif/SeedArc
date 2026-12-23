@@ -65,9 +65,10 @@ void AppWindow::dragEnterEvent(QDragEnterEvent *event) {
             const bool archive = paths.size() == 1 && looksLikeArchive(paths.first());
             const QString folder = archive_->currentFolder();
             dropHint_->setText(
-                archive && !isChangeable() ? QStringLiteral("松手后打开这个压缩包")
-                : archive                  ? QStringLiteral("松手后选择：打开它，还是加进来")
-                : !isChangeable() ? QStringLiteral("这种压缩包不能添加文件，可以压缩成新的包")
+                archive && !canChange() ? QStringLiteral("松手后打开这个压缩包")
+                : archive               ? QStringLiteral("松手后选择：打开它，还是加进来")
+                : !isChangeable()       ? QStringLiteral("这种压缩包不能添加文件，可以压缩成新的包")
+                : !canChange()          ? QStringLiteral("正在看以前的样子，回到最新才能添加")
                 : folder.isEmpty()
                     ? QStringLiteral("添加到“%1”").arg(QFileInfo(archivePath_).fileName())
                     : QStringLiteral("添加到“%1”的“%2”文件夹")
@@ -101,7 +102,7 @@ void AppWindow::takeDropped(const QStringList &paths, const QString &into) {
         return;
     }
     const bool archive = paths.size() == 1 && looksLikeArchive(paths.first());
-    if (archive && (archivePath_.isEmpty() || !isChangeable())) {
+    if (archive && (archivePath_.isEmpty() || !canChange())) {
         openArchive(paths.first());
     } else if (archivePath_.isEmpty()) {
         compress(paths);
@@ -124,6 +125,8 @@ void AppWindow::takeDropped(const QStringList &paths, const QString &into) {
             }
         });
         box->open();
+    } else if (!canChange()) {
+        banner_->showResult(QStringLiteral("正在看以前的样子，回到最新才能添加"));
     } else if (archive) {
         QMessageBox *box = question(QStringLiteral("拖进来的也是压缩包"),
                                     QStringLiteral("要打开“%1”，还是把它加进现在这个包里？")
@@ -155,8 +158,10 @@ QMessageBox *AppWindow::question(const QString &what, const QString &why) {
     return box;
 }
 
+bool AppWindow::canChange() const { return isChangeable() && !archive_->isPast(); }
+
 bool AppWindow::beginChange() {
-    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || !isChangeable()) {
+    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || !canChange()) {
         return false;
     }
     if (const auto drag = drag_.lock(); drag && drag->isBusy()) {

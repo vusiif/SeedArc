@@ -4,6 +4,7 @@
 // are in solid_archive_tests.cpp (P2 / P3 / P5) and solid_format_tests.cpp (P6 / P7); the shared
 // helpers in solid_test_support.hpp (REF-002). Frame identity with the research tool is
 // research.core_identity (research/tools).
+#include "solid/inspect.hpp"
 #include "solid_test_support.hpp"
 
 namespace solid_test {
@@ -492,6 +493,100 @@ void header_tests() {
     check_code(solid::check_header(bad), ErrorCode::unsupported_feature,
                "a research-tool archive is named, not misread");
 }
+
+// Against the plain reading of its rule: one path after the other over the whole index.
+void pick_tests() {
+    solid::Index index;
+    index.frames.resize(9);
+    std::uint32_t frame = 0;
+    for (const char *path :
+         {"a", "a b/x", "a.txt", "b/c", "b/c.d/e", "b/cc/e", "b/d/e/f", "文/件"}) {
+        solid::Entry entry;
+        entry.path = path;
+        entry.frame = frame++;
+        entry.frames = frame == 8 ? 2 : 1;
+        index.entries.push_back(std::move(entry));
+    }
+    index.directories = {"b/empty", "e/m/p", "z"};
+    const std::vector<std::vector<std::string>> selections{{"a"},
+                                                           {"a b"},
+                                                           {"b"},
+                                                           {"b/c"},
+                                                           {"b/c/"},
+                                                           {"b/d/e//"},
+                                                           {"b", "b/c"},
+                                                           {"a", "a"},
+                                                           {"a", "a/"},
+                                                           {"e"},
+                                                           {"e/m", "z"},
+                                                           {"文", "a.txt"},
+                                                           {"b/d/e/f"},
+                                                           {"b/c."},
+                                                           {"c"},
+                                                           {""},
+                                                           {"/"},
+                                                           {"/a"},
+                                                           {"a", "", "q"},
+                                                           {"a", "q", ""},
+                                                           {"q", "b", "r"},
+                                                           {"b//c"},
+                                                           {"a/a"},
+                                                           {"文/"},
+                                                           {"b/c.d", "b/d", "e/m/p"}};
+    for (const auto &paths : selections) {
+        std::vector<char> files(index.entries.size()), directories(index.directories.size());
+        std::string problem;
+        for (const auto &given : paths) {
+            auto want = given;
+            while (want.ends_with('/')) {
+                want.pop_back();
+            }
+            const auto mark = [&want](const std::string &path, char &flag) {
+                const bool hit = path == want || path.starts_with(want + '/');
+                flag = hit ? 1 : flag;
+                return hit;
+            };
+            bool found = false;
+            for (std::size_t i = 0; i < files.size(); ++i) {
+                found = mark(index.entries[i].path, files[i]) || found;
+            }
+            for (std::size_t i = 0; i < directories.size(); ++i) {
+                found = mark(index.directories[i], directories[i]) || found;
+            }
+            if (want.empty()) {
+                problem = "an empty path selects nothing: '" + given + "'";
+                break;
+            }
+            if (!found) {
+                problem = "not in the archive: " + given;
+                break;
+            }
+        }
+        const auto picked = solid::pick(index, paths);
+        const auto name =
+            "selection of " + paths.front() + " and " + std::to_string(paths.size() - 1) + " more";
+        if (!problem.empty()) {
+            check(!picked && picked.error().code == ErrorCode::invalid_argument &&
+                      picked.error().message == problem,
+                  name + " is refused");
+            continue;
+        }
+        std::vector<char> frames(index.frames.size());
+        for (std::size_t i = 0; i < files.size(); ++i) {
+            for (std::uint32_t f = 0; files[i] != 0 && f < index.entries[i].frames; ++f) {
+                frames[index.entries[i].frame + f] = 1;
+            }
+        }
+        check(picked && picked->files == files && picked->directories == directories &&
+                  picked->frames == frames,
+              name);
+    }
+    const auto all = solid::pick(index, {});
+    check(all && std::ranges::count(all->files, 1) == 8 &&
+              std::ranges::count(all->directories, 1) == 3 &&
+              std::ranges::count(all->frames, 1) == 9,
+          "no path selects everything");
+}
 } // namespace
 } // namespace solid_test
 
@@ -508,6 +603,7 @@ int main(int argc, char **argv) {
         expansion_tests();
         filter_tests(nullptr);
         remove_plan_tests();
+        pick_tests();
 #if defined(_WIN32) || defined(__linux__)
         const bool many = argc == 3 && std::string_view{argv[2]} == "many";
         if (argc != 2 && !many) {

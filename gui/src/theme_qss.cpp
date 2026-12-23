@@ -1207,6 +1207,13 @@ QLabel[role="archiveName"] {
     color: @TEXT@;
 }
 
+#HistoryCells {
+    background-color: @BG_WINDOW@;
+    selection-background-color: transparent; /* its delegate paints the cells */
+    border: none;
+    outline: none;
+}
+
 #PreviewPane {
     background-color: @BG_WINDOW@;
     border: none;

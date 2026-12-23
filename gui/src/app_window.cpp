@@ -133,6 +133,7 @@ AppWindow::AppWindow(const SettingsStore &store, std::optional<bool> darkOverrid
     connectFetcher();
     archive_->setPreviewShown(settings_.appearance.previewPane);
     archive_->setFileView(settings_.appearance.fileView);
+    archive_->setHistoryShown(settings_.appearance.history);
     home_->setRecent(store_.loadRecentArchives());
     archive_->setUtcTimes(settings_.appearance.utcTimes);
     applyAppearance();
@@ -218,6 +219,10 @@ void AppWindow::connectViews() {
     connect(archive_, &ArchiveView::removeRequested, this, &AppWindow::removeFromOpen);
     connect(archive_, &ArchiveView::previewToggled, this, [this](bool shown) {
         settings_.appearance.previewPane = shown;
+        store_.save(settings_);
+    });
+    connect(archive_, &ArchiveView::historyToggled, this, [this](bool shown) {
+        settings_.appearance.history = shown;
         store_.save(settings_);
     });
     connect(archive_, &ArchiveView::fileViewChosen, this, [this](FileView view) {
@@ -392,6 +397,7 @@ void AppWindow::showSettings() {
         home_->setRecent({});
         archive_->setUtcTimes(settings_.appearance.utcTimes);
         archive_->setPreviewShown(settings_.appearance.previewPane);
+        archive_->setHistoryShown(settings_.appearance.history);
         archive_->setFileView(settings_.appearance.fileView);
         applyAppearance();
     });
@@ -399,7 +405,7 @@ void AppWindow::showSettings() {
 }
 
 void AppWindow::showTool(Tool tool) {
-    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || !isChangeable()) {
+    if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || !canChange()) {
         return;
     }
     QPointer<ToolWindow> &window = tools_[static_cast<std::size_t>(tool)];
@@ -570,6 +576,9 @@ void AppWindow::extract(const QStringList &paths, const QString &directory) {
     }
     extractPlace_ = extractOutputPlace(archivePath_);
     extractPlace_.directory = directory.isEmpty() ? placeBeside() : directory;
+    if (archive_->isPast()) {
+        extractPlace_.stem += QStringLiteral("（第 %1 次添加后）").arg(archive_->step() + 1);
+    }
     renames_ = 0;
     extract_ = {};
     extract_.archivePath = archivePath_;

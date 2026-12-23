@@ -58,6 +58,7 @@ struct AppearanceConfig {
     bool followSystem = true;
     // The new window: the preview beside the file list.
     bool previewPane = true;
+    bool history = false; // the strip of an own archive
     FileView fileView = FileView::List;
     // Show modification times in UTC instead of local time (display only).
     bool utcTimes = false;

@@ -10,6 +10,8 @@
 #include "archive_info_dialog.hpp"
 #include "archive_view.hpp"
 #include "compress_dialog.hpp"
+#include "drag_out.hpp"
+#include "history_strip.hpp"
 #include "home_view.hpp"
 #include "motion.hpp"
 #include "preview_pane.hpp"
@@ -36,6 +38,7 @@
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -145,6 +148,11 @@ class GuiAppWindowTests final : public QObject {
     void appearanceIsRemembered();
     void settingsAreTakenAndExplained();
     void settingsCanBeReset();
+    void historyStepsAreCounted();
+    void historyShowsEarlierStates();
+    void historyExtractsEarlierStates();
+    void historyOfOneAddition();
+    void historyOfManyFiles();
     void toolsAreForOwnArchivesOnly();
     void consolidatesInItsOwnWindow();
     void splicesInItsOwnWindow();
@@ -165,6 +173,9 @@ class GuiAppWindowTests final : public QObject {
     [[nodiscard]] ToolWindow *tool(const QString &name);
     // Three generations: a.txt, b.txt, c.txt.
     [[nodiscard]] QString grownArchive(const QString &name);
+    // Three additions into the same folder, in work/历史.sarc, and what each of them held.
+    [[nodiscard]] QString layeredArchive();
+    [[nodiscard]] static std::vector<QStringList> layers();
 
     std::unique_ptr<ScopedTempDir> shared_; // the archives, built once
     QString sarc_;
@@ -1647,6 +1658,19 @@ void GuiAppWindowTests::nothingIsCutOff() {
     table()->selectAll();
     check("selected ");
     shot("archive-small");
+    {
+        const QString layered = layeredArchive();
+        QVERIFY(!layered.isEmpty());
+        open(layered);
+        named<QPushButton>(*window_, QStringLiteral("历史"))->click();
+        check("history ");
+        window_->findChild<HistoryStrip *>()->findChild<QListWidget *>()->setCurrentRow(1);
+        check("history past ");
+        shot("history-small");
+        QCOMPARE(window_->size(), window_->minimumSize());
+        open(sarc_);
+        check("history of one ");
+    }
     for (const int column :
          {ArchiveBrowserModel::ColumnSize, ArchiveBrowserModel::ColumnModified}) {
         QStyleOptionViewItem option;
@@ -1868,6 +1892,257 @@ QString GuiAppWindowTests::grownArchive(const QString &name) {
         last = next;
     }
     return last;
+}
+
+std::vector<QStringList> GuiAppWindowTests::layers() {
+    return {{QStringLiteral("共用/a.txt"), QStringLiteral("说明.txt")},
+            {QStringLiteral("共用/b.txt"), QStringLiteral("共用/深/c.txt")},
+            {QStringLiteral("共用/d.txt"), QStringLiteral("后来/e.txt")}};
+}
+
+QString GuiAppWindowTests::layeredArchive() {
+    QString last;
+    for (std::size_t i = 0; i < layers().size(); ++i) {
+        const QString src = temp_->filePath(QStringLiteral("in%1").arg(i));
+        for (const QString &name : layers()[i]) {
+            if (!writeUtf8Text(toFsPath(src + QLatin1Char('/') + name),
+                               name.toUtf8().toStdString())) {
+                return {};
+            }
+        }
+        const QString next =
+            temp_->filePath(i + 1 < layers().size() ? QStringLiteral("step%1.sarc").arg(i)
+                                                    : QStringLiteral("历史.sarc"));
+        OperationRunner runner;
+        OperationWaiter waiter(runner);
+        const bool started = last.isEmpty() ? runner.startPack(makePackReq(src, next, "fastest"))
+                                            : runner.startAppend(makeAppendReq(last, {src}, next));
+        if (!started || !waiter.wait() || !fs::exists(toFsPath(next))) {
+            return {};
+        }
+        last = next;
+    }
+    return last;
+}
+
+void GuiAppWindowTests::historyStepsAreCounted() {
+    QCOMPARE(historySteps({}).size(), std::size_t{1});
+    std::vector<seedarc::experimental::ListedFile> files(4);
+    files[0].size = 5;
+    files[0].modified = -7;
+    files[1].size = UINT64_MAX;
+    files[1].modified = -9;
+    files[2].generation = 2; // nothing is left of 1
+    files[2].modified = 3;
+    files[3].generation = 2;
+    files[3].modified = 4;
+    const auto steps = historySteps(files);
+    QCOMPARE(steps.size(), std::size_t{3});
+    QCOMPARE(steps[0].files, std::uint64_t{2});
+    QCOMPARE(steps[0].bytes, UINT64_MAX);
+    QCOMPARE(steps[0].latest, std::int64_t{-7});
+    QCOMPARE(steps[1].files, std::uint64_t{0});
+    QCOMPARE(steps[2].latest, std::int64_t{4});
+}
+
+void GuiAppWindowTests::historyShowsEarlierStates() {
+    const QString archive = layeredArchive();
+    QVERIFY(!archive.isEmpty());
+    open(archive);
+    auto *strip = window_->findChild<HistoryStrip *>();
+    auto *cells = strip->findChild<QListWidget *>();
+    auto *history = named<QPushButton>(*window_, QStringLiteral("历史"));
+    QVERIFY(history != nullptr && !strip->isVisible());
+    history->click();
+    QVERIFY(strip->isVisible());
+    QVERIFY(
+        SettingsStore(temp_->filePath(QStringLiteral("settings.ini"))).load().appearance.history);
+    QCOMPARE(cells->count(), 3);
+    QCOMPARE(strip->step(), 2);
+    QVERIFY(cells->item(1)->text().startsWith(QStringLiteral("第 2 次 · 2 个文件 · ")));
+    QVERIFY(cells->item(1)->toolTip().contains(QStringLiteral("文件自己的时间")));
+    QVERIFY(button(*window_, QStringLiteral("回到最新")) == nullptr);
+    shot("history");
+
+    enter(QStringLiteral("共用"));
+    QCOMPARE(names().size(), 4);
+    table()->selectRow(static_cast<int>(names().indexOf(QStringLiteral("a.txt"))));
+    cells->setFocus();
+    QCoreApplication::processEvents();
+    const QPoint before = table()->mapTo(window_.get(), QPoint());
+    cells->setCurrentRow(1);
+    QCoreApplication::processEvents();
+    QCOMPARE(table()->mapTo(window_.get(), QPoint()), before); // nothing jumps
+    QVERIFY(names().contains(QStringLiteral("b.txt")) &&
+            !names().contains(QStringLiteral("d.txt")));
+    QCOMPARE(selectedNames(*table()), QStringList{QStringLiteral("a.txt")});
+    QVERIFY(button(*window_, QStringLiteral("回到最新")) != nullptr);
+    shot("history-past");
+
+    // Nothing can be changed here, by button, menu, key or dropping.
+    QVERIFY(!button(*window_, QStringLiteral("添加"))->isEnabled());
+    QVERIFY(!button(*window_, QStringLiteral("删除"))->isEnabled());
+    QTest::keyClick(table(), Qt::Key_Delete);
+    QVERIFY(!window_->isBusy());
+    for (const char *name : {"整理", "拼包", "拆包"}) {
+        QVERIFY2(tool(QString::fromUtf8(name)) == nullptr, name);
+    }
+    QVERIFY(button(*window_, QStringLiteral("解压所选"))->isEnabled());
+
+    // The folder stays as long as it is there; a search looks at that state only.
+    enter(QStringLiteral("深"));
+    cells->setCurrentRow(0);
+    QCOMPARE(names(), QStringList{QStringLiteral("a.txt")});
+    auto *search = named<QLineEdit>(*window_, QStringLiteral("在压缩包里查找"));
+    search->setText(QStringLiteral(".txt"));
+    QTRY_COMPARE(table()->model()->rowCount(), 2);
+    cells->setCurrentRow(1);
+    QCOMPARE(table()->model()->rowCount(), 4);
+    search->clear();
+    QTRY_COMPARE(table()->model()->rowCount(), 3);
+
+    button(*window_, QStringLiteral("回到最新"))->click();
+    QCOMPARE(strip->step(), 2);
+    QCOMPARE(names().size(), 4);
+    QVERIFY(button(*window_, QStringLiteral("添加"))->isEnabled());
+    QVERIFY(tool(QStringLiteral("整理")) != nullptr);
+
+    // Closing the strip never leaves one in the past without a sign of it.
+    cells->setCurrentRow(0);
+    QCOMPARE(names().size(), 1);
+    history->click();
+    QVERIFY(!strip->isVisible());
+    QCOMPARE(names().size(), 4);
+    history->click();
+
+    // Another archive starts at its latest; one of another format has no history.
+    cells->setCurrentRow(0);
+    open(sarc_);
+    QCOMPARE(cells->count(), 1);
+    QVERIFY(button(*window_, QStringLiteral("添加"))->isEnabled());
+    open(foreignFixture("tree.zip"));
+    QVERIFY(!strip->isVisible() && !history->isVisible());
+    open(archive);
+    QVERIFY(strip->isVisible());
+
+    AppSettings settings;
+    settings.appearance.history = true;
+    settings.appearance.followSystem = false;
+    const SettingsStore other(temp_->filePath(QStringLiteral("dark.ini")));
+    other.save(settings);
+    AppWindow dark(other);
+    dark.show();
+    dark.openArchive(archive);
+    QTRY_VERIFY_WITH_TIMEOUT(!dark.isBusy() && dark.findChild<HistoryStrip *>()->isVisible(),
+                             60'000);
+    dark.findChild<HistoryStrip *>()->findChild<QListWidget *>()->setCurrentRow(1);
+    shot("history-dark", &dark);
+}
+
+void GuiAppWindowTests::historyExtractsEarlierStates() {
+    const QString archive = layeredArchive();
+    QVERIFY(!archive.isEmpty());
+    open(archive);
+    named<QPushButton>(*window_, QStringLiteral("历史"))->click();
+    auto *cells = window_->findChild<HistoryStrip *>()->findChild<QListWidget *>();
+    const auto matches = [this](const QString &folder, const QStringList &want) {
+        const auto got = snapshotTree(temp_->fsChild(folder));
+        if (!got || got->files.size() != static_cast<std::size_t>(want.size())) {
+            return false;
+        }
+        return std::ranges::all_of(want, [&](const QString &name) {
+            QFile file(temp_->filePath(folder + QLatin1Char('/') + name));
+            return file.open(QIODevice::ReadOnly) && file.readAll() == name.toUtf8();
+        });
+    };
+    QStringList held;
+    for (int step = 0; step < 3; ++step) {
+        held += layers()[static_cast<std::size_t>(step)];
+        cells->setCurrentRow(step);
+        button(*window_, QStringLiteral("全部解压"))->click();
+        waitIdle();
+        const QString folder = step == 2 ? QStringLiteral("历史")
+                                         : QStringLiteral("历史（第 %1 次添加后）").arg(step + 1);
+        QVERIFY2(matches(folder, held), qPrintable(folder));
+    }
+
+    // A folder chosen in the past does not bring along what came later, dragged neither.
+    cells->setCurrentRow(1);
+    table()->selectRow(static_cast<int>(names().indexOf(QStringLiteral("共用"))));
+    button(*window_, QStringLiteral("解压所选"))->click();
+    waitIdle();
+    const QStringList common{QStringLiteral("共用/a.txt"), QStringLiteral("共用/b.txt"),
+                             QStringLiteral("共用/深/c.txt")};
+    QVERIFY(matches(QStringLiteral("历史（第 2 次添加后） (2)"), common));
+    std::shared_ptr<DragOut> drag;
+    window_->setDragger([&drag](const std::shared_ptr<DragOut> &d) { drag = d; });
+    window_->dragOut();
+    QVERIFY(drag != nullptr);
+    drag->drop();
+    drag->start();
+    QStringList dragged;
+    for (std::size_t i = 0; i < drag->items().size(); ++i) {
+        const SubtreeItem &item = drag->items()[i];
+        if (!item.folder) {
+            const auto local = drag->waitFor(i);
+            QVERIFY(local.has_value());
+            QFile file(*local);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), item.path.toUtf8());
+            dragged += item.path;
+        }
+    }
+    dragged.sort();
+    QCOMPARE(dragged, common);
+    drag->close();
+}
+
+void GuiAppWindowTests::historyOfOneAddition() {
+    open(sarc_);
+    named<QPushButton>(*window_, QStringLiteral("历史"))->click();
+    auto *strip = window_->findChild<HistoryStrip *>();
+    QCOMPARE(strip->lastStep(), 0);
+    bool told = false;
+    for (const QLabel *label : strip->findChildren<QLabel *>()) {
+        told = told || label->text().startsWith(QStringLiteral("只添加过一次"));
+    }
+    QVERIFY(told);
+    window_->resize(window_->minimumSize());
+    QCoreApplication::processEvents();
+    window_->resize(window_->minimumSize()); // the preview pane was still in the way before
+    QCoreApplication::processEvents();
+    QCOMPARE(window_->size(), window_->minimumSize());
+    shot("history-one-small");
+}
+
+void GuiAppWindowTests::historyOfManyFiles() {
+    seedarc::experimental::ArchiveListing full;
+    for (int i = 0; i < 100'000; ++i) {
+        seedarc::experimental::ListedFile file;
+        file.path = "d" + std::to_string(i / 100) + "/f" + std::to_string(i) + ".jpg";
+        file.size = 1'000;
+        file.generation = static_cast<std::uint32_t>(i / 100); // 1,000 additions
+        full.files.push_back(std::move(file));
+    }
+    ArchiveView view;
+    view.resize(1'000, 640);
+    view.setHistoryShown(true);
+    view.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&view));
+    QElapsedTimer timer;
+    timer.start();
+    view.showArchive(QStringLiteral("x.sarc"), std::move(full));
+    qInfo("1000 additions, 100000 files: %lld ms", static_cast<long long>(timer.restart()));
+    auto *cells = view.findChild<HistoryStrip *>()->findChild<QListWidget *>();
+    cells->setCurrentRow(899);
+    const qint64 past = timer.restart();
+    const QStringList files = view.pathsToExtract({});
+    qInfo("an earlier state: %lld ms, its %lld paths: %lld ms", static_cast<long long>(past),
+          static_cast<long long>(files.size()), static_cast<long long>(timer.elapsed()));
+    QCOMPARE(files.size(), 90'000);
+    QCOMPARE(view.pathsToExtract({QStringLiteral("d7")}).size(), 100);
+    QCOMPARE(view.listing().files.size(), std::size_t{100'000}); // what is kept for coming back
+    QVERIFY(past < 3'000);
 }
 
 void GuiAppWindowTests::toolsAreForOwnArchivesOnly() {

@@ -681,6 +681,23 @@ std::vector<SubtreeItem> ArchiveBrowserModel::itemsUnder(const QStringList &path
     return items;
 }
 
+QStringList ArchiveBrowserModel::filesUnder(const QStringList &paths) const {
+    QStringList files;
+    if (paths.isEmpty()) {
+        files.reserve(static_cast<qsizetype>(files_.size()));
+        for (const auto &file : files_) {
+            files += fromArchivePath(file.path);
+        }
+    } else {
+        for (const SubtreeItem &item : itemsUnder(paths)) {
+            if (!item.folder) {
+                files += item.path;
+            }
+        }
+    }
+    return files;
+}
+
 int ArchiveBrowserModel::compareRowsForSort(int leftRow, int rightRow, int column) const {
     if (leftRow < 0 || rightRow < 0 || static_cast<std::size_t>(leftRow) >= rows_.size() ||
         static_cast<std::size_t>(rightRow) >= rows_.size()) {

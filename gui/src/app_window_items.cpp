@@ -265,7 +265,7 @@ void AppWindow::dragOut() {
     if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || (last && last->isBusy())) {
         return;
     }
-    const QStringList paths = archive_->selectedPaths();
+    const QStringList paths = archive_->pathsToExtract(archive_->selectedPaths());
     std::vector<SubtreeItem> items = archive_->selectedItems();
     if (const QString refusal = DragOut::refusal(items); !refusal.isEmpty()) {
         banner_->showResult(refusal);

@@ -41,6 +41,7 @@ constexpr auto kKeyPaletteId = "appearance/paletteId";
 constexpr auto kKeyDarkMode = "appearance/darkMode";
 constexpr auto kKeyFollowSystem = "appearance/followSystem";
 constexpr auto kKeyPreviewPane = "appearance/previewPane";
+constexpr auto kKeyHistory = "appearance/history";
 constexpr auto kKeyFileView = "appearance/fileView";
 constexpr auto kKeyUtcTimes = "appearance/utcTimes";
 
@@ -420,6 +421,7 @@ AppSettings SettingsStore::load() const {
     // Settings from before this key: a mode was chosen, so it stays.
     out.appearance.followSystem = readStrictBool(
         *settings, kKeyFollowSystem, !settings->contains(QLatin1StringView(kKeyDarkMode)));
+    out.appearance.history = readStrictBool(*settings, kKeyHistory, out.appearance.history);
     out.appearance.previewPane =
         readStrictBool(*settings, kKeyPreviewPane, out.appearance.previewPane);
     out.appearance.fileView =
@@ -472,6 +474,7 @@ void SettingsStore::save(const AppSettings &settings) const {
                     sanitizePaletteId(settings.appearance.paletteId));
     store->setValue(QLatin1StringView(kKeyDarkMode), settings.appearance.darkMode);
     store->setValue(QLatin1StringView(kKeyFollowSystem), settings.appearance.followSystem);
+    store->setValue(QLatin1StringView(kKeyHistory), settings.appearance.history);
     store->setValue(QLatin1StringView(kKeyPreviewPane), settings.appearance.previewPane);
     store->setValue(QLatin1StringView(kKeyFileView), fileViewName(settings.appearance.fileView));
     store->setValue(QLatin1StringView(kKeyUtcTimes), settings.appearance.utcTimes);

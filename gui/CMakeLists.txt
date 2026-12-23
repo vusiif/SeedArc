@@ -83,6 +83,8 @@ add_library(seedarc_gui_widgets STATIC
     src/drag_out.hpp
     src/drag_out.cpp
     src/file_table.hpp
+    src/history_strip.hpp
+    src/history_strip.cpp
     src/space_map.hpp
     src/space_map.cpp
     src/tile_view.hpp

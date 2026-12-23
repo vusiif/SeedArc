@@ -5,6 +5,7 @@
 // With SEEDARC_GUI_SHOTS set to a directory, the new states of the window are saved there.
 #include "app_window.hpp"
 #include "archive_change.hpp"
+#include "history_strip.hpp"
 #include "task_banner.hpp"
 #include "test_support.hpp"
 
@@ -12,6 +13,7 @@
 #include <QDropEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
@@ -66,6 +68,7 @@ class GuiArchiveChangeTests final : public QObject {
     void failedRemovalsChangeNothing();
 
     void deleteKeyRemoves();
+    void historyFollowsChanges();
     void droppedFilesAreAdded();
     void windowAsksAboutSameNames();
     void windowAsksWithoutRecycleBin();
@@ -619,6 +622,35 @@ void GuiArchiveChangeTests::shot(QWidget &widget, const char *name) {
             QStringLiteral("%1-%2.png")
                 .arg(QString::fromUtf8(name), QString::fromUtf8(QTest::currentTestFunction())))));
     }
+}
+
+void GuiArchiveChangeTests::historyFollowsChanges() {
+    const auto window = openWindow(archive_);
+    QVERIFY(window != nullptr);
+    auto *strip = window->findChild<HistoryStrip *>();
+    auto *cells = strip->findChild<QListWidget *>();
+    auto *banner = window->findChild<TaskBanner *>();
+    for (QPushButton *b : window->findChildren<QPushButton *>()) {
+        if (b->accessibleName() == QStringLiteral("历史")) {
+            b->click();
+        }
+    }
+    QVERIFY(strip->isVisible());
+    QCOMPARE(strip->lastStep(), 0);
+    const QString file = temp_->filePath(QStringLiteral("in/new file.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "new"));
+    drop(*window, {file});
+    QTRY_VERIFY_WITH_TIMEOUT(strip->lastStep() == 1 && !window->isBusy(), 30'000);
+    QCOMPARE(strip->step(), 1);
+    const auto after = readBytes(toFsPath(archive_));
+
+    // In the past a dropped file is refused, with a word about why.
+    cells->setCurrentRow(0);
+    drop(*window, {file});
+    QTRY_VERIFY(banner->text().contains(QStringLiteral("回到最新")));
+    QVERIFY(!window->isBusy());
+    QVERIFY(readBytes(toFsPath(archive_)) == after);
+    shot(*window, "history-refused");
 }
 
 void GuiArchiveChangeTests::deleteKeyRemoves() {

@@ -114,6 +114,8 @@ class ArchiveBrowserModel : public QAbstractTableModel {
     // The files and folders `paths` stand for, folders with everything below them and before it.
     // Each path is named by its last component; "(2)" and so on tell equal ones apart.
     [[nodiscard]] std::vector<SubtreeItem> itemsUnder(const QStringList &paths) const;
+    // The files among them, or every file when `paths` is empty.
+    [[nodiscard]] QStringList filesUnder(const QStringList &paths) const;
     [[nodiscard]] int compareRowsForSort(int leftRow, int rightRow, int column) const;
 
     [[nodiscard]] int folderCount() const noexcept { return currentFolderCount_; }

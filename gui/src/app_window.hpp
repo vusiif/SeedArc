@@ -139,6 +139,8 @@ class AppWindow final : public FramelessWindow {
     void showOuterNames();
     void removeInner(const QStringList &directories);
     [[nodiscard]] bool isChangeable() const { return !foreign_ && outer_.empty(); }
+    // Also not while an earlier state of it is looked at.
+    [[nodiscard]] bool canChange() const;
     // Next to the file the user opened, also for an archive inside it.
     [[nodiscard]] QString placeBeside() const;
     void stopOpening();
