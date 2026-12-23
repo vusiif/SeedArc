@@ -30,6 +30,11 @@ struct DecodeLimits {
     std::uint32_t max_filter_block_bytes = std::uint32_t{4} << 20;
     /// Maximum queued filters per entry.
     std::size_t max_queued_filters = 8192;
+    /// Maximum memory allowed for RAR3/4 PPMd var.H sub-allocator arena in bytes (default 128 MiB).
+    /// Note: RAR4 encrypted archives without `-hp` have no header MAC, so both legitimate
+    /// 129-256 MiB PPMd streams under the default cap and wrong passwords that decode to
+    /// random 129-256 MiB PPMd header bytes report `ErrorCode::LimitExceeded`.
+    std::size_t max_ppmd_memory_bytes = std::size_t{128} << 20;
     /// Maximum archive entry path byte length for safe extraction.
     std::size_t max_path_bytes = 4096;
     /// Maximum archive entry directory nesting depth for safe extraction.
@@ -49,6 +54,10 @@ struct ExtractOptions {
     bool verify_checksum = true;
     bool overwrite_existing = false;
     bool preserve_mtime = true;
+    /// Worker thread count for batch operations (`test_all`, `extract_all`) on non-solid
+    /// archives and multi-solid-block archives.
+    /// `1` = deterministic single-threaded (default); `0` = auto-detect hardware concurrency.
+    std::uint32_t threads = 1;
     const std::atomic<bool>* cancel_flag = nullptr;
 };
 

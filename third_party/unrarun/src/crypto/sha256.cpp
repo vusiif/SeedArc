@@ -75,6 +75,7 @@ void sha256_compress_state(std::array<std::uint32_t, 8>& state, const std::uint8
     state[5] += f;
     state[6] += g;
     state[7] += h;
+    secure_zero(w.data(), sizeof(w));
 }
 
 } // namespace
@@ -115,6 +116,8 @@ std::array<std::uint8_t, 32> Sha256::finalize_after_64_with_32(
     for (std::size_t i = 0; i < 8; ++i) {
         write_be32_u8(out.data() + i * 4, st[i]);
     }
+    secure_zero(block.data(), block.size());
+    secure_zero(st.data(), sizeof(st));
     return out;
 }
 

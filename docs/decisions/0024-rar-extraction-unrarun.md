@@ -146,3 +146,13 @@ ADR-0023 的 D5 与它的实现记录全部适用（新目录、暂存、核对�
   - libFuzzer `foreign`（ASan + UBSan，种子含全部 RAR 样本，RAR 窗口上限 64 MiB）：1 261 s，188 149 次输入，覆盖 8 588 条边（只有 7-Zip 格式时是 7 221），峰值 376 → 383 MB，0 产物（本机 WSL）；
   - `blake.rar` 用例在 fuzz 之后加入，单独在 MSVC 和 ASan 下复跑了 `foreign` 测试，都通过、0 报告。
 - **体积**：seedarc.exe 从 2,532,352 B 增加到 2,685,440 B（+153,088 B）；Linux GCC `seedarc` 从 4,038,800 B 增加到 4,302,080 B。
+
+## 更新记录
+
+### 2026-12-23：固定提交前移到 `e8bdb3b`（unrarun 0.2.1）
+
+用户 2026-12-23：“那个unrarun又修了修bug，更新了一版”。
+
+- **上游的变化**：安全审计后的修复（截断的密文、分卷续接的元数据核对、取消标志悬空等），加上 RAR 1.5–4.x 解压、C 接口、AES-NI / SHA-NI 加速和可选的多线程解压。
+- **SeedArc 这边**：适配层没有改。RAR 4 仍按签名拒绝；要启用时按“不在本 ADR 内”一节补样本和测试。没有密码校验值的包，密码错误现在由 `verify_password()` 试解发现，早于写出文件（没有样本，未测）。
+- **待上游修**：上面这次试解不能取消；GCC 5 条 `-Wignored-attributes`，未达到 D2 的 0 警告。详情与验证结果见 [UPSTREAM.md](../../third_party/unrarun/UPSTREAM.md)。
