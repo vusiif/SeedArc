@@ -18,6 +18,11 @@ namespace seedarc::gui {
 struct ArchiveInfo {
     QList<std::pair<QString, QString>> rows; // name, value
     QString seed;                            // empty for an archive of another program
+    // Of a .sarc; the recipe of the last addition.
+    QString recipe;
+    std::size_t additions = 0;
+    std::uint64_t archiveBytes = 0;
+    std::uint64_t expandedBytes = 0;
 };
 
 [[nodiscard]] ArchiveInfo archiveInfo(const seedarc::experimental::ArchiveDescription &description);

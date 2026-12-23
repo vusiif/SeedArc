@@ -13,6 +13,7 @@
 #include <cstring>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <set>
 #include <string>
 #include <system_error>
@@ -310,6 +311,15 @@ std::expected<ChangeOutcome, Error> finishChange(const ChangeRequest &request,
 
 } // namespace
 
+struct WaitingArchive {
+    WaitingArchive(QString archive_, const FileStamp &before_, QString path)
+        : archive(std::move(archive_)), before(before_), fresh(std::move(path)) {}
+
+    QString archive;
+    FileStamp before;
+    OwnFile fresh;
+};
+
 std::expected<ChangeOutcome, Error>
 addToArchive(const ChangeRequest &request, const seedarc::experimental::ProgressCallback &progress,
              const std::stop_token &stop, const ChangeSystem &system) {
@@ -474,6 +484,58 @@ removeFromArchive(const ChangeRequest &request,
     out.removed = removed->removed_files;
     out.leftover = QString::fromUtf8(removed->leftover);
     return finishChange(request, *before, fresh, stop, system, std::move(out));
+}
+
+std::expected<ChangeOutcome, Error>
+recompressArchive(const ChangeRequest &request, const seedarc::experimental::PackOptions &options,
+                  const std::stop_token &stop, const ChangeSystem &system) {
+    using namespace seedarc::experimental;
+    if (const auto &waiting = request.waiting) {
+        const auto now = fileStamp(waiting->fresh.path());
+        if (waiting->archive != request.archive || !now || now != waiting->fresh.stamp()) {
+            return failure(ErrorCode::output_conflict,
+                           QStringLiteral("重新压缩好的那一份被别的程序动过，所以没有替换。原来的"
+                                          "压缩包没有变。"));
+        }
+        ChangeOutcome out;
+        out.newBytes = now->size;
+        return finishChange(request, waiting->before, waiting->fresh, stop, system, std::move(out));
+    }
+    const auto before = beginChange(request);
+    if (!before) {
+        return std::unexpected(before.error());
+    }
+    const fs::path archive = toFsPath(request.archive);
+    const auto description = describe_archive(archive);
+    if (!description) {
+        return std::unexpected(description.error());
+    }
+    // Everything is unpacked beside the archive before the new one is written.
+    const std::uint64_t needed = description->expanded_bytes > UINT64_MAX - before->size
+                                     ? UINT64_MAX
+                                     : description->expanded_bytes + before->size;
+    if (auto ok = checkSpace(request, system, needed); !ok) {
+        return std::unexpected(ok.error());
+    }
+    const auto made =
+        std::make_shared<WaitingArchive>(request.archive, *before, newFileName(request));
+    if (made->fresh.path().isEmpty()) {
+        return failure(ErrorCode::output_conflict, QStringLiteral("找不到可用的临时文件名。"));
+    }
+    const auto packed = consolidate_archive(archive, toFsPath(made->fresh.path()), options, stop);
+    if (!packed) {
+        return std::unexpected(packed.error());
+    }
+    ChangeOutcome out;
+    out.leftover = QString::fromUtf8(packed->leftover);
+    out.oldBytes = before->size;
+    out.newBytes = packed->packed.archive_bytes;
+    if (request.saveAs.isEmpty() && out.newBytes >= before->size) {
+        made->fresh.written();
+        out.waiting = made;
+        return out;
+    }
+    return finishChange(request, *before, made->fresh, stop, system, std::move(out));
 }
 
 std::expected<ChangeOutcome, Error> undoChange(const ChangeUndo &undo, const ChangeSystem &system) {

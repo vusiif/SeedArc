@@ -13,11 +13,14 @@
 #include "drag_out.hpp"
 #include "history_strip.hpp"
 #include "home_view.hpp"
+#include "merge_window.hpp"
 #include "motion.hpp"
 #include "preview_pane.hpp"
+#include "recompress_dialog.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "settings_dialog.hpp"
 #include "space_map.hpp"
+#include "step_cells.hpp"
 #include "task_banner.hpp"
 #include "test_support.hpp"
 #include "theme.hpp"
@@ -104,6 +107,25 @@ double contrast(const QColor &a, const QColor &b) {
 
 } // namespace
 
+void dropOn(QWidget &target, const QStringList &paths) {
+    QMimeData mime;
+    QList<QUrl> urls;
+    for (const QString &path : paths) {
+        urls += QUrl::fromLocalFile(path);
+    }
+    mime.setUrls(urls);
+    QDragEnterEvent enter(QPointF(20, 20), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&target, &enter);
+    QDropEvent drop(QPointF(20, 20), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(&target, &drop);
+}
+
+bool hasLabel(const QWidget &parent, const QString &part) {
+    return std::ranges::any_of(parent.findChildren<QLabel *>(), [&part](const QLabel *label) {
+        return label->isVisible() && label->text().contains(part);
+    });
+}
+
 class GuiAppWindowTests final : public QObject {
     Q_OBJECT
 
@@ -154,8 +176,10 @@ class GuiAppWindowTests final : public QObject {
     void historyOfOneAddition();
     void historyOfManyFiles();
     void toolsAreForOwnArchivesOnly();
-    void consolidatesInItsOwnWindow();
-    void splicesInItsOwnWindow();
+    void recompressesTheOpenArchive();
+    void recompressedNoSmallerAsks();
+    void recompressesIntoAnother();
+    void mergesInItsOwnWindow();
     void splitsInItsOwnWindow();
     void toolThatRunsAsksBeforeClosing();
     void changesAreShownSmoothly();
@@ -170,7 +194,11 @@ class GuiAppWindowTests final : public QObject {
     [[nodiscard]] QStringList names() const;
     void enter(const QString &folder);
     // From the 更多 menu; nullptr when it does not offer that.
+    [[nodiscard]] QAction *offered(const QString &name) const;
     [[nodiscard]] ToolWindow *tool(const QString &name);
+    [[nodiscard]] RecompressDialog *recompressDialog();
+    // The real replacement, with a file of the test in place of the recycle bin.
+    [[nodiscard]] ChangeSystem ownBin() const;
     // Three generations: a.txt, b.txt, c.txt.
     [[nodiscard]] QString grownArchive(const QString &name);
     // Three additions into the same folder, in work/历史.sarc, and what each of them held.
@@ -1858,20 +1886,44 @@ void GuiAppWindowTests::settingsCanBeReset() {
     QVERIFY(store.load() == SettingsStore::factoryDefaults());
 }
 
-ToolWindow *GuiAppWindowTests::tool(const QString &name) {
-    for (QMenu *menu : window_->findChildren<QMenu *>()) {
+QAction *GuiAppWindowTests::offered(const QString &name) const {
+    for (const QMenu *menu : window_->findChildren<QMenu *>()) {
         for (QAction *action : menu->actions()) {
             if (action->text().startsWith(name) && action->isVisible() && action->isEnabled()) {
-                action->trigger();
-                for (ToolWindow *w : window_->findChildren<ToolWindow *>()) {
-                    if (w->isVisible() && w->windowTitle().startsWith(name)) {
-                        return w;
-                    }
-                }
+                return action;
             }
         }
     }
     return nullptr;
+}
+
+ToolWindow *GuiAppWindowTests::tool(const QString &name) {
+    if (QAction *action = offered(name)) {
+        action->trigger();
+    }
+    for (ToolWindow *w : window_->findChildren<ToolWindow *>()) {
+        if (w->isVisible() && w->windowTitle() == name) {
+            return w;
+        }
+    }
+    return nullptr;
+}
+
+RecompressDialog *GuiAppWindowTests::recompressDialog() {
+    if (QAction *action = offered(QStringLiteral("重新压缩"))) {
+        action->trigger();
+    }
+    return window_->findChild<RecompressDialog *>();
+}
+
+ChangeSystem GuiAppWindowTests::ownBin() const {
+    ChangeSystem s = windowsChangeSystem();
+    s.recycle = [this](const QString &path) -> std::optional<QString> {
+        const QString to = temp_->filePath(QStringLiteral("bin.sarc"));
+        return windowsChangeSystem().move(path, to) ? std::optional(to) : std::nullopt;
+    };
+    s.recycles = [](const QString &, std::uint64_t) { return true; };
+    return s;
 }
 
 QString GuiAppWindowTests::grownArchive(const QString &name) {
@@ -1984,8 +2036,8 @@ void GuiAppWindowTests::historyShowsEarlierStates() {
     QVERIFY(!button(*window_, QStringLiteral("删除"))->isEnabled());
     QTest::keyClick(table(), Qt::Key_Delete);
     QVERIFY(!window_->isBusy());
-    for (const char *name : {"整理", "拼包", "拆包"}) {
-        QVERIFY2(tool(QString::fromUtf8(name)) == nullptr, name);
+    for (const char *name : {"重新压缩", "合并压缩包", "拆分压缩包"}) {
+        QVERIFY2(offered(QString::fromUtf8(name)) == nullptr, name);
     }
     QVERIFY(button(*window_, QStringLiteral("解压所选"))->isEnabled());
 
@@ -2005,7 +2057,7 @@ void GuiAppWindowTests::historyShowsEarlierStates() {
     QCOMPARE(strip->step(), 2);
     QCOMPARE(names().size(), 4);
     QVERIFY(button(*window_, QStringLiteral("添加"))->isEnabled());
-    QVERIFY(tool(QStringLiteral("整理")) != nullptr);
+    QVERIFY(offered(QStringLiteral("重新压缩")) != nullptr);
 
     // Closing the strip never leaves one in the past without a sign of it.
     cells->setCurrentRow(0);
@@ -2147,108 +2199,241 @@ void GuiAppWindowTests::historyOfManyFiles() {
 
 void GuiAppWindowTests::toolsAreForOwnArchivesOnly() {
     open(foreignFixture("tree.zip"));
-    for (const char *name : {"整理", "拼包", "拆包"}) {
-        QVERIFY2(tool(QString::fromUtf8(name)) == nullptr, name);
+    for (const char *name : {"重新压缩", "合并压缩包", "拆分压缩包"}) {
+        QVERIFY2(offered(QString::fromUtf8(name)) == nullptr, name);
     }
 }
 
-void GuiAppWindowTests::consolidatesInItsOwnWindow() {
+void GuiAppWindowTests::recompressesTheOpenArchive() {
+    const QString archive = grownArchive(QStringLiteral("x"));
+    QVERIFY(!archive.isEmpty());
+    window_->setChangeSystem(ownBin());
+    open(archive);
+    const auto before = readBytes(toFsPath(archive));
+    RecompressDialog *dialog = recompressDialog();
+    QVERIFY(dialog != nullptr);
+    auto *keep = dialog->findChild<QCheckBox *>();
+    QCOMPARE(keep->text(),
+             QStringLiteral("沿用原来的压缩方式：%1").arg(tierDisplayName("fastest")));
+    auto *level = named<QSlider>(*dialog, QStringLiteral("压缩程度"));
+    QVERIFY(keep->isChecked() && !level->isEnabled());
+    shot("recompress", dialog);
+    applyAppTheme(*qApp, true);
+    shot("recompress-dark", dialog);
+    applyAppTheme(*qApp, false);
+    keep->setChecked(false);
+    QVERIFY(level->isEnabled());
+    level->setValue(level->maximum());
+    button(*dialog, QStringLiteral("更多选项"))->click();
+    shot("recompress-more", dialog);
+    button(*dialog, QStringLiteral("开始重新压缩"))->click();
+    waitIdle();
+    auto *banner = window_->findChild<TaskBanner *>();
+    QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith(QStringLiteral("重新压缩好了")), 30'000);
+    waitIdle();
+    shot("recompressed");
+    QCOMPARE(window_->openedArchive(), archive);
+    QCOMPARE(names().size(), 3);
+    const auto description = seedarc::experimental::describe_archive(toFsPath(archive));
+    QVERIFY(description.has_value());
+    QCOMPARE(description->generations.size(), std::size_t{1});
+    QCOMPARE(description->recipe, std::string(seedarc::experimental::tiers().front().recipe));
+
+    button(*banner, QStringLiteral("撤销"))->click();
+    waitIdle();
+    QTRY_VERIFY_WITH_TIMEOUT(readBytes(toFsPath(archive)) == before, 30'000);
+    waitIdle();
+}
+
+void GuiAppWindowTests::recompressedNoSmallerAsks() {
+    // Packed once at that level already: the very same bytes again.
+    const QString archive = temp_->filePath(QStringLiteral("x.sarc"));
+    fs::copy_file(toFsPath(sarc_), toFsPath(archive));
+    window_->setChangeSystem(ownBin());
+    open(archive);
+    const auto stamp = fileStamp(archive);
+    const auto beside = [this]() {
+        return QDir(temp_->fsPath()).entryList({QStringLiteral("*.sarc")}).size();
+    };
+    for (const bool replace : {false, true}) {
+        RecompressDialog *dialog = recompressDialog();
+        QVERIFY(dialog != nullptr);
+        button(*dialog, QStringLiteral("开始重新压缩"))->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QTRY_VERIFY_WITH_TIMEOUT(window_->findChild<QMessageBox *>() != nullptr, 60'000);
+        auto *box = window_->findChild<QMessageBox *>();
+        QVERIFY(box->text().contains(QStringLiteral("没有变小")));
+        shot("recompress-no-smaller", box);
+        QVERIFY(fileStamp(archive) == stamp);
+        QCOMPARE(beside(), 2); // it waits there
+        button(*box, replace ? QStringLiteral("换成新的") : QStringLiteral("保留原来的"))->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        waitIdle();
+        if (!replace) {
+            QVERIFY(fileStamp(archive) == stamp);
+            QTRY_COMPARE(beside(), 1);
+        }
+    }
+    auto *banner = window_->findChild<TaskBanner *>();
+    QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith(QStringLiteral("重新压缩好了")), 30'000);
+    waitIdle();
+    QVERIFY(fileStamp(archive) != stamp);
+    QCOMPARE(beside(), 2); // the old one, in what stands for the bin
+}
+
+void GuiAppWindowTests::recompressesIntoAnother() {
     const QString archive = grownArchive(QStringLiteral("x"));
     QVERIFY(!archive.isEmpty());
     open(archive);
-    ToolWindow *tools = tool(QStringLiteral("整理"));
-    QVERIFY(tools != nullptr);
-    QCOMPARE(tool(QStringLiteral("整理")), tools); // the same window again
-    auto *start = button(*tools, QStringLiteral("开始整理"));
-    QVERIFY(start != nullptr);
+    const auto stamp = fileStamp(archive);
+    RecompressDialog *dialog = recompressDialog();
+    QVERIFY(dialog != nullptr);
+    button(*dialog, QStringLiteral("更多选项"))->click();
+    for (QCheckBox *box : dialog->findChildren<QCheckBox *>()) {
+        if (box->text().startsWith(QStringLiteral("另存为新的包"))) {
+            box->click();
+        }
+    }
+    auto *name = named<QLineEdit>(*dialog, QStringLiteral("新压缩包的名称"));
+    QVERIFY(name->isVisible());
+    auto *start = button(*dialog, QStringLiteral("开始重新压缩"));
+    name->setText(QStringLiteral("a:b"));
+    QVERIFY(!start->isEnabled());
+    name->setText(QStringLiteral("另一个.sarc")); // the extension is not doubled
+    QVERIFY(start->isEnabled());
+    shot("recompress-separate", dialog);
+    start->click();
+    const QString other = temp_->filePath(QStringLiteral("另一个.sarc"));
+    QTRY_COMPARE_WITH_TIMEOUT(window_->openedArchive(), other, 30'000);
+    waitIdle();
+    QCOMPARE(names().size(), 3);
+    QVERIFY(fileStamp(archive) == stamp);
+}
+
+void GuiAppWindowTests::mergesInItsOwnWindow() {
+    const QString first = grownArchive(QStringLiteral("x"));
+    const QString second = grownArchive(QStringLiteral("y"));
+    QVERIFY(!first.isEmpty() && !second.isEmpty());
+    // From the home view, without an open archive.
+    button(*window_, QStringLiteral("合并压缩包"))->click();
+    auto *tools = window_->findChild<MergeWindow *>();
+    QVERIFY(tools != nullptr && tools->isVisible());
+    auto *start = button(*tools, QStringLiteral("开始合并"));
+    QVERIFY(start != nullptr && !start->isEnabled());
+    shot("tool-merge-empty", tools);
+    // Each archive it is opened for joins the list, once.
+    open(first);
+    QCOMPARE(tool(QStringLiteral("合并压缩包")), tools);
+    QCOMPARE(tool(QStringLiteral("合并压缩包")), tools);
+    QCOMPARE(tools->archives(), QStringList{first});
+    QVERIFY(!start->isEnabled());
+
+    // An earlier state of the same archive holds the same paths; a folder is passed over.
+    const QString earlier = temp_->filePath(QStringLiteral("xb.sarc"));
+    dropOn(*tools, {earlier, temp_->filePath({})});
+    QCOMPARE(tools->archives(), (QStringList{first, earlier}));
+    auto *issues = tools->findChild<QPlainTextEdit *>();
+    QTRY_VERIFY_WITH_TIMEOUT(issues->isVisible(), 30'000);
+    QVERIFY2(issues->toPlainText().contains(QStringLiteral("有 2 个文件")) &&
+                 issues->toPlainText().contains(QStringLiteral("第 1 个和第 2 个里都有：xa.txt")),
+             qPrintable(issues->toPlainText()));
+    QVERIFY(!start->isEnabled());
+    shot("tool-merge-conflict", tools);
+    button(*tools, QStringLiteral("移除"))->click();
+    QVERIFY(!issues->isVisible());
+    // Not an archive at all.
+    dropOn(*tools, {temp_->filePath(QStringLiteral("xa.txt"))});
+    QTRY_VERIFY_WITH_TIMEOUT(issues->isVisible(), 30'000);
+    QVERIFY2(issues->toPlainText().startsWith(QStringLiteral("“xa.txt”：")),
+             qPrintable(issues->toPlainText()));
+    button(*tools, QStringLiteral("移除"))->click();
+
+    dropOn(*tools, {second});
+    button(*tools, QStringLiteral("上移"))->click();
+    QCOMPARE(tools->archives(), (QStringList{second, first}));
     QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
-    QTRY_VERIFY_WITH_TIMEOUT(
-        std::ranges::any_of(tools->findChildren<QLabel *>(),
-                            [](const QLabel *l) { return l->text() == QStringLiteral("3 代"); }),
-        30'000);
-    shot("tool-consolidate", tools);
+    // What dragging a row comes to: checked again, in the new order.
+    auto *model = tools->findChild<QListWidget *>()->model();
+    for (const QStringList &order : {QStringList{first, second}, QStringList{second, first}}) {
+        QVERIFY(model->moveRow({}, 1, {}, 0));
+        QCOMPARE(tools->archives(), order);
+        QVERIFY(!start->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
+    }
+    named<QLineEdit>(*tools, QStringLiteral("新压缩包的名称"))->setText(QStringLiteral("合在一起"));
+    QVERIFY(!start->isEnabled()); // until that is checked too
+    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
+    shot("tool-merge", tools);
     applyAppTheme(*qApp, true);
     tools->applyColors();
-    shot("tool-consolidate-dark", tools);
+    shot("tool-merge-dark", tools);
     applyAppTheme(*qApp, false);
     tools->applyColors();
     start->click();
     QTRY_VERIFY_WITH_TIMEOUT(!tools->isBusy(), 60'000);
     auto *banner = tools->findChild<TaskBanner *>();
-    QVERIFY2(banner->text().startsWith(QStringLiteral("整理好了")), qPrintable(banner->text()));
-    shot("tool-consolidated", tools);
-
-    // The result opens in the main window: one generation, the same three files.
-    button(*banner, QStringLiteral("打开"))->click();
-    waitIdle();
-    QVERIFY(window_->openedArchive() != archive);
-    QCOMPARE(names().size(), 3);
-    const auto description =
-        seedarc::experimental::describe_archive(toFsPath(window_->openedArchive()));
-    QVERIFY(description.has_value());
-    QCOMPARE(description->generations.size(), std::size_t{1});
-}
-
-void GuiAppWindowTests::splicesInItsOwnWindow() {
-    const QString first = grownArchive(QStringLiteral("x"));
-    const QString second = grownArchive(QStringLiteral("y"));
-    QVERIFY(!first.isEmpty() && !second.isEmpty());
-    open(first);
-    ToolWindow *tools = tool(QStringLiteral("拼包"));
-    QVERIFY(tools != nullptr);
-    // Each archive it is opened for joins the list.
-    open(second);
-    QCOMPARE(tool(QStringLiteral("拼包")), tools);
-    auto *start = button(*tools, QStringLiteral("开始拼包"));
-    QVERIFY(start != nullptr);
+    QVERIFY2(banner->text().startsWith(QStringLiteral("合并好了")), qPrintable(banner->text()));
+    // The name is taken now; another one follows.
     QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
-    shot("tool-splice", tools);
-    start->click();
-    QTRY_VERIFY_WITH_TIMEOUT(!tools->isBusy(), 60'000);
-    auto *banner = tools->findChild<TaskBanner *>();
-    QVERIFY2(banner->text().startsWith(QStringLiteral("拼好了")), qPrintable(banner->text()));
-    shot("tool-spliced", tools);
+    QVERIFY(hasLabel(*tools, QStringLiteral("合在一起 (2).sarc")));
+    shot("tool-merged", tools);
     button(*banner, QStringLiteral("打开"))->click();
     waitIdle();
+    QCOMPARE(window_->openedArchive(), temp_->filePath(QStringLiteral("合在一起.sarc")));
     QCOMPARE(names().size(), 6);
+    const auto listing = seedarc::experimental::list_archive(toFsPath(window_->openedArchive()));
+    QVERIFY(listing.has_value());
+    QCOMPARE(listing->files.front().path, std::string("ya.txt")); // in the order of the list
 }
 
 void GuiAppWindowTests::splitsInItsOwnWindow() {
     const QString archive = grownArchive(QStringLiteral("x"));
     QVERIFY(!archive.isEmpty());
     open(archive);
-    ToolWindow *tools = tool(QStringLiteral("拆包"));
+    ToolWindow *tools = tool(QStringLiteral("拆分压缩包"));
     QVERIFY(tools != nullptr);
-    auto *list = named<QTableWidget>(*tools, QStringLiteral("压缩包里的各代"));
-    QVERIFY(list != nullptr);
-    QTRY_COMPARE_WITH_TIMEOUT(list->rowCount(), 3, 30'000);
-    QVERIFY(!button(*tools, QStringLiteral("拆成新的压缩包…"))->isEnabled());
-    list->item(0, 0)->setCheckState(Qt::Checked);
-    list->item(2, 0)->setCheckState(Qt::Checked);
-    shot("tool-split", tools);
-    button(*tools, QStringLiteral("把 2 代拆成新的压缩包…"))->click();
-    auto *dialog = tools->findChild<QDialog *>();
-    QVERIFY(dialog != nullptr);
-    auto *start = button(*dialog, QStringLiteral("开始拆包"));
-    QVERIFY(start != nullptr);
+    auto *cells = tools->findChild<StepCells *>();
+    QTRY_COMPARE_WITH_TIMEOUT(cells->count(), 3, 30'000);
+    auto *start = button(*tools, QStringLiteral("开始拆分"));
+    QVERIFY(!start->isEnabled());
+    // By a click anywhere on it, and by the space bar.
+    const auto click = [cells](int cell) {
+        QTest::mouseClick(cells->viewport(), Qt::LeftButton, {},
+                          cells->visualItemRect(cells->item(cell)).center());
+    };
+    click(0);
+    click(1);
+    click(1);
+    cells->setCurrentRow(2);
+    cells->setFocus();
+    QTest::keyClick(cells, Qt::Key_Space);
+    QCOMPARE(cells->ticked(), (QList<std::uint32_t>{0, 2}));
     QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
-    for (const QLabel *label : dialog->findChildren<QLabel *>()) {
-        QVERIFY2(!label->isVisible() || label->height() >= label->heightForWidth(label->width()),
-                 qPrintable(label->text()));
-    }
-    shot("tool-split-dialog", dialog);
-    start->click();
-    auto *banner = tools->findChild<TaskBanner *>();
-    QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith(QStringLiteral("拆好了")), 60'000);
-    shot("tool-split-done", tools);
-    // Dark, as the main window switches.
+    shot("tool-split", tools);
     applyAppTheme(*qApp, true);
     tools->applyColors();
     shot("tool-split-dark", tools);
     applyAppTheme(*qApp, false);
+    tools->applyColors();
+    for (const QLabel *label : tools->findChildren<QLabel *>()) {
+        QVERIFY2(!label->isVisible() || label->height() >= label->heightForWidth(label->width()),
+                 qPrintable(label->text()));
+    }
+    start->click();
+    auto *banner = tools->findChild<TaskBanner *>();
+    QTRY_VERIFY_WITH_TIMEOUT(banner->text().startsWith(QStringLiteral("拆分好了")), 60'000);
+    shot("tool-split-done", tools);
     button(*banner, QStringLiteral("打开"))->click();
     waitIdle();
     QCOMPARE(names(), (QStringList{QStringLiteral("xa.txt"), QStringLiteral("xc.txt")}));
+
+    // Opened for another one, it shows that one; one that is gone is explained.
+    QCOMPARE(tool(QStringLiteral("拆分压缩包")), tools);
+    QTRY_COMPARE_WITH_TIMEOUT(cells->count(), 2, 30'000);
+    tools->takeArchive(temp_->filePath(QStringLiteral("nothing.sarc")));
+    QTRY_VERIFY_WITH_TIMEOUT(hasLabel(*tools, QStringLiteral("读不了这个压缩包")), 30'000);
+    QCOMPARE(cells->count(), 0);
+    QVERIFY(!start->isEnabled());
 }
 
 void GuiAppWindowTests::toolThatRunsAsksBeforeClosing() {
@@ -2263,10 +2448,12 @@ void GuiAppWindowTests::toolThatRunsAsksBeforeClosing() {
             makePackReq(temp_->filePath(QStringLiteral("big.bin")), archive, "fastest")));
         QVERIFY(waiter.wait());
     }
+    const QString other = grownArchive(QStringLiteral("y"));
     open(archive);
-    QPointer<ToolWindow> tools = tool(QStringLiteral("整理"));
+    QPointer<ToolWindow> tools = tool(QStringLiteral("合并压缩包"));
     QVERIFY(tools != nullptr);
-    auto *start = button(*tools, QStringLiteral("开始整理"));
+    tools->takeArchive(other);
+    auto *start = button(*tools, QStringLiteral("开始合并"));
     QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 30'000);
     start->click();
     QVERIFY(tools->isBusy());
@@ -2278,7 +2465,7 @@ void GuiAppWindowTests::toolThatRunsAsksBeforeClosing() {
     button(*box, QStringLiteral("取消并关闭"))->click();
     QTRY_VERIFY_WITH_TIMEOUT(tools == nullptr, 60'000);
     QVERIFY(!hasSeedarcTempLeftovers(temp_->fsPath()));
-    QCOMPARE(QDir(temp_->fsPath()).entryList({QStringLiteral("*.sarc")}).size(), 1);
+    QCOMPARE(QDir(temp_->fsPath()).entryList({QStringLiteral("*.sarc")}).size(), 4);
     QVERIFY(window_->close());
 }
 

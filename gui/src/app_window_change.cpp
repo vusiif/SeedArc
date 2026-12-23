@@ -7,6 +7,7 @@
 #include "home_view.hpp"
 #include "motion.hpp"
 #include "path_utils.hpp"
+#include "recompress_dialog.hpp"
 #include "task_banner.hpp"
 #include "ui_helpers.hpp"
 
@@ -190,6 +191,51 @@ void AppWindow::removeFromOpen(const QStringList &paths) {
     }
 }
 
+void AppWindow::recompress() {
+    if (recompressDialog_ != nullptr || !beginChange()) {
+        return;
+    }
+    recompressDialog_ = new RecompressDialog(archivePath_, info_, settings_, this);
+    recompressDialog_->setAttribute(Qt::WA_DeleteOnClose, true);
+    connect(recompressDialog_, &RecompressDialog::recompressRequested, this,
+            [this](const ChangeRequest::Recompression &how, const QString &saveAs) {
+                if (!beginChange()) { // begins afresh
+                    return;
+                }
+                change_.recompress = how;
+                change_.saveAs = saveAs;
+                if (saveAs.isEmpty()) {
+                    startOrAsk();
+                } else {
+                    startChange();
+                }
+            });
+    recompressDialog_->open();
+}
+
+void AppWindow::askWaiting(const ChangeOutcome &outcome) {
+    QMessageBox *box =
+        question(QStringLiteral("重新压缩后没有变小"),
+                 QStringLiteral("重新压缩后没有变小：原来是 %1，现在是 %2。还没有动原来的压缩包，"
+                                "要换成新的吗？")
+                     .arg(formatBytes(outcome.oldBytes), formatBytes(outcome.newBytes)));
+    QPushButton *go = box->addButton(QStringLiteral("换成新的"), QMessageBox::ActionRole);
+    QPushButton *no = box->addButton(QStringLiteral("保留原来的"), QMessageBox::RejectRole);
+    box->setDefaultButton(no);
+    box->setEscapeButton(no);
+    styleThemedMessageBox(box, no);
+    change_.waiting = outcome.waiting; // its file goes with this
+    connect(box, &QMessageBox::finished, this, [this, box, go]() {
+        if (box->clickedButton() == go) {
+            startChange();
+        } else {
+            change_.waiting.reset();
+            banner_->showResult(QStringLiteral("没有替换，压缩包和原来一样"));
+        }
+    });
+    box->open();
+}
+
 void AppWindow::askRemove(const seedarc::experimental::RemovePlan &plan) {
     const QString what =
         change_.remove.size() == 1
@@ -243,6 +289,7 @@ void AppWindow::startChange() {
     }
     undoing_ = false;
     (void)runner_->startChange(change_);
+    change_.waiting.reset(); // the runner holds it now
 }
 
 void AppWindow::askWithoutRecycleBin() {
@@ -309,9 +356,19 @@ void AppWindow::onChanged(const ChangeOutcome &outcome) {
         askRemove(*outcome.plan);
         return;
     }
-    QString text = change_.remove.isEmpty() ? QStringLiteral("已添加 %1 个文件").arg(outcome.added)
-                   : outcome.removed == 0 ? QStringLiteral("已删除空文件夹")
-                                          : QStringLiteral("已删除 %1 个文件").arg(outcome.removed);
+    if (outcome.waiting) {
+        askWaiting(outcome);
+        return;
+    }
+    if (!outcome.leftover.isEmpty()) {
+        showProblem(QStringLiteral("压缩包改好了，但有临时文件没删干净"), outcome.leftover);
+    }
+    QString text =
+        change_.recompress ? QStringLiteral("重新压缩好了：%1 → %2")
+                                 .arg(formatBytes(outcome.oldBytes), formatBytes(outcome.newBytes))
+        : change_.remove.isEmpty() ? QStringLiteral("已添加 %1 个文件").arg(outcome.added)
+        : outcome.removed == 0     ? QStringLiteral("已删除空文件夹")
+                                   : QStringLiteral("已删除 %1 个文件").arg(outcome.removed);
     if (outcome.replaced != 0) {
         text += QStringLiteral("，其中 %1 个换掉了同名的").arg(outcome.replaced);
     }
@@ -321,9 +378,6 @@ void AppWindow::onChanged(const ChangeOutcome &outcome) {
         return;
     }
     undo_ = outcome.undo;
-    if (!outcome.leftover.isEmpty()) {
-        showProblem(QStringLiteral("压缩包改好了，但有临时文件没删干净"), outcome.leftover);
-    }
     text += outcome.leftBeside.isEmpty()
                 ? QStringLiteral("。原来的包（%1）在回收站").arg(formatBytes(outcome.oldBytes))
                 : QStringLiteral("。原来的包留在旁边，叫“%1”").arg(outcome.leftBeside);

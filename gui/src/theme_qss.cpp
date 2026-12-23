@@ -1207,6 +1207,28 @@ QLabel[role="archiveName"] {
     color: @TEXT@;
 }
 
+#MergeList {
+    background-color: @BG_INPUT@;
+    border: 1px solid @BORDER@;
+    border-radius: 6px;
+    padding: 4px;
+    outline: none;
+}
+
+#MergeList::item {
+    padding: 6px 8px;
+    border-radius: 4px;
+    color: @TEXT@;
+}
+
+#MergeList::item:hover {
+    background-color: @BG_HOVER@;
+}
+
+#MergeList::item:selected {
+    background-color: @BG_SELECTED@;
+}
+
 #HistoryCells {
     background-color: @BG_WINDOW@;
     selection-background-color: transparent; /* its delegate paints the cells */
@@ -1234,7 +1256,8 @@ QLabel[role="archiveName"] {
 }
 
 #SettingsDialog QScrollArea, #SettingsDialog QScrollArea > QWidget > QWidget,
-#CompressDialog QScrollArea, #CompressDialog QScrollArea > QWidget > QWidget {
+#CompressDialog QScrollArea, #CompressDialog QScrollArea > QWidget > QWidget,
+#RecompressDialog QScrollArea, #RecompressDialog QScrollArea > QWidget > QWidget {
     background-color: transparent;
 }
 

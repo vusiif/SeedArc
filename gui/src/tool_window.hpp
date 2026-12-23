@@ -1,45 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-// 整理, 拼包 and 拆包 for the redesigned window (GUI-006): until they are designed anew, the pages
-// of the old window each live in a window of their own.
+// What the windows for merging and for splitting .sarc files share (GUI-006): the name and place of
+// the new archive, a check that runs by itself after every change, progress, and the question
+// before closing. The archives they read are never changed.
 
+#include "form_fields.hpp"
 #include "operation_runner.hpp"
 #include "settings_store.hpp"
 
-#include <QList>
 #include <QPointer>
 #include <QString>
 #include <QWidget>
 
 #include <cstdint>
-#include <functional>
 
 class QCloseEvent;
 class QLabel;
 class QMessageBox;
 class QPushButton;
 class QResizeEvent;
-class QTableWidget;
+class QTimer;
+class QVBoxLayout;
 
 namespace seedarc::gui {
 
-class ConsolidatePage;
-class SplicePage;
-class SplitArchiveDialog;
 class TaskBanner;
 
-enum class Tool : std::uint8_t { Consolidate, Splice, Split };
-
-class ToolWindow final : public QWidget {
+class ToolWindow : public QWidget {
     Q_OBJECT
 
   public:
-    ToolWindow(Tool tool, const AppSettings &settings, const SettingsStore &store,
-               QWidget *parent = nullptr);
-
-    // The archive to work on; for 拼包 one more of them. Nothing while something runs.
-    void setArchive(const QString &path);
-    void applyColors();
+    // The archive to work on, or one more of them. Nothing while something runs.
+    virtual void takeArchive(const QString &path) = 0;
+    virtual void applyColors() {}
     [[nodiscard]] bool isBusy() const { return runner_->isRunning(); }
 
   signals:
@@ -47,58 +40,65 @@ class ToolWindow final : public QWidget {
     void archiveWritten(); // and recorded among the recent ones
 
   protected:
+    // `name`: "合并"; `doing`: "正在合并成 ".
+    ToolWindow(const QString &title, const QString &name, const QString &doing,
+               const AppSettings &settings, const SettingsStore &store, QWidget *parent);
+
+    [[nodiscard]] QVBoxLayout *column() { return column_; } // above the name
+    [[nodiscard]] OutputFields *output() { return output_; }
+    [[nodiscard]] OperationRunner *checker() { return checker_; } // what only reads
+    [[nodiscard]] TaskBanner *banner() { return banner_; }
+    [[nodiscard]] const AppSettings &settings() const { return settings_; }
+
+    // To call after any change: reads again, soon.
+    void restart();
+    // First in each handler of the checker: false when what it read counts no more.
+    [[nodiscard]] bool isCurrent();
+    void setChecked(const seedarc::experimental::GenerationsCheck &check);
+
+    // What the user still has to choose; empty: nothing.
+    [[nodiscard]] virtual QString missing() const = 0;
+    // Whether read() has something to do even while something is missing.
+    [[nodiscard]] virtual bool mustRead() const { return false; }
+    virtual void read(const QString &output) = 0;  // starts the checker
+    virtual void write(const QString &output) = 0; // starts `runner`
+    // The problems a check found, or a null pointer: none, or not known yet.
+    virtual void showIssues(const seedarc::experimental::GenerationsCheck *check) = 0;
+    virtual void readFailed(const QString &why) = 0;
+    virtual void setInputsEnabled(bool enabled) = 0;
+
     void closeEvent(QCloseEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
 
+    OperationRunner *runner_ = nullptr; // what writes
+
   private:
-    QWidget *createConsolidate();
-    QWidget *createSplice();
-    QWidget *createSplit();
+    enum class State : std::uint8_t { idle, reading, good, bad };
+
+    void readNow();
+    void refresh();
+    void start();
     void connectRunner();
-    void connectChecker();
-
-    void describe(const QString &path);
-    void onDescribed(const QString &path,
-                     const seedarc::experimental::ArchiveDescription &description);
-    void onDescribeFailed(const QString &why);
-    // Reading runs beside the page, one at a time: a newer one takes the place of the last.
-    void check(std::function<void()> start);
-    [[nodiscard]] bool startPending();
-
-    [[nodiscard]] QList<std::uint32_t> checkedGenerations() const;
-    void updateSplitActions();
-    void askSplit();
-
     void onRunningChanged(bool running);
-    void onWritten(const QString &output, const QString &text);
+    void onWritten(const seedarc::experimental::GenerationsSummary &summary);
     void onFailed(const QString &title, const QString &message);
-    void onExpansionPrompt(quint64 promptId, quint64 outputBytes, quint64 archiveBytes);
-    void cancel();
 
-    Tool tool_;
+    QString name_;
+    QString doing_;
     AppSettings settings_;
     SettingsStore store_;
-    OperationRunner *runner_ = nullptr;  // what writes
-    OperationRunner *checker_ = nullptr; // what only reads
-    std::function<void()> pending_;
+    OperationRunner *checker_ = nullptr;
+    QTimer *delay_ = nullptr;
+    State state_ = State::idle;
+    bool again_ = false; // the checker is being stopped to begin anew
+    QString result_;     // of the check
+    QString written_;
+
+    QVBoxLayout *column_ = nullptr;
+    OutputFields *output_ = nullptr;
+    QLabel *hint_ = nullptr;
+    QPushButton *start_ = nullptr;
     TaskBanner *banner_ = nullptr;
-
-    // One of these three.
-    ConsolidatePage *consolidate_ = nullptr;
-    SplicePage *splice_ = nullptr;
-    QTableWidget *generations_ = nullptr;
-
-    QString archive_; // 拆包
-    QLabel *splitTitle_ = nullptr;
-    QLabel *splitHint_ = nullptr;
-    QPushButton *splitButton_ = nullptr;
-    QPointer<SplitArchiveDialog> splitDialog_;
-
-    ConsolidateRequest consolidateRequest_;
-    SpliceRequest spliceRequest_;
-    SplitRequest splitRequest_;
-
-    QPointer<QMessageBox> expansionBox_;
     QPointer<QMessageBox> closeBox_;
     bool closing_ = false;
 };

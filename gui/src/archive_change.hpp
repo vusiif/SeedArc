@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <stop_token>
 
@@ -33,6 +34,10 @@ struct FileStamp {
 };
 [[nodiscard]] std::optional<FileStamp> fileStamp(const QString &path);
 
+// A new archive that was written and has not taken the place of the old one; its file goes with
+// the last reference to it.
+struct WaitingArchive;
+
 struct ChangeRequest {
     QString archive;
     QStringList inputs; // files and folders, each stored under its own name
@@ -43,6 +48,14 @@ struct ChangeRequest {
     // `removeConfirmed` this only reports what would happen.
     QStringList remove;
     bool removeConfirmed = false;
+    // Instead of adding: everything compressed again, as one generation (section 7).
+    struct Recompression {
+        bool keepRecipe = true; // the last generation's; else `compression`
+        CompressionConfig compression;
+    };
+    std::optional<Recompression> recompress;
+    // What ChangeOutcome::waiting held, to be put in place after all.
+    std::shared_ptr<WaitingArchive> waiting;
     bool keepOldBeside = false; // instead of the recycle bin
     QString saveAs;             // write this new archive and leave the old one alone
     RuntimeConfig runtime;
@@ -64,6 +77,9 @@ struct ChangeOutcome {
     std::optional<seedarc::experimental::RemovePlan> plan; // nothing was removed yet
     QString leftover; // a temporary folder that could not be removed, in the core's words
     std::uint64_t oldBytes = 0;
+    std::uint64_t newBytes = 0; // after recompressing
+    // Recompressing made it no smaller: nothing was replaced yet.
+    std::shared_ptr<WaitingArchive> waiting;
     QString leftBeside; // the archive that was replaced, when it is not in the recycle bin
     std::optional<ChangeUndo> undo;
 };
@@ -90,6 +106,11 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
 [[nodiscard]] std::expected<ChangeOutcome, seedarc::Error>
 removeFromArchive(const ChangeRequest &request,
                   const seedarc::experimental::ProgressCallback &progress,
+                  const std::stop_token &stop, const ChangeSystem &system = windowsChangeSystem());
+
+// `options`: how to compress; an empty recipe keeps the archive's own.
+[[nodiscard]] std::expected<ChangeOutcome, seedarc::Error>
+recompressArchive(const ChangeRequest &request, const seedarc::experimental::PackOptions &options,
                   const std::stop_token &stop, const ChangeSystem &system = windowsChangeSystem());
 
 // The archive as it was before; the changed one goes to the recycle bin or stays beside it.

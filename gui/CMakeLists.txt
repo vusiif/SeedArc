@@ -83,6 +83,8 @@ add_library(seedarc_gui_widgets STATIC
     src/drag_out.hpp
     src/drag_out.cpp
     src/file_table.hpp
+    src/step_cells.hpp
+    src/step_cells.cpp
     src/history_strip.hpp
     src/history_strip.cpp
     src/space_map.hpp
@@ -103,6 +105,12 @@ add_library(seedarc_gui_widgets STATIC
     src/settings_dialog.cpp
     src/tool_window.hpp
     src/tool_window.cpp
+    src/merge_window.hpp
+    src/merge_window.cpp
+    src/split_window.hpp
+    src/split_window.cpp
+    src/recompress_dialog.hpp
+    src/recompress_dialog.cpp
     src/app_window.hpp
     src/app_window.cpp
     src/app_window_change.cpp

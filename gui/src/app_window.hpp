@@ -36,12 +36,12 @@ class ItemFetcher;
 struct FetchRequest;
 struct Taken;
 class CompressDialog;
+class RecompressDialog;
 class SettingsDialog;
 class ThumbnailLoader;
 class TaskBanner;
 class ToolWindow;
 struct TakeRequest;
-enum class Tool : std::uint8_t;
 
 class AppWindow final : public FramelessWindow {
     Q_OBJECT
@@ -91,7 +91,12 @@ class AppWindow final : public FramelessWindow {
 
     void applyAppearance();
     void showSettings();
-    void showTool(Tool tool); // for the open archive, in a window of its own
+    // Windows of their own; the open archive joins the list of the first.
+    void showMerge();
+    void showSplit();
+    void showTool(ToolWindow *window);
+    void openFromTool(const QString &path);
+    void showRecent();
     void applySettings(const AppSettings &settings);
 
     void showHome();
@@ -111,6 +116,8 @@ class AppWindow final : public FramelessWindow {
     void addToOpen(const QStringList &paths, const QString &into);
     void removeFromOpen(const QStringList &paths);
     [[nodiscard]] bool beginChange(); // resets change_; false when nothing can be changed now
+    void recompress();                // asks how
+    void askWaiting(const ChangeOutcome &outcome);
     void askRemove(const seedarc::experimental::RemovePlan &plan);
     void startOrAsk(); // about the recycle bin first, if need be
     void startChange();
@@ -241,7 +248,8 @@ class AppWindow final : public FramelessWindow {
     QPointer<QMessageBox> closeBox_;
     QPointer<SettingsDialog> settingsDialog_;
     QPointer<CompressDialog> compressDialog_;
-    std::array<QPointer<ToolWindow>, 3> tools_;
+    QPointer<RecompressDialog> recompressDialog_;
+    std::array<QPointer<ToolWindow>, 2> tools_; // merging, splitting
     bool closing_ = false;
 };
 

@@ -7,15 +7,16 @@
 #include "foreign_listing.hpp"
 #include "home_view.hpp"
 #include "item_fetcher.hpp"
+#include "merge_window.hpp"
 #include "motion.hpp"
 #include "path_utils.hpp"
 #include "preview_pane.hpp"
 #include "settings_dialog.hpp"
+#include "split_window.hpp"
 #include "take_out.hpp"
 #include "task_banner.hpp"
 #include "theme.hpp"
 #include "thumbnail_loader.hpp"
-#include "tool_window.hpp"
 #include "ui_helpers.hpp"
 
 #include <QApplication>
@@ -90,6 +91,18 @@ QString phaseText(seedarc::experimental::ProgressPhase phase, OperationKind kind
             return QStringLiteral("检查新的压缩包…");
         }
     }
+    if (kind == OperationKind::Consolidate) {
+        switch (phase) {
+        case ProgressPhase::preparing:
+            return QStringLiteral("先全部解开…");
+        case ProgressPhase::decoding:
+            return QStringLiteral("解开并核对…");
+        case ProgressPhase::encoding:
+            return QStringLiteral("重新压缩…");
+        case ProgressPhase::checking:
+            return QStringLiteral("检查新的压缩包…");
+        }
+    }
     return progressPhaseText(phase, kind);
 }
 
@@ -151,6 +164,7 @@ void AppWindow::connectViews() {
     connect(home_, &HomeView::openRequested, this, &AppWindow::chooseArchive);
     connect(home_, &HomeView::compressFilesRequested, this, &AppWindow::chooseFilesToCompress);
     connect(home_, &HomeView::compressFolderRequested, this, &AppWindow::chooseFolderToCompress);
+    connect(home_, &HomeView::mergeRequested, this, &AppWindow::showMerge);
     connect(home_, &HomeView::recentChosen, this, &AppWindow::openArchive);
     connect(home_, &HomeView::settingsRequested, this, &AppWindow::showSettings);
     connect(archive_, &ArchiveView::settingsRequested, this, &AppWindow::showSettings);
@@ -173,10 +187,9 @@ void AppWindow::connectViews() {
         dialog->setAttribute(Qt::WA_DeleteOnClose, true);
         dialog->open();
     });
-    connect(archive_, &ArchiveView::consolidateRequested, this,
-            [this]() { showTool(Tool::Consolidate); });
-    connect(archive_, &ArchiveView::spliceRequested, this, [this]() { showTool(Tool::Splice); });
-    connect(archive_, &ArchiveView::splitRequested, this, [this]() { showTool(Tool::Split); });
+    connect(archive_, &ArchiveView::consolidateRequested, this, &AppWindow::recompress);
+    connect(archive_, &ArchiveView::spliceRequested, this, &AppWindow::showMerge);
+    connect(archive_, &ArchiveView::splitRequested, this, &AppWindow::showSplit);
     connect(archive_, &ArchiveView::nameEncodingChosen, this,
             [this](ForeignNameEncoding encoding) { inspect(archivePath_, encoding); });
     connect(banner_, &TaskBanner::cancelRequested, this, [this]() {
@@ -272,7 +285,8 @@ void AppWindow::connectRunner() {
         if (!closing_) {
             banner_->showResult(kind == OperationKind::Extract || kind == OperationKind::Pack
                                     ? QStringLiteral("已取消，没有留下文件")
-                                : kind == OperationKind::Append || kind == OperationKind::Remove
+                                : kind == OperationKind::Append || kind == OperationKind::Remove ||
+                                        kind == OperationKind::Consolidate
                                     ? QStringLiteral("已取消，压缩包没有改动")
                                     : QStringLiteral("已取消"));
         }
@@ -404,27 +418,48 @@ void AppWindow::showSettings() {
     settingsDialog_->open();
 }
 
-void AppWindow::showTool(Tool tool) {
+void AppWindow::showMerge() {
+    if (closing_ || runner_->isRunning()) {
+        return;
+    }
+    if (tools_[0] == nullptr) {
+        tools_[0] = new MergeWindow(settings_, store_, this);
+    }
+    if (!archivePath_.isEmpty() && canChange()) {
+        tools_[0]->takeArchive(archivePath_);
+    }
+    showTool(tools_[0]);
+}
+
+void AppWindow::showSplit() {
     if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || !canChange()) {
         return;
     }
-    QPointer<ToolWindow> &window = tools_[static_cast<std::size_t>(tool)];
-    if (window == nullptr) {
-        window = new ToolWindow(tool, settings_, store_, this);
-        window->setAttribute(Qt::WA_DeleteOnClose, true);
-        connect(window, &ToolWindow::openRequested, this, [this](const QString &path) {
-            raise();
-            activateWindow();
-            openArchive(path);
-        });
-        connect(window, &ToolWindow::archiveWritten, this,
-                [this]() { home_->setRecent(store_.loadRecentArchives()); });
+    if (tools_[1] == nullptr) {
+        tools_[1] = new SplitWindow(settings_, store_, this);
     }
-    window->setArchive(archivePath_);
+    tools_[1]->takeArchive(archivePath_);
+    showTool(tools_[1]);
+}
+
+void AppWindow::showTool(ToolWindow *window) {
+    window->setAttribute(Qt::WA_DeleteOnClose, true);
+    connect(window, &ToolWindow::openRequested, this, &AppWindow::openFromTool,
+            Qt::UniqueConnection);
+    connect(window, &ToolWindow::archiveWritten, this, &AppWindow::showRecent,
+            Qt::UniqueConnection);
     window->show();
     window->raise();
     window->activateWindow();
 }
+
+void AppWindow::openFromTool(const QString &path) {
+    raise();
+    activateWindow();
+    openArchive(path);
+}
+
+void AppWindow::showRecent() { home_->setRecent(store_.loadRecentArchives()); }
 
 // ---- opening and compressing ------------------------------------------------------------------
 
@@ -641,9 +676,10 @@ void AppWindow::onRunningChanged(bool running) {
              : kind == OperationKind::Pack  ? QStringLiteral("正在压缩成 ")
              : kind == OperationKind::Append
                  ? (undoing_ ? QStringLiteral("正在撤销 ") : QStringLiteral("正在添加到 "))
-             : kind == OperationKind::Remove ? QStringLiteral("正在删除 ")
-             : kind == OperationKind::Verify ? QStringLiteral("正在测试 ")
-                                             : QStringLiteral("正在打开 ")) +
+             : kind == OperationKind::Remove      ? QStringLiteral("正在删除 ")
+             : kind == OperationKind::Consolidate ? QStringLiteral("正在重新压缩 ")
+             : kind == OperationKind::Verify      ? QStringLiteral("正在测试 ")
+                                                  : QStringLiteral("正在打开 ")) +
             file);
         return;
     }

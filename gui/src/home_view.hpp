@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-// What the new window shows while no archive is open: a place to drop files, two buttons and the
+// What the new window shows while no archive is open: a place to drop files, three buttons and the
 // archives opened last.
 
 #include <QString>
@@ -29,6 +29,7 @@ class HomeView final : public QWidget {
     void openRequested();
     void compressFilesRequested();
     void compressFolderRequested();
+    void mergeRequested(); // several .sarc into one
     void recentChosen(const QString &archive);
     void settingsRequested();
 

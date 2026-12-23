@@ -67,6 +67,11 @@ class GuiArchiveChangeTests final : public QObject {
     void badRemovalsChangeNothing();
     void failedRemovalsChangeNothing();
 
+    void recompressesAndGoesBack();
+    void noSmallerWaits();
+    void waitingOneIsCheckedAgain();
+    void badRecompressionsChangeNothing();
+
     void deleteKeyRemoves();
     void historyFollowsChanges();
     void droppedFilesAreAdded();
@@ -91,6 +96,13 @@ class GuiArchiveChangeTests final : public QObject {
         r.remove = paths;
         r.removeConfirmed = true;
         return r;
+    }
+    [[nodiscard]] std::expected<ChangeOutcome, seedarc::Error>
+    recompress(const ChangeRequest &r, const ChangeSystem &s, const std::stop_token &stop = {},
+               const std::string &recipe = {}) const {
+        seedarc::experimental::PackOptions options;
+        options.recipe = recipe;
+        return recompressArchive(r, options, stop, s);
     }
     std::unique_ptr<AppWindow> openWindow(const QString &path);
     void drop(AppWindow &window, const QStringList &paths);
@@ -651,6 +663,103 @@ void GuiArchiveChangeTests::historyFollowsChanges() {
     QVERIFY(!window->isBusy());
     QVERIFY(readBytes(toFsPath(archive_)) == after);
     shot(*window, "history-refused");
+}
+
+// ---- recompressing ------------------------------------------------------------------------------
+
+void GuiArchiveChangeTests::recompressesAndGoesBack() {
+    QVERIFY(add(request({folder_}), system()).has_value());
+    const auto both = readBytes(toFsPath(archive_));
+    const Files files = contents(archive_);
+    const auto done = recompress(request({}), system());
+    QVERIFY2(done.has_value(), done ? "" : done.error().message.c_str());
+    QVERIFY(!done->waiting);
+    QCOMPARE(done->oldBytes, std::uint64_t{both->size()});
+    QCOMPARE(done->newBytes, std::uint64_t{fs::file_size(toFsPath(archive_))});
+    QVERIFY(done->newBytes < done->oldBytes);
+    QVERIFY(contents(archive_) == files);
+    QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
+    const auto description = seedarc::experimental::describe_archive(toFsPath(archive_));
+    QVERIFY(description.has_value());
+    QCOMPARE(description->generations.size(), std::size_t{1});
+    QVERIFY(done->undo.has_value());
+    QVERIFY(undoChange(*done->undo, system()).has_value());
+    QVERIFY(readBytes(toFsPath(archive_)) == both);
+
+    // Saved as another one, whatever its size.
+    ChangeRequest other = request({});
+    other.saveAs = temp_->filePath(QStringLiteral("work/另存.sarc"));
+    const auto saved = recompress(other, system());
+    QVERIFY(saved.has_value() && !saved->undo);
+    QVERIFY(contents(other.saveAs) == files);
+    QVERIFY(readBytes(toFsPath(archive_)) == both);
+}
+
+void GuiArchiveChangeTests::noSmallerWaits() {
+    const QString fresh = QStringLiteral("备份（修改后）.sarc");
+    {
+        const auto done = recompress(request({}), system());
+        QVERIFY(done.has_value() && done->waiting && !done->undo);
+        QCOMPARE(done->newBytes, done->oldBytes);
+        QVERIFY(readBytes(toFsPath(archive_)) == before_);
+        QVERIFY(present().contains(fresh));
+    }
+    QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")}); // turned down
+
+    const auto stamp = fileStamp(archive_);
+    {
+        ChangeRequest again = request({});
+        again.waiting = recompress(request({}), system())->waiting;
+        const auto done = recompress(again, system());
+        QVERIFY2(done.has_value(), done ? "" : done.error().message.c_str());
+        QVERIFY(done->undo.has_value());
+        QCOMPARE(done->newBytes, std::uint64_t{before_.size()});
+        QVERIFY(fileStamp(archive_) != stamp);
+    }
+    QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
+    QCOMPARE(contents(archive_).size(), std::size_t{2});
+}
+
+void GuiArchiveChangeTests::waitingOneIsCheckedAgain() {
+    const fs::path fresh = temp_->fsChild(QStringLiteral("work/备份（修改后）.sarc"));
+    // Either file changed while the question stood: nothing is replaced, theirs is not deleted.
+    {
+        ChangeRequest again = request({});
+        again.waiting = recompress(request({}), system())->waiting;
+        QVERIFY(writeUtf8Text(fresh, "somebody else's"));
+        QVERIFY(!recompress(again, system()).has_value());
+        QVERIFY(readBytes(toFsPath(archive_)) == before_);
+    }
+    QVERIFY(readBytes(fresh) == bytesOf("somebody else's"));
+    fs::remove(fresh);
+    {
+        ChangeRequest again = request({});
+        again.waiting = recompress(request({}), system())->waiting;
+        QVERIFY(writeUtf8Text(toFsPath(archive_), "changed"));
+        QVERIFY(!recompress(again, system()).has_value());
+        QVERIFY(readBytes(toFsPath(archive_)) == bytesOf("changed"));
+    }
+}
+
+void GuiArchiveChangeTests::badRecompressionsChangeNothing() {
+    ChangeSystem full = system();
+    full.freeBytes = [this](const QString &) {
+        return std::optional<std::uint64_t>(before_.size()); // and nothing for the files
+    };
+    const auto noRoom = recompress(request({}), full);
+    QVERIFY(!noRoom.has_value());
+    QVERIFY(QString::fromStdString(noRoom.error().message).contains(QStringLiteral("空间不够")));
+    std::stop_source stop;
+    stop.request_stop();
+    const auto stopped = recompress(request({}), system(), stop.get_token());
+    QVERIFY(!stopped.has_value());
+    QCOMPARE(stopped.error().code, seedarc::ErrorCode::cancelled);
+    QVERIFY(!recompress(request({}), system(), {}, "no such recipe").has_value());
+    ChangeRequest taken = request({});
+    taken.saveAs = archive_;
+    QVERIFY(!recompress(taken, system()).has_value());
+    QVERIFY(readBytes(toFsPath(archive_)) == before_);
+    QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
 }
 
 void GuiArchiveChangeTests::deleteKeyRemoves() {

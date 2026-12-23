@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新：2026-12-23。**下一个任务是界面重做的第三阶段（GUI-006）**：3.0–3.3 已做完，从计划的 3.4（三个窗口）开始。用户 2026-12-23：“第三阶段写一下计划吧，然后更新一下交接文档，我要开新会话了”。
+更新：2026-12-23。**下一个任务是界面重做的第三阶段（GUI-006）**：3.0–3.4 已做完，从计划的 3.5（删旧界面）开始。用户 2026-12-23：“第三阶段写一下计划吧，然后更新一下交接文档，我要开新会话了”。
 
 **当前进度的唯一入口是 [STATUS.md](STATUS.md)**，本文件只是快照：领任务、记结果、记阻塞都写进 STATUS 任务表。上一版快照（右键集成 SHELL-001 的细节）：`git show 3abd32b:HANDOFF.md`。
 
@@ -46,7 +46,7 @@ Receive-Job $gui -Wait
 - **手测不当关卡**：用户说短时间手测只看得出大毛病，要等功能差不多齐了，长期使用才能积累改进方向。所以先做完第三阶段，不要停下来等手测结果。
 - 过渡动画和里层压缩包是用户 2026-12-23 临时提的，都已做完并推送。
 - 里层压缩包只能看和解压。要能修改得连外层一起重写，另外商量。
-- **E5 已定（2026-12-23）**：重新压缩做完后替换原包，旧包进回收站，可以撤销；规则见 [ADR-0025 第 7 节](docs/decisions/0025-change-open-archive.md)，还没实现。
+- **E5 已定（2026-12-23）**：重新压缩做完后替换原包，旧包进回收站，可以撤销；规则见 [ADR-0025 第 7 节](docs/decisions/0025-change-open-archive.md)，3.4 已实现。
 - **E6 未定**：v1.1.0 何时发布，用户说做完 3.6 再说，之前不用问。
 
 ---
@@ -65,7 +65,9 @@ Receive-Job $gui -Wait
 | `archive_change` | 直接修改原包、进回收站、撤销（[ADR-0025](docs/decisions/0025-change-open-archive.md)） |
 | `drag_out` | 拖出，松手后才解压 |
 | `compress_dialog`、`settings_dialog`、`form_fields` | 压缩、设置窗口和共用控件，新窗口照它们的样式做 |
-| `tool_window` | 整理、拼包、拆包的窗口，里面还是旧页面 |
+| `tool_window`、`merge_window`、`split_window` | 合并、拆分两个窗口，前者是共用部分 |
+| `recompress_dialog` | 重新压缩的对话框；执行在 `archive_change` 的 `recompressArchive` |
+| `step_cells` | “第几次添加”的格子，历史和拆分共用 |
 | `task_banner`、`motion` | 底部横幅；淡入淡出 `crossfade`、窗口变高 `animateHeight` |
 | `quick_window` | 右键菜单的进度小窗口 |
 

@@ -216,12 +216,12 @@ QWidget *ArchiveView::createTools() {
     infoAction_ =
         moreMenu_->addAction(QStringLiteral("压缩包信息"), this, &ArchiveView::infoRequested);
     moreMenu_->addSeparator();
-    consolidateAction_ = moreMenu_->addAction(QStringLiteral("整理：重新压缩成一代…"), this,
-                                              &ArchiveView::consolidateRequested);
-    spliceAction_ = moreMenu_->addAction(QStringLiteral("拼包：合并几个 .sarc…"), this,
-                                         &ArchiveView::spliceRequested);
-    splitAction_ = moreMenu_->addAction(QStringLiteral("拆包：把几代另存为新包…"), this,
-                                        &ArchiveView::splitRequested);
+    consolidateAction_ =
+        moreMenu_->addAction(QStringLiteral("重新压缩…"), this, &ArchiveView::consolidateRequested);
+    spliceAction_ =
+        moreMenu_->addAction(QStringLiteral("合并压缩包…"), this, &ArchiveView::spliceRequested);
+    splitAction_ =
+        moreMenu_->addAction(QStringLiteral("拆分压缩包…"), this, &ArchiveView::splitRequested);
     moreMenu_->addSeparator();
     settingsAction_ =
         moreMenu_->addAction(QStringLiteral("设置…"), this, &ArchiveView::settingsRequested);

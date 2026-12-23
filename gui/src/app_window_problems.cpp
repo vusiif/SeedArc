@@ -68,9 +68,10 @@ void AppWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QStr
     const QString what = kind == OperationKind::Extract ? QStringLiteral("没有解压")
                          : kind == OperationKind::Append
                              ? (undoing_ ? QStringLiteral("没有撤销") : QStringLiteral("没有添加"))
-                         : kind == OperationKind::Remove ? QStringLiteral("没有删除")
-                         : kind == OperationKind::Verify ? QStringLiteral("压缩包有问题")
-                                                         : QStringLiteral("打不开这个压缩包");
+                         : kind == OperationKind::Remove      ? QStringLiteral("没有删除")
+                         : kind == OperationKind::Consolidate ? QStringLiteral("没有重新压缩")
+                         : kind == OperationKind::Verify      ? QStringLiteral("压缩包有问题")
+                                                              : QStringLiteral("打不开这个压缩包");
     QString why = plain               ? *plain
                   : message.isEmpty() ? title
                                       : title + QStringLiteral("\n\n") + message;

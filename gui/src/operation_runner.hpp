@@ -150,7 +150,7 @@ class OperationRunner : public QObject {
     // core refuses it when it is not.
     bool startDetect(const QString &archivePath);
     bool startAppend(const AppendRequest &request);
-    // Changes an archive in place (as Append or Remove), or goes back (as Append); see
+    // Changes an archive in place (as Append, Remove or Consolidate), or goes back (as Append); see
     // archive_change.hpp.
     bool startChange(const ChangeRequest &request);
     bool startUndoChange(const ChangeUndo &undo);

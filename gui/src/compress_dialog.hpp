@@ -3,6 +3,7 @@
 // Asks what to compress files into (GUI-006): name, format, place and level; Seed, limits and
 // encryption are below 更多选项, each only for the formats that know it. It starts nothing itself.
 
+#include "form_fields.hpp"
 #include "operation_runner.hpp"
 #include "settings_store.hpp"
 
@@ -17,10 +18,10 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QScrollArea;
-class QSlider;
 
 namespace seedarc::gui {
 
+class LevelSlider;
 class LimitFields;
 class PackQueueModel;
 
@@ -43,11 +44,6 @@ class CompressDialog final : public QDialog {
     void packRequested(const seedarc::gui::PackRequest &request);
 
   private:
-    struct Problem {
-        QString text;
-        bool wrong = false; // else something is still missing
-    };
-
     QWidget *createMain(QWidget *parent);
     QWidget *createMore(QWidget *parent);
     void connectFields();
@@ -63,7 +59,7 @@ class CompressDialog final : public QDialog {
     [[nodiscard]] QString formatName() const; // "sarc", "zip", "tar.gz" ...
     [[nodiscard]] QString tierName() const;
     [[nodiscard]] bool canEncrypt() const;
-    [[nodiscard]] Problem problem() const;
+    [[nodiscard]] FormProblem problem() const;
     // Free, with native separators; empty when there is none.
     [[nodiscard]] QString outputPath() const;
 
@@ -80,8 +76,7 @@ class CompressDialog final : public QDialog {
     QComboBox *format_ = nullptr;
     QLineEdit *folder_ = nullptr;
     QPushButton *browse_ = nullptr;
-    QLabel *levelName_ = nullptr;
-    QSlider *level_ = nullptr;
+    LevelSlider *level_ = nullptr;
     QLabel *levelHint_ = nullptr;
 
     QPushButton *moreButton_ = nullptr;

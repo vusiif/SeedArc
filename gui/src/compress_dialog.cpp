@@ -2,7 +2,6 @@
 #include "compress_dialog.hpp"
 
 #include "form_fields.hpp"
-#include "motion.hpp"
 #include "pack_queue_model.hpp"
 #include "path_utils.hpp"
 #include "seedarc/foreign_archive.hpp"
@@ -21,7 +20,6 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QSlider>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -33,7 +31,6 @@ namespace seedarc::gui {
 
 namespace {
 
-constexpr int kTallest = 720;
 constexpr qsizetype kLongestZipPassword = 99;
 
 // "sarc", then names parse_foreign_format knows. The last ones hold one file and nothing else.
@@ -120,18 +117,7 @@ CompressDialog::CompressDialog(const QStringList &paths, const AppSettings &sett
     wholeDrive_ = !place;
     folder_->setText(QDir::toNativeSeparators(place ? place->directory : QDir::homePath()));
     format_->setCurrentIndex(std::max(0, format_->findData(format)));
-    const auto tiers = seedarc::experimental::tiers();
-    const auto known = [&tiers](const QString &name) {
-        const std::string wanted = name.toStdString();
-        const auto it =
-            std::ranges::find(tiers, std::string_view(wanted), &seedarc::experimental::Tier::name);
-        return it == tiers.end() ? -1 : static_cast<int>(it - tiers.begin());
-    };
-    int tier = known(settings_.compression.tierName);
-    if (tier < 0) {
-        tier = known(fromArchivePath(seedarc::experimental::default_tier));
-    }
-    level_->setValue(level_->maximum() - tier);
+    level_->setTierName(settings_.compression.tierName);
     seed_->setText(settings_.compression.customRecipeOrSeed);
     limits_->setConfig(settings_.compression);
     for (QLineEdit *edit : {name_, seed_, password_, again_}) {
@@ -210,30 +196,8 @@ QWidget *CompressDialog::createMain(QWidget *parent) {
     folderLayout->addWidget(browse_);
     column->addLayout(makeFieldGroup(QStringLiteral("保存到"), folderRow, box));
 
-    auto *levelBox = new QVBoxLayout();
-    levelBox->setSpacing(metrics::kSpace1);
-    auto *levelRow = new QHBoxLayout();
-    levelRow->addWidget(new QLabel(QStringLiteral("压缩程度"), box), 1);
-    levelName_ = new QLabel(box);
-    levelName_->setObjectName(QStringLiteral("LevelName"));
-    levelRow->addWidget(levelName_);
-    levelBox->addLayout(levelRow);
-    level_ = new QSlider(Qt::Horizontal, box);
-    level_->setAccessibleName(QStringLiteral("压缩程度"));
-    level_->setRange(0, static_cast<int>(seedarc::experimental::tiers().size()) - 1);
-    level_->setPageStep(1);
-    levelBox->addWidget(level_);
-    auto *ends = new QHBoxLayout();
-    auto *faster = new QLabel(QStringLiteral("更快"), box);
-    auto *smaller = new QLabel(QStringLiteral("更小"), box);
-    for (QLabel *end : {faster, smaller}) {
-        end->setProperty("role", QStringLiteral("muted"));
-    }
-    ends->addWidget(faster);
-    ends->addStretch(1);
-    ends->addWidget(smaller);
-    levelBox->addLayout(ends);
-    column->addLayout(levelBox);
+    level_ = new LevelSlider(box);
+    column->addWidget(level_);
     levelHint_ = addHint(column, box);
     return box;
 }
@@ -288,7 +252,7 @@ void CompressDialog::connectFields() {
     }
     connect(name_, &QLineEdit::editingFinished, this, &CompressDialog::takeExtensionFromName);
     connect(format_, &QComboBox::currentIndexChanged, this, &CompressDialog::refresh);
-    connect(level_, &QSlider::valueChanged, this, &CompressDialog::refresh);
+    connect(level_, &LevelSlider::changed, this, &CompressDialog::refresh);
     connect(limits_, &LimitFields::changed, this, &CompressDialog::refresh);
     connect(encrypt_, &QCheckBox::toggled, this, [this](bool on) {
         refresh();
@@ -323,15 +287,7 @@ void CompressDialog::showMore(bool shown) {
 }
 
 void CompressDialog::fitHeight(bool mayShrink) {
-    const auto heightOf = [this](QWidget *part) {
-        QLayout *layout = part->layout();
-        layout->activate();
-        return layout->hasHeightForWidth() ? layout->totalHeightForWidth(width())
-                                           : layout->totalSizeHint().height();
-    };
-    const int wanted = heightOf(content_) + heightOf(footer_);
-    const int least = mayShrink ? minimumHeight() : finalHeight(this);
-    animateHeight(this, scroll_, std::max(least, std::min(wanted, kTallest)));
+    fitFormHeight(this, scroll_, content_, footer_, mayShrink);
 }
 
 void CompressDialog::chooseFolder() {
@@ -363,11 +319,7 @@ void CompressDialog::setBusy(bool busy) {
 
 QString CompressDialog::formatName() const { return format_->currentData().toString(); }
 
-QString CompressDialog::tierName() const {
-    const auto tiers = seedarc::experimental::tiers();
-    return fromArchivePath(
-        tiers[static_cast<std::size_t>(level_->maximum() - level_->value())].name);
-}
+QString CompressDialog::tierName() const { return level_->tierName(); }
 
 bool CompressDialog::canEncrypt() const {
     return formatName() == QStringLiteral("zip") || formatName() == QStringLiteral("7z");
@@ -384,16 +336,13 @@ QString CompressDialog::outputPath() const {
     return freeOutputPath({folder.filePath(), name}, extension);
 }
 
-CompressDialog::Problem CompressDialog::problem() const {
+FormProblem CompressDialog::problem() const {
     const QString name = name_->text().trimmed();
     if (name.isEmpty()) {
         return {QStringLiteral("请填写名称。")};
     }
     if (isInvalid(name_)) {
-        return {
-            QStringLiteral("这个名称不能用。名称里不能有 \\ / : * ? \" < > |，也不能是 CON、NUL "
-                           "这类系统保留的名字。"),
-            true};
+        return {invalidNameText(), true};
     }
     if (isInvalid(folder_)) {
         return {QStringLiteral("找不到要保存到的文件夹。"), true};
@@ -441,10 +390,8 @@ void CompressDialog::refresh() {
     passwords_->setVisible(encrypt_->isChecked());
     encryptNames_->setVisible(format == QStringLiteral("7z"));
 
-    level_->setEnabled(!own && !plainTar);
-    levelName_->setText(own        ? QStringLiteral("按 Seed 或配方")
-                        : plainTar ? QStringLiteral("不压缩")
-                                   : tierDisplayName(tierName().toStdString()));
+    level_->setAdjustable(!own && !plainTar,
+                          own ? QStringLiteral("按 Seed 或配方") : QStringLiteral("不压缩"));
     setHint(levelHint_, plainTar ? QStringLiteral(".tar 只把文件放到一起，不会变小。") : QString());
 
     const CompressionResolution resolved = resolveSeed(seed);
@@ -471,7 +418,7 @@ void CompressDialog::refresh() {
     const QFileInfo folder(QDir::fromNativeSeparators(folder_->text().trimmed()));
     markInvalid(folder_, !folder.isAbsolute() || !fsPathIsDirectory(folder.filePath()));
 
-    const Problem found = problem();
+    const FormProblem found = problem();
     QString text = found.text;
     if (text.isEmpty() && busy_) {
         text = QStringLiteral("正在做别的，等它做完再开始。");

@@ -94,11 +94,13 @@ HomeView::HomeView(QWidget *parent) : QWidget(parent) {
     compressMenu->addAction(QStringLiteral("选择文件夹…"), this,
                             &HomeView::compressFolderRequested);
     compressButton->setMenu(compressMenu);
+    auto *mergeButton = new QPushButton(QStringLiteral("合并压缩包"), dropZone_);
     auto *buttons = new QHBoxLayout();
     buttons->setSpacing(metrics::kSpace2);
     buttons->addStretch(1);
     buttons->addWidget(openButton);
     buttons->addWidget(compressButton);
+    buttons->addWidget(mergeButton);
     buttons->addStretch(1);
     drop->addStretch(1);
     drop->addWidget(dropIcon_);
@@ -120,6 +122,7 @@ HomeView::HomeView(QWidget *parent) : QWidget(parent) {
     scroll->setWidget(body);
     page->addWidget(scroll, 1);
 
+    connect(mergeButton, &QPushButton::clicked, this, &HomeView::mergeRequested);
     connect(openButton, &QPushButton::clicked, this, &HomeView::openRequested);
     setRecent({});
     applyColors();

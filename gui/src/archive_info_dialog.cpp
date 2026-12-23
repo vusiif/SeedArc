@@ -51,6 +51,10 @@ ArchiveInfo archiveInfo(const seedarc::experimental::ArchiveDescription &descrip
     info.rows += {QStringLiteral("格式"),
                   QStringLiteral("SeedArc 第 %1 版").arg(description.format_version)};
     info.rows += {QStringLiteral("配方"), fromArchivePath(description.recipe)};
+    info.recipe = fromArchivePath(description.recipe);
+    info.additions = description.generations.size();
+    info.archiveBytes = description.archive_bytes;
+    info.expandedBytes = description.expanded_bytes;
     info.seed = formatSeedHex(description.recipe_seed);
     info.rows += {QStringLiteral("Seed"), info.seed};
     return info;

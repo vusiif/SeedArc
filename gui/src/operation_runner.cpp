@@ -821,15 +821,25 @@ bool OperationRunner::startAppend(const AppendRequest &request) {
 
 bool OperationRunner::startChange(const ChangeRequest &request) {
     return launchOperation(
-        request.remove.isEmpty() ? OperationKind::Append : OperationKind::Remove,
+        request.recompress         ? OperationKind::Consolidate
+        : request.remove.isEmpty() ? OperationKind::Append
+                                   : OperationKind::Remove,
         [this, request, system = changeSystem_](std::uint64_t opId,
                                                 std::stop_source opStopSource) mutable {
             std::expected<ChangeOutcome, seedarc::Error> result =
                 std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error, "unknown error"});
             try {
-                const auto change = request.remove.isEmpty() ? addToArchive : removeFromArchive;
-                result =
-                    change(request, makeProgressCallback(opId), opStopSource.get_token(), system);
+                const auto stop = opStopSource.get_token();
+                if (const auto &how = request.recompress) {
+                    const auto options =
+                        buildPackOptions(how->keepRecipe, how->compression, request.runtime, false,
+                                         makeProgressCallback(opId));
+                    result = options ? recompressArchive(request, *options, stop, system)
+                                     : std::unexpected(options.error());
+                } else {
+                    const auto change = request.remove.isEmpty() ? addToArchive : removeFromArchive;
+                    result = change(request, makeProgressCallback(opId), stop, system);
+                }
             } catch (const std::exception &ex) {
                 result = std::unexpected(errorFromException(ex));
             }
