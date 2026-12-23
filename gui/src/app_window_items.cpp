@@ -9,6 +9,7 @@
 #include "preview_pane.hpp"
 #include "take_out.hpp"
 #include "task_banner.hpp"
+#include "thumbnail_loader.hpp"
 #include "ui_helpers.hpp"
 
 #include <QApplication>
@@ -168,6 +169,14 @@ void AppWindow::fetchPreview() {
     previewId_ = fetcher_->fetch(std::move(request));
 }
 
+TakeRequest AppWindow::thumbnailSource() const {
+    if (closing_ || runner_->isRunning() || archivePath_.isEmpty()) {
+        return {};
+    }
+    const FetchRequest how = fetchRequest({});
+    return {archivePath_, {}, how.runtime, how.foreign, how.password, how.nameEncoding};
+}
+
 void AppWindow::onFetched(quint64 id, const QString &localPath, const QVariant &prepared) {
     if (id == previewId_) {
         previewId_ = 0;
@@ -244,6 +253,7 @@ void AppWindow::askFilePassword(bool wrong, std::function<void()> then) {
         password_ = std::move(typed);
         passwordPath_ = archive;
         archive_->refreshPreview(); // it can be shown now
+        thumbnails_->resume();
         then();
     });
 }

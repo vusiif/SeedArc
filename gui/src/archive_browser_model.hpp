@@ -101,6 +101,9 @@ class ArchiveBrowserModel : public QAbstractTableModel {
     [[nodiscard]] bool isParentNavAt(int row) const noexcept;
     [[nodiscard]] bool isDirectoryAt(int row) const noexcept;
     [[nodiscard]] QString archivePathAt(int row) const;
+    // The file at `row`, and its place in archive order; null for a folder.
+    [[nodiscard]] const seedarc::experimental::ListedFile *fileAt(int row) const noexcept;
+    [[nodiscard]] std::size_t placeAt(int row) const noexcept;
     // Of a folder: everything below it. 0 also when the archive does not tell.
     [[nodiscard]] std::uint64_t sizeAt(int row) const noexcept;
     [[nodiscard]] std::uint64_t filesBelow(int row) const noexcept; // 0 for a file
@@ -140,6 +143,7 @@ class ArchiveBrowserModel : public QAbstractTableModel {
         QString displayName;
         QString sortName; // pre-folded once to avoid allocations inside QSortFilterProxyModel
         QString archivePath;
+        std::size_t file = 0; // index into files_, unless a directory
         std::uint64_t size = 0;
         bool hasModified = false;
         std::int64_t modified = 0;

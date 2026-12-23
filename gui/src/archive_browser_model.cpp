@@ -559,6 +559,18 @@ QString ArchiveBrowserModel::archivePathAt(int row) const {
     return rows_[static_cast<std::size_t>(row)].archivePath;
 }
 
+const seedarc::experimental::ListedFile *ArchiveBrowserModel::fileAt(int row) const noexcept {
+    return row >= 0 && row < static_cast<int>(rows_.size()) && !isDirectoryAt(row)
+               ? &files_[placeAt(row)]
+               : nullptr;
+}
+
+std::size_t ArchiveBrowserModel::placeAt(int row) const noexcept {
+    return row >= 0 && row < static_cast<int>(rows_.size())
+               ? rows_[static_cast<std::size_t>(row)].file
+               : 0;
+}
+
 std::uint64_t ArchiveBrowserModel::sizeAt(int row) const noexcept {
     return row >= 0 && row < static_cast<int>(rows_.size())
                ? rows_[static_cast<std::size_t>(row)].size
@@ -774,6 +786,7 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
             vr.displayName = fullPath;
             vr.sortName = fullPath.toCaseFolded();
             vr.archivePath = fullPath;
+            vr.file = static_cast<std::size_t>(&file - files_.data());
             vr.size = file.size;
             vr.hasModified = file.modified != kNoTime;
             vr.modified = file.modified;
@@ -825,6 +838,7 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
             vr.displayName = slash >= 0 ? fullPath.mid(slash + 1) : fullPath;
             vr.sortName = vr.displayName.toCaseFolded();
             vr.archivePath = fullPath;
+            vr.file = static_cast<std::size_t>(&file - files_.data());
             vr.size = file.size;
             vr.hasModified = file.modified != kNoTime;
             vr.modified = file.modified;
@@ -897,6 +911,7 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
                 vr.displayName = fullPath;
                 vr.sortName = fullPath.toCaseFolded();
                 vr.archivePath = fullPath;
+                vr.file = static_cast<std::size_t>(&file - files_.data());
                 vr.size = file.size;
                 vr.hasModified = file.modified != kNoTime;
                 vr.modified = file.modified;

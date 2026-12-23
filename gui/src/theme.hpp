@@ -144,6 +144,7 @@ enum class IconKind : std::uint8_t {
     Video,
     SidePane,
     List,
+    Tiles,
     Blocks,
 };
 

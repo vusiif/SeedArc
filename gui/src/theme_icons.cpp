@@ -799,6 +799,13 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
             p.drawLine(QPointF(5.6, y), QPointF(13.6, y));
         }
         break;
+    case IconKind::Tiles:
+        for (const qreal x : {2.6, 9.0}) {
+            for (const qreal y : {2.6, 9.0}) {
+                p.drawRoundedRect(QRectF(x, y, 4.4, 4.4), 0.8, 0.8);
+            }
+        }
+        break;
     case IconKind::Blocks:
         p.drawRoundedRect(QRectF(2.2, 2.6, 11.6, 10.8), 1.2, 1.2);
         p.drawLine(QPointF(8.8, 2.6), QPointF(8.8, 13.4));

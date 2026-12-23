@@ -162,7 +162,7 @@ struct DecodedFrame {
 std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
                                                 std::vector<std::byte> stored,
                                                 std::span<const Entry *const> members,
-                                                bool keep_stored) {
+                                                bool keep_stored, const std::stop_token &stop) {
     const auto &frame = m.frames[f];
     const bool is_store = frame.group == store_group;
     DecodedFrame out;
@@ -192,7 +192,10 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
         }
-        if (auto d = codec::decompress_solid_codec(fields.codec, stored, *out.raw); !d) {
+        if (auto d = codec::decompress_solid_codec(fields.codec, stored, *out.raw, stop); !d) {
+            if (d.error().code == ErrorCode::cancelled) {
+                return std::unexpected(cancelled());
+            }
             return std::unexpected(
                 Error{ErrorCode::integrity_error, "solid archive: frame " + std::to_string(f) +
                                                       " does not decode: " + d.error().message});
@@ -322,7 +325,8 @@ std::expected<void, Error> visit_sequential(ArchiveFile &archive,
         if (!stored) {
             return std::unexpected(stored.error());
         }
-        auto decoded = decode_frame(archive.index, f, std::move(*stored), members[f], keep_stored);
+        auto decoded =
+            decode_frame(archive.index, f, std::move(*stored), members[f], keep_stored, stop);
         if (!decoded) {
             return std::unexpected(decoded.error());
         }
@@ -374,7 +378,7 @@ visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std:
                     return std::unexpected(stored.error());
                 }
                 try {
-                    return decode_frame(m, f, std::move(*stored), members[f], keep_stored);
+                    return decode_frame(m, f, std::move(*stored), members[f], keep_stored, stop);
                 } catch (const std::bad_alloc &) {
                     return std::unexpected(
                         Error{ErrorCode::resource_limit, "out of memory decoding a frame"});

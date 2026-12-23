@@ -1171,19 +1171,19 @@ QLabel[role="archiveName"] {
     border: 1px solid @ACCENT_FG@;
 }
 
-#FileList {
+#FileList, #FileTiles {
     background-color: @BG_WINDOW@;
     selection-background-color: transparent; /* the row delegate paints it, rounded */
     border: none;
     outline: none;
 }
 
-#FileList::item {
+#FileList::item, #FileTiles::item {
     border: none;
     padding: 0px;
 }
 
-#FileList::item:selected {
+#FileList::item:selected, #FileTiles::item:selected {
     background-color: transparent;
 }
 

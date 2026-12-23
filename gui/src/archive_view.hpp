@@ -8,6 +8,7 @@
 #include "seedarc/solid_archive.hpp"
 #include "settings_store.hpp"
 
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
@@ -34,6 +35,8 @@ class ArchiveBrowserModel;
 class ArchiveSortProxyModel;
 class PreviewPane;
 class SpaceMap;
+class ThumbnailLoader;
+class TileView;
 
 class ArchiveView final : public QWidget {
     Q_OBJECT
@@ -59,6 +62,8 @@ class ArchiveView final : public QWidget {
     void setPreviewShown(bool shown);
     // Search results are always a list; this counts again when the search is over.
     void setFileView(FileView view);
+    // Where the tiles get their pictures from. Outlives this view's use of it.
+    void setThumbnails(ThumbnailLoader *thumbnails);
     [[nodiscard]] PreviewPane *preview() const { return preview_; }
     void refreshPreview(); // asks for the content once more
 
@@ -104,6 +109,7 @@ class ArchiveView final : public QWidget {
     QWidget *createList();
     QWidget *createViewButtons();
     void createMap();
+    void createTiles();
     void createShortcuts();
 
     void present(const QString &archivePath, seedarc::experimental::ArchiveListing listing);
@@ -123,7 +129,10 @@ class ArchiveView final : public QWidget {
     void showLegend();
     void changeView(FileView view);
     void listTheRest();
-    [[nodiscard]] bool showsMap() const;
+    [[nodiscard]] FileView shownView() const;
+    void sendImages(); // of this folder, to thumbnails_
+    void sendVisibleImages();
+    void showHeldBack();
     [[nodiscard]] QWidget *fileWidget() const; // that has the files now
     [[nodiscard]] int sourceRow(int proxyRow) const;
 
@@ -161,6 +170,12 @@ class ArchiveView final : public QWidget {
     SpaceMap *map_ = nullptr;
     QPushButton *listButton_ = nullptr;
     QPushButton *mapButton_ = nullptr;
+    QWidget *tilesPage_ = nullptr;
+    TileView *tiles_ = nullptr;
+    QPushButton *tilesButton_ = nullptr;
+    QFrame *heldRow_ = nullptr;
+    QLabel *heldLabel_ = nullptr;
+    QPointer<ThumbnailLoader> thumbnails_;
     QLabel *emptyLabel_ = nullptr;
     QLabel *statusLabel_ = nullptr;
     QLabel *legendLabel_ = nullptr;

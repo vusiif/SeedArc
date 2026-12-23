@@ -40,6 +40,9 @@ struct Preview {
 // decoded and only up to a size, text is read up to a limit and never interpreted.
 [[nodiscard]] Preview loadPreview(const QString &localPath, PreviewKind kind);
 
+// The same for an image alone, to fit a square of `side` pixels; null when there is none to show.
+[[nodiscard]] QImage loadThumbnail(const QString &localPath, int side);
+
 class PreviewPane final : public QFrame {
     Q_OBJECT
 

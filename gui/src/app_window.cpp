@@ -14,6 +14,7 @@
 #include "take_out.hpp"
 #include "task_banner.hpp"
 #include "theme.hpp"
+#include "thumbnail_loader.hpp"
 #include "tool_window.hpp"
 #include "ui_helpers.hpp"
 
@@ -142,6 +143,7 @@ AppWindow::~AppWindow() {
     if (const auto drag = drag_.lock()) {
         drag->close(); // its files go with the fetcher's directory
     }
+    delete thumbnails_; // it works in that directory too
 }
 
 void AppWindow::connectViews() {
@@ -225,6 +227,9 @@ void AppWindow::connectViews() {
 }
 
 void AppWindow::connectFetcher() {
+    thumbnails_ = new ThumbnailLoader([this]() { return thumbnailSource(); },
+                                      [this]() { return fetcher_->newDirectory(); }, this);
+    archive_->setThumbnails(thumbnails_);
     connect(archive_->preview(), &PreviewPane::contentWanted, this, [this](const QString &path) {
         previewPath_ = path;
         fetchPreview();
@@ -427,6 +432,7 @@ void AppWindow::showHome() {
     archivePath_.clear();
     crossfade(stack_, stack_->rect(), [this]() {
         fetcher_->setArchive({});
+        thumbnails_->forgetArchive();
         dropOuter();
         archive_->clear();
         home_->setRecent(store_.loadRecentArchives());
@@ -612,6 +618,7 @@ void AppWindow::verify() {
 void AppWindow::onRunningChanged(bool running) {
     archive_->setRunning(running);
     if (running) {
+        thumbnails_->pause();
         stopOpening();
         dragShown_ = false;
         const OperationKind kind = runner_->currentOperation();
@@ -637,7 +644,9 @@ void AppWindow::onRunningChanged(bool running) {
     }
     if (closing_) {
         QMetaObject::invokeMethod(this, &QWidget::close, Qt::QueuedConnection);
+        return;
     }
+    thumbnails_->resume();
 }
 
 // ---- window -----------------------------------------------------------------------------------

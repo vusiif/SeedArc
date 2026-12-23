@@ -37,8 +37,10 @@ struct FetchRequest;
 struct Taken;
 class CompressDialog;
 class SettingsDialog;
+class ThumbnailLoader;
 class TaskBanner;
 class ToolWindow;
+struct TakeRequest;
 enum class Tool : std::uint8_t;
 
 class AppWindow final : public FramelessWindow {
@@ -141,6 +143,7 @@ class AppWindow final : public FramelessWindow {
     [[nodiscard]] QString placeBeside() const;
     void stopOpening();
     void fetchPreview();
+    [[nodiscard]] TakeRequest thumbnailSource() const;
     void onFetched(quint64 id, const QString &localPath, const QVariant &prepared);
     void onFetchFailed(quint64 id, const QString &message, const QString &details);
     void verify();
@@ -161,6 +164,7 @@ class AppWindow final : public FramelessWindow {
     std::optional<bool> darkOverride_;
     OperationRunner *runner_ = nullptr;
     ItemFetcher *fetcher_ = nullptr;
+    ThumbnailLoader *thumbnails_ = nullptr;
     std::function<bool(const QString &)> opener_;
     std::function<void(const std::shared_ptr<DragOut> &)> dragger_;
     std::weak_ptr<DragOut> drag_; // the last one; the receiving program keeps it alive

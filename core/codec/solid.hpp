@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <expected>
 #include <span>
+#include <stop_token>
 #include <vector>
 
 namespace seedarc::experimental::codec {
@@ -43,13 +44,16 @@ compress_solid(std::span<const std::byte> input, std::uint32_t level);
                                                           std::span<std::byte> output);
 
 // One frame by codec. `extreme` (LZMA2 only, ADR-0007) adds LZMA_PRESET_EXTREME: an encoder-only
-// search option, the frame decodes with decompress_solid_codec unchanged.
+// search option, the frame decodes with decompress_solid_codec unchanged. A stop (ErrorCode::
+// cancelled) is looked for within an LZMA2 frame, which can take many seconds; a Zstandard frame
+// is decoded in one go.
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
 compress_solid_codec(std::uint32_t codec, std::uint32_t level, std::span<const std::byte> input,
                      bool extreme = false, std::uint32_t dict_size = 0);
 [[nodiscard]] std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
                                                                 std::span<const std::byte> frame,
-                                                                std::span<std::byte> output);
+                                                                std::span<std::byte> output,
+                                                                const std::stop_token &stop = {});
 
 // DEV-039: bytes one compress_solid_codec call over `input_size` bytes allocates besides the
 // input itself: the library's own encoder-state estimate for exactly the parameters that call

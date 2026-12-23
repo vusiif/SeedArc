@@ -10,6 +10,7 @@
 #include "motion.hpp"
 #include "path_utils.hpp"
 #include "take_out.hpp"
+#include "thumbnail_loader.hpp"
 
 #include <QFileInfo>
 
@@ -56,6 +57,7 @@ void AppWindow::settleOpened() {
     }
     archivePath_ = path;
     fetcher_->setArchive(path);
+    thumbnails_->forgetArchive();
     if (other) {
         dropOuter();
     }
@@ -89,6 +91,7 @@ void AppWindow::leaveTo(std::size_t level) {
         passwordPath_ = archivePath_;
     }
     fetcher_->setArchive(archivePath_);
+    thumbnails_->forgetArchive();
     crossfade(archive_, archive_->rect(), [&]() {
         showOuterNames();
         if (foreign_) {

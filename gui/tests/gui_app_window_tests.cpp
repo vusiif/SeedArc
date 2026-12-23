@@ -19,6 +19,8 @@
 #include "task_banner.hpp"
 #include "test_support.hpp"
 #include "theme.hpp"
+#include "thumbnail_loader.hpp"
+#include "tile_view.hpp"
 #include "tool_window.hpp"
 
 #include <QApplication>
@@ -131,6 +133,9 @@ class GuiAppWindowTests final : public QObject {
     void spaceMapByKeyboard();
     void spaceMapListsTheRest();
     void searchIsAlwaysAList();
+    void tilesShowPictures();
+    void tilesHoldBackWhatIsCostly();
+    void tilesOfManyFiles();
     void filesOpenOutsideTheArchive();
     void encryptedFileAsksWhenOpened();
     void innerArchivesOpenInPlace();
@@ -1162,6 +1167,165 @@ void GuiAppWindowTests::searchIsAlwaysAList() {
     search->clear();
     QTRY_VERIFY(map->isVisible());
     QVERIFY(asMap->isEnabled() && asMap->isChecked());
+}
+
+void GuiAppWindowTests::tilesShowPictures() {
+    open(sarc_);
+    auto *tiles = window_->findChild<TileView *>();
+    auto *loader = window_->findChild<ThumbnailLoader *>();
+    const auto row = [this](const char *name) {
+        return static_cast<int>(names().indexOf(QString::fromUtf8(name)));
+    };
+    const auto middle = [tiles](int at) {
+        const QRect tile = tiles->visualRect(tiles->model()->index(at, 0));
+        return QPoint(tile.center().x(), tile.top() + tile.height() / 3);
+    };
+    table()->selectRow(row("音乐"));
+    named<QPushButton>(*window_, QStringLiteral("缩略图"))->click();
+    QVERIFY(tiles->isVisible() && !table()->isVisible() && tiles->hasFocus());
+    QCOMPARE(selectedNames(*table()), QStringList{QStringLiteral("音乐")});
+    QCOMPARE(tiles->currentIndex().row(), row("音乐"));
+    QCOMPARE(
+        SettingsStore(temp_->filePath(QStringLiteral("settings.ini"))).load().appearance.fileView,
+        FileView::Tiles);
+    shot("tiles");
+
+    // Whole rows are selected, or the buttons would not know of them.
+    QTest::mouseClick(tiles->viewport(), Qt::LeftButton, Qt::NoModifier, middle(row("big.bin")));
+    QCOMPARE(selectedNames(*table()), QStringList{QStringLiteral("big.bin")});
+    QTest::mouseClick(tiles->viewport(), Qt::LeftButton, Qt::ControlModifier,
+                      middle(row("说明.txt")));
+    QCOMPARE(selectedNames(*table()).size(), 2);
+    QTest::keyClick(tiles, Qt::Key_A, Qt::ControlModifier);
+    QCOMPARE(selectedNames(*table()).size(), table()->model()->rowCount());
+    QTest::keyClick(tiles, Qt::Key_Home);
+    QCOMPARE(table()->currentIndex().row(), 0);
+    QTest::keyClick(tiles, Qt::Key_Right);
+    QCOMPARE(table()->currentIndex().row(), 1);
+    QCOMPARE(selectedNames(*table()).size(), 1);
+
+    // Into a folder: the picture appears there, and a file that is none keeps its icon.
+    table()->selectRow(row("音乐"));
+    QTest::keyClick(tiles, Qt::Key_Return);
+    QVERIFY(names().contains(QStringLiteral("封面.png")));
+    QVERIFY(tiles->isVisible());
+    const QString cover = QStringLiteral("音乐/封面.png");
+    QTRY_VERIFY_WITH_TIMEOUT(loader->image(cover) != nullptr, 60'000);
+    QCOMPARE(loader->image(cover)->width(), tiles->pictureSide());
+    QCoreApplication::processEvents();
+    const QImage painted = tiles->viewport()->grab().toImage();
+    const QColor there = painted.pixelColor(middle(row("封面.png")) * tiles->devicePixelRatioF());
+    // Of the middle column of the cover (initTestCase).
+    QVERIFY2(std::abs(there.red() - 135) < 10 && std::abs(there.blue() - 150) < 10,
+             qPrintable(there.name()));
+    shot("tiles-pictures");
+
+    // While something else runs, nothing is taken out; and the archive can be left at any time.
+    QTest::mouseClick(tiles->viewport(), Qt::BackButton);
+    QVERIFY(names().contains(QStringLiteral("big.bin")));
+    QTest::keyClick(tiles, Qt::Key_Home);
+    QTest::keyClick(tiles, Qt::Key_Backspace); // nowhere to go up to
+    QVERIFY(names().contains(QStringLiteral("big.bin")));
+
+    // Found files are shown as tiles too, by their own names.
+    QLineEdit *search = nullptr;
+    for (QLineEdit *edit : window_->findChild<ArchiveView *>()->findChildren<QLineEdit *>()) {
+        search = edit->isVisible() ? edit : search;
+    }
+    QVERIFY(search != nullptr);
+    search->setText(QStringLiteral("封面"));
+    QTRY_COMPARE(tiles->model()->rowCount(), 1);
+    QVERIFY(tiles->isVisible() && loader->image(cover) != nullptr);
+    search->clear();
+
+    named<QPushButton>(*window_, QStringLiteral("列表"))->click();
+    QVERIFY(table()->isVisible() && !tiles->isVisible());
+    QVERIFY(tiles->model() == nullptr);
+
+    AppSettings settings;
+    settings.appearance.fileView = FileView::Tiles;
+    settings.appearance.followSystem = false;
+    const SettingsStore other(temp_->filePath(QStringLiteral("tiles.ini")));
+    other.save(settings);
+    AppWindow dark(other);
+    dark.show();
+    QVERIFY(activeThemeTokens().darkMode);
+    dark.openArchive(sarc_);
+    QTRY_VERIFY_WITH_TIMEOUT(!dark.isBusy() && dark.findChild<TileView *>()->isVisible(), 60'000);
+    shot("tiles-dark", &dark);
+}
+
+void GuiAppWindowTests::tilesHoldBackWhatIsCostly() {
+    auto *loader = window_->findChild<ThumbnailLoader *>();
+    loader->setBudget(10);
+    open(sarc_);
+    named<QPushButton>(*window_, QStringLiteral("缩略图"))->click();
+    enter(QStringLiteral("音乐"));
+    QTRY_VERIFY(button(*window_, QStringLiteral("显示缩略图")) != nullptr);
+    QVERIFY(!loader->isWorking());
+    shot("tiles-held");
+    button(*window_, QStringLiteral("显示缩略图"))->click();
+    QTRY_VERIFY_WITH_TIMEOUT(loader->image(QStringLiteral("音乐/封面.png")) != nullptr, 60'000);
+    QVERIFY(button(*window_, QStringLiteral("显示缩略图")) == nullptr);
+    QVERIFY(window_->findChild<TileView *>()->hasFocus());
+}
+
+void GuiAppWindowTests::tilesOfManyFiles() {
+    ArchiveBrowserModel model;
+    ArchiveSortProxyModel rows;
+    rows.setSourceModel(&model);
+    QItemSelectionModel selection(&rows);
+    TileView tiles(&rows, &selection, [](int) { return nullptr; });
+    tiles.resize(1'000, 640);
+    tiles.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&tiles));
+    seedarc::experimental::ArchiveListing full;
+    for (int i = 0; i < 100'000; ++i) {
+        seedarc::experimental::ListedFile file;
+        file.path = "f" + std::to_string(i) + ".jpg";
+        file.size = 1'000;
+        full.files.push_back(std::move(file));
+    }
+    model.setListing(std::move(full));
+    QElapsedTimer timer;
+    timer.start();
+    tiles.setActive(true);
+    const QPixmap first = tiles.grab();
+    const qint64 ms = timer.elapsed();
+    qInfo("100000 tiles, first look: %lld ms", static_cast<long long>(ms));
+    QVERIFY(!first.isNull());
+    QVERIFY(ms < 3'000);
+
+    // What it takes for visible is what is on screen, at the top and further down.
+    const auto matches = [&tiles, &rows]() {
+        const QList<int> visible = tiles.visibleRows();
+        for (const int row : {visible.first(), visible.last()}) {
+            const QRect at = tiles.visualRect(rows.index(row, 0));
+            if (at.bottom() < -tiles.gridSize().height() ||
+                at.top() > tiles.viewport()->height() + tiles.gridSize().height()) {
+                return false;
+            }
+        }
+        const int middle = tiles.indexAt(QPoint(20, tiles.viewport()->height() / 2)).row();
+        return middle >= 0 && visible.contains(middle) && visible.size() < 100;
+    };
+    QVERIFY(matches());
+    timer.restart();
+    tiles.scrollTo(rows.index(77'777, 0));
+    QVERIFY(matches());
+    QVERIFY(tiles.visibleRows().contains(77'777));
+    for (const int width : {330, 517, 799, 1'201}) {
+        tiles.resize(width, 640);
+        QCoreApplication::processEvents();
+        QVERIFY2(matches(), qPrintable(QString::number(width)));
+        // Only the last few pixels may be left over.
+        const int columns = (tiles.viewport()->width() - 1) / tiles.gridSize().width();
+        QCOMPARE(tiles.visualRect(rows.index(columns - 1, 0)).top(),
+                 tiles.visualRect(rows.index(0, 0)).top());
+        QVERIFY(tiles.visualRect(rows.index(columns, 0)).top() >
+                tiles.visualRect(rows.index(0, 0)).top());
+    }
+    qInfo("scrolled and resized four times: %lld ms", static_cast<long long>(timer.elapsed()));
 }
 
 void GuiAppWindowTests::filesOpenOutsideTheArchive() {

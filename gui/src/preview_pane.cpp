@@ -58,6 +58,35 @@ QString decodeText(const QByteArray &bytes) {
     return QStringDecoder(QStringConverter::System)(bytes);
 }
 
+// Null, and `problem` says why, when there is nothing to show.
+QImage readImage(QFile &file, int side, QString &problem) {
+    QImageReader reader(&file);
+    reader.setDecideFormatFromContent(true); // names lie
+    reader.setAutoTransform(true);
+    const QString format = QString::fromLatin1(reader.format());
+    const QSize size = reader.size();
+    QImage image;
+    if (!readableImages().contains(format)) {
+        problem = QStringLiteral("这种图片暂时不能预览，可以用默认程序打开。");
+    } else if (!size.isValid() || size.isEmpty()) {
+        problem = QStringLiteral("图片读不出来，可能已损坏。");
+    } else if (file.size() > kImageFileBytes ||
+               qint64{size.width()} * size.height() > kImagePixels) {
+        problem = QStringLiteral("图片太大，不在这里预览。");
+    } else {
+        if (size.width() > side || size.height() > side) {
+            // Never to nothing: a very long image keeps at least one pixel across.
+            reader.setScaledSize(
+                size.scaled(side, side, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
+        }
+        if (!reader.read(&image) || image.isNull()) {
+            image = {};
+            problem = QStringLiteral("图片读不出来，可能已损坏。");
+        }
+    }
+    return image;
+}
+
 // A label breaks lines at spaces only; a long run without any gets places to break.
 QString breakable(QString name) {
     constexpr qsizetype longest = 120;
@@ -150,30 +179,14 @@ Preview loadPreview(const QString &localPath, PreviewKind kind) {
         return preview;
     }
 
-    QImageReader reader(&file);
-    reader.setDecideFormatFromContent(true); // names lie
-    reader.setAutoTransform(true);
-    const QString format = QString::fromLatin1(reader.format());
-    const QSize size = reader.size();
-    if (!readableImages().contains(format)) {
-        preview.problem = QStringLiteral("这种图片暂时不能预览，可以用默认程序打开。");
-    } else if (!size.isValid() || size.isEmpty()) {
-        preview.problem = QStringLiteral("图片读不出来，可能已损坏。");
-    } else if (file.size() > kImageFileBytes ||
-               qint64{size.width()} * size.height() > kImagePixels) {
-        preview.problem = QStringLiteral("图片太大，不在这里预览。");
-    } else {
-        if (size.width() > kImageSide || size.height() > kImageSide) {
-            // Never to nothing: a very long image keeps at least one pixel across.
-            reader.setScaledSize(
-                size.scaled(kImageSide, kImageSide, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
-        }
-        if (!reader.read(&preview.image) || preview.image.isNull()) {
-            preview.image = {};
-            preview.problem = QStringLiteral("图片读不出来，可能已损坏。");
-        }
-    }
+    preview.image = readImage(file, kImageSide, preview.problem);
     return preview;
+}
+
+QImage loadThumbnail(const QString &localPath, int side) {
+    QFile file(localPath);
+    QString problem;
+    return file.open(QIODevice::ReadOnly) ? readImage(file, side, problem) : QImage();
 }
 
 // Draws the image as large as fits, never larger than it is.

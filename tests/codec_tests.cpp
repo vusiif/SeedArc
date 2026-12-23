@@ -14,6 +14,7 @@
 #include <initializer_list>
 #include <iostream>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <utility>
 #include <vector>
@@ -419,6 +420,26 @@ void solid_frame_tests() {
               "SDK blocks change the bytes, the block threads do not");
         check(b3 && codec::decompress_solid_codec(codec::solid_lzma2, *b3, back) && back == big,
               "SDK block stream decodes with liblzma");
+        // LZMA2 output is given out in steps of 1 MiB, with a look for a stop before each.
+        for (const std::size_t size : {std::size_t{1} << 20, (std::size_t{1} << 20) + 1,
+                                       (std::size_t{2} << 20) - 1, std::size_t{2} << 20}) {
+            const std::span input{big.data(), std::min(size, big.size())};
+            const auto frame = codec::compress_solid_codec(codec::solid_lzma2, 1, input);
+            std::vector<std::byte> whole(input.size());
+            check(frame && codec::decompress_solid_codec(codec::solid_lzma2, *frame, whole) &&
+                      std::ranges::equal(whole, input),
+                  "LZMA2 round trips around the steps");
+            if (frame) {
+                std::vector<std::byte> longer(input.size() + 1);
+                check_code(codec::decompress_solid_codec(codec::solid_lzma2, *frame, longer),
+                           ErrorCode::integrity_error, "LZMA2 output too short for its size");
+                std::stop_source stop;
+                stop.request_stop();
+                check_code(codec::decompress_solid_codec(codec::solid_lzma2, *frame, whole,
+                                                         stop.get_token()),
+                           ErrorCode::cancelled, "LZMA2 decoding stops");
+            }
+        }
         check_code(codec::compress_lzma2_sdk(6, false, 0, big, 4096, 1),
                    ErrorCode::invalid_argument, "SDK blocks below 1 MiB rejected");
         check_code(codec::compress_lzma2_sdk(6, false, 0, big, 1U << 20, 0),

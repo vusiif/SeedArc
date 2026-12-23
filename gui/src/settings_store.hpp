@@ -49,7 +49,7 @@ struct RuntimeConfig {
 };
 
 // How the new window shows a folder.
-enum class FileView : std::uint8_t { List, Map };
+enum class FileView : std::uint8_t { List, Tiles, Map };
 
 struct AppearanceConfig {
     QString paletteId = QStringLiteral("cobalt");

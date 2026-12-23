@@ -177,6 +177,8 @@ std::expected<void, Error> lzma2_solid_filters(std::size_t size, lzma_options_lz
     }
     return {};
 }
+// About 50 ms of the slowest data.
+constexpr std::size_t stop_check_bytes = std::size_t{1} << 20;
 struct LzmaStreamEnd {
     lzma_stream *stream;
     ~LzmaStreamEnd() { lzma_end(stream); }
@@ -329,7 +331,8 @@ std::expected<std::uint64_t, Error> solid_decoder_memory(std::uint32_t codec,
 
 std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
                                                   std::span<const std::byte> frame,
-                                                  std::span<std::byte> output) {
+                                                  std::span<std::byte> output,
+                                                  const std::stop_token &stop) {
     if (codec == solid_zstd) {
         return decompress_solid(frame, output);
     }
@@ -344,16 +347,37 @@ std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
     if (auto ok = lzma2_solid_filters(output.size(), options, filters); !ok) {
         return ok;
     }
-    std::size_t consumed = 0, produced = 0;
-    const auto result = lzma_raw_buffer_decode(
-        filters.data(), nullptr, reinterpret_cast<const std::uint8_t *>(frame.data()), &consumed,
-        frame.size(), reinterpret_cast<std::uint8_t *>(output.data()), &produced, output.size());
+    lzma_stream stream = LZMA_STREAM_INIT;
+    if (lzma_raw_decoder(&stream, filters.data()) != LZMA_OK) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "cannot create LZMA2 decoder"});
+    }
+    const LzmaStreamEnd end{&stream};
+    stream.next_in = reinterpret_cast<const std::uint8_t *>(frame.data());
+    stream.avail_in = frame.size();
+    stream.next_out = reinterpret_cast<std::uint8_t *>(output.data());
+    // The output is given out in steps, to look for a stop between them.
+    std::size_t left = output.size();
+    auto result = LZMA_OK;
+    while (result == LZMA_OK) {
+        if (stop.stop_requested()) {
+            return std::unexpected(Error{ErrorCode::cancelled, "decoding cancelled"});
+        }
+        const auto step = std::min(left, stop_check_bytes);
+        stream.avail_out = step;
+        const auto before_in = stream.avail_in;
+        result = lzma_code(&stream, LZMA_RUN);
+        const auto produced = step - stream.avail_out;
+        left -= produced;
+        if (produced == 0 && stream.avail_in == before_in) {
+            break; // no progress possible: truncated, or more data than the output holds
+        }
+    }
     if (result == LZMA_MEM_ERROR || result == LZMA_MEMLIMIT_ERROR) {
         return std::unexpected(
             Error{ErrorCode::resource_limit, "LZMA2 frame needs too much memory"});
     }
-    // LZMA_OK: the end marker was reached; the whole frame must be used and fill the output.
-    if (result != LZMA_OK || consumed != frame.size() || produced != output.size()) {
+    // The end marker must be reached, with the whole frame used and the output full.
+    if (result != LZMA_STREAM_END || stream.avail_in != 0 || left != 0) {
         return std::unexpected(corrupt("LZMA2 solid frame is invalid, truncated or has trailing "
                                        "bytes (code " +
                                        std::to_string(static_cast<int>(result)) + ")"));

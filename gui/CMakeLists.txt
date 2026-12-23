@@ -85,6 +85,10 @@ add_library(seedarc_gui_widgets STATIC
     src/file_table.hpp
     src/space_map.hpp
     src/space_map.cpp
+    src/tile_view.hpp
+    src/tile_view.cpp
+    src/thumbnail_loader.hpp
+    src/thumbnail_loader.cpp
     src/archive_view.hpp
     src/archive_view.cpp
     src/archive_info_dialog.hpp

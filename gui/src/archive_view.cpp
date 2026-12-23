@@ -8,6 +8,8 @@
 #include "preview_pane.hpp"
 #include "space_map.hpp"
 #include "theme.hpp"
+#include "thumbnail_loader.hpp"
+#include "tile_view.hpp"
 #include "ui_helpers.hpp"
 #include "window_frame.hpp"
 
@@ -150,6 +152,7 @@ QWidget *ArchiveView::createViewButtons() {
         return button;
     };
     listButton_ = add(QStringLiteral("列表"), FileView::List);
+    tilesButton_ = add(QStringLiteral("缩略图"), FileView::Tiles);
     mapButton_ = add(QStringLiteral("空间图"), FileView::Map);
     return holder;
 }
@@ -328,8 +331,52 @@ QWidget *ArchiveView::createList() {
         updatePreview();
     });
     table_->viewport()->installEventFilter(this);
+    createTiles();
     createMap();
     return body_;
+}
+
+void ArchiveView::createTiles() {
+    tilesPage_ = new QWidget(body_);
+    auto *column = new QVBoxLayout(tilesPage_);
+    column->setContentsMargins(metrics::kSpace3, 0, metrics::kSpace2, 0);
+    column->setSpacing(0);
+    tiles_ = new TileView(
+        proxy_, table_->selectionModel(),
+        [this](int row) {
+            return thumbnails_ == nullptr
+                       ? nullptr
+                       : thumbnails_->image(model_->archivePathAt(sourceRow(row)));
+        },
+        tilesPage_);
+    column->addWidget(tiles_, 1);
+    heldRow_ = new QFrame(tilesPage_);
+    auto *row = new QHBoxLayout(heldRow_);
+    row->setContentsMargins(metrics::kSpace1, metrics::kSpace2, metrics::kSpace2, metrics::kSpace2);
+    row->setSpacing(metrics::kSpace3);
+    heldLabel_ = new QLabel(heldRow_);
+    heldLabel_->setTextFormat(Qt::PlainText);
+    heldLabel_->setProperty("role", QStringLiteral("muted"));
+    auto *load = new QPushButton(QStringLiteral("显示缩略图"), heldRow_);
+    row->addWidget(heldLabel_, 1);
+    row->addWidget(load);
+    heldRow_->setVisible(false);
+    column->addWidget(heldRow_);
+    body_->addWidget(tilesPage_);
+    tiles_->viewport()->installEventFilter(this);
+    connect(load, &QPushButton::clicked, this, [this]() {
+        tiles_->setFocus(); // the button goes
+        thumbnails_->loadAnyway();
+    });
+    connect(tiles_, &TileView::visibleRowsChanged, this, &ArchiveView::sendVisibleImages);
+    connect(tiles_, &TileView::dragRequested, this, &ArchiveView::dragRequested);
+    connect(tiles_, &QListView::activated, this,
+            [this](const QModelIndex &index) { onActivated(index.row()); });
+    connect(tiles_, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+        if (const QModelIndex index = tiles_->indexAt(at); index.isValid()) {
+            showContextMenu(index.row(), tiles_->viewport()->mapToGlobal(at));
+        }
+    });
 }
 
 void ArchiveView::createMap() {
@@ -366,7 +413,8 @@ void ArchiveView::createShortcuts() {
             extractButton_->click();
         }
     });
-    for (QWidget *files : {static_cast<QWidget *>(table_), static_cast<QWidget *>(map_)}) {
+    for (QWidget *files : {static_cast<QWidget *>(table_), static_cast<QWidget *>(tiles_),
+                           static_cast<QWidget *>(map_)}) {
         auto *back = new QShortcut(Qt::Key_Backspace, files);
         back->setContext(Qt::WidgetShortcut); // in the search field it deletes a letter
         connect(back, &QShortcut::activated, this, &ArchiveView::goUp);
@@ -377,7 +425,7 @@ void ArchiveView::createShortcuts() {
 }
 
 bool ArchiveView::eventFilter(QObject *watched, QEvent *event) {
-    if ((watched == table_->viewport() || watched == map_) &&
+    if ((watched == table_->viewport() || watched == tiles_->viewport() || watched == map_) &&
         event->type() == QEvent::MouseButtonPress &&
         static_cast<QMouseEvent *>(event)->button() == Qt::BackButton) {
         goUp();
@@ -473,10 +521,12 @@ void ArchiveView::applyColors() {
     spliceAction_->setIcon(makeIcon(IconKind::Splice, tokens.textSecondary, 16));
     splitAction_->setIcon(makeIcon(IconKind::Split, tokens.textSecondary, 16));
     listButton_->setIcon(makeIcon(IconKind::List, tokens.textSecondary, 18));
+    tilesButton_->setIcon(makeIcon(IconKind::Tiles, tokens.textSecondary, 18));
     mapButton_->setIcon(makeIcon(IconKind::Blocks, tokens.textSecondary, 18));
     previewButton_->setIcon(makeIcon(IconKind::SidePane, tokens.textSecondary, 18));
     preview_->applyColors();
     table_->viewport()->update();
+    tiles_->viewport()->update();
     map_->update();
 }
 
@@ -508,6 +558,9 @@ void ArchiveView::selectItem(const QString &path) {
         if (model_->archivePathAt(sourceRow(row)) == path) {
             table_->selectRow(row);
             table_->scrollTo(proxy_->index(row, 0), QAbstractItemView::PositionAtCenter);
+            if (shownView() == FileView::Tiles) {
+                tiles_->scrollTo(proxy_->index(row, 0), QAbstractItemView::PositionAtCenter);
+            }
             break;
         }
     }
@@ -580,6 +633,7 @@ void ArchiveView::onNavigated() {
     rebuildPath();
     if (proxy_->rowCount() > 0) {
         table_->scrollToTop();
+        tiles_->scrollToTop();
     } else {
         emptyLabel_->setText(
             model_->isSearching() ? QStringLiteral("没有找到“%1”").arg(model_->searchFilter())
@@ -592,28 +646,84 @@ void ArchiveView::onNavigated() {
     updatePreview();
 }
 
-bool ArchiveView::showsMap() const { return view_ == FileView::Map && !model_->isSearching(); }
+FileView ArchiveView::shownView() const {
+    return view_ == FileView::Map && model_->isSearching() ? FileView::List : view_;
+}
 
 QWidget *ArchiveView::fileWidget() const {
-    return showsMap() ? static_cast<QWidget *>(map_) : table_;
+    switch (shownView()) {
+    case FileView::Map:
+        return map_;
+    case FileView::Tiles:
+        return tiles_;
+    case FileView::List:
+        break;
+    }
+    return table_;
 }
 
 void ArchiveView::showBody() {
     const bool any = proxy_->rowCount() > 0;
-    const bool map = showsMap();
-    const bool focused = table_->hasFocus() || map_->hasFocus();
-    body_->setCurrentWidget(!any  ? static_cast<QWidget *>(emptyLabel_)
-                            : map ? static_cast<QWidget *>(map_)
-                                  : listPage_);
+    const FileView shown = shownView();
+    const bool focused = table_->hasFocus() || tiles_->hasFocus() || map_->hasFocus();
+    tiles_->setActive(shown == FileView::Tiles);
+    body_->setCurrentWidget(!any                       ? static_cast<QWidget *>(emptyLabel_)
+                            : shown == FileView::Map   ? static_cast<QWidget *>(map_)
+                            : shown == FileView::Tiles ? tilesPage_
+                                                       : listPage_);
     if (focused && any) {
         fileWidget()->setFocus();
     }
-    listButton_->setChecked(!map);
-    mapButton_->setChecked(map);
+    listButton_->setChecked(shown == FileView::List);
+    tilesButton_->setChecked(shown == FileView::Tiles);
+    mapButton_->setChecked(shown == FileView::Map);
     mapButton_->setEnabled(!model_->isSearching());
-    mapButton_->setToolTip(model_->isSearching() ? QStringLiteral("空间图（查找的结果只用列表看）")
+    mapButton_->setToolTip(model_->isSearching() ? QStringLiteral("空间图（查找的结果不能这样看）")
                                                  : QStringLiteral("空间图：一眼看出什么占地方"));
-    legendLabel_->setVisible(any && map);
+    legendLabel_->setVisible(any && shown == FileView::Map);
+    sendImages();
+}
+
+void ArchiveView::setThumbnails(ThumbnailLoader *thumbnails) {
+    thumbnails_ = thumbnails;
+    connect(thumbnails_, &ThumbnailLoader::loaded, tiles_,
+            [this]() { tiles_->viewport()->update(); });
+    connect(thumbnails_, &ThumbnailLoader::heldBackChanged, this, &ArchiveView::showHeldBack);
+}
+
+void ArchiveView::sendImages() {
+    if (thumbnails_ == nullptr) {
+        return;
+    }
+    std::vector<ThumbnailFile> images;
+    for (int row = 0; shownView() == FileView::Tiles && row < model_->rowCount(); ++row) {
+        const auto *file = model_->fileAt(row);
+        if (file != nullptr &&
+            previewKind(QString::fromStdString(file->path)) == PreviewKind::image) {
+            images.push_back({model_->archivePathAt(row), model_->placeAt(row), file->size,
+                              file->first_frame, file->frames, file->decode_bytes});
+        }
+    }
+    thumbnails_->setFolder(std::move(images), foreign_);
+}
+
+void ArchiveView::sendVisibleImages() {
+    if (thumbnails_ == nullptr || shownView() != FileView::Tiles) {
+        return;
+    }
+    thumbnails_->setSide(tiles_->pictureSide());
+    QStringList paths;
+    for (const int row : tiles_->visibleRows()) {
+        paths += model_->archivePathAt(sourceRow(row));
+    }
+    thumbnails_->setVisible(paths);
+}
+
+void ArchiveView::showHeldBack() {
+    const std::uint64_t bytes = thumbnails_->heldBack();
+    heldLabel_->setText(
+        QStringLiteral("这里的图片要解出 %1 才能显示缩略图").arg(formatBytes(bytes)));
+    heldRow_->setVisible(bytes > 0);
 }
 
 void ArchiveView::showLegend() {

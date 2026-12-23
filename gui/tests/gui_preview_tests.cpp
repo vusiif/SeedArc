@@ -3,6 +3,7 @@
 #include "item_fetcher.hpp"
 #include "preview_pane.hpp"
 #include "test_support.hpp"
+#include "thumbnail_loader.hpp"
 
 #include <QBuffer>
 #include <QDir>
@@ -15,6 +16,7 @@
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
+#include <array>
 #include <filesystem>
 #include <memory>
 
@@ -68,6 +70,13 @@ class GuiPreviewTests final : public QObject {
     void imagesAreReadWithinLimits();
     void textIsDecoded();
     void paneAsksOnlyWhenItShould();
+
+    void imagesOfOneFrameGoTogether();
+    void solidBlocksAreGuessed();
+    void thumbnailsComeInBatches();
+    void costlyThumbnailsWait();
+    void thumbnailsStopWithTheFolder();
+    void thumbnailsNeedThePassword();
 
   private:
     // The local file, or empty when it failed.
@@ -343,6 +352,241 @@ void GuiPreviewTests::failuresAreReported() {
     QSignalSpy refused(&nowhere, &ItemFetcher::failed);
     QVERIFY(take(nowhere, want(QStringLiteral("a.txt"))).isEmpty());
     QCOMPARE(refused.size(), 1);
+}
+
+namespace {
+
+ThumbnailFile imageFile(const QString &path, std::size_t place, std::uint32_t frame,
+                        std::uint64_t size = 100, std::uint64_t decode = 1'000,
+                        std::uint32_t frames = 1) {
+    return {path, place, size, frame, frames, decode};
+}
+
+QString png(QColor color, int side) {
+    QImage image(side, side / 2, QImage::Format_RGB32);
+    image.fill(color);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return QString::fromLatin1(bytes.toBase64());
+}
+
+// Pictures in an archive, and a loader for them that works below a directory of its own.
+struct Pictures {
+    explicit Pictures(const ScopedTempDir &temp) {
+        const QString src = temp.filePath(QStringLiteral("pictures"));
+        const auto put = [&src](const char *name, const QByteArray &bytes) {
+            return putFile(src + QLatin1Char('/') + QString::fromUtf8(name), bytes);
+        };
+        const auto bytes = [](QColor c, int side) {
+            return QByteArray::fromBase64(png(c, side).toLatin1());
+        };
+        ok = put("红.png", bytes(Qt::red, 600)) && put("green.png", bytes(Qt::green, 40)) &&
+             put("sub/blue.png", bytes(Qt::blue, 600)) && put("broken.png", "no picture");
+        request.archive = temp.filePath(QStringLiteral("pictures.sarc"));
+        OperationRunner runner;
+        OperationWaiter waiter(runner);
+        ok = ok && runner.startPack(makePackReq(src, request.archive, QStringLiteral("fastest"))) &&
+             waiter.wait();
+        files = {imageFile(QStringLiteral("红.png"), 0, 0),
+                 imageFile(QStringLiteral("green.png"), 1, 0),
+                 imageFile(QStringLiteral("broken.png"), 2, 0),
+                 imageFile(QStringLiteral("sub/blue.png"), 3, 1)};
+    }
+
+    bool ok = false;
+    TakeRequest request;
+    std::vector<ThumbnailFile> files; // as if the last one had a frame of its own
+};
+
+bool settles(const ThumbnailLoader &loader) {
+    return QTest::qWaitFor([&]() { return !loader.isWorking(); }, kWait);
+}
+
+} // namespace
+
+void GuiPreviewTests::imagesOfOneFrameGoTogether() {
+    QVERIFY(groupThumbnails({}, false).empty());
+    // Out of order, a split file over the frames 3 to 5, and an empty one.
+    const std::vector<ThumbnailFile> files{
+        imageFile(QStringLiteral("d"), 9, 5, 100, 70),
+        imageFile(QStringLiteral("a"), 0, 0, 100, 50),
+        imageFile(QStringLiteral("c"), 7, 3, 900, 210, 3),
+        imageFile(QStringLiteral("empty"), 5, 1, 0, 0, 0),
+        imageFile(QStringLiteral("b"), 1, 0, 100, 50),
+    };
+    const auto groups = groupThumbnails(files, false);
+    QCOMPARE(groups.size(), std::size_t{2});
+    QVERIFY((groups[0].files == std::vector<int>{1, 4}));
+    QCOMPARE(groups[0].cost, std::uint64_t{50}); // the frame counts once
+    QVERIFY((groups[1].files == std::vector<int>{2, 0}));
+    QCOMPARE(groups[1].cost, std::uint64_t{280});
+}
+
+void GuiPreviewTests::solidBlocksAreGuessed() {
+    constexpr std::uint64_t mib = std::uint64_t{1} << 20;
+    const auto at = [](std::size_t place, std::uint64_t size, std::uint64_t decode) {
+        return imageFile(QString::number(place), place, 0, size, decode);
+    };
+    // As a zip has them: each on its own, so a few at a time.
+    std::vector<ThumbnailFile> alone;
+    for (std::size_t i = 0; i < 10; ++i) {
+        alone.push_back(at(i, 5 * mib, 5 * mib));
+    }
+    const auto few = groupThumbnails(alone, true);
+    QCOMPARE(few.size(), std::size_t{4});
+    QCOMPARE(few[0].files.size(), std::size_t{3});
+    QCOMPARE(few[0].cost, 15 * mib);
+    // Two solid blocks of a 7z, and a tar, of which everything is decoded each time.
+    const auto blocks = groupThumbnails(
+        {at(0, mib, 2 * mib), at(1, mib, 3 * mib), at(2, mib, 2 * mib), at(3, mib, 9 * mib)}, true);
+    QCOMPARE(blocks.size(), std::size_t{2});
+    QCOMPARE(blocks[0].cost, 3 * mib);
+    QCOMPARE(blocks[1].cost, 9 * mib);
+    QCOMPARE(groupThumbnails({at(0, mib, 90 * mib), at(1, mib, 90 * mib)}, true).size(),
+             std::size_t{1});
+}
+
+void GuiPreviewTests::thumbnailsComeInBatches() {
+    const Pictures pictures(*temp_);
+    QVERIFY(pictures.ok);
+    ItemFetcher fetcher(nullptr, root_);
+    {
+        ThumbnailLoader loader([&]() { return pictures.request; },
+                               [&]() { return fetcher.newDirectory(); });
+        QSignalSpy started(&loader, &ThumbnailLoader::started);
+        QSignalSpy loaded(&loader, &ThumbnailLoader::loaded);
+        loader.setSide(100);
+        loader.setFolder(pictures.files, false);
+        QVERIFY(!loader.isWorking()); // nobody looks yet
+        loader.setVisible({QStringLiteral("green.png"), QStringLiteral("no image")});
+        QVERIFY(settles(loader));
+        // What shares the frame comes along, what is seen first.
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(started[0][0].toStringList(),
+                 (QStringList{QStringLiteral("green.png"), QStringLiteral("红.png"),
+                              QStringLiteral("broken.png")}));
+        QCOMPARE(loaded.size(), 2);
+        const QImage *red = loader.image(QStringLiteral("红.png"));
+        QVERIFY(red != nullptr);
+        QCOMPARE(red->size(), QSize(100, 50));
+        QCOMPARE(red->pixelColor(50, 25), QColor(Qt::red));
+        QCOMPARE(loader.image(QStringLiteral("green.png"))->size(), QSize(40, 20)); // not enlarged
+        QVERIFY(loader.image(QStringLiteral("broken.png")) == nullptr);
+
+        // The frame is not decoded again, not even for the broken one.
+        loader.setVisible({QStringLiteral("红.png"), QStringLiteral("broken.png")});
+        loader.setFolder(pictures.files, false);
+        QVERIFY(!loader.isWorking());
+        loader.setVisible({QStringLiteral("broken.png"), QStringLiteral("sub/blue.png")});
+        QVERIFY(settles(loader));
+        QCOMPARE(started.size(), 2);
+        QCOMPARE(started[1][0].toStringList(), QStringList{QStringLiteral("sub/blue.png")});
+        QVERIFY(QDir(fetcher.directory()).isEmpty());
+
+        // Another size: from the start.
+        loader.setSide(50);
+        QVERIFY(settles(loader));
+        QCOMPARE(loader.image(QStringLiteral("sub/blue.png"))->size(), QSize(50, 25));
+
+        // A file that is not there: icons, and no second try.
+        loader.forgetArchive();
+        QVERIFY(loader.image(QStringLiteral("sub/blue.png")) == nullptr);
+        loader.setFolder({imageFile(QStringLiteral("gone.png"), 0, 0)}, false);
+        loader.setVisible({QStringLiteral("gone.png")});
+        QVERIFY(settles(loader));
+        const qsizetype tries = started.size();
+        loader.setVisible({QStringLiteral("gone.png")});
+        QVERIFY(settles(loader));
+        QCOMPARE(started.size(), tries);
+    }
+    QVERIFY(QDir(fetcher.directory()).isEmpty());
+}
+
+void GuiPreviewTests::costlyThumbnailsWait() {
+    const Pictures pictures(*temp_);
+    QVERIFY(pictures.ok);
+    ItemFetcher fetcher(nullptr, root_);
+    ThumbnailLoader loader([&]() { return pictures.request; },
+                           [&]() { return fetcher.newDirectory(); });
+    QSignalSpy started(&loader, &ThumbnailLoader::started);
+    loader.setBudget(1'500); // each frame is 1,000
+    loader.setFolder(pictures.files, false);
+    const QStringList all{QStringLiteral("红.png"), QStringLiteral("sub/blue.png")};
+    loader.setVisible(all);
+    QVERIFY(settles(loader));
+    QCOMPARE(started.size(), 1);
+    QCOMPARE(loader.heldBack(), std::uint64_t{1'000});
+    QVERIFY(loader.image(all[0]) != nullptr && loader.image(all[1]) == nullptr);
+    loader.setVisible({all[0]}); // out of sight
+    QCOMPARE(loader.heldBack(), std::uint64_t{0});
+    loader.setVisible(all);
+    loader.loadAnyway();
+    QVERIFY(settles(loader));
+    QCOMPARE(loader.heldBack(), std::uint64_t{0});
+    QVERIFY(loader.image(all[1]) != nullptr);
+}
+
+void GuiPreviewTests::thumbnailsStopWithTheFolder() {
+    const Pictures pictures(*temp_);
+    QVERIFY(pictures.ok);
+    ItemFetcher fetcher(nullptr, root_);
+    bool busy = false;
+    ThumbnailLoader loader([&]() { return busy ? TakeRequest{} : pictures.request; },
+                           [&]() { return fetcher.newDirectory(); });
+    QSignalSpy loaded(&loader, &ThumbnailLoader::loaded);
+    loader.setFolder({pictures.files[0]}, false);
+    loader.setVisible({pictures.files[0].path});
+    QVERIFY(loader.isWorking());
+    loader.setFolder({pictures.files[3]}, false);
+    loader.setVisible({pictures.files[3].path});
+    QVERIFY(settles(loader));
+    QCOMPARE(loaded.size(), 1);
+    QCOMPARE(loaded[0][0].toString(), pictures.files[3].path);
+    QVERIFY(QDir(fetcher.directory()).isEmpty());
+
+    // An operation runs: nothing starts, and what was stopped comes afterwards.
+    loader.setFolder({pictures.files[1]}, false);
+    loader.setVisible({pictures.files[1].path});
+    busy = true;
+    loader.pause();
+    QVERIFY(settles(loader));
+    QVERIFY(loader.image(pictures.files[1].path) == nullptr);
+    busy = false;
+    loader.resume();
+    QVERIFY(settles(loader));
+    QVERIFY(loader.image(pictures.files[1].path) != nullptr);
+}
+
+void GuiPreviewTests::thumbnailsNeedThePassword() {
+    const Pictures pictures(*temp_);
+    QVERIFY(pictures.ok);
+    seedarc::experimental::ForeignCreateOptions options;
+    options.format = {seedarc::experimental::ForeignFormat::seven_zip, std::nullopt};
+    options.tier = "fastest";
+    options.password = "pw";
+    TakeRequest request;
+    request.archive = temp_->filePath(QStringLiteral("locked.7z"));
+    request.foreign = true;
+    const std::array inputs{toFsPath(temp_->filePath(QStringLiteral("pictures/红.png")))};
+    QVERIFY(
+        seedarc::experimental::create_foreign_archive(inputs, toFsPath(request.archive), options)
+            .has_value());
+    ItemFetcher fetcher(nullptr, root_);
+    ThumbnailLoader loader([&]() { return request; }, [&]() { return fetcher.newDirectory(); });
+    QSignalSpy started(&loader, &ThumbnailLoader::started);
+    const QStringList red{QStringLiteral("红.png")};
+    loader.setFolder({imageFile(red[0], 0, 0)}, true);
+    loader.setVisible(red);
+    QVERIFY(settles(loader));
+    loader.setVisible(red);
+    QVERIFY(!loader.isWorking());
+    QCOMPARE(started.size(), 1); // it does not go on trying
+    request.password = QStringLiteral("pw");
+    loader.resume();
+    QVERIFY(settles(loader));
+    QVERIFY(loader.image(red[0]) != nullptr);
 }
 
 void GuiPreviewTests::kindsByName() {

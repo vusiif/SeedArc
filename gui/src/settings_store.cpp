@@ -133,6 +133,18 @@ constexpr auto kKeyRecentArchives = "recent/archives";
     return QDir::toNativeSeparators(trimmed);
 }
 
+[[nodiscard]] QString fileViewName(FileView view) {
+    return view == FileView::Tiles ? QStringLiteral("tiles")
+           : view == FileView::Map ? QStringLiteral("map")
+                                   : QStringLiteral("list");
+}
+
+[[nodiscard]] FileView fileViewFrom(const QString &name) {
+    return name == QLatin1StringView("tiles") ? FileView::Tiles
+           : name == QLatin1StringView("map") ? FileView::Map
+                                              : FileView::List;
+}
+
 [[nodiscard]] bool readStrictBool(const QSettings &settings, const char *key, bool fallback) {
     if (!settings.contains(QLatin1StringView(key))) {
         return fallback;
@@ -411,9 +423,7 @@ AppSettings SettingsStore::load() const {
     out.appearance.previewPane =
         readStrictBool(*settings, kKeyPreviewPane, out.appearance.previewPane);
     out.appearance.fileView =
-        settings->value(QLatin1StringView(kKeyFileView)).toString() == QLatin1StringView("map")
-            ? FileView::Map
-            : FileView::List;
+        fileViewFrom(settings->value(QLatin1StringView(kKeyFileView)).toString());
     out.appearance.utcTimes = readStrictBool(*settings, kKeyUtcTimes, out.appearance.utcTimes);
 
     out.shell.archiveFormat = sanitizeShellArchiveFormat(
@@ -463,9 +473,7 @@ void SettingsStore::save(const AppSettings &settings) const {
     store->setValue(QLatin1StringView(kKeyDarkMode), settings.appearance.darkMode);
     store->setValue(QLatin1StringView(kKeyFollowSystem), settings.appearance.followSystem);
     store->setValue(QLatin1StringView(kKeyPreviewPane), settings.appearance.previewPane);
-    store->setValue(QLatin1StringView(kKeyFileView), settings.appearance.fileView == FileView::Map
-                                                         ? QStringLiteral("map")
-                                                         : QStringLiteral("list"));
+    store->setValue(QLatin1StringView(kKeyFileView), fileViewName(settings.appearance.fileView));
     store->setValue(QLatin1StringView(kKeyUtcTimes), settings.appearance.utcTimes);
 
     store->setValue(QLatin1StringView(kKeyShellArchiveFormat),
