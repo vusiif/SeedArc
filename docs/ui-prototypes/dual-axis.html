@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SeedArc 双轴原型</title>
+<!-- 可拖的草稿，不读写文件，不联网。12 个点取自 research/experiments/20261215-ops-headroom-main-001
+     （印度服务器，旧数据），按总大小等比放大，只用来试手感；正式的点以 20261223-tier-axis-main-001 为准。 -->
+<style>
+:root{color-scheme:light;font:14px/1.5 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+--desk:#d5dbe6;--win:#fff;--side:#f5f7fa;--line:#e3e7ee;--groove:#c3cbd9;--ink:#1b2230;--dim:#5b6578;--acc:#3056d3;--on:#fff;--tint:#e8edfc}
+:root[data-mode=dark]{color-scheme:dark;--desk:#0c0f15;--win:#181c25;--side:#1f2430;--line:#2c3341;--groove:#465066;--ink:#e8ecf4;--dim:#9aa5b8;--acc:#7f9cff;--on:#0e1530;--tint:#28345c}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--desk);color:var(--ink)}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#strip{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;padding:10px 16px;background:#12141a;color:#e9ebf0}
+#strip label{display:flex;align-items:center;gap:8px;white-space:nowrap}
+#strip select,#strip button{background:#262a34;color:#e9ebf0;border:0;border-radius:6px;padding:5px 10px}
+#strip :focus-visible{outline-color:#fff}
+main{flex:1;display:grid;place-items:center;padding:24px 16px}
+#win{width:min(560px,100%);background:var(--win);border-radius:12px;box-shadow:0 18px 50px rgb(0 0 0/.24);overflow:hidden}
+#win>div{padding:20px 24px}
+h1{font-size:18px;font-weight:600;margin:0}
+.total{color:var(--dim);margin:2px 0 22px}
+.names{display:grid;grid-template-columns:repeat(5,1fr);background:var(--side);border-radius:8px;padding:3px;margin-bottom:26px}
+.names button{border:0;background:none;border-radius:6px;padding:6px 0;color:var(--dim)}
+.names button:hover{color:var(--ink)}
+.names button[aria-pressed=true]{background:var(--acc);color:var(--on);font-weight:600}
+.axis{margin-bottom:22px}
+.axis .top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.axis output{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.track{position:relative;height:36px;margin:0 11px;cursor:pointer;touch-action:none;user-select:none}
+.track::before{content:"";position:absolute;inset:16px -11px;height:4px;border-radius:2px;background:var(--groove)}
+.track i{position:absolute;top:14px;width:2px;height:8px;margin-left:-1px;background:var(--win)}
+.knob{position:absolute;top:7px;width:22px;height:22px;margin-left:-11px;border-radius:50%;background:var(--acc);border:4px solid var(--win);box-shadow:0 0 0 1px var(--acc),0 1px 4px rgb(0 0 0/.3);transition:left .14s ease-out}
+.ends{display:flex;justify-content:space-between;color:var(--dim);font-size:13px}
+.hint{min-height:42px;margin:0;color:var(--dim)}
+.foot{display:flex;justify-content:flex-end;gap:8px;background:var(--side);border-top:1px solid var(--line)}
+#win>.foot{padding:14px 24px}
+.btn{height:36px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--win)}
+.btn.pri{background:var(--acc);border-color:transparent;color:var(--on);font-weight:600}
+@media (prefers-reduced-motion:reduce){.knob{transition:none}}
+</style>
+</head>
+<body>
+<div id="strip">
+  <strong>双轴原型</strong>
+  <label>文件 <select id="kind"></select></label>
+  <label>总大小 <select id="total"><option value="0.5">500 MB</option><option value="5" selected>5 GB</option><option value="50">50 GB</option></select></label>
+  <label>显示 <select id="show"><option value="abs">具体数字</option><option value="rel">和均衡比</option></select></label>
+  <button id="mode" type="button">深色</button>
+</div>
+<main>
+  <section id="win" aria-label="压缩">
+    <div>
+      <h1>压缩程度</h1>
+      <p class="total" id="sum"></p>
+      <div class="names" id="names" role="group" aria-label="五个现成的档"></div>
+      <div class="axis">
+        <div class="top"><span id="tl">要等多久</span><output id="tv"></output></div>
+        <div class="track" id="time"><div class="knob" role="slider" tabindex="0" aria-labelledby="tl"></div></div>
+        <div class="ends"><span>更快</span><span>更慢</span></div>
+      </div>
+      <div class="axis">
+        <div class="top"><span id="sl">压缩包多大</span><output id="sv"></output></div>
+        <div class="track" id="size"><div class="knob" role="slider" tabindex="0" aria-labelledby="sl"></div></div>
+        <div class="ends"><span>更小</span><span>更大</span></div>
+      </div>
+      <p class="hint" id="hint" aria-live="polite"></p>
+    </div>
+    <div class="foot"><button class="btn" type="button">取消</button><button class="btn pri" type="button">开始压缩</button></div>
+  </section>
+</main>
+<script>
+// 每种文件：[原始字节, [[包字节, 秒] × 12]]，从最快到最小。
+const DATA={
+ "各种混在一起":[126398766,[[33838046,.549],[31660577,.946],[29205589,1.734],[28657699,4.065],[28021105,16.054],[24628600,22.687],[24235407,24.876],[24118412,28.675],[24107075,32.078],[23966634,57.802],[23963406,62.226],[23963406,60.884]]],
+ "程序":[257342222,[[72839483,.822],[69409720,1.363],[67561891,2.455],[63717450,4.688],[62684955,10.28],[53945048,20.059],[50699951,24.534],[50446883,30.763],[49411317,36.099],[48316853,50.647],[44218555,106.713],[43651815,111.27]]],
+ "源代码":[268434309,[[30517039,.943],[26936549,1.94],[25696688,2.51],[24974277,3.891],[24303745,14.23],[22477994,20.274],[21355164,25.848],[20951870,39.171],[20655324,47.154],[19348669,58.709],[18491384,119.365],[18481258,122.689]]],
+ "英文文章":[50000000,[[17721342,.463],[16313901,.883],[15466726,1.82],[14971559,4.828],[14594673,20.623],[13405671,25.489],[13081309,31.996],[13068649,33.652],[12731285,55.126],[12731285,54.545],[12731285,55.674],[12731285,55.685]]]
+};
+const TIERS=[["极速",0],["较快",4],["均衡",7],["较小",10],["最小",11]],MID=7;
+const $=id=>document.getElementById(id);
+let pts=[],at=MID;
+
+const two=x=>x>=100?Math.round(x):x>=10?+x.toFixed(1):+x.toFixed(2);
+const bytes=b=>b>=1e9?two(b/1e9)+" GB":two(b/1e6)+" MB";
+function span(s){
+  if(s<1)return"不到 1 秒";
+  if(s<60)return Math.round(s)+" 秒";
+  const m=Math.round(s/60);
+  if(m<10){const r=Math.round(s/5)*5;return Math.floor(r/60)+" 分"+(r%60?" "+r%60+" 秒":"钟")}
+  return m<60?m+" 分钟":Math.floor(m/60)+" 小时"+(m%60?" "+m%60+" 分":"");
+}
+const pct=x=>{const p=x*100;return(p<10?+p.toFixed(1):Math.round(p))+"%"};
+
+function load(){
+  const [raw,list]=DATA[$("kind").value],k=$("total").value*1e9/raw;
+  pts=list.map(([b,s])=>({b:b*k,s:s*k}));
+  const L=pts.map(p=>Math.log(p.s)),t0=Math.min(...L),t1=Math.max(...L),
+        B=pts.map(p=>p.b),b0=Math.min(...B),b1=Math.max(...B);
+  pts.forEach((p,i)=>{p.t=(L[i]-t0)/(t1-t0);p.z=(p.b-b0)/(b1-b0)});
+  for(const [id,key] of [["time","t"],["size","z"]]){
+    $(id).querySelectorAll("i").forEach(e=>e.remove());
+    for(const p of pts){const e=document.createElement("i");e.style.left=p[key]*100+"%";$(id).prepend(e)}
+  }
+  $("sum").textContent=$("kind").value+"，共 "+$("total").selectedOptions[0].text;
+  draw();
+}
+function draw(){
+  const p=pts[at],m=pts[MID],rel=$("show").value==="rel";
+  const time=rel?"均衡的 "+pct(p.s/m.s):"约 "+span(p.s),size=rel?"均衡的 "+pct(p.b/m.b):"约 "+bytes(p.b);
+  $("tv").textContent=time.replace("约 不到","不到");$("sv").textContent=size;
+  for(const [id,key,text] of [["time","t",time],["size","z",size]]){
+    const k=$(id).querySelector(".knob");
+    k.style.left=p[key]*100+"%";
+    k.setAttribute("aria-valuemin",0);k.setAttribute("aria-valuemax",100);
+    k.setAttribute("aria-valuenow",Math.round(p[key]*100));k.setAttribute("aria-valuetext",text);
+  }
+  [...$("names").children].forEach((b,i)=>b.setAttribute("aria-pressed",TIERS[i][1]===at));
+  $("hint").textContent=hint(p,rel);
+}
+function hint(p,rel){
+  const n=pts.slice(at+1).find(q=>q.b<p.b*.999);
+  if(!n)return at===pts.length-1||pts[at+1].b>=p.b*.999?"再等也不会更小了。":"";
+  const less=(p.b-n.b)/p.b;
+  return rel?`想再小 ${pct(less)}，时间要变成现在的 ${two(n.s/p.s)} 倍。`
+            :`想再小 ${bytes(p.b-n.b)}（${pct(less)}），要多等约 ${span(n.s-p.s)}。`.replace("约 不到","不到");
+}
+// 离指针最近的点；位置一样时，拖体积取更快的那个。
+function nearest(key,x){
+  let best=0;
+  pts.forEach((p,i)=>{const d=Math.abs(p[key]-x)-Math.abs(pts[best][key]-x);
+    if(d<-1e-4||(Math.abs(d)<=1e-4&&p.s<pts[best].s))best=i});
+  return best;
+}
+function go(i){at=Math.max(0,Math.min(pts.length-1,i));draw()}
+for(const [id,key] of [["time","t"],["size","z"]]){
+  const track=$(id),knob=track.querySelector(".knob");
+  const follow=e=>{const r=track.getBoundingClientRect();go(nearest(key,(e.clientX-r.left)/r.width))};
+  track.addEventListener("pointerdown",e=>{e.preventDefault();track.setPointerCapture(e.pointerId);knob.focus({focusVisible:false});follow(e)});
+  track.addEventListener("pointermove",e=>{if(track.hasPointerCapture(e.pointerId))follow(e)});
+  knob.addEventListener("keydown",e=>{
+    const right=key==="t"?1:-1;  // 时间轴往右更慢，体积轴往右更大
+    const to={ArrowRight:at+right,ArrowUp:at+right,ArrowLeft:at-right,ArrowDown:at-right,
+              Home:key==="t"?0:pts.length-1,End:key==="t"?pts.length-1:0}[e.key];
+    if(to!==undefined){e.preventDefault();go(to)}
+  });
+}
+for(const [name,i] of TIERS){const b=document.createElement("button");b.type="button";b.textContent=name;b.onclick=()=>go(i);$("names").append(b)}
+for(const k of Object.keys(DATA))$("kind").add(new Option(k));
+$("kind").onchange=$("total").onchange=load;$("show").onchange=draw;
+$("mode").onclick=()=>{const d=document.documentElement,dark=d.dataset.mode!=="dark";d.dataset.mode=dark?"dark":"";$("mode").textContent=dark?"浅色":"深色"};
+load();
+</script>
+</body>
+</html>
