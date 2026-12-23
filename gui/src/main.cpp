@@ -28,6 +28,7 @@ int runShellAction(QApplication &app, const QString &actionName, const QString &
     const AppearanceConfig &look = settings.appearance;
     applyAppTheme(app, darkOverride.value_or(look.followSystem ? systemIsDark() : look.darkMode));
     themeTitleBars(app);
+    bringFirstWindowToFront(app);
 
     const auto action = parseShellAction(actionName);
     const ShellList list =

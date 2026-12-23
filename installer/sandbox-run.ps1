@@ -10,6 +10,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -Namespace Native -Name Window -MemberDefinition @"
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, System.UIntPtr extra);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);
 "@
 function Get-Front {
@@ -39,7 +40,12 @@ function Select-Items($folder, $names) {
     foreach ($item in @($view.Document.Folder.Items())) {
         if (-not $names -or $names -contains (Split-Path $item.Path -Leaf)) { $view.Document.SelectItem($item, $flags); $flags = 1 }
     }
-    [void][Native.Window]::SetForegroundWindow([IntPtr]$view.HWND); Start-Sleep -Milliseconds 500
+    # Refused unless the last input came from here: a mouse move by nothing.
+    for ($i = 0; $i -lt 20 -and [Native.Window]::GetForegroundWindow() -ne [IntPtr]$view.HWND; $i++) {
+        [Native.Window]::mouse_event(1, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50
+        [void][Native.Window]::SetForegroundWindow([IntPtr]$view.HWND)
+    }
+    Start-Sleep -Milliseconds 500
 }
 function Invoke-Menu($key, $shot, $wait = 3500) { Send-Keys '+{F10}' 1000; if ($shot) { Save-Screen $shot }; Send-Keys $key $wait }
 function Close-All { Get-Process seedarc_gui -ErrorAction SilentlyContinue | Stop-Process; foreach ($w in @((New-Object -ComObject Shell.Application).Windows())) { try { $w.Quit() } catch {} }; Start-Sleep -Milliseconds 500 }
@@ -105,6 +111,15 @@ try {
     Test-That 'compress a folder' (Test-Path 'C:\t\one\资料 夹.sarc'); Close-All
     Select-Items 'C:\t\one' 'f1.txt'; Invoke-Menu 'k' '' 3000
     $front = Get-Front; Save-Screen 'compress-dialog'; Test-That 'compress dialog in front' ($front -like 'seedarc_gui|*') $front; Close-All
+
+    # Started by a service, as COM starts the menu's server, the window has no right to the front.
+    foreach ($action in 'compress-dialog', 'extract-dialog') {
+        $list = "$env:TEMP\SeedArc\{$([guid]::NewGuid().ToString().ToUpper())}.txt"
+        [IO.File]::WriteAllText($list, "C:\t\one\one.sarc`n")
+        Select-Items 'C:\t\one' 'f1.txt'
+        [void](Invoke-WmiMethod Win32_Process Create "`"$app\seedarc_gui.exe`" --shell $action --list `"$list`""); Start-Sleep 3
+        $front = Get-Front; Test-That "$action comes to the front by itself" ($front -like 'seedarc_gui|*') $front; Close-All
+    }
 
     mkdir C:\t\two | Out-Null; Copy-Item C:\t\one\one.sarc, C:\in\tree.zip C:\t\two
     Select-Items 'C:\t\two'; Invoke-Menu 'y' 'menu-extract' 4000

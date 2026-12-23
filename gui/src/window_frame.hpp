@@ -2,7 +2,7 @@
 #pragma once
 // A top-level window without the system's title bar: the content reaches the top edge, and
 // minimise, maximise and close lie over its top right corner. Windows still moves, resizes, snaps
-// and shadows it as usual. The old MainWindow has its own copy of this until it goes (GUI-006).
+// and shadows it as usual.
 
 #include <QWidget>
 
@@ -14,6 +14,11 @@ namespace seedarc::gui {
 
 // From now on the system's title bar of every window and dialog is light or dark as the theme is.
 void themeTitleBars(QApplication &app);
+
+// The first window shown from now on comes to the front even though Windows would keep it behind:
+// Explorer's commands reach us through a COM server, which has no right to the foreground. Only for
+// a window the user has just asked for; later ones are not forced.
+void bringFirstWindowToFront(QApplication &app);
 
 class FramelessWindow : public QWidget {
     Q_OBJECT

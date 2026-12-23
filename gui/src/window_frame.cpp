@@ -11,10 +11,12 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLineEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSize>
 #include <QString>
+#include <QTimer>
 
 #include <algorithm>
 #include <cmath>
@@ -146,6 +148,64 @@ class TitleBars final : public QObject {
 };
 
 } // namespace
+
+#ifdef _WIN32
+namespace {
+
+void forceToFront(HWND window) {
+    SetForegroundWindow(window);
+    if (GetForegroundWindow() == window) {
+        return;
+    }
+    // Windows lets the process that sent the last input take the foreground; this input does
+    // nothing else, the mouse does not move.
+    INPUT nothing{};
+    nothing.type = INPUT_MOUSE;
+    SendInput(1, &nothing, sizeof(nothing));
+    for (int i = 0; i < 5; ++i) { // the input takes effect a moment later
+        SetForegroundWindow(window);
+        if (GetForegroundWindow() == window) {
+            return;
+        }
+        Sleep(10);
+    }
+    // At least to be seen: above the others, without the keyboard.
+    constexpr UINT kOrderOnly = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+    SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, kOrderOnly);
+    SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, kOrderOnly);
+}
+
+class FirstWindow final : public QObject {
+  public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        auto *widget = qobject_cast<QWidget *>(watched);
+        if (!done_ && event->type() == QEvent::Show && widget != nullptr && widget->isWindow()) {
+            done_ = true;
+            // The window itself appears only after this event.
+            QTimer::singleShot(0, this, [this, window = QPointer<QWidget>(widget)]() {
+                if (window != nullptr && window->isVisible()) {
+                    forceToFront(reinterpret_cast<HWND>(window->winId()));
+                }
+                deleteLater();
+            });
+        }
+        return false;
+    }
+
+  private:
+    bool done_ = false;
+};
+
+} // namespace
+#endif
+
+void bringFirstWindowToFront([[maybe_unused]] QApplication &app) {
+#ifdef _WIN32
+    app.installEventFilter(new FirstWindow(&app));
+#endif
+}
 
 void themeTitleBars(QApplication &app) { app.installEventFilter(new TitleBars(&app)); }
 
