@@ -109,6 +109,12 @@ try {
     mkdir C:\t\two | Out-Null; Copy-Item C:\t\one\one.sarc, C:\in\tree.zip C:\t\two
     Select-Items 'C:\t\two'; Invoke-Menu 'y' 'menu-extract' 4000
     Test-That 'extract a .sarc and a .zip together' ((Test-Path 'C:\t\two\one\资料 夹\in.txt') -and (Test-Path 'C:\t\two\tree\a.txt')); Close-All
+    # An archive in an archive comes out as the file it is.
+    mkdir C:\t\nested\in | Out-Null; Copy-Item C:\in\tree.zip C:\t\nested\in; 'note' | Set-Content C:\t\nested\in\note.txt
+    Compress-Archive C:\t\nested\in\* C:\t\nested\outer.zip; Remove-Item C:\t\nested\in -Recurse
+    Select-Items 'C:\t\nested' 'outer.zip'; Invoke-Menu 'y' '' 4000
+    $inner = 'C:\t\nested\outer\tree.zip'
+    Test-That 'extract a .zip that holds a .zip' ((Test-Path 'C:\t\nested\outer\note.txt') -and (Test-Path $inner) -and (Get-FileHash $inner).Hash -eq (Get-FileHash C:\in\tree.zip).Hash); Close-All
     Select-Items 'C:\t\two' 'tree.zip'; Invoke-Menu 'j' 'menu-zip' 3000
     $front = Get-Front; Save-Screen 'extract-dialog'; Test-That 'extract dialog in front' ($front -like 'seedarc_gui|*') $front; Close-All
     Select-Items 'C:\t\two' 'one.sarc'; Send-Keys '{ENTER}' 3500
@@ -149,6 +155,36 @@ try {
     $code = Install '/CURRENTUSER' 'menu,assoc,path'
     Uninstall $app
     Compare-Registry 'registry as before the installation' $clean
+
+    # ---- Over an older version, with its window open: the tasks chosen then stay.
+    if (Test-Path C:\in\previous.exe) {
+        $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER'
+        $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+        [void](Install '/CURRENTUSER' 'menu,assoc,path')
+        $files = @(Get-ChildItem $app -Recurse -File -Exclude 'unins*' | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" })
+        Uninstall $app
+        $code = (Start-Process C:\in\previous.exe "$silent /TASKS=`"menu,assoc,path`"" -Wait -PassThru).ExitCode
+        $old = "$(& "$app\seedarc.exe" --version)"
+        Start-Process "$app\seedarc_gui.exe"; Start-Sleep 3
+        $open = @(Get-Process seedarc_gui -ErrorAction SilentlyContinue).Count
+        Test-That 'install the older version and open it' ($code -eq 0 -and $open -eq 1) "code=$code open=$open $old"
+        $code = (Start-Process C:\in\setup.exe $silent -Wait -PassThru).ExitCode
+        $new = "$(& "$app\seedarc.exe" --version)"
+        Test-That 'upgrade' ($code -eq 0 -and $new -eq $version -and $new -ne $old) "code=$code $old -> $new"
+        $now = @(Get-ChildItem $app -Recurse -File -Exclude 'unins*' | Get-FileHash | ForEach-Object { "$($_.Hash) $($_.Path)" })
+        $changes = @(Compare-Object $files $now)
+        Test-That 'the files are those of a new installation' ($files.Count -gt 0 -and $changes.Count -eq 0) "files=$($now.Count) $($changes.InputObject -join ' ; ')"
+        $listed = @(Get-ItemProperty $uninstallKey | Where-Object DisplayName -like 'SeedArc*')
+        Test-That 'listed once among the installed programs' ($listed.Count -eq 1 -and "SeedArc $($listed[0].DisplayVersion)" -eq $new) "$($listed.DisplayName -join ' ; ')"
+        $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+        Test-That 'PATH extended once' ($path -eq "%USERPROFILE%\tools;C:\other;$app") $path
+        Get-Process seedarc_gui -ErrorAction SilentlyContinue | Stop-Process
+        New-Data 'C:\t\upgraded'
+        Select-Items 'C:\t\upgraded'; Invoke-Menu 'q' ''
+        Test-That 'compress after the upgrade' (Test-Path 'C:\t\upgraded\upgraded.sarc'); Close-All
+        Uninstall $app
+        Compare-Registry 'registry as before (upgraded)' $clean
+    }
 
     # ---- .sarc belongs to another program.
     New-Item HKCU:\Software\Classes\.sarc -Value 'Other.Program' -Force | Out-Null

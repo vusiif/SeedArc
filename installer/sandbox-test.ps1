@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Installs, uses and uninstalls the installer inside Windows Sandbox and prints the log. Nothing
 # is installed or registered on this computer. Screenshots and the log go to -OutputDir.
+# With -Previous, the installer of an older version, it also upgrades from that.
 # Needs PowerShell 7 and the Windows Sandbox feature; takes about two minutes.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Installer,
+    [string]$Previous,
     [string]$OutputDir = "$PSScriptRoot/../build/installer/sandbox",
     [int]$TimeoutSeconds = 420
 )
@@ -16,6 +18,7 @@ foreach ($directory in $in, $out) {
     New-Item -ItemType Directory -Force $directory | Out-Null
 }
 Copy-Item $Installer "$in/setup.exe"
+if ($Previous) { Copy-Item $Previous "$in/previous.exe" }
 Copy-Item "$PSScriptRoot/sandbox-run.ps1" $in
 Copy-Item "$PSScriptRoot/../tests/foreign/fixtures/tree.zip" $in
 $wsb = "$OutputDir/test.wsb"
