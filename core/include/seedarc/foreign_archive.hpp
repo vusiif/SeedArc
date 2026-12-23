@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Reading archives of other programs (ADR-0023): zip, 7z, tar, and gzip / bzip2 / xz / zstd
-// streams, including tar inside one of those streams (.tar.gz and the like); and RAR 5 / RAR 7
+// streams, including tar inside one of those streams (.tar.gz and the like); and RAR 1.5 to 7
 // (ADR-0024), multi-volume sets included. The formats are decoded by the 7-Zip subset in
 // third_party/7zip and, for RAR, by unrarun in third_party/unrarun; this interface keeps both
-// libraries' headers out of every caller. RAR 4 and older are recognised and refused
-// (unsupported_feature); RAR self-extractors and zip files with a prefix are not recognised.
+// libraries' headers out of every caller. RAR 1.4 is recognised and refused
+// (unsupported_feature).
 //
 // Extraction writes through safe output only: everything goes into a staging directory next to
 // the target, every name is checked against the archive path profile (ADR-0001, ADR-0005) after
@@ -13,7 +13,8 @@
 // failure nothing is published and what the run created is removed by identity.
 //
 // Names, the same on every platform: tar and 7z names and the zip names marked as Unicode are
-// UTF-8; other zip names are read in the encoding of ForeignNameEncoding; '\' counts as a
+// UTF-8, and so are RAR 5 names; other zip names, and those of RAR 4 and older without a Unicode
+// form, are read in the encoding of ForeignNameEncoding; '\' counts as a
 // separator like '/'; leading '/', empty components and '.' are dropped; ".." refuses the
 // archive; names are brought to NFC.
 // Links, devices, FIFOs, alternate data streams and 7z anti-items are not written: they are
@@ -87,8 +88,9 @@ struct ForeignLimits {
     std::optional<std::uint64_t> max_output_bytes;
     // Refuse (resource_limit) an archive whose decoder would take a block larger than this: the
     // RAR window (ADR-0024; RAR 7 allows up to 64 GiB), the LZMA / LZMA2 dictionary (7z, zip, xz),
-    // the zstd window and the PPMd model. 1 GiB by default. For the 7-Zip formats the cap is
-    // process-wide while a read runs (the last read started sets it).
+    // the zstd window and the PPMd model (RAR 3 / 4 too, at most 256 MiB there). 1 GiB by default.
+    // For the 7-Zip formats the cap is process-wide while a read runs (the last read started sets
+    // it).
     std::uint64_t max_dictionary_bytes = std::uint64_t{1} << 30;
     // The 7-Zip formats' decoders together, every thread of a multithreaded LZMA2 / xz decoder
     // included: 2 GiB by default. The decoders are told this and use fewer threads to stay below
@@ -104,10 +106,11 @@ struct ForeignLimits {
 
 // How to read the names an archive does not mark as Unicode: in a zip, those without the UTF-8
 // flag and an Info-ZIP Unicode Path field; in a tar (compressed or not), those without a pax path
-// record. Names marked as Unicode, and those of every other format, are always UTF-8.
-// automatic: UTF-8 when every such name is valid UTF-8, otherwise a guess among the legacy code
-// pages below from all those names together (the same guess on every platform). The code pages are
-// Windows' CP936, CP950, CP932 and CP949 as unicode.org publishes them, and CP437 (western DOS).
+// record; in a RAR 4 or older, those without a Unicode form. Names marked as Unicode, and those of
+// every other format, are always UTF-8. automatic: UTF-8 when every such name is valid UTF-8,
+// otherwise a guess among the legacy code pages below from all those names together (the same guess
+// on every platform). The code pages are Windows' CP936, CP950, CP932 and CP949 as unicode.org
+// publishes them, and CP437 (western DOS).
 enum class ForeignNameEncoding { automatic, utf8, gbk, big5, shift_jis, euc_kr, cp437 };
 
 // "auto", "utf-8", "gbk", "big5", "shift_jis", "euc-kr", "cp437"; the parser takes these in any

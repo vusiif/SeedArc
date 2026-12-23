@@ -18,7 +18,7 @@ constexpr Signature<4> zip64_locator{0x50, 0x4B, 0x06, 0x07};
 constexpr Signature<4> zip64_end{0x50, 0x4B, 0x06, 0x06};
 constexpr Signature<6> seven_zip{0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C};
 constexpr Signature<8> rar5{0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00};
-constexpr Signature<7> rar_old{0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00};
+constexpr Signature<7> rar4{0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00};
 // container.cpp's magics: a SeedArc archive (and the research one) is never searched.
 constexpr Signature<8> seedarc_magic{'S', 'E', 'E', 'D', 'A', 'R', 'C', '1'};
 constexpr Signature<8> research_magic{'S', 'A', 'D', 'X', 'R', '0', '0', '4'};
@@ -202,13 +202,25 @@ std::expected<bool, Error> rar5_at(const ReadAt &read_at, std::uint64_t at) {
     return crc32(b.subspan(4)) == le(b, 0, 4) && b[4 + vint] == std::byte{1};
 }
 
-// An older RAR: the marker is itself a header, and the main header (type 0x73) follows it.
-std::expected<bool, Error> rar_old_at(const ReadAt &read_at, std::uint64_t at) {
-    auto h = read_exact(read_at, at + rar_old.size(), 3);
+// A RAR 4 main header (type 0x73, 13 bytes or a few more) after the marker at `at`, with its CRC:
+// the low 16 bits of the CRC-32 of the rest. A comment inside it (flag 2, RAR 2) makes it longer
+// but is not covered.
+std::expected<bool, Error> rar4_at(const ReadAt &read_at, std::uint64_t at) {
+    auto h = read_exact(read_at, at + rar4.size(), 13);
     if (!h || !*h) {
         return h ? std::expected<bool, Error>{false} : std::unexpected(h.error());
     }
-    return (**h)[2] == std::byte{0x73};
+    const Bytes start{**h};
+    const bool comment = (le(start, 3, 2) & 2) != 0;
+    const auto covered = comment ? 13 : static_cast<std::size_t>(le(start, 5, 2));
+    if (start[2] != std::byte{0x73} || covered < 13 || covered > 64) {
+        return false;
+    }
+    auto whole = read_exact(read_at, at + rar4.size(), covered);
+    if (!whole || !*whole) {
+        return whole ? std::expected<bool, Error>{false} : std::unexpected(whole.error());
+    }
+    return (crc32(Bytes{**whole}.subspan(2)) & 0xFFFFU) == le(start, 0, 2);
 }
 
 // The first 7z or RAR start in [1, max_prefix] that passes its header check.
@@ -239,11 +251,11 @@ std::expected<std::optional<Embedded>, Error> scan(const ReadAt &read_at, std::u
                 kind = Embedded::Kind::seven_zip;
                 ok = seven_zip_at(read_at, size, where);
             } else if (matches(b, i, rar5)) {
-                kind = Embedded::Kind::rar5;
+                kind = Embedded::Kind::rar;
                 ok = rar5_at(read_at, where);
-            } else if (matches(b, i, rar_old)) {
-                kind = Embedded::Kind::rar_old;
-                ok = rar_old_at(read_at, where);
+            } else if (matches(b, i, rar4)) {
+                kind = Embedded::Kind::rar;
+                ok = rar4_at(read_at, where);
             }
             if (!ok) {
                 return std::unexpected(ok.error());

@@ -71,8 +71,8 @@ struct Run {
     bool stripped_root = false;
     // Bytes in front of the archive in its file (embedded.hpp).
     std::uint64_t archive_offset = 0;
-    // Names a zip or tar does not mark as Unicode: how to read them, then what was used (if any was
-    // not ASCII) and, by item index, the paths decoded from their bytes.
+    // Names a zip, tar or old RAR does not mark as Unicode: how to read them, then what was used
+    // (if any was not ASCII) and, by item index, the paths decoded from their bytes.
     ForeignNameEncoding name_encoding = ForeignNameEncoding::automatic;
     std::optional<ForeignNameEncoding> legacy_names;
     std::vector<std::optional<std::string>> legacy_paths;

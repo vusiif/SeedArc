@@ -184,10 +184,12 @@ Common build_common() {
     const auto high = [](unsigned t) { return t >= 0xA1 && t <= 0xFE; };
     add(*table_of(ForeignNameEncoding::gbk), 0xB0, 0xD7, high,
         [](unsigned lead, unsigned trail) { return lead < 0xD7 || trail <= 0xF9; });
-    add(*table_of(ForeignNameEncoding::big5), 0xA4, 0xC6,
+    add(
+        *table_of(ForeignNameEncoding::big5), 0xA4, 0xC6,
         [](unsigned t) { return (t >= 0x40 && t <= 0x7E) || (t >= 0xA1 && t <= 0xFE); },
         [](unsigned lead, unsigned trail) { return lead < 0xC6 || trail <= 0x7E; });
-    add(*table_of(ForeignNameEncoding::shift_jis), 0x88, 0x98,
+    add(
+        *table_of(ForeignNameEncoding::shift_jis), 0x88, 0x98,
         [](unsigned t) { return (t >= 0x40 && t <= 0x7E) || (t >= 0x80 && t <= 0xFC); },
         [](unsigned lead, unsigned trail) {
             return (lead > 0x88 || trail >= 0x9F) && (lead < 0x98 || trail <= 0x72);
@@ -354,6 +356,18 @@ std::string decode_name_lossy(ForeignNameEncoding encoding, std::string_view byt
         return internal::unicode::encode_utf8(*decode_table(*t, bytes, true));
     }
     return internal::unicode::encode_utf8(decode_utf8_lossy(bytes));
+}
+
+std::string legacy_path(ForeignNameEncoding encoding, std::string_view bytes) {
+    auto path = decode_name(encoding, bytes).value_or(std::string{});
+    if (path.empty()) {
+        path = decode_name_lossy(encoding, bytes);
+    }
+    std::ranges::replace(path, '\\', '/');
+    while (path.size() > 1 && path.back() == '/') {
+        path.pop_back();
+    }
+    return path;
 }
 
 ForeignNameEncoding guess_name_encoding(std::span<const std::string> names) {

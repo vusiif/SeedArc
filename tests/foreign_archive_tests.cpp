@@ -10,6 +10,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -122,7 +123,7 @@ void tree_tests() {
         ForeignFormat outer;
         std::optional<ForeignFormat> inner;
         std::uint64_t skipped;
-        bool times; // zip keeps DOS local times, which depend on the host's time zone
+        bool times; // zip and RAR 4 keep local times, which depend on the host's time zone
     };
     const Case cases[] = {
         {"tree.tar", ForeignFormat::tar, std::nullopt, 2, true},
@@ -136,6 +137,7 @@ void tree_tests() {
         {"vol.part1.rar", ForeignFormat::rar, std::nullopt, 0, true}, // WinRAR, five volumes
         {"vol.part3.rar", ForeignFormat::rar, std::nullopt, 0, true}, // opened from a later part
         {"store.rar", ForeignFormat::rar, std::nullopt, 1, true},     // make_fixtures.py
+        {"store4.rar", ForeignFormat::rar, std::nullopt, 1, false},   // the same as RAR 4
     };
     for (const auto &c : cases) {
         const std::string name{c.fixture};
@@ -473,6 +475,138 @@ void password_tests() {
     }
 }
 
+std::uint32_t crc32_of(std::string_view data) {
+    std::uint32_t c = 0xFFFFFFFFU;
+    for (const char byte : data) {
+        c ^= static_cast<unsigned char>(byte);
+        for (int k = 0; k < 8; ++k) {
+            c = (c >> 1) ^ (0xEDB88320U & (0U - (c & 1U)));
+        }
+    }
+    return ~c;
+}
+
+// 2020-01-02 03:04:04 on this machine's clock, in ns since 1970.
+std::int64_t fixture_local_time() {
+    std::tm tm{};
+    tm.tm_year = 120;
+    tm.tm_mday = 2;
+    tm.tm_hour = 3;
+    tm.tm_min = 4;
+    tm.tm_sec = 4;
+    tm.tm_isdst = -1;
+    return static_cast<std::int64_t>(std::mktime(&tm)) * 1'000'000'000;
+}
+
+// ADR-0024: RAR 1.5 to 4.x. store4.rar is also in tree_tests.
+void rar4_tests() {
+    // Archives of RAR 1.54, 2.50, 3.00 and WinRAR 4.20 (README.md). What they hold was compared
+    // with WinRAR's UnRAR; here by size and CRC-32.
+    struct File {
+        std::string_view name;
+        std::size_t size;
+        std::uint32_t crc;
+    };
+    struct Case {
+        std::string_view fixture;
+        const char *password;
+        std::vector<File> files;
+    };
+    const Case cases[] = {
+        {"r154.rar", nullptr, {{"README.md", 4198, 0x509E5E3CU}}},
+        {"r250-lz.rar", nullptr, {{"BIGLZ.BIN", 167936, 0x46CE9077U}}},
+        {"r250-solid.rar",
+         nullptr,
+         {{"SOLID1.TXT", 15840, 0x97668CF2U}, {"SOLID2.TXT", 13800, 0x28833332U}}},
+        {"r300-vol.rar", nullptr, {{"cvolume.bin", 4096, 0x96DE2BEFU}}},
+        {"r300-e8e9.rar", nullptr, {{"x86_e8e9_stream.bin", 196608, 0xDC573E1BU}}},
+        {"r300-rgb.rar", nullptr, {{"rgb_gradient_24bit.bmp", 196662, 0xBF03AA49U}}},
+        {"r300-ppmd.rar", nullptr, {{"repeated_phrase_64k.txt", 44544, 0x884FAB33U}}},
+        {"r300-enc.rar", "password", {{"hello.txt", 30, 0xA538535EU}}},
+        {"r420-enc-headers.rar", "password", {{"hello.txt", 30, 0xA538535EU}}},
+        {"r420-enc-mixed.rar",
+         "known-pass",
+         {{"1File.txt", 5, 0x578A2019U},
+          {"2\xE4\xB8\xAD\xE6\x96\x87.txt", 32, 0x1E180200U},
+          {"3Sec.txt", 30, 0xBEF64217U}}},
+        {"r420-time.rar", nullptr, {{"hello.txt", 30, 0xA538535EU}}},
+    };
+    for (const auto &c : cases) {
+        const std::string name{c.fixture};
+        ForeignExtractOptions options;
+        if (c.password != nullptr) {
+            refused(c.fixture, ErrorCode::invalid_argument); // none given
+            options.password = "wrong";
+            refused(c.fixture, ErrorCode::invalid_argument, options);
+            options.password = c.password;
+        }
+        const auto target = fresh_target();
+        const auto r = extract(c.fixture, target, options);
+        check(r.has_value(), name + ": extracts" + (r ? "" : " (" + r.error().message + ")"));
+        const auto tree = r ? read_tree(target) : Tree{};
+        check(tree.size() == c.files.size(), name + ": the expected number of files");
+        for (const auto &f : c.files) {
+            const auto at = tree.find(std::string{f.name});
+            check(at != tree.end() && at->second && at->second->size() == f.size &&
+                      crc32_of(*at->second) == f.crc,
+                  name + ": " + std::string{f.name} + " as UnRAR has it");
+        }
+    }
+
+    const auto l = list_foreign_archive(fixtures / "store4.rar");
+    check(l && l->entries.size() == 7 && !l->legacy_names, "store4.rar lists, names Unicode");
+    for (const auto &e : l ? l->entries : std::vector<ForeignEntry>{}) {
+        check(e.modified == fixture_local_time(), "store4.rar: local time of " + e.path);
+        check((e.path == "link") == (e.kind == ForeignEntryKind::symlink),
+              "store4.rar: only the link is a link");
+    }
+
+    // Names without a Unicode form: guessed, or read as asked.
+    const auto target = fresh_target();
+    const auto g = extract("gbk4.rar", target);
+    const std::string dir = "\xE4\xB8\xAD\xE6\x96\x87\xE7\x9B\xAE\xE5\xBD\x95"; // 中文目录
+    const std::string note = dir + "/\xE8\xAF\xB4\xE6\x98\x8E\xE6\x96\x87\xE4\xBB\xB6.txt";
+    const std::string jou = dir + "/\xE4\xB9\x97.txt"; // 乗: its second GBK byte is '\'
+    const std::string report = "\xE6\x8A\xA5\xE5\x91\x8A.txt";
+    check(g && g->legacy_names == ForeignNameEncoding::gbk, "gbk4.rar: the encoding is guessed");
+    check(g && read_tree(target) ==
+                   Tree{{dir, std::nullopt}, {note, note}, {jou, jou}, {report, report}},
+          "gbk4.rar: the expected tree");
+    ForeignExtractOptions one;
+    one.paths = {jou};
+    const auto single_target = fresh_target();
+    check(extract("gbk4.rar", single_target, one).has_value() &&
+              read_tree(single_target) == Tree{{dir, std::nullopt}, {jou, jou}},
+          "gbk4.rar: one file by its decoded path");
+    ForeignExtractOptions sjis;
+    sjis.name_encoding = ForeignNameEncoding::shift_jis;
+    refused("gbk4.rar", ErrorCode::unsafe_path, sjis);
+
+    refused("dotdot4.rar", ErrorCode::unsafe_path);
+    refused("crc4.rar", ErrorCode::integrity_error);
+    refused("old4.rar", ErrorCode::malformed_archive); // a signature and filler
+    const auto old = detect_foreign_archive(fixtures / "old4.rar");
+    check(old && *old && (*old)->outer == ForeignFormat::rar, "RAR 4 is detected as RAR");
+    ForeignExtractOptions tight;
+    tight.limits.max_dictionary_bytes = 1024;
+    refused("r300-e8e9.rar", ErrorCode::resource_limit, tight);
+    refused("r300-ppmd.rar", ErrorCode::resource_limit, tight);
+
+    // After other bytes in a file, found by its checked main header.
+    std::string bytes = "\x89PNG" + std::string(5000, 'x') + std::string("Rar!\x1A\x07\0", 7) +
+                        std::string(40, 'y'); // a signature alone is not an archive
+    const auto start = bytes.size();
+    std::ifstream in(fixtures / "store4.rar", std::ios::binary);
+    bytes.append(std::istreambuf_iterator<char>(in), {});
+    const auto picture = work / "picture.png";
+    std::ofstream(picture, std::ios::binary)
+        .write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    const auto inside = list_foreign_archive(picture);
+    check(inside && inside->archive_offset == start && inside->entries.size() == 7,
+          "RAR 4 after other bytes is found");
+    fs::remove(picture);
+}
+
 // ADR-0024: RAR 5 through unrarun. The tree cases are in tree_tests.
 void rar_tests() {
     const auto l = list_foreign_archive(fixtures / "store.rar");
@@ -491,10 +625,7 @@ void rar_tests() {
     refused("case.rar", ErrorCode::unsafe_path);
     refused("reserved.rar", ErrorCode::unsafe_path);
     refused("crc.rar", ErrorCode::integrity_error);
-    refused("old4.rar", ErrorCode::unsupported_feature);
     refused("old14.rar", ErrorCode::unsupported_feature);
-    const auto old = detect_foreign_archive(fixtures / "old4.rar");
-    check(old && *old && (*old)->outer == ForeignFormat::rar, "RAR 4 is detected as RAR");
 
     ForeignExtractOptions few;
     few.limits.max_entries = 2;
@@ -1284,7 +1415,7 @@ void embedded_tests() {
         check(s && !*s, "a SeedArc archive is not searched for others");
     }
 
-    // An older RAR after an image is found, and refused as RAR 4 is.
+    // A RAR 4 main header after an image is found; what follows it here is no archive.
     {
         const auto old = pictures / "old.jpg";
         // The start of a real RAR 4: the marker, then the main header (type 0x73, 13 bytes).
@@ -1297,10 +1428,9 @@ void embedded_tests() {
         const auto d = detect_foreign_archive(old);
         check(d && *d && (*d)->outer == ForeignFormat::rar, "RAR 4 after an image: detected");
         const auto target = fresh_target();
-        check(
-            failed_with(extract_foreign_archive(old, target, {}), ErrorCode::unsupported_feature) &&
-                !fs::exists(target),
-            "RAR 4 after an image: refused, nothing written");
+        check(failed_with(extract_foreign_archive(old, target, {}), ErrorCode::malformed_archive) &&
+                  !fs::exists(target),
+              "RAR 4 after an image: refused, nothing written");
     }
     check(no_temporaries(), "no temporaries after the embedded cases");
 }
@@ -1507,6 +1637,7 @@ int main(int argc, char **argv) {
         refusal_tests();
         password_tests();
         rar_tests();
+        rar4_tests();
         create_tests();
         create_progress_tests();
         encryption_tests();

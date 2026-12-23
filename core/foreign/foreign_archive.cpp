@@ -217,20 +217,6 @@ std::expected<std::optional<std::string>, Error> legacy_name(IInArchive *archive
     return bytes;
 }
 
-// A stored name as an entry path in `encoding`; U+FFFD where it does not decode, which extraction
-// refuses. As in read_entry, '\' counts as a separator and a directory's trailing '/' goes.
-std::string legacy_path(ForeignNameEncoding encoding, std::string_view bytes) {
-    auto path = decode_name(encoding, bytes).value_or(std::string{});
-    if (path.empty()) {
-        path = decode_name_lossy(encoding, bytes);
-    }
-    std::ranges::replace(path, '\\', '/');
-    while (path.size() > 1 && path.back() == '/') {
-        path.pop_back();
-    }
-    return path;
-}
-
 // For a zip or a tar with its items known: reads the names not marked as Unicode as bytes and,
 // when any of them is not plain ASCII, decodes them all in the encoding asked for or guessed (one
 // for the whole archive).
@@ -763,7 +749,7 @@ std::expected<void, Error> read_tar(PeekInStream &peek, Run &run) {
 struct Located {
     ForeignFormat format = ForeignFormat::zip;
     std::uint64_t start = 0;
-    bool old_rar = false; // RAR 4 or older: recognised, not read
+    bool rar14 = false; // RAR 1.4, before the "Rar!" signature: recognised, not read
 };
 
 std::expected<std::optional<Located>, Error> locate(FileInStream &file,
@@ -772,8 +758,9 @@ std::expected<std::optional<Located>, Error> locate(FileInStream &file,
                                                     std::stop_token stop) {
     switch (rar_signature(head)) {
     case RarSignature::rar5:
+    case RarSignature::rar4:
         return Located{ForeignFormat::rar, 0, false};
-    case RarSignature::old:
+    case RarSignature::rar14:
         return Located{ForeignFormat::rar, 0, true};
     case RarSignature::none:
         break;
@@ -795,10 +782,8 @@ std::expected<std::optional<Located>, Error> locate(FileInStream &file,
         return Located{ForeignFormat::zip, (*found)->start, false};
     case Embedded::Kind::seven_zip:
         return Located{ForeignFormat::seven_zip, (*found)->start, false};
-    case Embedded::Kind::rar5:
+    case Embedded::Kind::rar:
         return Located{ForeignFormat::rar, (*found)->start, false};
-    case Embedded::Kind::rar_old:
-        return Located{ForeignFormat::rar, (*found)->start, true};
     }
     return std::nullopt;
 }
@@ -825,9 +810,9 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
                                      "xz, zstd, rar)"});
     }
     run.archive_offset = (*where)->start;
-    if ((*where)->old_rar) {
-        return std::unexpected(Error{ErrorCode::unsupported_feature,
-                                     "RAR 4 and older archives are not supported yet"});
+    if ((*where)->rar14) {
+        return std::unexpected(
+            Error{ErrorCode::unsupported_feature, "RAR 1.4 archives are not supported"});
     }
     if ((*where)->format == ForeignFormat::rar) {
         if (auto r = read_rar(path, run, (*where)->start); !r) {

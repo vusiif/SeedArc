@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Names a zip or tar does not mark as Unicode (ADR-0023 D5, FMT-001, FMT-004): decoding them in a
-// legacy code page (the unicode.org tables of third_party/unicode-codepages) and guessing which
-// one. The guess follows the scoring of the user's mojibake tool (lolicon-toolbox, CandidateScorer,
-// GPL-3.0), rewritten without Qt; see name_encoding.cpp.
+// Names a zip, tar or old RAR does not mark as Unicode (ADR-0023 D5, FMT-001, FMT-004): decoding
+// them in a legacy code page (the unicode.org tables of third_party/unicode-codepages) and guessing
+// which one. The guess follows the scoring of the user's mojibake tool (lolicon-toolbox,
+// CandidateScorer, GPL-3.0), rewritten without Qt; see name_encoding.cpp.
 #pragma once
 
 #include "seedarc/foreign_archive.hpp"
@@ -19,6 +19,10 @@ namespace seedarc::experimental::foreign {
                                                      std::string_view bytes);
 // The same, with U+FFFD for each byte that does not decode (for showing the name).
 [[nodiscard]] std::string decode_name_lossy(ForeignNameEncoding encoding, std::string_view bytes);
+
+// A stored name as an entry path in `encoding`; U+FFFD where it does not decode, which extraction
+// refuses. '\' counts as a separator and a directory's trailing '/' goes.
+[[nodiscard]] std::string legacy_path(ForeignNameEncoding encoding, std::string_view bytes);
 
 // The encoding of `names` (as stored): utf8 when every name is valid UTF-8, otherwise the legacy
 // code page whose decoding fails for the fewest names and, among those, reads most like ordinary

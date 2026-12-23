@@ -165,6 +165,39 @@ def rar5_bytes(members):
     return bytes(out)
 
 
+def rar4_block(kind, flags, fields, data=b""):
+    """One RAR 4 header (CRC16, type, flags, size, fields), then the data area."""
+    rest = struct.pack("<BHH", kind, flags, 7 + len(fields)) + fields
+    return struct.pack("<H", zlib.crc32(rest) & 0xFFFF) + rest + data
+
+
+def rar4_bytes(members):
+    """A store-only RAR 4 archive. members: (name, kind, data) as in rar5_bytes; a name given as
+    bytes is stored as it is (no Unicode form), as old DOS and Windows versions did. RAR 4 has
+    local times: 2020-01-02 03:04:04 wherever it is read."""
+    dos_time = ((2020 - 1980) << 25 | 1 << 21 | 2 << 16) | (3 << 11 | 4 << 5 | 4 // 2)
+    out = bytearray(b"Rar!\x1a\x07\x00")
+    out += rar4_block(0x73, 0, bytes(6))  # main archive header
+    for name, kind, data in members:
+        flags = 0x8000 | (0x00E0 if kind == "dir" else 0)
+        if isinstance(name, bytes):
+            raw = name
+        else:
+            raw = name.replace("/", "\\").encode("ascii", "replace")
+            if not name.isascii():  # then a NUL, the common high byte and the UTF-16 units
+                flags |= 0x0200
+                units = name.replace("/", "\\").encode("utf-16-le")
+                raw += b"\0\0"
+                for i in range(0, len(units), 8):
+                    raw += b"\xaa" + units[i:i + 8]  # 0xAA: four units of two bytes each
+        host, attributes = {"file": (2, 0x20), "dir": (2, 0x10), "symlink": (3, 0o120777)}[kind]
+        out += rar4_block(0x74, flags, struct.pack(
+            "<IIBIIBBHI", len(data), len(data), host, zlib.crc32(data), dos_time, 29, 0x30,
+            len(raw), attributes) + raw, data)
+    out += rar4_block(0x7B, 0x4000, b"")  # end of archive
+    return bytes(out)
+
+
 def xz_dict_prop(data, prop):
     """The xz stream `data` with its first block's LZMA2 dictionary byte set to `prop` (40: 4 GiB
     - 1), the block header CRC-32 recomputed. The data still decodes with its real, small window."""
@@ -256,7 +289,16 @@ def main():
     bad_rar = bytearray(rar5_bytes([("x.txt", "file", b"checksum me\n" * 10)]))
     bad_rar[bad_rar.index(b"checksum me")] ^= 0x20  # data only: the header CRCs still match
     files["crc.rar"] = bytes(bad_rar)
-    # RAR 4 and RAR 1.4 signatures followed by filler: recognised, then refused before parsing.
+    # RAR 4, store only (the compressed ones come from old RAR versions, see README.md).
+    files["store4.rar"] = rar4_bytes(rar_tree + [("link", "symlink", b"a.txt")])
+    files["dotdot4.rar"] = rar4_bytes([("../evil.txt", "file", b"evil\n")])
+    files["gbk4.rar"] = rar4_bytes(
+        [(name.replace("/", "\\").encode("gbk"), "file", name.encode())
+         for name in ("报告.txt", "中文目录/说明文件.txt", "中文目录/乗.txt")])
+    crc4 = bytearray(rar4_bytes([("a.txt", "file", b"hello\n")]))
+    crc4[crc4.index(b"hello\n")] ^= 1
+    files["crc4.rar"] = bytes(crc4)
+    # RAR 4 and RAR 1.4 signatures followed by filler: a damaged archive, an unsupported version.
     files["old4.rar"] = b"Rar!\x1a\x07\x00" + bytes(57)
     files["old14.rar"] = b"RE~^" + bytes(60)
     rng = random.Random(20261219)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Fuzz target: archives of other programs through the 7-Zip subset (ADR-0023) and unrarun for
-// RAR 5 (ADR-0024). The input is
+// RAR (ADR-0024). The input is
 // written to a scratch file (the interface reads files), then detected, listed and extracted into
 // a scratch directory with small limits and a password at hand. Properties: extraction either
 // publishes the target or leaves no target, and never leaves a temporary behind.

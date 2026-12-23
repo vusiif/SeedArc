@@ -39,7 +39,25 @@
    Rar a -idq -ma5 -m5 -oi1:1 "$F\copy.rar" one.txt two.txt
    ```
 
-   WinRAR 7 已经不能写 RAR 4（没有 `-ma4`）。`old4.rar` 和 `old14.rar` 只有 RAR 4 和 RAR 1.4 的签名加上填充字节，由第 1 步的脚本写出，用来验证这两种签名会被识别并拒绝。第 1 步的脚本还写出只用存储方式的 RAR 5 样本：`store.rar`（树加一个符号链接）、`dotdot.rar`、`case.rar`、`reserved.rar` 和 `crc.rar`。这些样本 2026-12-19 用 WinRAR 的 `UnRAR t` 核对过：结构有效，`crc.rar` 报校验和错误。`tree.rar`、`vol.part1.rar`、`copy.rar` 和 `store.rar` 用 `UnRAR x` 解出的内容和修改时间，与 SeedArc 解出的逐个相同（符号链接除外：SeedArc 不写链接）。加密的包同样有随机盐，重新生成会得到不同的字节。
+   WinRAR 7 已经不能写 RAR 4（没有 `-ma4`）。`old4.rar` 和 `old14.rar` 只有 RAR 4 和 RAR 1.4 的签名加上填充字节，由第 1 步的脚本写出：前者按损坏的包拒绝，后者按不支持的版本拒绝。第 1 步的脚本还写出只用存储方式的 RAR 5 样本：`store.rar`（树加一个符号链接）、`dotdot.rar`、`case.rar`、`reserved.rar` 和 `crc.rar`。这些样本 2026-12-19 用 WinRAR 的 `UnRAR t` 核对过：结构有效，`crc.rar` 报校验和错误。`tree.rar`、`vol.part1.rar`、`copy.rar` 和 `store.rar` 用 `UnRAR x` 解出的内容和修改时间，与 SeedArc 解出的逐个相同（符号链接除外：SeedArc 不写链接）。加密的包同样有随机盐，重新生成会得到不同的字节。
+
+4. **RAR 4 及更早**（ADR-0024，2026-12-23）：
+   - `store4.rar`、`gbk4.rar`（名字只有 GBK 字节，没有 Unicode 形式）、`dotdot4.rar`、`crc4.rar` 由第 1 步的脚本写出，只用存储方式。
+   - `r154.rar`、`r250-*`、`r300-*`、`r420-*` 是当年的 RAR 1.54、2.50、3.00 和 WinRAR 4.20 打的包，取自 `rars` 0.12.3 的测试样本（<https://crates.io/crates/rars>，Apache-2.0，许可全文在 [LICENSE-rars-Apache-2.0.txt](LICENSE-rars-Apache-2.0.txt)；包文件 SHA256 `f8cfe43d4831a02f45c89f11a84fb32b45e818e8914396038cf3494501041f95`，与 crates.io 登记的一致），只改了文件名，内容没动。没有收来自 junrar 的样本和带第三方软件的样本。对应关系（都在它的 `tests/fixtures/rar15_40/` 下）：
+
+     | 这里 | 原名 | 覆盖 |
+     | --- | --- | --- |
+     | `r154.rar` | `rar154/readme_154_normal.rar` | RAR 1.5 压缩 |
+     | `r250-lz.rar`、`r250-solid.rar` | `rar250/BIGLZ.RAR`、`SOLID.RAR` | RAR 2.0 压缩、固实 |
+     | `r300-vol.rar`、`.r00`–`.r03` | `rar300/compressed_multivol_prng_rar300.*` | 旧式卷名、跨卷压缩 |
+     | `r300-e8e9.rar`、`r300-rgb.rar` | `rar300/rarvm_x86_e8e9_rar300.rar`、`rarvm_rgb_gradient_rar300.rar` | 过滤器 |
+     | `r300-ppmd.rar` | `ppmd/ppmd_lz_match_rar300.rar` | PPMd |
+     | `r300-enc.rar` | `encrypted/per_file_rar300_password.rar` | 加密，密码 `password` |
+     | `r420-enc-headers.rar` | `encrypted/header_rar420_password.rar` | 加密头，密码 `password` |
+     | `r420-enc-mixed.rar` | `encrypted/rar4_mixed_visible_names_password.rar` | 部分加密、中文名，密码 `known-pass` |
+     | `r420-time.rar` | `rar420/ext_time_rar420.rar` | 扩展时间 |
+
+   测试里的大小和 CRC-32 取自 WinRAR 的 `UnRAR x` 解出的文件，不是包里登记的值。
 
 ## 样本
 
@@ -95,4 +113,23 @@
 | `izunicode.zip` | 167 | `b1b7b91b8709b531f2f0caf4bec751f72cb0ef0f9dbf4ec1488e43bdc7285a92` |
 | `sjis.zip` | 143 | `4fdca76981f69a50194f489c39f0d1823fac9cf2b525dffc54c828a3dc010b67` |
 | `utf8-noflag.zip` | 138 | `b7f3d692d789e5d6d93c2e85825212896f1c639f809fca1f8e12a46923efcf61` |
+| `crc4.rar` | 70 | `825c39b9ef6bfee7bca91edce73fa530c7668ecc64ddda3e36c2ca6c257a01df` |
+| `dotdot4.rar` | 75 | `f8ad4bafc55d054c99250b121a15f9a27a26e889331fd7f0b06691d1741582f5` |
+| `gbk4.rar` | 226 | `16198abb095f2309a685941881c75ceaa99a5da6abe9f1af8c7dcedbb410cd5f` |
+| `r154.rar` | 2129 | `d9d504970d565c784cf9146715f2c68885fd7b4ce825b35e0023ea1cf3c26445` |
+| `r250-lz.rar` | 4459 | `0582b2e3dc35959e510391f7708b5953a1ace6b4e436115ffc47fbaf038a8631` |
+| `r250-solid.rar` | 281 | `de2a9a528350dbaa33acce814021d860cc750c0defe28c8376ab278dce5e36d7` |
+| `r300-e8e9.rar` | 584 | `8458579840e24ade4423e93790088e9ca7887b829c274faf243c29ecb91b2ca2` |
+| `r300-enc.rar` | 124 | `8e942f4cf7f6042b92e7a300522c9f47aaff6cf2d99e1db92f2abf1b2680bbfb` |
+| `r300-ppmd.rar` | 275 | `8c556e62a0718c7fb12cc76a0cc9ae270d7a123ba0f27ffeda9ba489725adc95` |
+| `r300-rgb.rar` | 896 | `4ebe1f4d500f4b2aa092fe2f8718776a01b5afd8c9e001669159dc617988a6d3` |
+| `r300-vol.r00` | 1000 | `379b5102bac169f2910107f01b94482fbe3c82d825de4a14c73c1748b6454159` |
+| `r300-vol.r01` | 1000 | `32e4f1eb13278872893e2d32f2b2fe4ae93b198679cb53c34a9d14a43f87e854` |
+| `r300-vol.r02` | 1000 | `2eae9460f426ef31dd7f444c106ebf385d1b402459deeb1cd623834e00ca7910` |
+| `r300-vol.r03` | 502 | `bbabb84d946817623dfa44e097906cf3018957b8bdaad1a05f974725d7730966` |
+| `r300-vol.rar` | 1000 | `62f16081bbd164627a274385fe33800b2cac8e0cbb88d760d9c1dbe9a05dd0cc` |
+| `r420-enc-headers.rar` | 164 | `2980638102e0e62df257b112d16ee94cc8cdbd82f5bf4e44036c31c31b65c85c` |
+| `r420-enc-mixed.rar` | 287 | `623020c4559cac51cd305b1d45736f4844c606fdca2732bb4cd05210a47b87c6` |
+| `r420-time.rar` | 103 | `2ee63b6882b5d215ef496dad9d3035bd25251639a1afa7e6c3ff59450cf7a7a2` |
+| `store4.rar` | 4357 | `2313e3b56cb55a7bf8afde6253ce45e267e8f4dd50b9adb413e13e1e104b456c` |
 | `bigdict.xz` | 112 | `fc1a393827e3030e203e5733eb9f3587d01b9d2f0078b8fdfca3bf172038300b` |

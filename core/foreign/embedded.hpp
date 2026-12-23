@@ -16,7 +16,7 @@
 
 namespace seedarc::experimental::foreign {
 struct Embedded {
-    enum class Kind { zip, seven_zip, rar5, rar_old };
+    enum class Kind { zip, seven_zip, rar };
     Kind kind = Kind::zip;
     // The first byte of the archive; the bytes before it are not part of it.
     std::uint64_t start = 0;
