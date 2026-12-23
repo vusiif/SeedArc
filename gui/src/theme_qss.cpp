@@ -1065,6 +1065,10 @@ QPushButton[iconOnly="true"] {
     max-height: 34px;
 }
 
+QPushButton[iconOnly="true"]:checked {
+    background-color: @ACCENT_SOFT@;
+}
+
 QPushButton[iconOnly="true"]:hover {
     background-color: @BG_HOVER@;
 }

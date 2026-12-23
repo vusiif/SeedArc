@@ -48,6 +48,9 @@ struct RuntimeConfig {
     [[nodiscard]] bool operator==(const RuntimeConfig &) const = default;
 };
 
+// How the new window shows a folder.
+enum class FileView : std::uint8_t { List, Map };
+
 struct AppearanceConfig {
     QString paletteId = QStringLiteral("cobalt");
     bool darkMode = true;
@@ -55,6 +58,7 @@ struct AppearanceConfig {
     bool followSystem = true;
     // The new window: the preview beside the file list.
     bool previewPane = true;
+    FileView fileView = FileView::List;
     // Show modification times in UTC instead of local time (display only).
     bool utcTimes = false;
 

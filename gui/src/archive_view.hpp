@@ -6,6 +6,7 @@
 #include "foreign_listing.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "seedarc/solid_archive.hpp"
+#include "settings_store.hpp"
 
 #include <QString>
 #include <QStringList>
@@ -32,6 +33,7 @@ namespace seedarc::gui {
 class ArchiveBrowserModel;
 class ArchiveSortProxyModel;
 class PreviewPane;
+class SpaceMap;
 
 class ArchiveView final : public QWidget {
     Q_OBJECT
@@ -55,6 +57,8 @@ class ArchiveView final : public QWidget {
     void setUtcTimes(bool utc);
     void applyColors();
     void setPreviewShown(bool shown);
+    // Search results are always a list; this counts again when the search is over.
+    void setFileView(FileView view);
     [[nodiscard]] PreviewPane *preview() const { return preview_; }
     void refreshPreview(); // asks for the content once more
 
@@ -80,6 +84,7 @@ class ArchiveView final : public QWidget {
     void removeRequested(const QStringList &paths);
     void undoRequested();
     void previewToggled(bool shown);
+    void fileViewChosen(seedarc::gui::FileView view);
     void verifyRequested();
     void infoRequested();
     void consolidateRequested();
@@ -97,6 +102,8 @@ class ArchiveView final : public QWidget {
     QWidget *createTools();
     QWidget *createEncodingRow();
     QWidget *createList();
+    QWidget *createViewButtons();
+    void createMap();
     void createShortcuts();
 
     void present(const QString &archivePath, seedarc::experimental::ArchiveListing listing);
@@ -111,7 +118,13 @@ class ArchiveView final : public QWidget {
     void updateActions();
     void updateStatus();
     void updatePreview();
-    void showContextMenu(const QPoint &at);
+    void showContextMenu(int proxyRow, const QPoint &at); // global
+    void showBody();
+    void showLegend();
+    void changeView(FileView view);
+    void listTheRest();
+    [[nodiscard]] bool showsMap() const;
+    [[nodiscard]] QWidget *fileWidget() const; // that has the files now
     [[nodiscard]] int sourceRow(int proxyRow) const;
 
     ArchiveBrowserModel *model_ = nullptr;
@@ -143,9 +156,14 @@ class ArchiveView final : public QWidget {
     QComboBox *encodingCombo_ = nullptr;
 
     QStackedWidget *body_ = nullptr;
+    QWidget *listPage_ = nullptr;
     QTableView *table_ = nullptr;
+    SpaceMap *map_ = nullptr;
+    QPushButton *listButton_ = nullptr;
+    QPushButton *mapButton_ = nullptr;
     QLabel *emptyLabel_ = nullptr;
     QLabel *statusLabel_ = nullptr;
+    QLabel *legendLabel_ = nullptr;
     PreviewPane *preview_ = nullptr;
 
     QString name_;
@@ -155,6 +173,7 @@ class ArchiveView final : public QWidget {
     bool running_ = false;
     bool undoable_ = false;
     bool previewWanted_ = true;
+    FileView view_ = FileView::List;
 };
 
 } // namespace seedarc::gui

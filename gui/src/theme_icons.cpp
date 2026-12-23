@@ -793,6 +793,17 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         p.drawLine(QPointF(13.3, 10.6), QPointF(13.3, 2.8));
         p.drawLine(QPointF(6.5, 4.0), QPointF(13.3, 2.8));
         break;
+    case IconKind::List:
+        for (const qreal y : {4.0, 8.0, 12.0}) {
+            p.drawEllipse(QPointF(2.8, y), 0.4, 0.4);
+            p.drawLine(QPointF(5.6, y), QPointF(13.6, y));
+        }
+        break;
+    case IconKind::Blocks:
+        p.drawRoundedRect(QRectF(2.2, 2.6, 11.6, 10.8), 1.2, 1.2);
+        p.drawLine(QPointF(8.8, 2.6), QPointF(8.8, 13.4));
+        p.drawLine(QPointF(8.8, 7.4), QPointF(13.8, 7.4));
+        break;
     case IconKind::SidePane:
         p.drawRoundedRect(QRectF(2.2, 3.2, 11.6, 9.6), 1.2, 1.2);
         p.drawLine(QPointF(9.6, 3.2), QPointF(9.6, 12.8));

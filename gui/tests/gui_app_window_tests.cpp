@@ -15,6 +15,7 @@
 #include "preview_pane.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "settings_dialog.hpp"
+#include "space_map.hpp"
 #include "task_banner.hpp"
 #include "test_support.hpp"
 #include "theme.hpp"
@@ -27,6 +28,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QHeaderView>
 #include <QImage>
 #include <QInputDialog>
@@ -124,6 +126,11 @@ class GuiAppWindowTests final : public QObject {
     void compressDialogExplains();
     void compressCanBeCancelled();
     void selectedFilesArePreviewed();
+    void spaceMapShowsTheSameFiles();
+    void spaceMapOfManyFiles();
+    void spaceMapByKeyboard();
+    void spaceMapListsTheRest();
+    void searchIsAlwaysAList();
     void filesOpenOutsideTheArchive();
     void encryptedFileAsksWhenOpened();
     void innerArchivesOpenInPlace();
@@ -882,6 +889,281 @@ void GuiAppWindowTests::selectedFilesArePreviewed() {
                  .appearance.previewPane);
 }
 
+namespace {
+
+QStringList selectedNames(const QTableView &table) {
+    QStringList names;
+    for (const QModelIndex &index : table.selectionModel()->selectedRows()) {
+        names += index.data().toString();
+    }
+    names.sort();
+    return names;
+}
+
+} // namespace
+
+void GuiAppWindowTests::spaceMapShowsTheSameFiles() {
+    open(sarc_);
+    auto *map = window_->findChild<SpaceMap *>();
+    auto *asMap = named<QPushButton>(*window_, QStringLiteral("空间图"));
+    auto *asList = named<QPushButton>(*window_, QStringLiteral("列表"));
+    const SettingsStore store(temp_->filePath(QStringLiteral("settings.ini")));
+    const auto row = [this](const char *name) {
+        return static_cast<int>(names().indexOf(QString::fromUtf8(name)));
+    };
+    QVERIFY(asList->isChecked() && !asMap->isChecked());
+    QVERIFY(!map->isVisible());
+
+    // What is selected stays so, both ways.
+    table()->selectRow(row("big.bin"));
+    asMap->click();
+    QVERIFY(map->isVisible() && !table()->isVisible());
+    QVERIFY(asMap->isChecked() && !asList->isChecked());
+    QVERIFY(map->hasFocus());
+    QCOMPARE(store.load().appearance.fileView, FileView::Map);
+    QCOMPARE(selectedNames(*table()), QStringList{QStringLiteral("big.bin")});
+    QVERIFY(map->blockOf(row("big.bin")).isValid());
+    const auto legend = [this](const char *kind) {
+        const auto *label = window_->findChild<QLabel *>(QStringLiteral("MapLegend"));
+        return label->isVisible() && label->text().contains(QString::fromUtf8(kind));
+    };
+    const int line = window_->findChild<QFrame *>(QStringLiteral("StatusLine"))->height();
+    QTRY_VERIFY(legend("其他文件") && !legend("图片"));
+    shot("map");
+
+    // Clicks: one, one more, one less.
+    const auto click = [map](const QRect &at, Qt::KeyboardModifiers keys = Qt::NoModifier) {
+        QVERIFY(at.isValid());
+        QTest::mouseClick(map, Qt::LeftButton, keys, at.center());
+    };
+    click(map->blockOf(row("音乐")));
+    QCOMPARE(selectedNames(*table()), QStringList{QStringLiteral("音乐")});
+    QVERIFY(table()->currentIndex().row() == row("音乐"));
+    click(map->blockOf(row("big.bin")), Qt::ControlModifier);
+    QCOMPARE(selectedNames(*table()).size(), 2);
+    click(map->blockOf(row("big.bin")), Qt::ControlModifier);
+    QCOMPARE(selectedNames(*table()), QStringList{QStringLiteral("音乐")});
+
+    // Into a folder and back, still as a map.
+    const QPoint folder = map->blockOf(row("音乐")).center();
+    QTest::mouseDClick(map, Qt::LeftButton, Qt::NoModifier, folder);
+    QVERIFY(names().contains(QStringLiteral("封面.png")));
+    QVERIFY(map->isVisible());
+    QVERIFY(map->blockOf(row("封面.png")).isValid());
+    QTRY_VERIFY(legend("图片"));
+    shot("map-folder");
+    QTest::mouseClick(map, Qt::BackButton);
+    QVERIFY(names().contains(QStringLiteral("big.bin")));
+
+    // The menu is that of the list.
+    bool menu = false;
+    QTimer::singleShot(0, this, [&menu]() {
+        if (auto *shown = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+            menu = !shown->actions().isEmpty() &&
+                   shown->actions().constFirst()->text() == QStringLiteral("打开");
+            shown->close();
+        }
+    });
+    const QPoint at = map->blockOf(row("big.bin")).center();
+    QTest::mousePress(map, Qt::RightButton, Qt::NoModifier, at);
+    QContextMenuEvent asked(QContextMenuEvent::Mouse, at, map->mapToGlobal(at));
+    QCoreApplication::sendEvent(map, &asked);
+    QVERIFY(menu);
+    QCOMPARE(selectedNames(*table()), QStringList{QStringLiteral("big.bin")});
+
+    window_->activateWindow(); // offscreen, the menu leaves no window active
+    QVERIFY(QTest::qWaitForWindowActive(window_.get()));
+    asList->click();
+    QVERIFY(table()->isVisible() && table()->hasFocus());
+    QCoreApplication::processEvents(); // the legend takes no room of its own
+    QCOMPARE(window_->findChild<QFrame *>(QStringLiteral("StatusLine"))->height(), line);
+    QCOMPARE(selectedNames(*table()), QStringList{QStringLiteral("big.bin")});
+    QCOMPARE(store.load().appearance.fileView, FileView::List);
+
+    // Remembered; and dark.
+    AppSettings settings = store.load();
+    settings.appearance.fileView = FileView::Map;
+    settings.appearance.followSystem = false;
+    settings.appearance.darkMode = true;
+    const SettingsStore other(temp_->filePath(QStringLiteral("map.ini")));
+    other.save(settings);
+    AppWindow dark(other);
+    dark.show();
+    dark.openArchive(sarc_);
+    QTRY_VERIFY_WITH_TIMEOUT(!dark.isBusy() && dark.findChild<SpaceMap *>()->isVisible(), 60'000);
+    QVERIFY(activeThemeTokens().darkMode);
+    dark.findChild<QTableView *>(QStringLiteral("FileList"))->selectRow(0);
+    shot("map-dark", &dark);
+}
+
+void GuiAppWindowTests::spaceMapOfManyFiles() {
+    using seedarc::experimental::ArchiveListing;
+    using seedarc::experimental::ListedFile;
+    const auto add = [](ArchiveListing &listing, const QString &path, std::uint64_t size) {
+        ListedFile file;
+        file.path = path.toStdString();
+        file.size = size;
+        listing.files.push_back(std::move(file));
+    };
+    ArchiveBrowserModel model;
+    ArchiveSortProxyModel rows;
+    rows.setSourceModel(&model);
+    QItemSelectionModel selection(&rows);
+    SpaceMap map(&model, &rows, &selection);
+    map.resize(1'000, 640);
+
+    ArchiveListing usual;
+    for (int i = 1; i < 60; ++i) {
+        const auto large = std::uint64_t{900'000'000} / static_cast<std::uint64_t>(i * i);
+        add(usual, QStringLiteral("旅行/照片/照片 %1.jpg").arg(i), large);
+        add(usual, QStringLiteral("旅行/片段 %1.mp4").arg(i), large * 2);
+        add(usual, QStringLiteral("录音 %1.flac").arg(i), large / 2);
+        add(usual, QStringLiteral("合同 %1.pdf").arg(i), large / 3);
+        add(usual, QStringLiteral("安装包 %1.exe").arg(i), large / 4);
+        add(usual, QStringLiteral("封面 %1.png").arg(i), large / 5);
+    }
+    model.setListing(std::move(usual));
+    map.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&map));
+    QVERIFY(map.restBlock().isValid());
+    QCOMPARE(std::ranges::count(map.kinds(), true), static_cast<std::ptrdiff_t>(kSpaceKinds));
+    shot("map-many", &map);
+
+    // Several selected: a drag takes them all, a mere click only the one under it.
+    int folder = 0;
+    while (!model.isDirectoryAt(rows.mapToSource(rows.index(folder, 0)).row())) {
+        ++folder;
+    }
+    const int other = folder == 0 ? 1 : 0;
+    const QPoint from = map.blockOf(folder).center();
+    selection.select(rows.index(folder, 0),
+                     QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    selection.select(rows.index(other, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    QSignalSpy drag(&map, &SpaceMap::dragRequested);
+    QTest::mousePress(&map, Qt::LeftButton, Qt::NoModifier, from);
+    const QPointF to = from + QPointF(QApplication::startDragDistance() + 5, 0);
+    QMouseEvent move(QEvent::MouseMove, to, map.mapToGlobal(to), Qt::NoButton, Qt::LeftButton,
+                     Qt::NoModifier);
+    QCoreApplication::sendEvent(&map, &move);
+    QCOMPARE(drag.size(), 1);
+    QTest::mouseRelease(&map, Qt::LeftButton, Qt::NoModifier, to.toPoint());
+    QCOMPARE(selection.selectedRows().size(), 2);
+    QTest::mouseClick(&map, Qt::LeftButton, Qt::NoModifier, from);
+    QCOMPARE(drag.size(), 1);
+    QCOMPARE(selection.selectedRows().size(), 1);
+
+    // As many files as a folder may have: read, laid out and painted.
+    ArchiveListing full;
+    for (int i = 0; i < 100'000; ++i) {
+        add(full, QStringLiteral("f%1").arg(i), static_cast<std::uint64_t>(i) * 7'919 % 100'003);
+    }
+    model.setListing(std::move(full));
+    QElapsedTimer timer;
+    timer.start();
+    const QPixmap first = map.grab();
+    const qint64 ms = timer.elapsed();
+    qInfo("100000 files, first look: %lld ms", static_cast<long long>(ms));
+    QVERIFY(!first.isNull());
+    QVERIFY(ms < 3'000);
+
+    // An archive that does not tell the sizes: one block for all, and nothing to divide by.
+    ArchiveListing unknown;
+    add(unknown, QStringLiteral("a"), 0);
+    add(unknown, QStringLiteral("b"), 0);
+    map.setSizesMayBeMissing(true);
+    model.setListing(std::move(unknown));
+    QCOMPARE(map.restBlock(), map.contentsRect());
+    QVERIFY(!map.blockOf(0).isValid());
+    QTest::keyClick(&map, Qt::Key_Right);
+    QVERIFY(map.accessibleDescription().contains(QStringLiteral("不知道大小")));
+    QSignalSpy list(&map, &SpaceMap::restActivated);
+    QTest::keyClick(&map, Qt::Key_Return);
+    QCOMPARE(list.size(), 1);
+    shot("map-unknown", &map);
+}
+
+void GuiAppWindowTests::spaceMapByKeyboard() {
+    open(sarc_);
+    auto *map = window_->findChild<SpaceMap *>();
+    named<QPushButton>(*window_, QStringLiteral("空间图"))->click();
+    // From the first block, every block can be reached with the arrows.
+    QTest::keyClick(map, Qt::Key_Home);
+    const int first = table()->currentIndex().row();
+    QVERIFY(first >= 0);
+    std::vector<int> blocks;
+    for (int row = 0; row < table()->model()->rowCount(); ++row) {
+        if (map->blockOf(row).isValid()) {
+            blocks.push_back(row);
+        }
+    }
+    QVERIFY(blocks.size() >= 2);
+    std::vector<int> reached{first};
+    for (std::size_t i = 0; i < reached.size(); ++i) {
+        for (const Qt::Key key : {Qt::Key_Left, Qt::Key_Right, Qt::Key_Up, Qt::Key_Down}) {
+            table()->selectRow(reached[i]);
+            QTest::keyClick(map, key);
+            const int row = table()->currentIndex().row();
+            if (std::ranges::find(reached, row) == reached.end()) {
+                reached.push_back(row);
+            }
+        }
+    }
+    std::ranges::sort(reached);
+    QVERIFY(reached == blocks);
+    QVERIFY(!map->accessibleName().isEmpty());
+
+    table()->selectRow(static_cast<int>(names().indexOf(QStringLiteral("big.bin"))));
+    QVERIFY(map->accessibleDescription().startsWith(QStringLiteral("big.bin")));
+    QTest::keyClick(map, Qt::Key_A, Qt::ControlModifier);
+    QCOMPARE(table()->selectionModel()->selectedRows().size(),
+             static_cast<qsizetype>(table()->model()->rowCount()));
+    table()->selectRow(static_cast<int>(names().indexOf(QStringLiteral("音乐"))));
+    QTest::keyClick(map, Qt::Key_Return);
+    QVERIFY(names().contains(QStringLiteral("封面.png")));
+    QTest::keyClick(map, Qt::Key_Backspace);
+    QVERIFY(names().contains(QStringLiteral("big.bin")));
+}
+
+void GuiAppWindowTests::spaceMapListsTheRest() {
+    open(sarc_);
+    auto *map = window_->findChild<SpaceMap *>();
+    named<QPushButton>(*window_, QStringLiteral("空间图"))->click();
+    // Beside 3 MiB, a file of a few bytes is no block of its own.
+    QVERIFY(!map->blockOf(static_cast<int>(names().indexOf(QStringLiteral("说明.txt")))).isValid());
+    const QRect rest = map->restBlock();
+    QVERIFY(rest.isValid());
+    QTest::mouseClick(map, Qt::LeftButton, Qt::NoModifier, rest.center());
+    QVERIFY(table()->isVisible() && !map->isVisible());
+    QCOMPARE(table()->horizontalHeader()->sortIndicatorSection(),
+             static_cast<int>(ArchiveBrowserModel::ColumnSize));
+    QCOMPARE(table()->horizontalHeader()->sortIndicatorOrder(), Qt::DescendingOrder);
+    // The map was what was chosen.
+    QCOMPARE(
+        SettingsStore(temp_->filePath(QStringLiteral("settings.ini"))).load().appearance.fileView,
+        FileView::Map);
+}
+
+void GuiAppWindowTests::searchIsAlwaysAList() {
+    open(sarc_);
+    auto *map = window_->findChild<SpaceMap *>();
+    auto *asMap = named<QPushButton>(*window_, QStringLiteral("空间图"));
+    asMap->click();
+    QLineEdit *search = nullptr;
+    for (QLineEdit *edit : window_->findChild<ArchiveView *>()->findChildren<QLineEdit *>()) {
+        if (edit->isVisible()) {
+            search = edit;
+        }
+    }
+    QVERIFY(search != nullptr);
+    search->setText(QStringLiteral("png"));
+    QTRY_VERIFY(table()->isVisible());
+    QVERIFY(!map->isVisible());
+    QVERIFY(!asMap->isEnabled() && !asMap->isChecked());
+    search->clear();
+    QTRY_VERIFY(map->isVisible());
+    QVERIFY(asMap->isEnabled() && asMap->isChecked());
+}
+
 void GuiAppWindowTests::filesOpenOutsideTheArchive() {
     QStringList opened;
     window_->setOpener([&opened](const QString &file) {
@@ -1354,6 +1636,7 @@ void GuiAppWindowTests::settingsCanBeReset() {
     AppSettings changed = SettingsStore::factoryDefaults();
     changed.runtime.maxFiles = 5;
     changed.appearance.previewPane = false;
+    changed.appearance.fileView = FileView::Map;
     store.save(changed);
     AppWindow window(store, false);
     window.show();
@@ -1648,6 +1931,11 @@ void GuiAppWindowTests::paletteIsReadable() {
         QVERIFY(contrast(t.err, t.bgWindow) >= 4.5);
         for (const QColor &line : {t.border, t.iconMuted, t.scrollHandle}) {
             QVERIFY(contrast(line, t.bgWindow) >= 3.0);
+        }
+    }
+    for (std::size_t i = 0; i < kSpaceKinds; ++i) {
+        for (const bool inside : {false, true}) {
+            QVERIFY(contrast(Qt::white, spaceColor(static_cast<SpaceKind>(i), inside)) >= 4.5);
         }
     }
 }

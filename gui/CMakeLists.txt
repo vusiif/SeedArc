@@ -18,6 +18,8 @@ add_library(seedarc_gui_core STATIC
     src/shell_request.cpp
     src/foreign_listing.hpp
     src/foreign_listing.cpp
+    src/space_map_layout.hpp
+    src/space_map_layout.cpp
     src/item_fetcher.hpp
     src/item_fetcher.cpp
     src/take_out.hpp
@@ -81,6 +83,8 @@ add_library(seedarc_gui_widgets STATIC
     src/drag_out.hpp
     src/drag_out.cpp
     src/file_table.hpp
+    src/space_map.hpp
+    src/space_map.cpp
     src/archive_view.hpp
     src/archive_view.cpp
     src/archive_info_dialog.hpp

@@ -5,10 +5,12 @@
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "settings_store.hpp"
+#include "space_map_layout.hpp"
 #include "test_support.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QProcess>
 #include <QSettings>
@@ -17,6 +19,8 @@
 #include <QStringList>
 #include <QtTest/QtTest>
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -91,7 +95,177 @@ class GuiModelsTests : public QObject {
     void archiveBrowserModelNavigationSortingAndBoundedSearch();
     void generationHistoryMatchesDescribeAndList();
     void removeFormattersSettingsAndDecodeBytesTooltip();
+    void spaceMapFillsItsArea();
+    void spaceMapPutsTheRestTogether();
+    void spaceMapIsFastForLargeFolders();
+    void largestOfAFolder();
 };
+
+namespace {
+
+using seedarc::gui::layoutSpaceMap;
+using seedarc::gui::SpaceMapBox;
+
+// Empty: the blocks fill `area`, none lies over another or outside.
+QString layoutProblem(const std::vector<SpaceMapBox> &blocks, const QRectF &area) {
+    constexpr double slack = 1e-6;
+    double sum = 0;
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+        const QRectF &a = blocks[i].box;
+        sum += a.width() * a.height();
+        if (!(a.width() > 0) || !(a.height() > 0) || a.left() < area.left() - slack ||
+            a.top() < area.top() - slack || a.right() > area.right() + slack ||
+            a.bottom() > area.bottom() + slack) {
+            return QStringLiteral("block %1 is outside or empty").arg(i);
+        }
+        for (std::size_t k = i + 1; k < blocks.size(); ++k) {
+            const QRectF both = a.intersected(blocks[k].box);
+            if (both.width() > slack && both.height() > slack) {
+                return QStringLiteral("blocks %1 and %2 overlap").arg(i).arg(k);
+            }
+        }
+    }
+    const double whole = area.width() * area.height();
+    return std::abs(sum - whole) > whole * 1e-6
+               ? QStringLiteral("%1 of %2 covered").arg(sum).arg(whole)
+               : QString();
+}
+
+int restBlocks(const std::vector<SpaceMapBox> &blocks) {
+    return static_cast<int>(std::ranges::count(blocks, SpaceMapBox::kRest, &SpaceMapBox::item));
+}
+
+} // namespace
+
+void GuiModelsTests::spaceMapFillsItsArea() {
+    const QRectF area(7, 11, 900, 500);
+    QVERIFY(layoutSpaceMap({}, area).empty());
+    QVERIFY(layoutSpaceMap(std::vector<std::uint64_t>{1, 2}, QRectF(0, 0, 0, 50)).empty());
+
+    const auto one = layoutSpaceMap(std::vector<std::uint64_t>{42}, area);
+    QCOMPARE(one.size(), std::size_t{1});
+    QCOMPARE(one[0].item, 0);
+    QCOMPARE(one[0].box, area);
+
+    // As large as the sizes; the item numbers are those of the caller.
+    const std::vector<std::uint64_t> sizes{100, 600, 300};
+    const auto three = layoutSpaceMap(sizes, area);
+    QCOMPARE(layoutProblem(three, area), QString());
+    QCOMPARE(three.size(), std::size_t{3});
+    for (const SpaceMapBox &b : three) {
+        const double share = b.box.width() * b.box.height() / (900.0 * 500.0);
+        QVERIFY(std::abs(share - static_cast<double>(sizes[static_cast<std::size_t>(b.item)]) /
+                                     1000.0) < 1e-9);
+    }
+
+    // Equal, steep, huge, narrow and tiny.
+    const std::vector<std::uint64_t> equal(777, 5);
+    std::vector<std::uint64_t> steep;
+    std::vector<std::uint64_t> mixed;
+    std::uint64_t state = 1;
+    for (int i = 0; i < 1'000; ++i) {
+        steep.push_back(std::uint64_t{1} << (i % 60));
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        mixed.push_back((state >> 33) % 100'000);
+    }
+    const std::vector<std::uint64_t> huge(5, ~std::uint64_t{0});
+    for (const QRectF &in : {area, QRectF(0, 0, 3, 2'000), QRectF(0, 0, 1, 1)}) {
+        for (const std::vector<std::uint64_t> &list : {equal, steep, mixed, huge}) {
+            QCOMPARE(layoutProblem(layoutSpaceMap(list, in), in), QString());
+        }
+    }
+}
+
+void GuiModelsTests::spaceMapPutsTheRestTogether() {
+    const QRectF area(0, 0, 1'000, 600);
+    // Nothing there has a size: one block, for all of them.
+    const auto none = layoutSpaceMap(std::vector<std::uint64_t>{0, 0, 0}, area);
+    QCOMPARE(none.size(), std::size_t{1});
+    QCOMPARE(none[0].item, SpaceMapBox::kRest);
+    QCOMPARE(none[0].box, area);
+
+    // An empty file is not lost: the block it is in can be seen and hit.
+    const auto some = layoutSpaceMap(std::vector<std::uint64_t>{10, 0, 20}, area);
+    QCOMPARE(layoutProblem(some, area), QString());
+    QCOMPARE(some.size(), std::size_t{3});
+    QCOMPARE(restBlocks(some), 1);
+    for (const SpaceMapBox &b : some) {
+        QVERIFY(b.item != 1);
+        QVERIFY(std::min(b.box.width(), b.box.height()) >= 10);
+    }
+
+    // Too many, and too small ones.
+    const std::vector<std::uint64_t> many(5'000, 1'000);
+    const auto most = layoutSpaceMap(many, area);
+    QCOMPARE(most.size(), seedarc::gui::kSpaceMapMost + 1);
+    QCOMPARE(restBlocks(most), 1);
+    QCOMPARE(layoutProblem(most, area), QString());
+    const auto small = layoutSpaceMap(std::vector<std::uint64_t>{1'000'000'000, 1, 1}, area);
+    QCOMPARE(small.size(), std::size_t{2});
+    QCOMPARE(small[0].item, 0);
+    QCOMPARE(small[1].item, SpaceMapBox::kRest);
+
+    // Large enough, but only as a sliver along the edge: nobody could hit it.
+    const auto sliver = layoutSpaceMap(std::vector<std::uint64_t>{995, 3, 2}, area);
+    QCOMPARE(sliver.size(), std::size_t{2});
+    QCOMPARE(sliver[1].item, SpaceMapBox::kRest);
+    QVERIFY(std::min(sliver[1].box.width(), sliver[1].box.height()) >= 10);
+    QCOMPARE(layoutProblem(sliver, area), QString());
+}
+
+void GuiModelsTests::spaceMapIsFastForLargeFolders() {
+    std::vector<std::uint64_t> sizes;
+    std::uint64_t state = 3;
+    for (int i = 0; i < 100'000; ++i) {
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        sizes.push_back(state >> (20 + i % 30));
+    }
+    const QRectF area(0, 0, 1'600, 900);
+    QElapsedTimer timer;
+    timer.start();
+    const auto blocks = layoutSpaceMap(sizes, area);
+    const qint64 us = timer.nsecsElapsed() / 1'000;
+    qInfo("100000 items: %lld us, %zu blocks", static_cast<long long>(us), blocks.size());
+    QVERIFY(us < 1'000'000); // a few ms in Release; this only finds a wrong order of growth
+    QCOMPARE(layoutProblem(blocks, area), QString());
+}
+
+void GuiModelsTests::largestOfAFolder() {
+    ArchiveListing listing;
+    const auto file = [&listing](const char *path, std::uint64_t size) {
+        ListedFile f;
+        f.path = path;
+        f.size = size;
+        listing.files.push_back(f);
+    };
+    file("a/small", 1);
+    file("a/deep/one", 40);
+    file("a/deep/two", 60);
+    file("a/large", 70);
+    file("b", 5);
+    ArchiveBrowserModel model;
+    model.setListing(std::move(listing));
+    int a = -1;
+    int b = -1;
+    for (int row = 0; row < model.rowCount(); ++row) {
+        (model.isDirectoryAt(row) ? a : b) = row;
+    }
+    QCOMPARE(model.sizeAt(a), std::uint64_t{171});
+    QCOMPARE(model.filesBelow(a), std::uint64_t{4});
+    QCOMPARE(model.sizeAt(b), std::uint64_t{5});
+    QCOMPARE(model.filesBelow(b), std::uint64_t{0});
+    QVERIFY(model.largestIn(b, 9).empty());
+    QVERIFY(model.largestIn(99, 9).empty());
+    const auto all = model.largestIn(a, 9);
+    QCOMPARE(all.size(), std::size_t{3});
+    QCOMPARE(all[0].name, QStringLiteral("deep"));
+    QVERIFY(all[0].folder);
+    QCOMPARE(all[0].bytes, std::uint64_t{100});
+    QCOMPARE(all[1].name, QStringLiteral("large"));
+    QVERIFY(!all[1].folder);
+    QCOMPARE(all[2].name, QStringLiteral("small"));
+    QCOMPARE(model.largestIn(a, 1).size(), std::size_t{1});
+}
 
 void GuiModelsTests::pathUtilsAndFormatters() {
     // formatTimestampNs (epoch, positive, sub-second, pre-1970)
@@ -337,6 +511,7 @@ void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
     AppSettings custom;
     custom.appearance.paletteId = QStringLiteral("pine");
     custom.appearance.darkMode = false;
+    custom.appearance.fileView = seedarc::gui::FileView::Map;
     custom.appearance.utcTimes = true; // round-trips with the rest (AppSettings ==)
     custom.compression.tierName = QStringLiteral("faster");
     custom.compression.exactTimes = true;

@@ -131,6 +131,7 @@ AppWindow::AppWindow(const SettingsStore &store, std::optional<bool> darkOverrid
     connectRunner();
     connectFetcher();
     archive_->setPreviewShown(settings_.appearance.previewPane);
+    archive_->setFileView(settings_.appearance.fileView);
     home_->setRecent(store_.loadRecentArchives());
     archive_->setUtcTimes(settings_.appearance.utcTimes);
     applyAppearance();
@@ -215,6 +216,10 @@ void AppWindow::connectViews() {
     connect(archive_, &ArchiveView::removeRequested, this, &AppWindow::removeFromOpen);
     connect(archive_, &ArchiveView::previewToggled, this, [this](bool shown) {
         settings_.appearance.previewPane = shown;
+        store_.save(settings_);
+    });
+    connect(archive_, &ArchiveView::fileViewChosen, this, [this](FileView view) {
+        settings_.appearance.fileView = view;
         store_.save(settings_);
     });
 }
@@ -382,6 +387,7 @@ void AppWindow::showSettings() {
         home_->setRecent({});
         archive_->setUtcTimes(settings_.appearance.utcTimes);
         archive_->setPreviewShown(settings_.appearance.previewPane);
+        archive_->setFileView(settings_.appearance.fileView);
         applyAppearance();
     });
     settingsDialog_->open();

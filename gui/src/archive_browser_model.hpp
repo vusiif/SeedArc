@@ -28,6 +28,13 @@ struct SubtreeItem {
     std::int64_t modified = std::numeric_limits<std::int64_t>::min(); // ListedFile::modified
 };
 
+// Something directly in a folder.
+struct FolderChild {
+    QString name;
+    bool folder = false;
+    std::uint64_t bytes = 0; // of a folder: everything below it
+};
+
 class ArchiveBrowserModel : public QAbstractTableModel {
     Q_OBJECT
 
@@ -94,6 +101,11 @@ class ArchiveBrowserModel : public QAbstractTableModel {
     [[nodiscard]] bool isParentNavAt(int row) const noexcept;
     [[nodiscard]] bool isDirectoryAt(int row) const noexcept;
     [[nodiscard]] QString archivePathAt(int row) const;
+    // Of a folder: everything below it. 0 also when the archive does not tell.
+    [[nodiscard]] std::uint64_t sizeAt(int row) const noexcept;
+    [[nodiscard]] std::uint64_t filesBelow(int row) const noexcept; // 0 for a file
+    // What is directly in the folder at `row`, the largest first, no more than `most`.
+    [[nodiscard]] std::vector<FolderChild> largestIn(int row, std::size_t most) const;
     // ListedFile::decode_bytes; 0 for a directory.
     [[nodiscard]] std::uint64_t decodeBytesAt(int row) const noexcept;
     // The files and folders `paths` stand for, folders with everything below them and before it.

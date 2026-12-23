@@ -559,6 +559,58 @@ QString ArchiveBrowserModel::archivePathAt(int row) const {
     return rows_[static_cast<std::size_t>(row)].archivePath;
 }
 
+std::uint64_t ArchiveBrowserModel::sizeAt(int row) const noexcept {
+    return row >= 0 && row < static_cast<int>(rows_.size())
+               ? rows_[static_cast<std::size_t>(row)].size
+               : 0;
+}
+
+std::uint64_t ArchiveBrowserModel::filesBelow(int row) const noexcept {
+    return row >= 0 && row < static_cast<int>(rows_.size())
+               ? rows_[static_cast<std::size_t>(row)].recursiveFiles
+               : 0;
+}
+
+std::vector<FolderChild> ArchiveBrowserModel::largestIn(int row, std::size_t most) const {
+    const auto node = isDirectoryAt(row) && !isParentNavAt(row)
+                          ? pathToNode_.constFind(archivePathAt(row))
+                          : pathToNode_.constEnd();
+    if (node == pathToNode_.constEnd()) {
+        return {};
+    }
+    const DirNode &folder = nodes_[*node];
+    struct Entry {
+        std::uint64_t bytes;
+        std::size_t index;
+        bool folder;
+    };
+    std::vector<Entry> entries;
+    entries.reserve(folder.childDirs.size() + folder.fileIndices.size());
+    for (const std::size_t i : folder.childDirs) {
+        entries.push_back({nodes_[i].recursiveBytes, i, true});
+    }
+    for (const std::size_t i : folder.fileIndices) {
+        entries.push_back({files_[i].size, i, false});
+    }
+    const std::size_t count = std::min(most, entries.size());
+    std::partial_sort(entries.begin(), entries.begin() + static_cast<std::ptrdiff_t>(count),
+                      entries.end(), [](const Entry &a, const Entry &b) {
+                          return a.bytes != b.bytes     ? a.bytes > b.bytes
+                                 : a.folder != b.folder ? a.folder
+                                                        : a.index < b.index;
+                      });
+    std::vector<FolderChild> children;
+    children.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const Entry &entry = entries[i];
+        children.push_back(
+            {entry.folder ? nodes_[entry.index].name
+                          : fromArchivePath(files_[entry.index].path).section(QLatin1Char('/'), -1),
+             entry.folder, entry.bytes});
+    }
+    return children;
+}
+
 std::uint64_t ArchiveBrowserModel::decodeBytesAt(int row) const noexcept {
     return row >= 0 && row < static_cast<int>(rows_.size())
                ? rows_[static_cast<std::size_t>(row)].decodeBytes

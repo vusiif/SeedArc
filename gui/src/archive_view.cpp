@@ -6,6 +6,7 @@
 #include "motion.hpp"
 #include "path_utils.hpp"
 #include "preview_pane.hpp"
+#include "space_map.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
 #include "window_frame.hpp"
@@ -89,11 +90,16 @@ ArchiveView::ArchiveView(QWidget *parent)
     page->setSpacing(0);
     page->addWidget(createTitle());
     page->addWidget(createTools());
+    auto *where = new QHBoxLayout();
+    where->setContentsMargins(metrics::kSpace3, 0, metrics::kSpace4, metrics::kSpace1);
+    where->setSpacing(metrics::kSpace2);
     auto *path = new QWidget(this);
     pathRow_ = new QHBoxLayout(path);
-    pathRow_->setContentsMargins(metrics::kSpace3, 0, metrics::kSpace4, metrics::kSpace1);
+    pathRow_->setContentsMargins(0, 0, 0, 0);
     pathRow_->setSpacing(0);
-    page->addWidget(path);
+    where->addWidget(path, 1);
+    where->addWidget(createViewButtons());
+    page->addLayout(where);
     page->addWidget(createEncodingRow());
     auto *content = new QHBoxLayout();
     content->setSpacing(0);
@@ -111,14 +117,41 @@ ArchiveView::ArchiveView(QWidget *parent)
     statusLabel_ = new QLabel(status);
     statusLabel_->setProperty("role", QStringLiteral("muted"));
     statusRow->addWidget(statusLabel_, 1);
+    legendLabel_ = new QLabel(status);
+    legendLabel_->setProperty("role", QStringLiteral("muted"));
+    legendLabel_->setTextFormat(Qt::RichText); // fixed words only
+    legendLabel_->setObjectName(QStringLiteral("MapLegend"));
+    statusRow->addWidget(legendLabel_);
     page->addWidget(status);
 
     createShortcuts();
     connect(model_, &ArchiveBrowserModel::navigationChanged, this, &ArchiveView::onNavigated);
     connect(searchTimer_, &QTimer::timeout, this,
             [this]() { model_->setSearchFilter(searchEdit_->text()); });
+    // Queued: the map finds its kinds while it paints.
+    connect(map_, &SpaceMap::kindsChanged, this, &ArchiveView::showLegend, Qt::QueuedConnection);
     applyColors();
     onNavigated();
+}
+
+QWidget *ArchiveView::createViewButtons() {
+    auto *holder = new QWidget(this);
+    auto *row = new QHBoxLayout(holder);
+    row->setContentsMargins(0, 0, 0, 0);
+    row->setSpacing(metrics::kSpace1);
+    const auto add = [this, holder, row](const QString &name, FileView view) {
+        QPushButton *button = makeIconButton(name, holder);
+        button->setCheckable(true);
+        connect(button, &QPushButton::clicked, this, [this, view]() {
+            changeView(view);
+            emit fileViewChosen(view);
+        });
+        row->addWidget(button);
+        return button;
+    };
+    listButton_ = add(QStringLiteral("列表"), FileView::List);
+    mapButton_ = add(QStringLiteral("空间图"), FileView::Map);
+    return holder;
 }
 
 QWidget *ArchiveView::createTitle() {
@@ -233,10 +266,10 @@ QWidget *ArchiveView::createEncodingRow() {
 
 QWidget *ArchiveView::createList() {
     body_ = new QStackedWidget(this);
-    auto *holder = new QWidget(body_);
-    auto *holderRow = new QHBoxLayout(holder);
+    listPage_ = new QWidget(body_);
+    auto *holderRow = new QHBoxLayout(listPage_);
     holderRow->setContentsMargins(metrics::kSpace2, 0, metrics::kSpace2, 0);
-    table_ = new FileTable([this]() { emit dragRequested(); }, holder);
+    table_ = new FileTable([this]() { emit dragRequested(); }, listPage_);
     table_->setObjectName(QStringLiteral("FileList"));
     table_->setAccessibleName(QStringLiteral("压缩包里的文件"));
     table_->setHorizontalHeader(new EntryHeader(table_));
@@ -273,7 +306,7 @@ QWidget *ArchiveView::createList() {
     table_->setSortingEnabled(true);
     table_->sortByColumn(ArchiveBrowserModel::ColumnName, Qt::AscendingOrder);
     holderRow->addWidget(table_);
-    body_->addWidget(holder);
+    body_->addWidget(listPage_);
 
     emptyLabel_ = new QLabel(body_);
     emptyLabel_->setTextFormat(Qt::PlainText);
@@ -284,14 +317,29 @@ QWidget *ArchiveView::createList() {
 
     connect(table_, &QTableView::activated, this,
             [this](const QModelIndex &index) { onActivated(index.row()); });
-    connect(table_, &QWidget::customContextMenuRequested, this, &ArchiveView::showContextMenu);
+    connect(table_, &QWidget::customContextMenuRequested, this, [this](const QPoint &at) {
+        if (const QModelIndex index = table_->indexAt(at); index.isValid()) {
+            showContextMenu(index.row(), table_->viewport()->mapToGlobal(at));
+        }
+    });
     connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this]() {
         updateActions();
         updateStatus();
         updatePreview();
     });
     table_->viewport()->installEventFilter(this);
+    createMap();
     return body_;
+}
+
+void ArchiveView::createMap() {
+    map_ = new SpaceMap(model_, proxy_, table_->selectionModel(), body_);
+    body_->addWidget(map_);
+    map_->installEventFilter(this);
+    connect(map_, &SpaceMap::activated, this, &ArchiveView::onActivated);
+    connect(map_, &SpaceMap::restActivated, this, &ArchiveView::listTheRest);
+    connect(map_, &SpaceMap::menuRequested, this, &ArchiveView::showContextMenu);
+    connect(map_, &SpaceMap::dragRequested, this, &ArchiveView::dragRequested);
 }
 
 void ArchiveView::createShortcuts() {
@@ -307,7 +355,7 @@ void ArchiveView::createShortcuts() {
     add(Qt::Key_Escape, [this]() {
         if (!searchEdit_->text().isEmpty()) {
             searchEdit_->clear();
-            table_->setFocus();
+            fileWidget()->setFocus();
         } else {
             table_->clearSelection();
         }
@@ -318,16 +366,19 @@ void ArchiveView::createShortcuts() {
             extractButton_->click();
         }
     });
-    auto *back = new QShortcut(Qt::Key_Backspace, table_);
-    back->setContext(Qt::WidgetShortcut); // in the search field it deletes a letter
-    connect(back, &QShortcut::activated, this, &ArchiveView::goUp);
-    auto *remove = new QShortcut(Qt::Key_Delete, table_);
-    remove->setContext(Qt::WidgetShortcut); // likewise
-    connect(remove, &QShortcut::activated, removeButton_, &QPushButton::click);
+    for (QWidget *files : {static_cast<QWidget *>(table_), static_cast<QWidget *>(map_)}) {
+        auto *back = new QShortcut(Qt::Key_Backspace, files);
+        back->setContext(Qt::WidgetShortcut); // in the search field it deletes a letter
+        connect(back, &QShortcut::activated, this, &ArchiveView::goUp);
+        auto *remove = new QShortcut(Qt::Key_Delete, files);
+        remove->setContext(Qt::WidgetShortcut); // likewise
+        connect(remove, &QShortcut::activated, removeButton_, &QPushButton::click);
+    }
 }
 
 bool ArchiveView::eventFilter(QObject *watched, QEvent *event) {
-    if (watched == table_->viewport() && event->type() == QEvent::MouseButtonPress &&
+    if ((watched == table_->viewport() || watched == map_) &&
+        event->type() == QEvent::MouseButtonPress &&
         static_cast<QMouseEvent *>(event)->button() == Qt::BackButton) {
         goUp();
         return true;
@@ -349,9 +400,10 @@ void ArchiveView::present(const QString &archivePath,
     }
     searchTimer_->stop();
     model_->setSearchFilter(QString());
+    map_->setSizesMayBeMissing(foreign_);
     model_->setListing(std::move(listing));
     onNavigated();
-    table_->setFocus();
+    fileWidget()->setFocus();
 }
 
 void ArchiveView::showArchive(const QString &archivePath,
@@ -420,9 +472,12 @@ void ArchiveView::applyColors() {
     consolidateAction_->setIcon(makeIcon(IconKind::Consolidate, tokens.textSecondary, 16));
     spliceAction_->setIcon(makeIcon(IconKind::Splice, tokens.textSecondary, 16));
     splitAction_->setIcon(makeIcon(IconKind::Split, tokens.textSecondary, 16));
+    listButton_->setIcon(makeIcon(IconKind::List, tokens.textSecondary, 18));
+    mapButton_->setIcon(makeIcon(IconKind::Blocks, tokens.textSecondary, 18));
     previewButton_->setIcon(makeIcon(IconKind::SidePane, tokens.textSecondary, 18));
     preview_->applyColors();
     table_->viewport()->update();
+    map_->update();
 }
 
 int ArchiveView::sourceRow(int proxyRow) const {
@@ -524,18 +579,79 @@ void ArchiveView::onActivated(int proxyRow) {
 void ArchiveView::onNavigated() {
     rebuildPath();
     if (proxy_->rowCount() > 0) {
-        body_->setCurrentIndex(0);
         table_->scrollToTop();
     } else {
         emptyLabel_->setText(
             model_->isSearching() ? QStringLiteral("没有找到“%1”").arg(model_->searchFilter())
             : model_->currentPath().isEmpty() ? QStringLiteral("这个压缩包里没有文件")
                                               : QStringLiteral("这个文件夹是空的"));
-        body_->setCurrentIndex(1);
     }
+    showBody();
     updateActions();
     updateStatus();
     updatePreview();
+}
+
+bool ArchiveView::showsMap() const { return view_ == FileView::Map && !model_->isSearching(); }
+
+QWidget *ArchiveView::fileWidget() const {
+    return showsMap() ? static_cast<QWidget *>(map_) : table_;
+}
+
+void ArchiveView::showBody() {
+    const bool any = proxy_->rowCount() > 0;
+    const bool map = showsMap();
+    const bool focused = table_->hasFocus() || map_->hasFocus();
+    body_->setCurrentWidget(!any  ? static_cast<QWidget *>(emptyLabel_)
+                            : map ? static_cast<QWidget *>(map_)
+                                  : listPage_);
+    if (focused && any) {
+        fileWidget()->setFocus();
+    }
+    listButton_->setChecked(!map);
+    mapButton_->setChecked(map);
+    mapButton_->setEnabled(!model_->isSearching());
+    mapButton_->setToolTip(model_->isSearching() ? QStringLiteral("空间图（查找的结果只用列表看）")
+                                                 : QStringLiteral("空间图：一眼看出什么占地方"));
+    legendLabel_->setVisible(any && map);
+}
+
+void ArchiveView::showLegend() {
+    QStringList parts;
+    for (std::size_t i = 0; i < kSpaceKinds; ++i) {
+        if (map_->kinds()[i]) {
+            const auto kind = static_cast<SpaceKind>(i);
+            parts += QStringLiteral(
+                         "<span style=\"background-color:%1\">&nbsp;&nbsp;&nbsp;</span>&nbsp;%2")
+                         .arg(spaceColor(kind).name(), spaceKindName(kind));
+        }
+    }
+    legendLabel_->setText(parts.join(QStringLiteral("&nbsp;&nbsp; ")));
+}
+
+void ArchiveView::setFileView(FileView view) {
+    view_ = view;
+    showBody();
+}
+
+void ArchiveView::changeView(FileView view) {
+    crossfade(
+        body_, body_->rect(),
+        [&]() {
+            setFileView(view);
+            if (const QModelIndex current = table_->currentIndex();
+                view == FileView::List && current.isValid()) {
+                table_->scrollTo(current);
+            }
+        },
+        kFolderFadeMs);
+    fileWidget()->setFocus();
+}
+
+// What was too small for the map. Not remembered: the map was what was chosen.
+void ArchiveView::listTheRest() {
+    table_->sortByColumn(ArchiveBrowserModel::ColumnSize, Qt::DescendingOrder);
+    changeView(FileView::List);
 }
 
 void ArchiveView::setPreviewShown(bool shown) {
@@ -700,16 +816,14 @@ void ArchiveView::updateStatus() {
     statusLabel_->setText(parts.join(QStringLiteral(" · ")));
 }
 
-void ArchiveView::showContextMenu(const QPoint &at) {
-    if (!table_->indexAt(at).isValid()) {
-        return;
-    }
+void ArchiveView::showContextMenu(int proxyRow, const QPoint &at) {
     QMenu menu(this);
     const QStringList paths = selectedPaths();
-    if (const int row = table_->indexAt(at).row(); paths.size() == 1) {
-        menu.addAction(QStringLiteral("打开"), this, [this, row]() { onActivated(row); })
-            ->setEnabled(model_->isDirectoryAt(sourceRow(row)) || !running_);
-        if (!model_->isDirectoryAt(sourceRow(row)) && hasArchiveName(paths.first())) {
+    if (paths.size() == 1) {
+        const bool folder = model_->isDirectoryAt(sourceRow(proxyRow));
+        menu.addAction(QStringLiteral("打开"), this, [this, proxyRow]() { onActivated(proxyRow); })
+            ->setEnabled(folder || !running_);
+        if (!folder && hasArchiveName(paths.first())) {
             menu.addAction(QStringLiteral("用默认程序打开"), this,
                            [this, paths]() { emit openOutsideRequested(paths.first()); })
                 ->setEnabled(!running_);
@@ -730,7 +844,7 @@ void ArchiveView::showContextMenu(const QPoint &at) {
     menu.addAction(QStringLiteral("复制包内路径"), this, [paths]() {
         QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
     });
-    menu.exec(table_->viewport()->mapToGlobal(at));
+    menu.exec(at);
 }
 
 } // namespace seedarc::gui
