@@ -319,6 +319,17 @@ void GuiAppWindowTests::homeListsRecentArchives() {
     recent->click();
     waitIdle();
     QCOMPARE(window_->openedArchive(), sarc_);
+
+    // The records go, the archive stays.
+    named<QPushButton>(*window_, QStringLiteral("返回首页"))->click();
+    auto *clear = named<QPushButton>(*window_, QStringLiteral("清空最近打开的记录"));
+    QVERIFY(clear != nullptr);
+    clear->click();
+    QVERIFY(named<QPushButton>(*window_, QStringLiteral("打开 照片备份.sarc")) == nullptr);
+    QVERIFY(!clear->isVisible());
+    const SettingsStore store(temp_->filePath(QStringLiteral("settings.ini")));
+    QVERIFY(store.loadRecentArchives().isEmpty());
+    QVERIFY(QFile::exists(sarc_));
 }
 
 void GuiAppWindowTests::looksAroundAnArchive() {
@@ -765,7 +776,9 @@ void GuiAppWindowTests::compressesIntoOtherFormats() {
     QVERIFY(writeUtf8Text(toFsPath(other), "more text"));
     dialog = drop({file, other});
     QVERIFY(dialog != nullptr);
-    QCOMPARE(named<QComboBox>(*dialog, QStringLiteral("格式"))->findData(QStringLiteral("gz")), -1);
+    auto *formats = named<QComboBox>(*dialog, QStringLiteral("格式"));
+    QCOMPARE(formats->findData(QStringLiteral("gz")), -1);
+    QCOMPARE(formats->findData(QStringLiteral("rar")), -1); // read, never written
 
     // An extension typed with the name picks the format.
     auto *name = named<QLineEdit>(*dialog, QStringLiteral("名称"));
@@ -1676,6 +1689,10 @@ void GuiAppWindowTests::nothingIsCutOff() {
                 QVERIFY2(label->width() >= label->sizeHint().width(),
                          qPrintable(QString::fromUtf8(where) + label->text()));
             }
+            if (label->isVisible() && label->wordWrap()) {
+                QVERIFY2(label->height() >= label->heightForWidth(label->width()),
+                         qPrintable(QString::fromUtf8(where) + label->text()));
+            }
         }
     };
     window_->resize(window_->minimumSize());
@@ -1747,8 +1764,7 @@ void GuiAppWindowTests::appearanceIsRemembered() {
 void GuiAppWindowTests::settingsAreTakenAndExplained() {
     const SettingsStore store(temp_->filePath(QStringLiteral("own.ini")));
     AppSettings start = SettingsStore::factoryDefaults();
-    start.appearance.paletteId = QStringLiteral("graphite"); // the old window's, kept
-    start.compression.maxPackMemory = 3ULL << 30;            // not among the choices
+    start.compression.maxPackMemory = 3ULL << 30; // not among the choices
     store.save(start);
     start = store.load();
     AppWindow window(store, false);
@@ -1817,7 +1833,6 @@ void GuiAppWindowTests::settingsAreTakenAndExplained() {
     QCOMPARE(now.runtime.maxFiles, std::uint64_t{1234});
     QCOMPARE(now.runtime.maxOutputBytes, std::optional<std::uint64_t>(4ULL << 30));
     QCOMPARE(now.compression.maxPackMemory, start.compression.maxPackMemory);
-    QCOMPARE(now.appearance.paletteId, start.appearance.paletteId);
 
     // Typing alone takes nothing; leaving the field does. A Seed takes the place of the tier.
     auto *seed = named<QLineEdit>(*dialog, QStringLiteral("默认使用"));
@@ -2542,7 +2557,7 @@ void GuiAppWindowTests::changesAreShownSmoothly() {
 
 void GuiAppWindowTests::paletteIsReadable() {
     for (const bool dark : {false, true}) {
-        const ThemeTokens t = themeTokens(PaletteId::Plain, dark);
+        const ThemeTokens t = themeTokens(dark);
         for (const QColor &ink : {t.text, t.textSecondary, t.textMuted, t.accentFg}) {
             for (const QColor &under :
                  {t.bgWindow, t.bgRail, t.bgOverlay, t.bgHover, t.bgSelected, t.accentSoft}) {

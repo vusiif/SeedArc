@@ -31,6 +31,7 @@ class HomeView final : public QWidget {
     void compressFolderRequested();
     void mergeRequested(); // several .sarc into one
     void recentChosen(const QString &archive);
+    void clearRecentRequested();
     void settingsRequested();
 
   private:
@@ -38,6 +39,7 @@ class HomeView final : public QWidget {
     QFrame *dropZone_ = nullptr;
     QLabel *dropIcon_ = nullptr;
     QLabel *recentTitle_ = nullptr;
+    QPushButton *recentClear_ = nullptr;
     QVBoxLayout *recentRows_ = nullptr;
     QStringList recent_;
 };

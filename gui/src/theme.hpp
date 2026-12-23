@@ -8,13 +8,10 @@
 #include <QString>
 
 #include <cstdint>
-#include <vector>
 
 class QApplication;
 class QCheckBox;
 class QComboBox;
-class QScrollArea;
-class QTableView;
 class QWidget;
 
 namespace seedarc::gui {
@@ -28,9 +25,6 @@ inline constexpr int kSpace4 = 16;
 inline constexpr int kSpace6 = 24;
 inline constexpr int kSpace8 = 32;
 
-inline constexpr int kCtrlPaneWidth = 320;
-inline constexpr int kTopBarMinHeight = 40;
-inline constexpr int kPrimaryBtnHeight = 36;
 #ifdef _WIN32
 inline constexpr int kCaptionControlsWidth = 144;
 #else
@@ -41,31 +35,10 @@ inline constexpr int kCaptionControlsWidth = 0;
 // Type scale: three tiers for text (page title, group title, body) and one for monospace
 // data. Captions and hints differ from body text by colour only, never by size.
 namespace typescale {
-inline constexpr qreal kPageTitle = 13.0;
 inline constexpr qreal kGroupTitle = 10.5;
 inline constexpr qreal kBody = 9.5;
 inline constexpr qreal kData = 9.0; // monospace values, tables of hashes and recipes
 } // namespace typescale
-
-enum class PaletteId : std::uint8_t {
-    Cobalt,
-    Pine,
-    Amber,
-    Ink,
-    Nord,
-    Plain, // the new window's only palette (GUI-006); not among allPalettes()
-};
-
-struct PaletteMeta {
-    PaletteId id = PaletteId::Cobalt;
-    QString key;
-    QString displayName;
-    QString description;
-    QColor swatchColorDark;
-    QColor swatchColorLight;
-    QColor previewBgDark;
-    QColor previewBgLight;
-};
 
 struct ThemeTokens {
     bool darkMode = true;
@@ -110,26 +83,19 @@ struct ThemeTokens {
 };
 
 enum class IconKind : std::uint8_t {
-    Browse,
     Pack,
     Settings,
     File,
     Folder,
-    Copy,
     Close,
-    Refresh,
     Plus,
-    ArrowUp,
-    ArrowDown,
     ArrowLeft,
     Archive,
-    Warning,
     Info,
     Check,
     WindowMinimize,
     WindowMaximize,
     WindowRestore,
-    Append,
     Consolidate,
     History,
     Splice,
@@ -148,16 +114,10 @@ enum class IconKind : std::uint8_t {
     Blocks,
 };
 
-[[nodiscard]] const std::vector<PaletteMeta> &allPalettes();
-[[nodiscard]] PaletteId paletteFromKey(const QString &key);
-[[nodiscard]] QString paletteKey(PaletteId id);
-
-[[nodiscard]] ThemeTokens themeTokens(PaletteId id, bool darkMode);
+[[nodiscard]] ThemeTokens themeTokens(bool darkMode);
 [[nodiscard]] QString toCssRgba(const QColor &color);
 [[nodiscard]] QPalette buildApplicationPalette(const ThemeTokens &tokens);
 [[nodiscard]] QString buildApplicationStyleSheet(const ThemeTokens &tokens);
-void applyTheme(QApplication &app, PaletteId id, bool darkMode);
-// PaletteId::Plain and the new window's own rules on top of the common style sheet.
 void applyAppTheme(QApplication &app, bool darkMode);
 // What the system is set to.
 [[nodiscard]] bool systemIsDark();
@@ -167,9 +127,6 @@ void applyAppTheme(QApplication &app, bool darkMode);
 void setActiveThemeTokens(const ThemeTokens &tokens) noexcept;
 
 [[nodiscard]] QFont uiFont(qreal pointSize = typescale::kBody);
-[[nodiscard]] QFont monoFont(qreal pointSize = typescale::kData);
-void configureStableVerticalScrollBar(QScrollArea *area);
-void installFullRowHover(QTableView *view);
 [[nodiscard]] QComboBox *makeComboBox(QWidget *parent = nullptr);
 [[nodiscard]] QCheckBox *makeCheckBox(const QString &text, QWidget *parent = nullptr);
 

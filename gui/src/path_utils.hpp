@@ -48,8 +48,6 @@ enum class OperationKind : std::uint8_t {
 [[nodiscard]] QString formatSeedHex(std::uint32_t seed);
 
 [[nodiscard]] QString tierDisplayName(std::string_view tierName);
-// Same text as tierDisplayName: one name per tier everywhere in the GUI.
-[[nodiscard]] QString tierLabel(std::string_view tierName);
 [[nodiscard]] QString formatElapsedMs(qint64 elapsedMs);
 [[nodiscard]] std::optional<std::uint64_t> parseByteSize(const QString &text);
 [[nodiscard]] QString formatCompactByteLimit(std::uint64_t bytes);
@@ -61,8 +59,6 @@ enum class OperationKind : std::uint8_t {
                                                     bool opening, bool withPassword);
 [[nodiscard]] QString progressPhaseText(seedarc::experimental::ProgressPhase phase,
                                         OperationKind kind);
-[[nodiscard]] QString formatRecipeFeatures(std::string_view canonicalRecipe);
-[[nodiscard]] QString suggestedRemoveOutputPath(const QString &archivePath);
 
 // Whether Windows reserves `name` for a device ("con", "NUL.txt").
 [[nodiscard]] bool isWindowsReservedDeviceName(const QString &name);
@@ -76,10 +72,6 @@ enum class OperationKind : std::uint8_t {
 [[nodiscard]] QString stripArchiveExtension(const QString &name);
 // The name says it is an archive this program reads.
 [[nodiscard]] bool hasArchiveName(const QString &name);
-// `path` with the extension of `format` (nullopt: .sarc) in place of another archive extension.
-[[nodiscard]] QString
-withArchiveExtension(QString path,
-                     const std::optional<seedarc::experimental::ForeignLayers> &format);
 
 [[nodiscard]] std::size_t defaultParallelJobs() noexcept;
 

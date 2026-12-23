@@ -11,9 +11,6 @@ class QWidget;
 
 namespace seedarc::gui {
 
-[[nodiscard]] QString suggestExtractFolderName(const QString &parentDir,
-                                               const QString &archivePath);
-
 // Asks for the new folder to extract to. A taken name is not refused: the next free one is used.
 class ExtractTargetDialog final : public QDialog {
     Q_OBJECT

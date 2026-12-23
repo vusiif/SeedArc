@@ -7,7 +7,7 @@
 #include "path_utils.hpp"
 #include "quick_window.hpp"
 #include "seedarc/foreign_archive.hpp"
-#include "settings_page.hpp"
+#include "settings_dialog.hpp"
 #include "settings_store.hpp"
 #include "shell_request.hpp"
 #include "test_support.hpp"
@@ -174,7 +174,7 @@ class GuiShellTests final : public QObject {
     void extractAnswersTheExpansionWarning();
     void extractDialogAsksWhereTo();
     void extractDialogExplains();
-    void settingsPageStoresTheFormat();
+    void settingsStoreTheFormat();
     void quickCompressUsesItsOwnSeed();
 
   private:
@@ -609,22 +609,21 @@ void GuiShellTests::extractAnswersTheExpansionWarning() {
     QVERIFY(!hasSeedarcTempLeftovers(temp.fsPath()));
 }
 
-void GuiShellTests::settingsPageStoresTheFormat() {
+void GuiShellTests::settingsStoreTheFormat() {
     ScopedTempDir temp;
     QVERIFY(temp.isValid());
     const SettingsStore store(temp.filePath(QStringLiteral("s.ini")));
-    SettingsPage page;
-    page.setSettings(store.load());
+    SettingsDialog dialog(store.load());
     QComboBox *combo = nullptr;
-    for (QComboBox *c : page.findChildren<QComboBox *>()) {
-        if (c->accessibleName() == QStringLiteral("右键直接压缩的格式")) {
+    for (QComboBox *c : dialog.findChildren<QComboBox *>()) {
+        if (c->accessibleName() == QStringLiteral("右键“直接压缩”存成")) {
             combo = c;
         }
     }
     QVERIFY(combo != nullptr);
     QCOMPARE(combo->currentData().toString(), QStringLiteral("sarc"));
     combo->setCurrentIndex(combo->findData(QStringLiteral("7z")));
-    store.save(page.settings());
+    store.save(dialog.settings());
     QCOMPARE(store.load().shell.archiveFormat, QStringLiteral("7z"));
 
     AppSettings bad;
@@ -731,20 +730,21 @@ void GuiShellTests::quickCompressUsesItsOwnSeed() {
     const auto fallback = resolveCompressionConfig({.tierName = QStringLiteral("fastest")});
     QVERIFY(own.valid && own.canonicalSeed && own.canonicalSeed != fallback.canonicalSeed);
 
-    // Set on the settings page; an invalid Seed is not taken over.
+    // Set in the settings; an invalid Seed is not taken over.
     const SettingsStore store(temp.filePath(QStringLiteral("s.ini")));
-    SettingsPage page;
-    page.setSettings(store.load());
+    SettingsDialog dialog(store.load());
     QLineEdit *edit = nullptr;
-    for (QLineEdit *e : page.findChildren<QLineEdit *>()) {
-        if (e->accessibleName() == QStringLiteral("右键直接压缩的种子")) {
+    for (QLineEdit *e : dialog.findChildren<QLineEdit *>()) {
+        if (e->accessibleName() == QStringLiteral("右键“直接压缩”使用")) {
             edit = e;
         }
     }
     QVERIFY(edit != nullptr);
-    edit->setText(formatSeedHex(*own.canonicalSeed));
-    edit->setText(QStringLiteral("nonsense"));
-    store.save(page.settings());
+    for (const QString &text : {formatSeedHex(*own.canonicalSeed), QStringLiteral("nonsense")}) {
+        edit->setText(text);
+        emit edit->editingFinished();
+    }
+    store.save(dialog.settings());
     AppSettings settings = store.load();
     QCOMPARE(settings.shell.recipeOrSeed, formatSeedHex(*own.canonicalSeed));
     QVERIFY(settings.compression == SettingsStore::factoryDefaults().compression);

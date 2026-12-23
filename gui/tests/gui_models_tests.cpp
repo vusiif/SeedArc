@@ -78,7 +78,6 @@ using seedarc::gui::resolveCompressionConfig;
 using seedarc::gui::RuntimeConfig;
 using seedarc::gui::SettingsStore;
 using seedarc::gui::tierDisplayName;
-using seedarc::gui::tierLabel;
 using seedarc::gui::toFsPath;
 using namespace seedarc::gui::test_support;
 
@@ -94,7 +93,7 @@ class GuiModelsTests : public QObject {
     void settingsStorePersistenceAndBadIniSanitization();
     void archiveBrowserModelNavigationSortingAndBoundedSearch();
     void generationHistoryMatchesDescribeAndList();
-    void removeFormattersSettingsAndDecodeBytesTooltip();
+    void recheckSettingAndDecodeBytesTooltip();
     void spaceMapFillsItsArea();
     void spaceMapPutsTheRestTogether();
     void spaceMapIsFastForLargeFolders();
@@ -337,9 +336,6 @@ void GuiModelsTests::pathUtilsAndFormatters() {
 
     for (const auto &tier : tiers()) {
         QVERIFY(tierDisplayName(tier.name).contains(fromArchivePath(tier.name)));
-        QVERIFY(tierLabel(tier.name).contains(fromArchivePath(tier.name)));
-        // One name per tier everywhere (the pack combo and the summaries used to differ).
-        QCOMPARE(tierLabel(tier.name), tierDisplayName(tier.name));
     }
     // Space saved, not the remaining fraction; growth is called out.
     QCOMPARE(formatSavedPercent(25, 100), QStringLiteral("75.0%"));
@@ -509,7 +505,6 @@ void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
 
     // 1. Round-trip valid custom settings
     AppSettings custom;
-    custom.appearance.paletteId = QStringLiteral("pine");
     custom.appearance.darkMode = false;
     custom.appearance.fileView = seedarc::gui::FileView::Map;
     custom.appearance.utcTimes = true; // round-trips with the rest (AppSettings ==)
@@ -524,8 +519,17 @@ void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
     custom.runtime.memoryBudgetBytes = std::uint64_t{2} << 30;
     custom.runtime.maxFiles = 50'000;
     custom.runtime.maxOutputBytes = std::uint64_t{512} << 20;
+    {
+        // Of version 1.0's window: no longer read, and not taken away either.
+        QSettings old(iniPath, QSettings::IniFormat);
+        old.setValue(QStringLiteral("appearance/paletteId"), QStringLiteral("pine"));
+    }
     store.save(custom);
     QVERIFY(SettingsStore(iniPath).load() == custom);
+    QCOMPARE(QSettings(iniPath, QSettings::IniFormat)
+                 .value(QStringLiteral("appearance/paletteId"))
+                 .toString(),
+             QStringLiteral("pine"));
 
     // 2. Untrusted / corrupted INI values (R10): zero byte limits, oversized recipe, garbage bools
     {
@@ -550,7 +554,6 @@ void GuiModelsTests::settingsStorePersistenceAndBadIniSanitization() {
     }
 
     const AppSettings sanitized = SettingsStore(iniPath).load();
-    QCOMPARE(sanitized.appearance.paletteId, QStringLiteral("cobalt"));
     QCOMPARE(sanitized.appearance.darkMode, defaults.appearance.darkMode);
     QCOMPARE(sanitized.compression.tierName, QStringLiteral("medium"));
     QVERIFY(sanitized.compression.customRecipeOrSeed.isEmpty());
@@ -1070,21 +1073,7 @@ void GuiModelsTests::generationHistoryMatchesDescribeAndList() {
     QCOMPARE(genModel.rowCount(), 0);
 }
 
-void GuiModelsTests::removeFormattersSettingsAndDecodeBytesTooltip() {
-    // Strategy capability tags (pure canonical text display, no Seed bitfield assumptions)
-    QVERIFY(seedarc::gui::formatRecipeFeatures("solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store")
-                .contains(QStringLiteral("已压缩直存")));
-    QVERIFY(seedarc::gui::formatRecipeFeatures(
-                "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86")
-                .contains(QStringLiteral("全量试压")));
-    QVERIFY(seedarc::gui::formatRecipeFeatures("solid/zstd-1/g1-r0/frame-16MiB")
-                .contains(QStringLiteral("标准固实")));
-
-    // Suggested remove output path appends -removed
-    const QString suggested =
-        seedarc::gui::suggestedRemoveOutputPath(QStringLiteral("C:/tmp/demo.sarc"));
-    QVERIFY(suggested.endsWith(QStringLiteral("demo-removed.sarc")));
-
+void GuiModelsTests::recheckSettingAndDecodeBytesTooltip() {
     // recheckContents persistence and sanitization
     ScopedTempDir temp;
     QVERIFY(temp.isValid());

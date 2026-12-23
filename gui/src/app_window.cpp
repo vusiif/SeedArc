@@ -166,6 +166,11 @@ void AppWindow::connectViews() {
     connect(home_, &HomeView::compressFolderRequested, this, &AppWindow::chooseFolderToCompress);
     connect(home_, &HomeView::mergeRequested, this, &AppWindow::showMerge);
     connect(home_, &HomeView::recentChosen, this, &AppWindow::openArchive);
+    connect(home_, &HomeView::clearRecentRequested, this, [this]() {
+        store_.clearRecentArchives();
+        showRecent();
+        home_->setFocus();
+    });
     connect(home_, &HomeView::settingsRequested, this, &AppWindow::showSettings);
     connect(archive_, &ArchiveView::settingsRequested, this, &AppWindow::showSettings);
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,

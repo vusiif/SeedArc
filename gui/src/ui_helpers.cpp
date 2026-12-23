@@ -4,27 +4,19 @@
 #include "path_utils.hpp"
 
 #include <QAbstractButton>
-#include <QAbstractItemModel>
 #include <QAction>
 #include <QComboBox>
 #include <QDir>
 #include <QFileInfo>
-#include <QHBoxLayout>
-#include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
-#include <QList>
 #include <QMessageBox>
-#include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
 #include <QStyle>
 #include <QStyleOptionFrame>
-#include <QTableView>
-#include <QTextDocument>
 #include <QToolButton>
-#include <QUrl>
 #include <QVBoxLayout>
 #include <QVariant>
 #include <QWidget>
@@ -83,23 +75,6 @@ QVBoxLayout *makeFieldGroup(const QString &labelText, QWidget *control, QWidget 
     return group;
 }
 
-QVBoxLayout *makeCardHeading(const QString &title, const QString &subtitle, QWidget *parent) {
-    auto *heading = new QVBoxLayout();
-    heading->setContentsMargins(0, 0, 0, 0);
-    heading->setSpacing(2);
-    auto *titleLabel = new QLabel(title, parent);
-    titleLabel->setProperty("role", QStringLiteral("cardTitle"));
-    heading->addWidget(titleLabel);
-    if (!subtitle.isEmpty()) {
-        auto *subLabel = new QLabel(subtitle, parent);
-        subLabel->setTextFormat(Qt::PlainText);
-        subLabel->setProperty("role", QStringLiteral("muted"));
-        subLabel->setWordWrap(true);
-        heading->addWidget(subLabel);
-    }
-    return heading;
-}
-
 ElidedPathEdit::ElidedPathEdit(QWidget *parent) : QLineEdit(parent) {}
 
 void ElidedPathEdit::paintEvent(QPaintEvent *event) {
@@ -131,17 +106,6 @@ void ElidedPathEdit::paintEvent(QPaintEvent *event) {
         palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, QPalette::Text));
     painter.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
                      fm.elidedText(full, Qt::ElideMiddle, textRect.width()));
-}
-
-void setProseText(QLabel *label, const QString &plainText) {
-    if (label == nullptr) {
-        return;
-    }
-    QString escaped = plainText.toHtmlEscaped();
-    escaped.replace(QStringLiteral("\n\n"), QStringLiteral("<br><br>"));
-    escaped.replace(QLatin1Char('\n'), QStringLiteral("<br>"));
-    label->setTextFormat(Qt::RichText);
-    label->setText(QStringLiteral("<div style=\"line-height:150%;\">%1</div>").arg(escaped));
 }
 
 QString plainToolTip(const QString &plainText) {
@@ -257,83 +221,6 @@ QMessageBox *makeExpansionWarning(QWidget *parent, std::uint64_t outputBytes,
     return box;
 }
 
-QLabel *makeKvValue(QWidget *parent, bool mono) {
-    auto *label = new QLabel(QStringLiteral("—"), parent);
-    label->setTextFormat(Qt::PlainText);
-    label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    label->setWordWrap(true);
-    label->setMinimumWidth(0);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    label->setFont(mono ? monoFont() : uiFont());
-    return label;
-}
-
-QHBoxLayout *makeCenteredRow(QWidget *widget) {
-    auto *row = new QHBoxLayout();
-    row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(0);
-    row->addStretch(1);
-    row->addWidget(widget);
-    row->addStretch(1);
-    return row;
-}
-
-void keepColumnsReadable(QTableView *view, const QList<int> &columns) {
-    const auto widen = [view, columns]() {
-        for (const int column : columns) {
-            if (view->isColumnHidden(column)) {
-                continue;
-            }
-            // Measures the header with its sort arrow and up to 1000 rows from the first visible.
-            const int width = view->columnWidth(column);
-            view->resizeColumnToContents(column);
-            if (view->columnWidth(column) < width) {
-                view->setColumnWidth(column, width);
-            }
-        }
-    };
-    const QAbstractItemModel *model = view->model();
-    QObject::connect(model, &QAbstractItemModel::modelReset, view, widen);
-    QObject::connect(model, &QAbstractItemModel::rowsInserted, view, widen);
-    QObject::connect(model, &QAbstractItemModel::headerDataChanged, view, widen);
-    QObject::connect(view->horizontalHeader(), &QHeaderView::sortIndicatorChanged, view, widen);
-    widen();
-}
-
-QHBoxLayout *makeKvRow(const QString &keyText, QLabel *valueLabel, QWidget *parent) {
-    auto *row = new QHBoxLayout();
-    row->setContentsMargins(0, 0, 0, 0);
-    row->setSpacing(metrics::kSpace2);
-    auto *k = new QLabel(keyText, parent);
-    k->setProperty("role", QStringLiteral("muted"));
-    k->setFont(uiFont());
-    k->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    row->addWidget(k, 0, Qt::AlignVCenter);
-    row->addWidget(valueLabel, 1, Qt::AlignVCenter);
-    return row;
-}
-
-QLabel *makeRecipeLineLabel(QWidget *parent) {
-    auto *label = new QLabel(QStringLiteral("—"), parent);
-    label->setTextFormat(Qt::PlainText);
-    label->setProperty("role", QStringLiteral("recipeLine"));
-    label->setFont(monoFont());
-    label->setWordWrap(true);
-    label->setMinimumWidth(0);
-    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    return label;
-}
-
-QString formatRatioPercent(std::uint64_t compressedBytes, std::uint64_t originalBytes,
-                           int decimals) {
-    if (originalBytes == 0) {
-        return QStringLiteral("—");
-    }
-    const double pct =
-        (static_cast<double>(compressedBytes) / static_cast<double>(originalBytes)) * 100.0;
-    return QStringLiteral("%1%").arg(QString::number(pct, 'f', decimals));
-}
-
 void populateJobCombo(QComboBox *combo, const QString &autoLabel) {
     combo->clear();
     combo->addItem(autoLabel, QVariant());
@@ -394,52 +281,6 @@ bool fsPathIsDirectory(const QString &path) {
     return !ec && isDir;
 }
 
-QString ensureSarcExtension(QString path) {
-    path = path.trimmed();
-    if (path.isEmpty()) {
-        return path;
-    }
-    if (!path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
-        path.append(QStringLiteral(".sarc"));
-    }
-    return path;
-}
-
-QString archiveStemFromPath(const QString &archivePath) {
-    const QFileInfo fi(archivePath);
-    QString fileName = fi.fileName();
-    if (fileName.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
-        fileName.chop(5);
-    } else if (!fi.completeBaseName().isEmpty()) {
-        fileName = fi.completeBaseName();
-    }
-    return fileName.isEmpty() ? QStringLiteral("archive") : fileName;
-}
-
-QString suggestDerivedArchivePath(const QString &sourcePath, const QString &suffix) {
-    const QFileInfo fi(sourcePath);
-    const QString parentDir = fi.absolutePath();
-    if (parentDir.isEmpty()) {
-        return {};
-    }
-    const QString stem = archiveStemFromPath(sourcePath);
-    const std::filesystem::path dirFs = toFsPath(parentDir);
-
-    const QString firstCandidate = QDir::toNativeSeparators(
-        fromFsPath(dirFs / toFsPath(QStringLiteral("%1%2.sarc").arg(stem, suffix))));
-    if (!fsPathExists(firstCandidate)) {
-        return firstCandidate;
-    }
-    for (int i = 2; i <= 99; ++i) {
-        const QString numbered = QDir::toNativeSeparators(
-            fromFsPath(dirFs / toFsPath(QStringLiteral("%1%2-%3.sarc").arg(stem, suffix).arg(i))));
-        if (!fsPathExists(numbered)) {
-            return numbered;
-        }
-    }
-    return {};
-}
-
 bool normalizedArchivePathsEqual(const QString &lhs, const QString &rhs) {
     const QString a = lhs.trimmed();
     const QString b = rhs.trimmed();
@@ -453,50 +294,6 @@ bool normalizedArchivePathsEqual(const QString &lhs, const QString &rhs) {
 #else
     return cleanA == cleanB;
 #endif
-}
-
-bool pathsReferToSameFile(const QString &lhs, const QString &rhs) {
-    const QString a = lhs.trimmed();
-    const QString b = rhs.trimmed();
-    if (a.isEmpty() || b.isEmpty()) {
-        return false;
-    }
-    const QString cleanA = QDir::cleanPath(QFileInfo(a).absoluteFilePath());
-    const QString cleanB = QDir::cleanPath(QFileInfo(b).absoluteFilePath());
-#ifdef _WIN32
-    if (cleanA.compare(cleanB, Qt::CaseInsensitive) == 0) {
-        return true;
-    }
-#else
-    if (cleanA == cleanB) {
-        return true;
-    }
-#endif
-    std::error_code ec;
-    const auto pA = toFsPath(a);
-    const auto pB = toFsPath(b);
-    if (std::filesystem::exists(pA, ec) && !ec && std::filesystem::exists(pB, ec) && !ec) {
-        const bool eq = std::filesystem::equivalent(pA, pB, ec);
-        if (!ec && eq) {
-            return true;
-        }
-    }
-    return false;
-}
-
-std::optional<QString> extractSingleDroppedSarc(const QMimeData *mimeData) {
-    if (mimeData == nullptr || !mimeData->hasUrls()) {
-        return std::nullopt;
-    }
-    const QList<QUrl> urls = mimeData->urls();
-    if (urls.size() != 1 || !urls[0].isLocalFile()) {
-        return std::nullopt;
-    }
-    const QString local = QDir::toNativeSeparators(urls[0].toLocalFile());
-    if (!local.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive) || fsPathIsDirectory(local)) {
-        return std::nullopt;
-    }
-    return local;
 }
 
 } // namespace seedarc::gui

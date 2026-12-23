@@ -28,27 +28,6 @@ constexpr int kMaxSuggestedSuffix = 200;
 
 } // namespace
 
-QString suggestExtractFolderName(const QString &parentDir, const QString &archivePath) {
-    const QFileInfo archiveInfo(archivePath);
-    QString baseName = archiveInfo.completeBaseName().trimmed();
-    if (baseName.isEmpty()) {
-        baseName = QStringLiteral("seedarc_output");
-    }
-    const QString baseCandidate = baseName + QStringLiteral("_extracted");
-    const std::filesystem::path parentFs = toFsPath(parentDir);
-
-    if (!fsPathExists(fromFsPath(parentFs / toFsPath(baseCandidate)))) {
-        return baseCandidate;
-    }
-    for (int i = 2; i <= kMaxSuggestedSuffix; ++i) {
-        const QString candidate = QStringLiteral("%1_%2").arg(baseCandidate).arg(i);
-        if (!fsPathExists(fromFsPath(parentFs / toFsPath(candidate)))) {
-            return candidate;
-        }
-    }
-    return baseCandidate;
-}
-
 ExtractTargetDialog::ExtractTargetDialog(const QString &title, const QString &defaultParentDir,
                                          const QString &suggestedName, QWidget *parent)
     : QDialog(parent) {

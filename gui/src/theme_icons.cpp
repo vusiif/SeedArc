@@ -12,22 +12,17 @@
 #include <QIconEngine>
 #include <QLinearGradient>
 #include <QListView>
-#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPen>
 #include <QPixmap>
 #include <QPointF>
-#include <QPointer>
 #include <QRectF>
-#include <QScrollArea>
-#include <QScrollBar>
 #include <QStringList>
 #include <QStyle>
 #include <QStyleOptionButton>
 #include <QStyleOptionComboBox>
 #include <QStyledItemDelegate>
-#include <QTableView>
 #include <QVariantAnimation>
 #include <QWheelEvent>
 
@@ -59,32 +54,6 @@ namespace {
         appendIfInstalled(QStringLiteral("Noto Sans CJK SC"));
         if (result.isEmpty()) {
             result.append(QFontDatabase::systemFont(QFontDatabase::GeneralFont).family());
-        }
-        return result;
-    }();
-    return kFamilies;
-}
-
-[[nodiscard]] const QStringList &resolvedMonoFamilies() {
-    static const QStringList kFamilies = []() {
-        const QStringList installed = QFontDatabase::families();
-        QStringList result;
-        // Prefer Consolas first for balanced x-height and width alongside CJK UI fonts.
-        for (const QString &candidate :
-             {QStringLiteral("Consolas"), QStringLiteral("Cascadia Mono"),
-              QStringLiteral("DejaVu Sans Mono")}) {
-            if (installed.contains(candidate, Qt::CaseInsensitive) &&
-                !result.contains(candidate, Qt::CaseInsensitive)) {
-                result.append(candidate);
-            }
-        }
-        if (result.isEmpty()) {
-            result.append(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
-        }
-        for (const QString &uiFam : resolvedUiFamilies()) {
-            if (!result.contains(uiFam, Qt::CaseInsensitive)) {
-                result.append(uiFam);
-            }
         }
         return result;
     }();
@@ -123,152 +92,6 @@ void paintCheckmarkGlyph(QPainter &painter, const QRectF &indicatorRect, const Q
     painter.drawPath(tick);
     painter.restore();
 }
-
-class FullRowHoverDelegate final : public QStyledItemDelegate {
-  public:
-    explicit FullRowHoverDelegate(QAbstractItemView *view)
-        : QStyledItemDelegate(view), view_(view), hoverAnim_(new QVariantAnimation(this)) {
-        hoverAnim_->setEasingCurve(QEasingCurve::OutCubic);
-        connect(hoverAnim_, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
-            hoverAlpha_ = std::clamp(v.toReal(), 0.0, 1.0);
-            repaintRow(hoveredRow_);
-            repaintRow(fadingOutRow_);
-        });
-        connect(hoverAnim_, &QVariantAnimation::finished, this, [this]() {
-            if (hoveredRow_ < 0) {
-                const int old = fadingOutRow_;
-                fadingOutRow_ = -1;
-                hoverAlpha_ = 0.0;
-                repaintRow(old);
-            } else {
-                const int old = fadingOutRow_;
-                fadingOutRow_ = -1;
-                hoverAlpha_ = 1.0;
-                repaintRow(old);
-                repaintRow(hoveredRow_);
-            }
-        });
-    }
-
-    void setHoveredRow(int row) {
-        if (hoveredRow_ == row) {
-            return;
-        }
-        const int prev = hoveredRow_;
-        hoveredRow_ = row;
-        const int dur = animDuration(row >= 0 ? 85 : 110);
-        if (dur <= 0) {
-            hoverAnim_->stop();
-            fadingOutRow_ = -1;
-            hoverAlpha_ = (row >= 0) ? 1.0 : 0.0;
-            repaintRow(prev);
-            repaintRow(hoveredRow_);
-            return;
-        }
-        fadingOutRow_ = prev;
-        hoverAnim_->stop();
-        hoverAnim_->setDuration(dur);
-        hoverAnim_->setStartValue(row >= 0 ? 0.0 : hoverAlpha_);
-        hoverAnim_->setEndValue(row >= 0 ? 1.0 : 0.0);
-        hoverAnim_->start();
-        repaintRow(prev);
-        repaintRow(hoveredRow_);
-    }
-
-    void paint(QPainter *painter, const QStyleOptionViewItem &option,
-               const QModelIndex &index) const override {
-        QStyleOptionViewItem opt(option);
-        opt.state &= ~QStyle::State_MouseOver;
-        const ThemeTokens &t = activeThemeTokens();
-        if (!(opt.state & QStyle::State_Selected)) {
-            if (hoveredRow_ >= 0 && index.row() == hoveredRow_ && hoverAlpha_ > 0.01) {
-                QColor fill = t.bgHover;
-                fill.setAlphaF(hoverAlpha_);
-                painter->fillRect(opt.rect, fill);
-            } else if (fadingOutRow_ >= 0 && index.row() == fadingOutRow_) {
-                const qreal outAlpha = (hoveredRow_ >= 0) ? (1.0 - hoverAlpha_) : hoverAlpha_;
-                if (outAlpha > 0.01) {
-                    QColor fill = t.bgHover;
-                    fill.setAlphaF(outAlpha);
-                    painter->fillRect(opt.rect, fill);
-                }
-            }
-        }
-        // Format PackQueueModel size column in tabular mono font and highlight collision rows.
-        if (qobject_cast<const PackQueueModel *>(index.model()) != nullptr) {
-            if (index.column() == PackQueueModel::ColumnSize) {
-                opt.font = monoFont();
-            }
-            if (index.data(PackQueueModel::RoleHasCollision).toBool()) {
-                opt.palette.setColor(QPalette::Text, t.err);
-                opt.palette.setColor(QPalette::HighlightedText, t.err);
-            }
-        }
-        QStyledItemDelegate::paint(painter, opt, index);
-
-        // Draw crisp vector checkmark on checkable table cells styled via QTableView::indicator.
-        const QVariant checkVar = index.data(Qt::CheckStateRole);
-        if (checkVar.isValid() && static_cast<Qt::CheckState>(checkVar.toInt()) == Qt::Checked) {
-            QStyleOptionViewItem checkOpt(opt);
-            initStyleOption(&checkOpt, index);
-            const QWidget *styleWidget =
-                (checkOpt.widget != nullptr) ? checkOpt.widget : view_.data();
-            if (styleWidget != nullptr && styleWidget->style() != nullptr) {
-                const QRect ind = styleWidget->style()->subElementRect(
-                    QStyle::SE_ItemViewItemCheckIndicator, &checkOpt, styleWidget);
-                if (ind.isValid()) {
-                    const bool enabled = (checkOpt.state & QStyle::State_Enabled) != 0;
-                    paintCheckmarkGlyph(*painter, QRectF(ind), enabled ? t.accentText : t.textMuted,
-                                        1.0);
-                }
-            }
-        }
-    }
-
-  private:
-    void repaintRow(int row) {
-        if (view_ == nullptr || view_->model() == nullptr || view_->viewport() == nullptr ||
-            row < 0 || row >= view_->model()->rowCount()) {
-            return;
-        }
-        const QModelIndex first = view_->model()->index(row, 0);
-        const QRect r = view_->visualRect(first);
-        if (r.isValid()) {
-            view_->viewport()->update(QRect(0, r.top(), view_->viewport()->width(), r.height()));
-        }
-    }
-
-    QPointer<QAbstractItemView> view_;
-    QVariantAnimation *hoverAnim_ = nullptr;
-    int hoveredRow_ = -1;
-    int fadingOutRow_ = -1;
-    qreal hoverAlpha_ = 0.0;
-};
-
-class FullRowHoverFilter final : public QObject {
-  public:
-    FullRowHoverFilter(QAbstractItemView *view, FullRowHoverDelegate *delegate)
-        : QObject(view), view_(view), delegate_(delegate) {}
-
-  protected:
-    bool eventFilter(QObject *watched, QEvent *event) override {
-        if (view_ != nullptr && delegate_ != nullptr && watched == view_->viewport() &&
-            event != nullptr) {
-            if (event->type() == QEvent::MouseMove) {
-                const auto *me = static_cast<QMouseEvent *>(event);
-                const QModelIndex idx = view_->indexAt(me->pos());
-                delegate_->setHoveredRow(idx.isValid() ? idx.row() : -1);
-            } else if (event->type() == QEvent::Leave || event->type() == QEvent::HoverLeave) {
-                delegate_->setHoveredRow(-1);
-            }
-        }
-        return QObject::eventFilter(watched, event);
-    }
-
-  private:
-    QPointer<QAbstractItemView> view_;
-    QPointer<FullRowHoverDelegate> delegate_;
-};
 
 class StyledComboBox final : public QComboBox {
   public:
@@ -423,7 +246,6 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
     p.setBrush(Qt::NoBrush);
 
     switch (kind) {
-    case IconKind::Browse:
     case IconKind::Archive: {
         p.drawRoundedRect(QRectF(2.2, 5.2, 11.6, 8.6), 1.4, 1.4);
         QPainterPath lid;
@@ -500,59 +322,14 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         p.drawPath(folder);
         break;
     }
-    case IconKind::Copy: {
-        p.drawRoundedRect(QRectF(5.5, 5.5, 8.0, 8.5), 1.4, 1.4);
-        QPainterPath backDoc;
-        backDoc.moveTo(3.8, 10.5);
-        backDoc.lineTo(3.5, 10.5);
-        backDoc.quadTo(2.5, 10.5, 2.5, 9.5);
-        backDoc.lineTo(2.5, 3.5);
-        backDoc.quadTo(2.5, 2.5, 3.5, 2.5);
-        backDoc.lineTo(9.5, 2.5);
-        backDoc.quadTo(10.5, 2.5, 10.5, 3.5);
-        backDoc.lineTo(10.5, 3.8);
-        p.drawPath(backDoc);
-        break;
-    }
     case IconKind::Close: {
         p.drawLine(QPointF(4.4, 4.4), QPointF(11.6, 11.6));
         p.drawLine(QPointF(11.6, 4.4), QPointF(4.4, 11.6));
         break;
     }
-    case IconKind::Refresh: {
-        QPainterPath arc;
-        const QRectF r(3.0, 3.0, 10.0, 10.0);
-        arc.arcMoveTo(r, 40.0);
-        arc.arcTo(r, 40.0, 295.0);
-        p.drawPath(arc);
-        QPainterPath head;
-        head.moveTo(10.8, 3.0);
-        head.lineTo(13.2, 5.4);
-        head.lineTo(10.0, 5.9);
-        p.drawPath(head);
-        break;
-    }
     case IconKind::Plus: {
         p.drawLine(QPointF(8.0, 3.2), QPointF(8.0, 12.8));
         p.drawLine(QPointF(3.2, 8.0), QPointF(12.8, 8.0));
-        break;
-    }
-    case IconKind::ArrowUp: {
-        p.drawLine(QPointF(8.0, 12.6), QPointF(8.0, 3.4));
-        QPainterPath head;
-        head.moveTo(4.5, 6.8);
-        head.lineTo(8.0, 3.3);
-        head.lineTo(11.5, 6.8);
-        p.drawPath(head);
-        break;
-    }
-    case IconKind::ArrowDown: {
-        p.drawLine(QPointF(8.0, 3.4), QPointF(8.0, 12.6));
-        QPainterPath head;
-        head.moveTo(4.5, 9.2);
-        head.lineTo(8.0, 12.7);
-        head.lineTo(11.5, 9.2);
-        p.drawPath(head);
         break;
     }
     case IconKind::ArrowLeft: {
@@ -562,17 +339,6 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         head.lineTo(3.3, 8.0);
         head.lineTo(6.8, 11.5);
         p.drawPath(head);
-        break;
-    }
-    case IconKind::Warning: {
-        QPainterPath tri;
-        tri.moveTo(8.0, 2.4);
-        tri.lineTo(14.0, 13.2);
-        tri.lineTo(2.0, 13.2);
-        tri.closeSubpath();
-        p.drawPath(tri);
-        p.drawLine(QPointF(8.0, 6.2), QPointF(8.0, 9.6));
-        p.drawPoint(QPointF(8.0, 11.4));
         break;
     }
     case IconKind::Info: {
@@ -615,30 +381,6 @@ void paintIconGlyph(QPainter &p, IconKind kind, const QColor &color, const QRect
         back.quadTo(12.8, 10.6, 12.2, 10.6);
         back.lineTo(10.8, 10.6);
         p.drawPath(back);
-        break;
-    }
-    case IconKind::Append: {
-        // Archive box with open bottom-right corner and a crisp '+' badge.
-        QPainterPath lid;
-        lid.moveTo(2.2, 5.0);
-        lid.lineTo(3.8, 2.5);
-        lid.lineTo(11.2, 2.5);
-        lid.lineTo(12.8, 5.0);
-        p.drawPath(lid);
-
-        QPainterPath box;
-        box.moveTo(12.8, 6.8);
-        box.lineTo(12.8, 5.0);
-        box.lineTo(2.2, 5.0);
-        box.lineTo(2.2, 11.6);
-        box.quadTo(2.2, 12.8, 3.4, 12.8);
-        box.lineTo(7.0, 12.8);
-        p.drawPath(box);
-
-        p.drawLine(QPointF(5.2, 8.0), QPointF(7.8, 8.0));
-
-        p.drawLine(QPointF(11.4, 9.1), QPointF(11.4, 13.7));
-        p.drawLine(QPointF(9.1, 11.4), QPointF(13.7, 11.4));
         break;
     }
     case IconKind::Consolidate: {
@@ -975,44 +717,6 @@ QFont uiFont(qreal pointSize) {
     // uneven and jagged. Unhinted outlines keep their design widths; layout is unchanged.
     font.setHintingPreference(QFont::PreferNoHinting);
     return font;
-}
-
-QFont monoFont(qreal pointSize) {
-    QFont font;
-    font.setFamilies(resolvedMonoFamilies());
-    font.setPointSizeF(pointSize);
-    font.setStyleStrategy(QFont::PreferAntialias);
-    return font;
-}
-
-void configureStableVerticalScrollBar(QScrollArea *area) {
-    if (area == nullptr) {
-        return;
-    }
-    area->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
-    auto *vbar = area->verticalScrollBar();
-    if (vbar == nullptr) {
-        return;
-    }
-    auto syncEnabled = [vbar](int minVal, int maxVal) { vbar->setEnabled(maxVal > minVal); };
-    syncEnabled(vbar->minimum(), vbar->maximum());
-    QObject::connect(vbar, &QScrollBar::rangeChanged, vbar, syncEnabled);
-}
-
-void installFullRowHover(QTableView *view) {
-    if (view == nullptr) {
-        return;
-    }
-    view->setMouseTracking(true);
-    if (view->viewport() != nullptr) {
-        view->viewport()->setMouseTracking(true);
-    }
-    auto *delegate = new FullRowHoverDelegate(view);
-    view->setItemDelegate(delegate);
-    if (view->viewport() != nullptr) {
-        auto *filter = new FullRowHoverFilter(view, delegate);
-        view->viewport()->installEventFilter(filter);
-    }
 }
 
 QComboBox *makeComboBox(QWidget *parent) { return new StyledComboBox(parent); }

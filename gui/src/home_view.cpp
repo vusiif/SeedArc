@@ -113,8 +113,16 @@ HomeView::HomeView(QWidget *parent) : QWidget(parent) {
 
     recentTitle_ = new QLabel(QStringLiteral("最近打开"), center);
     recentTitle_->setProperty("role", QStringLiteral("muted"));
-    recentTitle_->setContentsMargins(metrics::kSpace3, metrics::kSpace3, 0, 0);
-    column->addWidget(recentTitle_);
+    recentClear_ = new QPushButton(QStringLiteral("清空"), center);
+    recentClear_->setProperty("crumb", true);
+    recentClear_->setAccessibleName(QStringLiteral("清空最近打开的记录"));
+    recentClear_->setToolTip(QStringLiteral("只清空这里的记录，压缩包不受影响"));
+    auto *recentHead = new QHBoxLayout();
+    recentHead->setContentsMargins(metrics::kSpace3, metrics::kSpace3, metrics::kSpace1, 0);
+    recentHead->addWidget(recentTitle_);
+    recentHead->addStretch(1);
+    recentHead->addWidget(recentClear_);
+    column->addLayout(recentHead);
     recentRows_ = new QVBoxLayout();
     recentRows_->setSpacing(0);
     column->addLayout(recentRows_);
@@ -124,6 +132,7 @@ HomeView::HomeView(QWidget *parent) : QWidget(parent) {
 
     connect(mergeButton, &QPushButton::clicked, this, &HomeView::mergeRequested);
     connect(openButton, &QPushButton::clicked, this, &HomeView::openRequested);
+    connect(recentClear_, &QPushButton::clicked, this, &HomeView::clearRecentRequested);
     setRecent({});
     applyColors();
 }
@@ -138,6 +147,7 @@ void HomeView::setRecent(const QStringList &archives) {
         delete item;
     }
     recentTitle_->setVisible(!archives.isEmpty());
+    recentClear_->setVisible(!archives.isEmpty());
     for (const QString &archive : archives.first(qMin(archives.size(), kShownRecent))) {
         const QFileInfo info(archive);
         const QString folder = QDir::toNativeSeparators(info.path());

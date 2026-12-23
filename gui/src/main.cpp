@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app_window.hpp"
-#include "main_window.hpp"
 #include "quick_window.hpp"
 #include "settings_store.hpp"
 #include "shell_request.hpp"
@@ -65,15 +64,9 @@ int main(int argc, char *argv[]) {
     app.setWindowIcon(seedarc::gui::makeAppIcon());
 
     QCommandLineParser parser;
-    const QCommandLineOption paletteOpt(
-        QStringLiteral("palette"), QStringLiteral("Preview palette key"), QStringLiteral("key"));
     const QCommandLineOption themeOpt(QStringLiteral("theme"),
                                       QStringLiteral("Preview theme mode (dark|light)"),
                                       QStringLiteral("mode"));
-    const QCommandLineOption pageOpt(
-        QStringLiteral("page"),
-        QStringLiteral("Initial page (browse|pack|append|consolidate|splice|settings)"),
-        QStringLiteral("name"));
     const QCommandLineOption openOpt(QStringLiteral("open"), QStringLiteral("Open an archive"),
                                      QStringLiteral("path"));
     const QCommandLineOption shellOpt(
@@ -85,19 +78,12 @@ int main(int argc, char *argv[]) {
         QStringLiteral("list"),
         QStringLiteral("File in %TEMP%\\SeedArc with the selected paths (read once, then deleted)"),
         QStringLiteral("file"));
-    // Until the old window is removed (GUI-006); --palette and --page belong to it.
-    const QCommandLineOption oldUiOpt(QStringLiteral("old-ui"),
-                                      QStringLiteral("Start the window of version 1.0"));
-    parser.addOption(oldUiOpt);
-    parser.addOption(paletteOpt);
     parser.addOption(themeOpt);
-    parser.addOption(pageOpt);
     parser.addOption(openOpt);
     parser.addOption(shellOpt);
     parser.addOption(listOpt);
     parser.parse(app.arguments());
 
-    const QString paletteKey = parser.value(paletteOpt).trimmed();
     const QString themeStr = parser.value(themeOpt).trimmed().toLower();
     std::optional<bool> darkOverride;
     if (themeStr == QStringLiteral("dark")) {
@@ -109,42 +95,12 @@ int main(int argc, char *argv[]) {
         return runShellAction(app, parser.value(shellOpt), parser.value(listOpt), darkOverride);
     }
 
-    if (!parser.isSet(oldUiOpt)) {
-        seedarc::gui::themeTitleBars(app);
-        seedarc::gui::AppWindow window{seedarc::gui::SettingsStore{}, darkOverride};
-        window.show();
-        const QString path = parser.value(openOpt).trimmed();
-        if (!path.isEmpty()) {
-            window.openArchive(path);
-        }
-        return app.exec();
-    }
-
-    seedarc::gui::MainWindow window;
-    if (!paletteKey.isEmpty() || darkOverride.has_value()) {
-        window.applyStartupThemeOverride(paletteKey, darkOverride);
-    }
-
-    const QString pageStr = parser.value(pageOpt).trimmed().toLower();
-    if (pageStr == QStringLiteral("browse")) {
-        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Browse);
-    } else if (pageStr == QStringLiteral("pack")) {
-        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Pack);
-    } else if (pageStr == QStringLiteral("append")) {
-        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Append);
-    } else if (pageStr == QStringLiteral("consolidate")) {
-        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Consolidate);
-    } else if (pageStr == QStringLiteral("splice")) {
-        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Splice);
-    } else if (pageStr == QStringLiteral("settings")) {
-        window.selectModule(seedarc::gui::MainWindow::ModuleIndex::Settings);
-    }
-
-    const QString openPath = parser.value(openOpt).trimmed();
-    if (!openPath.isEmpty()) {
-        window.openArchiveInBrowse(openPath);
-    }
-
+    seedarc::gui::themeTitleBars(app);
+    seedarc::gui::AppWindow window{seedarc::gui::SettingsStore{}, darkOverride};
     window.show();
+    const QString path = parser.value(openOpt).trimmed();
+    if (!path.isEmpty()) {
+        window.openArchive(path);
+    }
     return app.exec();
 }

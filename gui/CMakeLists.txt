@@ -48,28 +48,6 @@ add_library(seedarc_gui_widgets STATIC
     src/motion.cpp
     src/extract_target_dialog.hpp
     src/extract_target_dialog.cpp
-    src/split_archive_dialog.hpp
-    src/split_archive_dialog.cpp
-    src/remove_archive_dialog.hpp
-    src/remove_archive_dialog.cpp
-    src/footer_bar.hpp
-    src/footer_bar.cpp
-    src/compression_strategy_widget.hpp
-    src/compression_strategy_widget.cpp
-    src/pack_page.hpp
-    src/pack_page.cpp
-    src/append_page.hpp
-    src/append_page.cpp
-    src/consolidate_page.hpp
-    src/consolidate_page.cpp
-    src/splice_page.hpp
-    src/splice_page.cpp
-    src/browse_page.hpp
-    src/browse_page.cpp
-    src/settings_page.hpp
-    src/settings_page.cpp
-    src/main_window.hpp
-    src/main_window.cpp
     src/quick_window.hpp
     src/quick_window.cpp
     src/window_frame.hpp

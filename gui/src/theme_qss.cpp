@@ -70,188 +70,6 @@ QToolTip {
     font-size: @FS_BODY@;
 }
 
-/* 3-Zone Shell */
-#ModRail {
-    background-color: @BG_RAIL@;
-    border-right: 1px solid @BORDER_SUBTLE@;
-}
-
-#RailSeparator {
-    background-color: @BORDER_SUBTLE@;
-    border: none;
-    min-height: 1px;
-    max-height: 1px;
-}
-
-#NavSeparator {
-    background-color: @BORDER_SUBTLE@;
-    border: none;
-    min-width: 1px;
-    max-width: 1px;
-}
-
-QToolButton[railButton="true"] {
-    min-width: 48px;
-    max-width: 48px;
-    min-height: 46px;
-    border: 1px solid transparent;
-    border-left: 3px solid transparent;
-    border-radius: 6px;
-    background-color: transparent;
-    color: @TEXT_MUTED@;
-    font-size: @FS_BODY@;
-    padding: 3px 2px;
-}
-
-QToolButton[railButton="true"]:hover {
-    background-color: @BG_HOVER@;
-    color: @TEXT@;
-}
-
-QToolButton[railButton="true"]:pressed {
-    background-color: @BG_PRESSED@;
-    color: @TEXT@;
-}
-
-QToolButton[railButton="true"]:focus {
-    border: 1px solid @ACCENT_FG@;
-    border-left: 3px solid transparent;
-}
-
-QToolButton[railButton="true"]:checked {
-    background-color: @ACCENT_SOFT@;
-    color: @TEXT@;
-    font-weight: 600;
-    border-left: 3px solid transparent;
-}
-
-QToolButton[railButton="true"]:checked:focus {
-    border: 1px solid @ACCENT_FG@;
-    border-left: 3px solid transparent;
-}
-
-#CtrlPane {
-    background-color: @BG_SURFACE@;
-    border-right: 1px solid @BORDER_SUBTLE@;
-}
-
-#CtrlTop {
-    background-color: @BG_SURFACE@;
-    border-bottom: 1px solid @BORDER_SUBTLE@;
-}
-
-#CtrlBottom {
-    background-color: @BG_SURFACE@;
-    border-top: 1px solid @BORDER_SUBTLE@;
-}
-
-#CtrlScroll {
-    background-color: @BG_SURFACE@;
-    border: none;
-}
-
-#CtrlScroll > QWidget > QWidget {
-    background-color: @BG_SURFACE@;
-}
-
-#CanvasPane {
-    background-color: @BG_WINDOW@;
-}
-
-#CanvasScroll {
-    background-color: @BG_WINDOW@;
-    border: none;
-}
-
-#CanvasScroll > QWidget > QWidget {
-    background-color: @BG_WINDOW@;
-}
-
-#CanvasBar {
-    background-color: @BG_SURFACE@;
-    border-bottom: 1px solid @BORDER_SUBTLE@;
-}
-
-#NavBar {
-    background-color: @BG_SURFACE@;
-    border-bottom: 1px solid @BORDER_SUBTLE@;
-}
-
-#QueueSummaryBar {
-    background-color: @BG_SURFACE@;
-    border-top: 1px solid @BORDER_SUBTLE@;
-}
-
-#FooterBar {
-    background-color: @BG_SURFACE@;
-    border-top: 1px solid @BORDER_SUBTLE@;
-}
-
-#FooterDrawer {
-    background-color: @BG_SUNKEN@;
-    border-top: 1px solid @BORDER_SUBTLE@;
-}
-
-#FooterDrawer[severity="error"] {
-    border-left: 3px solid @ERR@;
-}
-
-#FooterDrawer[severity="warn"] {
-    border-left: 3px solid @WARN@;
-}
-
-/* Cards & Containers */
-QFrame[card="true"] {
-    background-color: @BG_RAISED@;
-    border: 1px solid @BORDER_SUBTLE@;
-    border-radius: 6px;
-}
-
-QFrame[card="true"][subtle="true"] {
-    background-color: @BG_SURFACE@;
-    border: 1px solid @BORDER_SUBTLE@;
-}
-
-/* A card that is momentarily just a container (e.g. around an empty state): no fill, no edge. */
-QFrame[card="true"][bare="true"] {
-    background-color: transparent;
-    border: none;
-}
-
-QFrame[card="true"][overridden="true"] {
-    border-left: 3px solid @WARN@;
-}
-
-QFrame[settingCard="true"] {
-    background-color: @BG_RAISED@;
-    border: 1px solid @BORDER_SUBTLE@;
-    border-radius: 6px;
-}
-
-QFrame[dropWell="true"] {
-    background-color: @BG_SUNKEN@;
-    border: 1px dashed @BORDER@;
-    border-radius: 6px;
-}
-
-QFrame[dropWell="true"][dragActive="true"] {
-    background-color: @ACCENT_SOFT@;
-    border: 2px dashed @ACCENT_FG@;
-}
-
-QFrame[noticeBanner="warn"] {
-    background-color: @WARN_SOFT@;
-    border: 1px solid @BORDER_SUBTLE@;
-    border-left: 3px solid @WARN@;
-    border-radius: 6px;
-}
-
-QFrame[segContainer="true"] {
-    background-color: @BG_SUNKEN@;
-    border: 1px solid @BORDER_SUBTLE@;
-    border-radius: 6px;
-}
-
 /* Buttons */
 QPushButton {
     background-color: @BG_RAISED@;
@@ -311,22 +129,6 @@ QPushButton[variant="primary"]:disabled {
     color: @TEXT_DISABLED@;
 }
 
-/* Danger: an ordinary button whose text says "this removes something"; red fill on hover. */
-QPushButton[variant="danger"] {
-    color: @ERR@;
-}
-
-QPushButton[variant="danger"]:hover {
-    background-color: @ERR_SOFT@;
-    border-color: @ERR@;
-}
-
-QPushButton[variant="danger"]:disabled {
-    background-color: transparent;
-    border-color: @BORDER_SUBTLE@;
-    color: @TEXT_DISABLED@;
-}
-
 QPushButton[variant="destructive"] {
     background-color: @ERR_SOFT@;
     border: 1px solid @ERR@;
@@ -352,40 +154,6 @@ QPushButton[variant="destructive"]:disabled {
     background-color: @BG_SUNKEN@;
     border-color: @BORDER_SUBTLE@;
     color: @TEXT_MUTED@;
-}
-
-QPushButton[variant="ghost"] {
-    background-color: transparent;
-    border-color: transparent;
-    color: @TEXT_SECONDARY@;
-}
-
-QPushButton[variant="ghost"]:hover {
-    background-color: @BG_HOVER@;
-    color: @TEXT@;
-}
-
-QPushButton[variant="ghost"]:pressed {
-    background-color: @BG_PRESSED@;
-    color: @TEXT@;
-}
-
-QPushButton[variant="ghost"]:focus {
-    border: 1px solid @ACCENT_FG@;
-    padding: 4px 12px;
-}
-
-QPushButton[variant="ghost"]:disabled {
-    background-color: transparent;
-    border-color: transparent;
-    color: @TEXT_MUTED@;
-}
-
-QPushButton[copyFeedback="true"] {
-    background-color: @OK_SOFT@;
-    border-color: transparent;
-    color: @OK@;
-    font-weight: 600;
 }
 
 QPushButton[captionButton="true"] {
@@ -420,20 +188,6 @@ QPushButton[captionClose="true"]:pressed {
     background-color: #a62216;
 }
 
-QPushButton[size="sm"] {
-    padding: 3px 8px;
-    min-height: 18px;
-    font-size: @FS_BODY@;
-}
-
-QPushButton[size="sm"]:focus {
-    padding: 2px 7px;
-}
-
-QPushButton[variant="ghost"][size="sm"]:focus {
-    padding: 3px 8px;
-}
-
 QPushButton[recentItem="true"] {
     background-color: transparent;
     border: 1px solid transparent;
@@ -460,102 +214,6 @@ QPushButton[recentItem="true"]:focus {
 }
 
 QPushButton[recentItem="true"]:disabled {
-    color: @TEXT_MUTED@;
-}
-
-QPushButton[segButton="true"] {
-    background-color: transparent;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    color: @TEXT_SECONDARY@;
-    padding: 4px 10px;
-    min-height: 20px;
-    font-size: @FS_BODY@;
-}
-
-QPushButton[segButton="true"]:hover {
-    background-color: @BG_HOVER@;
-    color: @TEXT@;
-}
-
-QPushButton[segButton="true"]:pressed {
-    background-color: @BG_PRESSED@;
-    color: @TEXT@;
-}
-
-QPushButton[segButton="true"]:checked {
-    background-color: @BG_RAISED@;
-    border: 1px solid @BORDER_SUBTLE@;
-    color: @TEXT@;
-    font-weight: 600;
-}
-
-QPushButton[segButton="true"]:focus {
-    border: 1px solid @ACCENT_FG@;
-    padding: 4px 10px;
-}
-
-QPushButton[segButton="true"]:checked:focus {
-    border: 2px solid @ACCENT_FG@;
-    padding: 3px 9px;
-}
-
-QPushButton[segButton="true"]:disabled {
-    color: @TEXT_MUTED@;
-    background-color: transparent;
-    border-color: transparent;
-}
-
-QPushButton[paletteCard="true"] {
-    background-color: @BG_SURFACE@;
-    border: 1px solid @BORDER_SUBTLE@;
-    border-radius: 6px;
-    color: @TEXT@;
-    text-align: left;
-    padding: 8px 10px;
-    min-height: 36px;
-    font-size: @FS_BODY@;
-}
-
-QPushButton[paletteCard="true"]:hover {
-    background-color: @BG_HOVER@;
-    border-color: @BORDER@;
-}
-
-QPushButton[paletteCard="true"]:pressed {
-    background-color: @BG_PRESSED@;
-}
-
-QPushButton[paletteCard="true"]:focus {
-    border: 2px solid @ACCENT_FG@;
-    padding: 7px 9px;
-}
-
-QPushButton[paletteCard="true"]:checked {
-    background-color: @BG_RAISED@;
-    border: 2px solid @ACCENT_FG@;
-    padding: 7px 9px;
-    font-weight: 600;
-}
-
-QPushButton[paletteCard="true"]:checked:focus {
-    background-color: @ACCENT_SOFT@;
-    border: 2px solid @TEXT@;
-    padding: 7px 9px;
-    font-weight: 600;
-}
-
-QPushButton[paletteCard="true"]:disabled {
-    background-color: @BG_SUNKEN@;
-    border: 1px solid @BORDER_SUBTLE@;
-    padding: 8px 10px;
-    color: @TEXT_MUTED@;
-}
-
-QPushButton[paletteCard="true"]:checked:disabled {
-    background-color: @BG_SUNKEN@;
-    border: 2px solid @BORDER@;
-    padding: 7px 9px;
     color: @TEXT_MUTED@;
 }
 
@@ -600,11 +258,6 @@ QLineEdit:read-only:focus {
 
 QLineEdit[invalid="true"], QComboBox[invalid="true"] {
     border: 2px solid @ERR@;
-    padding: 3px 7px;
-}
-
-QLineEdit[dragActive="true"] {
-    border: 2px dashed @ACCENT_FG@;
     padding: 3px 7px;
 }
 
@@ -668,74 +321,6 @@ QLabel {
     background-color: transparent;
 }
 
-QLabel[badge="neutral"] {
-    background-color: @BG_SUNKEN@;
-    color: @TEXT_SECONDARY@;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: @FS_BODY@;
-    font-weight: 600;
-}
-
-QLabel[badge="accent"] {
-    background-color: @ACCENT_SOFT@;
-    color: @ACCENT_FG@;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: @FS_BODY@;
-    font-weight: 600;
-}
-
-QLabel[badge="ok"] {
-    background-color: @OK_SOFT@;
-    color: @OK@;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: @FS_BODY@;
-    font-weight: 600;
-}
-
-QLabel[badge="warn"] {
-    background-color: @WARN_SOFT@;
-    color: @WARN@;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: @FS_BODY@;
-    font-weight: 600;
-}
-
-QFrame[noticeBanner="warn"] QLabel[badge="warn"] {
-    background-color: @BG_RAISED@;
-    color: @WARN@;
-    border: 1px solid @WARN@;
-}
-
-QLabel[badge="err"] {
-    background-color: @ERR_SOFT@;
-    color: @ERR@;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: @FS_BODY@;
-    font-weight: 600;
-}
-
-QLabel[role="pageTitle"] {
-    font-size: @FS_PAGE@;
-    font-weight: 600;
-    color: @TEXT@;
-}
-
-QLabel[role="title"] {
-    font-size: @FS_GROUP@;
-    font-weight: 600;
-    color: @TEXT@;
-}
-
 QLabel[role="cardTitle"] {
     font-size: @FS_GROUP@;
     font-weight: 600;
@@ -746,12 +331,6 @@ QLabel[role="sectionTitle"] {
     font-size: @FS_BODY@;
     font-weight: 600;
     color: @TEXT_SECONDARY@;
-}
-
-QLabel[role="metric"] {
-    font-size: @FS_GROUP@;
-    font-weight: 600;
-    color: @ACCENT_FG@;
 }
 
 QLabel[role="muted"] {
@@ -777,11 +356,6 @@ QLabel[role="errorHint"] {
     font-size: @FS_BODY@;
 }
 
-QLabel[role="warnHint"] {
-    color: @WARN@;
-    font-size: @FS_BODY@;
-}
-
 /* Tables */
 QTableView {
     background-color: @BG_RAISED@;
@@ -796,10 +370,6 @@ QTableView {
 
 QTableView:focus {
     border: 1px solid @ACCENT_FG@;
-}
-
-QTableView[dragActive="true"] {
-    border: 2px solid @ACCENT_FG@;
 }
 
 QTableView::item {
@@ -1377,7 +947,6 @@ QString withTokens(QString qss, const ThemeTokens &t) {
     // At rest the scroll handle is half-way into the pane; on hover it takes its full colour.
     const QColor scrollSoft = mix(t.scrollHandle, t.bgSurface, 0.5);
 
-    qss.replace(QStringLiteral("@FS_PAGE@"), QStringLiteral("%1pt").arg(typescale::kPageTitle));
     qss.replace(QStringLiteral("@FS_GROUP@"), QStringLiteral("%1pt").arg(typescale::kGroupTitle));
     qss.replace(QStringLiteral("@FS_BODY@"), QStringLiteral("%1pt").arg(typescale::kBody));
     qss.replace(QStringLiteral("@FS_DATA@"), QStringLiteral("%1pt").arg(typescale::kData));
@@ -1409,10 +978,6 @@ QString withTokens(QString qss, const ThemeTokens &t) {
     qss.replace(QStringLiteral("@PRIMARY_FOCUS@"), toCssRgba(t.primaryFocus));
     qss.replace(QStringLiteral("@PROGRESS_FILL@"), toCssRgba(progressFill));
     qss.replace(QStringLiteral("@ACCENT@"), toCssRgba(t.accent));
-    qss.replace(QStringLiteral("@OK_SOFT@"), toCssRgba(t.okSoft));
-    qss.replace(QStringLiteral("@OK@"), toCssRgba(t.ok));
-    qss.replace(QStringLiteral("@WARN_SOFT@"), toCssRgba(t.warnSoft));
-    qss.replace(QStringLiteral("@WARN@"), toCssRgba(t.warn));
     qss.replace(QStringLiteral("@ERR_SOFT@"), toCssRgba(t.errSoft));
     qss.replace(QStringLiteral("@ERR@"), toCssRgba(t.err));
 
@@ -1421,21 +986,13 @@ QString withTokens(QString qss, const ThemeTokens &t) {
 
 } // namespace
 
-void applyTheme(QApplication &app, PaletteId id, bool darkMode) {
-    app.setFont(uiFont());
-    const ThemeTokens tokens = themeTokens(id, darkMode);
-    setActiveThemeTokens(tokens);
-    app.setPalette(buildApplicationPalette(tokens));
-    app.setStyleSheet(buildApplicationStyleSheet(tokens));
-}
-
 bool systemIsDark() {
     return QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
 }
 
 void applyAppTheme(QApplication &app, bool darkMode) {
     app.setFont(uiFont());
-    const ThemeTokens tokens = themeTokens(PaletteId::Plain, darkMode);
+    const ThemeTokens tokens = themeTokens(darkMode);
     setActiveThemeTokens(tokens);
     app.setPalette(buildApplicationPalette(tokens));
     app.setStyleSheet(buildApplicationStyleSheet(tokens) + buildAppStyleSheet(tokens));

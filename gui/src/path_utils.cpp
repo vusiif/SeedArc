@@ -4,9 +4,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QDir>
-#include <QFileInfo>
 #include <QLatin1StringView>
-#include <QStringList>
 #include <QTemporaryFile>
 #include <QTimeZone>
 
@@ -118,8 +116,6 @@ QString tierDisplayName(std::string_view tierName) {
     }
     return fromArchivePath(tierName);
 }
-
-QString tierLabel(std::string_view tierName) { return tierDisplayName(tierName); }
 
 QString formatElapsedMs(qint64 elapsedMs) {
     const qint64 totalSeconds = elapsedMs > 0 ? (elapsedMs / 1000) : 0;
@@ -399,41 +395,6 @@ QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationK
     return QStringLiteral("处理中…");
 }
 
-QString formatRecipeFeatures(std::string_view canonicalRecipe) {
-    if (canonicalRecipe.empty()) {
-        return {};
-    }
-    QStringList tags;
-    const bool hasStore = canonicalRecipe.ends_with("/store");
-    const std::string_view withoutStore =
-        hasStore ? canonicalRecipe.substr(0, canonicalRecipe.size() - 6) : canonicalRecipe;
-    const bool hasX86 = withoutStore.ends_with("/x86");
-    if (hasStore) {
-        tags.append(QStringLiteral("已压缩直存 (rev 6)"));
-    } else if (hasX86) {
-        tags.append(QStringLiteral("全量试压 (rev 5)"));
-    } else {
-        tags.append(QStringLiteral("标准固实 (rev 4)"));
-    }
-    if (hasX86) {
-        tags.append(QStringLiteral("x86 过滤"));
-    }
-    if (canonicalRecipe.find("/dedup") != std::string_view::npos) {
-        tags.append(QStringLiteral("整文件去重"));
-    }
-    return tags.join(QStringLiteral(" · "));
-}
-
-QString suggestedRemoveOutputPath(const QString &archivePath) {
-    const QFileInfo fi(archivePath);
-    const QString dir = fi.absolutePath();
-    const QString stem =
-        fi.completeBaseName().isEmpty() ? QStringLiteral("archive") : fi.completeBaseName();
-    const QString suffix = fi.suffix().isEmpty() ? QStringLiteral("sarc") : fi.suffix();
-    return QDir::toNativeSeparators(
-        QDir(dir).filePath(QStringLiteral("%1-removed.%2").arg(stem, suffix)));
-}
-
 std::size_t defaultParallelJobs() noexcept {
     const auto hw = static_cast<std::size_t>(std::thread::hardware_concurrency());
     return std::clamp<std::size_t>(hw, 1, 8);
@@ -502,24 +463,6 @@ QString stripArchiveExtension(const QString &name) {
 bool hasArchiveName(const QString &name) {
     return stripArchiveExtension(name) != name ||
            name.endsWith(QStringLiteral(".rar"), Qt::CaseInsensitive);
-}
-
-QString withArchiveExtension(QString path,
-                             const std::optional<seedarc::experimental::ForeignLayers> &format) {
-    path = path.trimmed();
-    if (path.isEmpty()) {
-        return path;
-    }
-    if (format) {
-        if (seedarc::experimental::foreign_format_for_name(toFsPath(path)) == format) {
-            return path; // .tgz stays .tgz
-        }
-    } else if (path.endsWith(QStringLiteral(".sarc"), Qt::CaseInsensitive)) {
-        return path;
-    }
-    return stripArchiveExtension(path) + QLatin1Char('.') +
-           (format ? QString::fromStdString(seedarc::experimental::foreign_format_label(*format))
-                   : QStringLiteral("sarc"));
 }
 
 } // namespace seedarc::gui

@@ -20,8 +20,6 @@ constexpr qsizetype kMaxCustomRecipeLength = 256;
 constexpr qsizetype kMaxRecentArchiveLength = 4096;
 constexpr int kMaxRecentArchives = 6;
 
-constexpr std::array<const char *, 5> kValidPalettes{"cobalt", "pine", "amber", "ink", "nord"};
-
 constexpr auto kKeyTierName = "compression/tierName";
 constexpr auto kKeyCustomRecipeOrSeed = "compression/customRecipeOrSeed";
 constexpr auto kKeyExactTimes = "compression/exactTimes";
@@ -37,7 +35,6 @@ constexpr auto kKeyMaxFiles = "runtime/maxFiles";
 constexpr auto kKeyMaxOutputBytes = "runtime/maxOutputBytes";
 constexpr auto kKeyRecheckContents = "runtime/recheckContents";
 
-constexpr auto kKeyPaletteId = "appearance/paletteId";
 constexpr auto kKeyDarkMode = "appearance/darkMode";
 constexpr auto kKeyFollowSystem = "appearance/followSystem";
 constexpr auto kKeyPreviewPane = "appearance/previewPane";
@@ -77,16 +74,6 @@ constexpr auto kKeyRecentArchives = "recent/archives";
         return trimmed;
     }
     return defaultTierQString();
-}
-
-[[nodiscard]] QString sanitizePaletteId(const QString &raw) {
-    const QString normalized = raw.trimmed().toLower();
-    for (const char *candidate : kValidPalettes) {
-        if (normalized == QLatin1StringView(candidate)) {
-            return normalized;
-        }
-    }
-    return QStringLiteral("cobalt");
 }
 
 [[nodiscard]] QString sanitizeShellArchiveFormat(const QString &raw) {
@@ -415,8 +402,6 @@ AppSettings SettingsStore::load() const {
     out.runtime.recheckContents =
         readStrictBool(*settings, kKeyRecheckContents, out.runtime.recheckContents);
 
-    out.appearance.paletteId = sanitizePaletteId(
-        settings->value(QLatin1StringView(kKeyPaletteId), out.appearance.paletteId).toString());
     out.appearance.darkMode = readStrictBool(*settings, kKeyDarkMode, out.appearance.darkMode);
     // Settings from before this key: a mode was chosen, so it stays.
     out.appearance.followSystem = readStrictBool(
@@ -470,8 +455,6 @@ void SettingsStore::save(const AppSettings &settings) const {
     writeOptionalU64(*store, kKeyMaxOutputBytes, settings.runtime.maxOutputBytes);
     store->setValue(QLatin1StringView(kKeyRecheckContents), settings.runtime.recheckContents);
 
-    store->setValue(QLatin1StringView(kKeyPaletteId),
-                    sanitizePaletteId(settings.appearance.paletteId));
     store->setValue(QLatin1StringView(kKeyDarkMode), settings.appearance.darkMode);
     store->setValue(QLatin1StringView(kKeyFollowSystem), settings.appearance.followSystem);
     store->setValue(QLatin1StringView(kKeyHistory), settings.appearance.history);

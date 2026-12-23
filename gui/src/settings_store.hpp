@@ -52,7 +52,6 @@ struct RuntimeConfig {
 enum class FileView : std::uint8_t { List, Tiles, Map };
 
 struct AppearanceConfig {
-    QString paletteId = QStringLiteral("cobalt");
     bool darkMode = true;
     // The new window (GUI-006): take light or dark from Windows and ignore darkMode.
     bool followSystem = true;
