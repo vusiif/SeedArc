@@ -84,6 +84,16 @@ std::string markOf(const fs::path &archive) {
 }
 #endif
 
+void describe(Taken &taken, const seedarc::Error &error, bool withPassword) {
+    const QString message = QString::fromStdString(error.message);
+    if (const auto plain = archiveProblem(error.code, message, false, withPassword)) {
+        taken.problem = *plain;
+        taken.details = message;
+    } else {
+        taken.problem = errorTitle(error.code) + QStringLiteral("：") + message;
+    }
+}
+
 // From an archive of another program: the core passes the mark of the web on itself.
 Taken takeOutForeign(const TakeRequest &request, const QString &directory,
                      const std::stop_token &stop,
@@ -124,7 +134,7 @@ Taken takeOutForeign(const TakeRequest &request, const QString &directory,
             message == QLatin1StringView(foreign_wrong_password)) {
             taken.problem = message;
         } else {
-            taken.problem = errorTitle(done.error().code) + QStringLiteral("：") + message;
+            describe(taken, done.error(), request.password.has_value());
             if (done.error().code == seedarc::ErrorCode::resource_limit) {
                 taken.problem += QStringLiteral("\n确定需要时请用“解压”。");
             }
@@ -165,9 +175,11 @@ Taken takeOutOwn(const TakeRequest &request, const QString &directory, std::stop
         extract_archive(toFsPath(request.archive), target, paths, options, stop.get_token());
     Taken taken;
     if (!done) {
-        taken.problem = !refused.isEmpty() ? refused
-                                           : errorTitle(done.error().code) + QStringLiteral("：") +
-                                                 QString::fromStdString(done.error().message);
+        if (refused.isEmpty()) {
+            describe(taken, done.error(), false);
+        } else {
+            taken.problem = refused;
+        }
         return taken;
     }
     taken.bytes = done->bytes;

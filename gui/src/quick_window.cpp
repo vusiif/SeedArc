@@ -401,6 +401,10 @@ void QuickWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QS
     }
 
     QString reason = message.isEmpty() ? title : title + QStringLiteral(" — ") + message;
+    if (const auto plain = archiveProblem(code, message, true, extract_.password.has_value());
+        plain && kind != OperationKind::Pack) {
+        reason = *plain + QStringLiteral("\n详细信息：") + message;
+    }
     if (code == seedarc::ErrorCode::io_error && kind != OperationKind::Detect &&
         refusesNewFiles(place_.directory)) {
         reason = QStringLiteral("不能在这个文件夹里新建文件，请检查它的权限：") +

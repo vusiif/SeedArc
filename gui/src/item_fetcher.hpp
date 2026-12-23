@@ -79,7 +79,8 @@ class ItemFetcher final : public QObject {
   signals:
     void progressChanged(quint64 id, quint64 done, quint64 total);
     void fetched(quint64 id, const QString &localPath, const QVariant &prepared);
-    void failed(quint64 id, const QString &message);
+    // `details`: the core's own words, when `message` puts them plainly.
+    void failed(quint64 id, const QString &message, const QString &details);
 
   private:
     struct Entry {
@@ -93,6 +94,7 @@ class ItemFetcher final : public QObject {
         std::optional<Entry> entry;
         QVariant prepared;
         QString problem;
+        QString details;
     };
 
     bool openDirectory();

@@ -34,6 +34,7 @@ class DragOut;
 class HomeView;
 class ItemFetcher;
 struct FetchRequest;
+struct Taken;
 class CompressDialog;
 class SettingsDialog;
 class TaskBanner;
@@ -123,7 +124,7 @@ class AppWindow final : public FramelessWindow {
     void startExtract();
     // For single files; `then` runs once there is a password.
     void askFilePassword(bool wrong, std::function<void()> then);
-    void onDragTaken(const QString &archive, const QString &problem, bool cancelled);
+    void onDragTaken(const QString &archive, const Taken &taken, bool cancelled);
     [[nodiscard]] FetchRequest fetchRequest(const QString &path) const;
     void takeOutAndOpen(const QString &path, bool inside);
 
@@ -141,7 +142,7 @@ class AppWindow final : public FramelessWindow {
     void stopOpening();
     void fetchPreview();
     void onFetched(quint64 id, const QString &localPath, const QVariant &prepared);
-    void onFetchFailed(quint64 id, const QString &message);
+    void onFetchFailed(quint64 id, const QString &message, const QString &details);
     void verify();
     void onRunningChanged(bool running);
     void onExtracted(quint64 files, const QStringList &notes);
@@ -150,8 +151,10 @@ class AppWindow final : public FramelessWindow {
     void onExpansionPrompt(quint64 promptId, quint64 outputBytes, quint64 archiveBytes);
     void askPassword(OperationKind kind, bool wrong);
     void forgetPassword();
-    void showProblem(const QString &what, const QString &why);
+    void showProblem(const QString &what, const QString &why, const QString &details = {});
     void showNotes(const QStringList &notes);
+
+    static constexpr int kMaxRenames = 100;
 
     SettingsStore store_;
     AppSettings settings_;

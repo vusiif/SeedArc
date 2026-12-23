@@ -54,6 +54,11 @@ enum class OperationKind : std::uint8_t {
 [[nodiscard]] std::optional<std::uint64_t> parseByteSize(const QString &text);
 [[nodiscard]] QString formatCompactByteLimit(std::uint64_t bytes);
 [[nodiscard]] QString errorTitle(seedarc::ErrorCode code);
+// What is wrong with an archive in plain words, for errors that say it is damaged or not one that
+// can be read; the core's own message then goes under "details". nullopt: another kind of error,
+// or a message that is in plain words already.
+[[nodiscard]] std::optional<QString> archiveProblem(seedarc::ErrorCode code, const QString &message,
+                                                    bool opening, bool withPassword);
 [[nodiscard]] QString progressPhaseText(seedarc::experimental::ProgressPhase phase,
                                         OperationKind kind);
 [[nodiscard]] QString formatRecipeFeatures(std::string_view canonicalRecipe);

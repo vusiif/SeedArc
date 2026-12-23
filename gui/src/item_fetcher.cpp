@@ -31,6 +31,7 @@ struct TakenFile {
     QString file;
     std::uint64_t bytes = 0;
     QString problem;
+    QString details;
 };
 
 TakenFile takeOne(const QString &archive, const FetchRequest &request, const QString &directory,
@@ -40,7 +41,8 @@ TakenFile takeOne(const QString &archive, const FetchRequest &request, const QSt
                     request.foreign, request.password, request.nameEncoding};
     const Taken got = takeOut(all, directory, stop, progress);
     wipePassword(all.password);
-    TakenFile taken{directory + QLatin1Char('/') + request.item, got.bytes, got.problem};
+    TakenFile taken{directory + QLatin1Char('/') + request.item, got.bytes, got.problem,
+                    got.details};
     if (!taken.problem.isEmpty()) {
         return taken;
     }
@@ -240,6 +242,7 @@ void ItemFetcher::start(quint64 id, FetchRequest request) {
                         Entry{request.item, directory, std::move(taken.file), taken.bytes, false};
                 } else {
                     outcome->problem = std::move(taken.problem);
+                    outcome->details = std::move(taken.details);
                     (void)removeTree(directory);
                 }
             }
@@ -283,7 +286,7 @@ void ItemFetcher::finish(quint64 id, const std::shared_ptr<Outcome> &outcome) {
     if (outcome->problem.isEmpty() && outcome->entry) {
         emit fetched(id, outcome->entry->file, outcome->prepared);
     } else {
-        emit failed(id, outcome->problem);
+        emit failed(id, outcome->problem, outcome->details);
     }
 }
 

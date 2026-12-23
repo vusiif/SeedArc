@@ -542,7 +542,9 @@ void GuiShellTests::extractSeveralKeepsGoingAfterAFailure() {
     QVERIFY(QFile::copy(fixture("tree.tar.gz"), good));
     Quick q(ShellAction::ExtractQuick, {bad, good}, temp);
     q.window->start();
-    QVERIFY(q.waitResult().contains(QStringLiteral("bad.zip")));
+    const QString result = q.waitResult();
+    QVERIFY(result.contains(QStringLiteral("bad.zip：这个文件不是压缩包，或者已经损坏。")));
+    QVERIFY(result.contains(QStringLiteral("详细信息：")));
     QCOMPARE(q.window->exitCode(), 1);
     QVERIFY(QFile::exists(temp.filePath(QStringLiteral("tree/a.txt"))));
     QVERIFY(!QFile::exists(temp.filePath(QStringLiteral("bad"))));

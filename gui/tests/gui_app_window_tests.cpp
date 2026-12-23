@@ -110,6 +110,7 @@ class GuiAppWindowTests final : public QObject {
     void searchesAndClears();
     void extractsAllAndSelected();
     void failedOpenKeepsTheArchive();
+    void damageIsExplained();
     void otherProgramsArchive();
     void encryptedArchiveAsksForPassword();
     void droppedArchiveOpens();
@@ -377,10 +378,70 @@ void GuiAppWindowTests::failedOpenKeepsTheArchive() {
     QVERIFY(box != nullptr);
     QVERIFY(box->isVisible());
     QCOMPARE(box->windowTitle(), QStringLiteral("打不开这个压缩包"));
+    QCOMPARE(box->text(), QStringLiteral("这个文件不是压缩包，或者已经损坏。"));
+    QVERIFY(box->detailedText().contains(QStringLiteral("solid archive")));
     shot("open-failed", box);
+    const auto labels = [box]() {
+        QStringList out;
+        for (const QAbstractButton *b : box->buttons()) {
+            out += b->text();
+        }
+        out.sort();
+        return out;
+    };
+    QStringList chinese{QStringLiteral("知道了"), QStringLiteral("详细信息")};
+    chinese.sort();
+    QCOMPARE(labels(), chinese);
+    QPushButton *details = button(*box, QStringLiteral("详细信息"));
+    QVERIFY(details != nullptr);
+    for (int i = 0; i < 2; ++i) { // shown, hidden
+        details->click();
+        QCoreApplication::processEvents();
+        QVERIFY(box->isVisible());
+        QCOMPARE(labels(), chinese);
+        if (i == 0) {
+            shot("open-failed-details", box);
+        }
+    }
     box->close();
     QCOMPARE(window_->openedArchive(), sarc_);
     QVERIFY(names().contains(QStringLiteral("说明.txt")));
+}
+
+// The list is whole, the files are not.
+void GuiAppWindowTests::damageIsExplained() {
+    const QString archive = temp_->filePath(QStringLiteral("伤.sarc"));
+    QVERIFY(QFile::copy(sarc_, archive));
+    {
+        QFile file(archive);
+        QVERIFY(file.open(QIODevice::ReadWrite));
+        constexpr qint64 inside = 100; // in the first frame
+        QVERIFY(file.seek(inside));
+        const QByteArray was = file.read(1);
+        QVERIFY(file.seek(inside));
+        QCOMPARE(file.write(QByteArray(1, static_cast<char>(was[0] ^ 0x55))), 1);
+    }
+    open(archive);
+    const auto explained = [this](const QString &title) {
+        QMessageBox *box = nullptr;
+        const bool came = QTest::qWaitFor(
+            [&]() { return (box = window_->findChild<QMessageBox *>()) != nullptr; }, 60'000);
+        const bool right = came && box->windowTitle() == title &&
+                           box->text().startsWith(QStringLiteral("压缩包没有通过检查")) &&
+                           !box->detailedText().isEmpty() &&
+                           !box->text().contains(box->detailedText());
+        delete box;
+        return right;
+    };
+    emit window_->findChild<ArchiveView *>()->verifyRequested();
+    QVERIFY(explained(QStringLiteral("压缩包有问题")));
+    waitIdle();
+    window_->extract({});
+    QVERIFY(explained(QStringLiteral("没有解压")));
+    waitIdle();
+    QVERIFY(!QFile::exists(temp_->filePath(QStringLiteral("伤"))));
+    window_->openOutside(QStringLiteral("说明.txt"));
+    QVERIFY(explained(QStringLiteral("取不出这个文件")));
 }
 
 void GuiAppWindowTests::otherProgramsArchive() {
@@ -1067,6 +1128,8 @@ void GuiAppWindowTests::innerArchiveThatDoesNotOpen() {
     QTRY_VERIFY_WITH_TIMEOUT((box = window_->findChild<QMessageBox *>()) != nullptr, 60'000);
     QVERIFY(box->informativeText().contains(QStringLiteral("用默认程序打开")) ||
             box->text().contains(QStringLiteral("用默认程序打开")));
+    QVERIFY(box->text().startsWith(QStringLiteral("这个文件不是压缩包")));
+    QVERIFY(!box->detailedText().isEmpty());
     shot("inner-bad", box);
     button(*box, QStringLiteral("知道了"))->click();
     waitIdle();

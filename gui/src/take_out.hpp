@@ -33,6 +33,7 @@ struct Taken {
     // Empty when it worked. foreign_password_needed or foreign_wrong_password, as they are, when
     // the archive needs a password or another one.
     QString problem;
+    QString details; // the core's own words, when `problem` puts them plainly
 };
 
 // Extracts into `directory`, which must not exist while its parent does. Refuses what expands

@@ -80,6 +80,7 @@ add_library(seedarc_gui_widgets STATIC
     src/preview_pane.cpp
     src/drag_out.hpp
     src/drag_out.cpp
+    src/file_table.hpp
     src/archive_view.hpp
     src/archive_view.cpp
     src/archive_info_dialog.hpp
@@ -94,6 +95,10 @@ add_library(seedarc_gui_widgets STATIC
     src/tool_window.cpp
     src/app_window.hpp
     src/app_window.cpp
+    src/app_window_change.cpp
+    src/app_window_inner.cpp
+    src/app_window_items.cpp
+    src/app_window_problems.cpp
 )
 set_target_properties(seedarc_gui_widgets PROPERTIES AUTOMOC ON)
 target_link_libraries(seedarc_gui_widgets PUBLIC seedarc_gui_core Qt6::Gui Qt6::Widgets)

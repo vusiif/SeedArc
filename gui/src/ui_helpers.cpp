@@ -192,6 +192,22 @@ void styleThemedMessageBox(QMessageBox *box, QAbstractButton *primaryButton,
     }
 }
 
+void addDetails(QMessageBox *box, const QString &details) {
+    if (details.isEmpty()) {
+        return;
+    }
+    box->setDetailedText(details);
+    for (QAbstractButton *button : box->buttons()) {
+        if (box->buttonRole(button) != QMessageBox::ActionRole) {
+            continue;
+        }
+        // Qt names it in English, again after every click.
+        const auto name = [button]() { button->setText(QStringLiteral("详细信息")); };
+        name();
+        QObject::connect(button, &QAbstractButton::clicked, button, name, Qt::QueuedConnection);
+    }
+}
+
 std::optional<QString> askArchivePassword(QWidget *parent, const QString &archivePath, bool wrong) {
     QInputDialog dialog(parent);
     dialog.setWindowTitle(wrong ? QStringLiteral("密码不正确") : QStringLiteral("需要密码"));

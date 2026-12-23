@@ -141,6 +141,21 @@ void GuiModelsTests::pathUtilsAndFormatters() {
         QVERIFY(seenTitles.insert(title).second);
     }
 
+    // Damage in plain words; what is said already, and every other kind of error, stays.
+    using seedarc::gui::archiveProblem;
+    const QString core = QStringLiteral("solid archive: too short");
+    const auto opening = archiveProblem(ErrorCode::malformed_archive, core, true, false);
+    QCOMPARE(opening, QStringLiteral("这个文件不是压缩包，或者已经损坏。"));
+    const auto reading = archiveProblem(ErrorCode::integrity_error, core, false, false);
+    QVERIFY(reading && !reading->contains(core) && !reading->contains(QStringLiteral("密码")));
+    const auto locked = archiveProblem(ErrorCode::integrity_error, core, false, true);
+    QVERIFY(locked && locked->contains(QStringLiteral("密码")));
+    QVERIFY(archiveProblem(ErrorCode::unsupported_feature, core, true, false).has_value());
+    QVERIFY(!archiveProblem(ErrorCode::io_error, core, true, false));
+    QVERIFY(!archiveProblem(ErrorCode::invalid_argument, core, true, true));
+    QVERIFY(!archiveProblem(ErrorCode::unsupported_feature, QStringLiteral("这种情况还做不了。"),
+                            false, false));
+
     QCOMPARE(progressPhaseText(ProgressPhase::decoding, OperationKind::Verify),
              QStringLiteral("校验中…"));
     QCOMPARE(progressPhaseText(ProgressPhase::decoding, OperationKind::Extract),

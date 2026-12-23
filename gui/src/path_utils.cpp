@@ -305,6 +305,29 @@ QString errorTitle(seedarc::ErrorCode code) {
     return QStringLiteral("未知错误");
 }
 
+std::optional<QString> archiveProblem(seedarc::ErrorCode code, const QString &message, bool opening,
+                                      bool withPassword) {
+    if (!message.isEmpty() && message.front().unicode() > 0x7f) {
+        return std::nullopt; // the interface's own; the core's messages are English
+    }
+    QString text;
+    switch (code) {
+    case seedarc::ErrorCode::malformed_archive:
+    case seedarc::ErrorCode::integrity_error:
+        text = opening ? QStringLiteral("这个文件不是压缩包，或者已经损坏。")
+                       : QStringLiteral("压缩包没有通过检查，可能已经损坏，或者不完整。");
+        break;
+    case seedarc::ErrorCode::unsupported_feature:
+        return QStringLiteral("这个压缩包的格式或压缩方法，SeedArc 还不支持。");
+    default:
+        return std::nullopt;
+    }
+    if (withPassword) {
+        text += QStringLiteral("\n密码不对时也可能这样，可以再试一次。");
+    }
+    return text;
+}
+
 QString progressPhaseText(seedarc::experimental::ProgressPhase phase, OperationKind kind) {
     if (kind == OperationKind::CheckSplice) {
         return QStringLiteral("预检拼包…");

@@ -61,6 +61,9 @@ void configureLineEditClearIcon(QLineEdit *edit, const ThemeTokens &tokens);
 void styleThemedMessageBox(QMessageBox *box, QAbstractButton *primaryButton = nullptr,
                            QAbstractButton *destructiveButton = nullptr);
 
+// Puts `details` under a button that shows and hides them; nothing when empty.
+void addDetails(QMessageBox *box, const QString &details);
+
 // Asks for the password of an encrypted archive (`wrong`: the last one did not fit); nullopt when
 // the user cancels. Runs its own event loop. The caller wipes the result.
 [[nodiscard]] std::optional<QString> askArchivePassword(QWidget *parent, const QString &archivePath,
