@@ -20,6 +20,8 @@ class QScrollArea;
 
 namespace seedarc::gui {
 
+class LevelField;
+
 class RecompressDialog final : public QDialog {
     Q_OBJECT
 
@@ -43,7 +45,7 @@ class RecompressDialog final : public QDialog {
     QScrollArea *scroll_ = nullptr;
     QWidget *content_ = nullptr;
     QCheckBox *keep_ = nullptr;
-    LevelSlider *level_ = nullptr;
+    LevelField *level_ = nullptr;
     QLabel *levelHint_ = nullptr;
     QPushButton *moreButton_ = nullptr;
     QWidget *more_ = nullptr;

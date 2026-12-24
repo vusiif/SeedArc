@@ -724,10 +724,41 @@ void GuiAppWindowTests::droppedFilesAreCompressed() {
     QTRY_VERIFY(std::ranges::any_of(dialog->findChildren<QLabel *>(), [](const QLabel *label) {
         return label->text().startsWith(QStringLiteral("9 个文件，共 "));
     }));
-    auto *level = dialog->findChild<QSlider *>();
-    QCOMPARE(level->value(), 2); // medium
-    level->setValue(0);
+    // Two axes over the same points: one moves the other the opposite way.
+    auto *time = named<QSlider>(*dialog, QStringLiteral("要等多久"));
+    auto *size = named<QSlider>(*dialog, QStringLiteral("压缩包多大"));
+    QVERIFY(time != nullptr && size != nullptr);
+    QVERIFY(button(*dialog, QStringLiteral("均衡"))->isChecked());
+    QCOMPARE(time->value() + size->value(), time->maximum());
+    QTRY_VERIFY(size->accessibleDescription().endsWith(QLatin1Char('B'))); // the estimate is there
     shot("compress", dialog);
+    time->setValue(5); // between two levels
+    QCOMPARE(size->value(), size->maximum() - 5);
+    QVERIFY(!button(*dialog, QStringLiteral("均衡"))->isChecked());
+    shot("compress-between", dialog);
+    size->setValue(0);
+    QVERIFY(button(*dialog, QStringLiteral("最小"))->isChecked());
+    QVERIFY(size->accessibleDescription().startsWith(QStringLiteral("不超过约 ")));
+    shot("compress-smallest", dialog);
+    // The far right of the size axis is the largest and so the fastest one.
+    size->setFocus();
+    QTest::mouseClick(size, Qt::LeftButton, Qt::NoModifier, QPoint(size->width() - 2, 10));
+    QCOMPARE(time->value(), 0);
+    QTest::keyClick(size, Qt::Key_Left);
+    QCOMPARE(time->value(), 1);
+    button(*dialog, QStringLiteral("极速"))->click();
+    QCOMPARE(time->value(), 0);
+    // Other programs' formats know the five levels only.
+    auto *format = named<QComboBox>(*dialog, QStringLiteral("格式"));
+    QVERIFY(format != nullptr);
+    time->setValue(6);
+    format->setCurrentIndex(format->findData(QStringLiteral("zip")));
+    QVERIFY(!time->isVisible() && button(*dialog, QStringLiteral("均衡"))->isChecked());
+    shot("compress-zip", dialog);
+    format->setCurrentIndex(format->findData(QStringLiteral("sarc")));
+    QVERIFY(time->isVisible());
+    QCOMPARE(time->value(), 6);
+    time->setValue(0);
     button(*dialog, QStringLiteral("更多选项"))->click();
     shot("compress-more", dialog);
     for (const QLabel *label : dialog->findChildren<QLabel *>()) {
@@ -859,6 +890,7 @@ void GuiAppWindowTests::compressDialogTakesMore() {
     QCOMPARE(name->text(), QStringLiteral("a.txt"));
     formats->setCurrentIndex(formats->findData(QStringLiteral("gz")));
 
+    QTest::qWait(300); // the axes are gone, and the window shrinks
     const int small = dialog->height();
     dropOn(*dialog, {b, folder});
     QTRY_COMPARE(list->count(), 3);
@@ -1002,7 +1034,7 @@ void GuiAppWindowTests::compressCanBeCancelled() {
     CompressDialog *dialog = drop({fromFsPath(file)});
     QVERIFY(dialog != nullptr);
     shot("compress-dark", dialog);
-    dialog->findChild<QSlider *>()->setValue(4);
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(10);
     button(*dialog, QStringLiteral("开始压缩"))->click();
     QVERIFY(window_->isBusy());
     auto *banner = window_->findChild<TaskBanner *>();
@@ -1919,7 +1951,9 @@ void GuiAppWindowTests::settingsAreTakenAndExplained() {
     named<QComboBox>(*dialog, QStringLiteral("最多用多少内存"))->setCurrentIndex(1);
     pick(QStringLiteral("右键“直接压缩”存成"), QStringLiteral(".zip"));
     QVERIFY(!named<QLineEdit>(*dialog, QStringLiteral("右键“直接压缩”使用"))->isEnabled());
-    named<QComboBox>(*dialog, QStringLiteral("压缩程度"))->setCurrentIndex(0);
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(9);
+    QCOMPARE(store.load().compression.tierName, QStringLiteral("smaller"));
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(8);
     tick(QStringLiteral("修改时间按 UTC"));
     tick(QStringLiteral("解压后再读"));
     tick(QStringLiteral("修改时间保留"));
@@ -1930,8 +1964,7 @@ void GuiAppWindowTests::settingsAreTakenAndExplained() {
     QCOMPARE(now.runtime.extractJobs, std::optional<std::size_t>(4));
     QVERIFY(now.runtime.memoryBudgetBytes.has_value());
     QCOMPARE(now.shell.archiveFormat, QStringLiteral("zip"));
-    QCOMPARE(now.compression.tierName.toStdString(),
-             std::string(seedarc::experimental::tiers().front().name));
+    QCOMPARE(now.compression.tierName, QStringLiteral("lzma2-9e-128")); // between two levels
     QVERIFY(now.appearance.utcTimes && !now.runtime.recheckContents && now.compression.exactTimes);
     QCOMPARE(now.runtime.maxFiles, std::uint64_t{1234});
     QCOMPARE(now.runtime.maxOutputBytes, std::optional<std::uint64_t>(4ULL << 30));
@@ -1943,7 +1976,7 @@ void GuiAppWindowTests::settingsAreTakenAndExplained() {
     QVERIFY(store.load().compression.customRecipeOrSeed.isEmpty());
     emit seed->editingFinished();
     QCOMPARE(store.load().compression.customRecipeOrSeed, QStringLiteral("0x00048565"));
-    QVERIFY(!named<QComboBox>(*dialog, QStringLiteral("压缩程度"))->isEnabled());
+    QVERIFY(!dialog->findChild<QSlider *>()->isEnabled());
 
     // What cannot be used is explained, not taken, and 完成 leads back to it.
     now = store.load();
@@ -2333,7 +2366,7 @@ void GuiAppWindowTests::recompressesTheOpenArchive() {
     auto *keep = dialog->findChild<QCheckBox *>();
     QCOMPARE(keep->text(),
              QStringLiteral("沿用原来的压缩方式：%1").arg(tierDisplayName("fastest")));
-    auto *level = named<QSlider>(*dialog, QStringLiteral("压缩程度"));
+    auto *level = named<QSlider>(*dialog, QStringLiteral("要等多久"));
     QVERIFY(keep->isChecked() && !level->isEnabled());
     shot("recompress", dialog);
     applyAppTheme(*qApp, true);

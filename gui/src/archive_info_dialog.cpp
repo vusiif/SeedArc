@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "archive_info_dialog.hpp"
 
+#include "compression_axis.hpp"
 #include "path_utils.hpp"
 #include "theme.hpp"
 
@@ -20,12 +21,8 @@ namespace {
 constexpr int kValueWidth = 300;
 
 QString tierOf(const std::string &recipe) {
-    for (const auto &tier : seedarc::experimental::tiers()) {
-        if (tier.recipe == recipe) {
-            return tierDisplayName(tier.name);
-        }
-    }
-    return QStringLiteral("自定义");
+    const QString level = levelOfRecipe(recipe);
+    return level.isEmpty() ? QStringLiteral("自定义") : levelDisplayName(level);
 }
 
 } // namespace

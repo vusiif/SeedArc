@@ -16,7 +16,6 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QSlider>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -100,6 +99,13 @@ bool isInvalid(const QWidget *field) { return field->property("invalid").toBool(
 void fitFormHeight(QWidget *window, QScrollArea *scroll, QWidget *content, QWidget *footer,
                    bool mayShrink) {
     const auto heightOf = [window](QWidget *part) {
+        // What came or went further inside counts only once the layouts around it know, one by one.
+        const auto inside = part->findChildren<QWidget *>(); // parents before their children
+        for (auto it = inside.rbegin(); it != inside.rend(); ++it) {
+            if (QLayout *layout = (*it)->layout()) {
+                layout->activate();
+            }
+        }
         QLayout *layout = part->layout();
         layout->activate();
         return layout->hasHeightForWidth() ? layout->totalHeightForWidth(window->width())
@@ -126,76 +132,18 @@ QString invalidNameText() {
                           "这类系统保留的名字。");
 }
 
+QString seedPlaceholder(const CompressionConfig &config) {
+    const CompressionResolution resolved = resolveCompressionConfig(config);
+    return resolved.canonicalSeed
+               ? QStringLiteral("留空：按压缩程度，%1").arg(formatSeedHex(*resolved.canonicalSeed))
+               : QStringLiteral("留空：按压缩程度");
+}
+
 QString seedMeaning(const CompressionResolution &resolved) {
     return resolved.canonicalSeed
                ? QStringLiteral("规范 Seed %1 · %2")
                      .arg(formatSeedHex(*resolved.canonicalSeed), resolved.effectiveRecipe)
                : resolved.effectiveRecipe;
-}
-
-// ---- the level ----------------------------------------------------------------------------------
-
-LevelSlider::LevelSlider(QWidget *parent) : QWidget(parent) {
-    auto *column = new QVBoxLayout(this);
-    column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(metrics::kSpace1);
-    auto *row = new QHBoxLayout();
-    row->addWidget(new QLabel(QStringLiteral("压缩程度"), this), 1);
-    name_ = new QLabel(this);
-    name_->setTextFormat(Qt::PlainText);
-    name_->setObjectName(QStringLiteral("LevelName"));
-    row->addWidget(name_);
-    column->addLayout(row);
-    slider_ = new QSlider(Qt::Horizontal, this);
-    slider_->setAccessibleName(QStringLiteral("压缩程度"));
-    slider_->setRange(0, static_cast<int>(seedarc::experimental::tiers().size()) - 1);
-    slider_->setPageStep(1);
-    column->addWidget(slider_);
-    auto *ends = new QHBoxLayout();
-    auto *faster = new QLabel(QStringLiteral("更快"), this);
-    auto *smaller = new QLabel(QStringLiteral("更小"), this);
-    for (QLabel *end : {faster, smaller}) {
-        end->setProperty("role", QStringLiteral("muted"));
-    }
-    ends->addWidget(faster);
-    ends->addStretch(1);
-    ends->addWidget(smaller);
-    column->addLayout(ends);
-    setFocusProxy(slider_);
-    connect(slider_, &QSlider::valueChanged, this, [this]() {
-        showName();
-        emit changed();
-    });
-    setTierName({});
-}
-
-void LevelSlider::setTierName(const QString &name) {
-    const auto tiers = seedarc::experimental::tiers();
-    const auto find = [&tiers](std::string_view wanted) {
-        return std::ranges::find(tiers, wanted, &seedarc::experimental::Tier::name);
-    };
-    auto tier = find(name.toStdString());
-    if (tier == tiers.end()) {
-        tier = find(seedarc::experimental::default_tier);
-    }
-    slider_->setValue(slider_->maximum() - static_cast<int>(tier - tiers.begin()));
-    showName();
-}
-
-QString LevelSlider::tierName() const {
-    const auto tiers = seedarc::experimental::tiers();
-    return fromArchivePath(
-        tiers[static_cast<std::size_t>(slider_->maximum() - slider_->value())].name);
-}
-
-void LevelSlider::setAdjustable(bool adjustable, const QString &caption) {
-    slider_->setEnabled(adjustable);
-    caption_ = adjustable ? QString() : caption;
-    showName();
-}
-
-void LevelSlider::showName() {
-    name_->setText(caption_.isEmpty() ? tierDisplayName(tierName().toStdString()) : caption_);
 }
 
 // ---- where a new archive goes -------------------------------------------------------------------

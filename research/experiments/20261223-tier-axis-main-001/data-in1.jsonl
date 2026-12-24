@@ -1,0 +1,21 @@
+{"kind": "build", "known": 1, "warnings": 1}
+{"bytes": 228813984, "kind": "download", "pool": "photo", "sha256": "4c54ace7911aaffe13a365c34f650e71dd5bf1be0a58b464e5a7183e3e595d9c", "url": "https://storage.googleapis.com/download.tensorflow.org/example_images/flower_photos.tgz"}
+{"bytes": 71533398, "kind": "download", "pool": "audio", "sha256": "49b279400b6fcad23f6a8862ae65a2a22f21f249cd7576b09991880da221412b", "url": "https://media.xiph.org/sintel/sintel-master-st.flac"}
+{"bytes": 4692805, "kind": "download", "pool": "audio", "sha256": "171d95acdb59882b4b8fb39cc1463920a859a78d3772bca532059c9ee02d48a6", "url": "https://media.xiph.org/sintel/sintel_trailer-audio.flac"}
+{"bytes": 28209301, "kind": "download", "pool": "video", "sha256": "78911397536f231405da1ea8f3699ca9d9271c746d13a17d7acf86039596e587", "url": "https://download.blender.org/durian/trailer/Sintel_Trailer.1080p.DivX_Plus_HD.mkv"}
+{"bytes": 14621544, "kind": "download", "pool": "video", "sha256": "34bbd52a4b89fdf63c8ace50b268da26653a59508288100cd3c23de276db7931", "url": "https://download.blender.org/durian/trailer/sintel_trailer-1080p.mp4"}
+{"bytes": 44448221, "kind": "download", "pool": "video", "sha256": "771882048f062ab5668d34a2f1383a9d59b3bd87ee9247e5da6dd2d68f1f3236", "url": "https://download.blender.org/durian/trailer/sintel_trailer-1080p.ogv"}
+{"bytes": 8458186, "kind": "download", "pool": "zh-docs", "sha256": "c4d4dbf335c2303bfad7bcbcc978669796edd8e96beca016f76a04590e0eadfa", "url": "https://codeload.github.com/python/python-docs-zh-cn/tar.gz/f2c15589cd7a"}
+{"files": 14888, "kind": "tree", "manifest_sha256": "3c46b218a79de3e911982faa816056c8bd5cd910faf84a607c9d3ee5837d69b4", "parts": {"cargo": null}, "tree": "cargo"}
+{"files": 283, "kind": "tree", "manifest_sha256": "9b860e8ff252e771f51205efc3c41e1b4309c281eef1e10b8ec392840e2983ef", "parts": {"rustup": null}, "tree": "rustup"}
+{"files": 3625, "kind": "tree", "manifest_sha256": "7ba145de151535a3cf731d2f869d4902e5f9c70886d768618bc2cfb6672e1152", "parts": {"linux-src": null}, "tree": "linux-src"}
+{"files": 63, "kind": "tree", "manifest_sha256": "ea62985bd05519527ce5213538360c65922384739c8cb799401f9d46cbc8969f", "parts": {"native-bin": null}, "tree": "native-bin"}
+{"files": 5, "kind": "tree", "manifest_sha256": "dfa1ae4cbac04387a756327c5ff84ca297aa94615892f1fe3fc3c5303bfd2a53", "parts": {"silesia": null}, "tree": "silesia"}
+{"files": 50, "kind": "tree", "manifest_sha256": "1fa6895cf482df03010063b48fba0869d4cd3aa01060b14ffedbb019b1fd023c", "parts": {"wiki-text": null}, "tree": "wiki-text"}
+{"files": 541, "kind": "tree", "manifest_sha256": "ded0cceb6075cf85669c20f61a61bb205a54cf8a81047190fe83e007f1c96444", "parts": {"zh-docs": null}, "tree": "zh-docs"}
+{"files": 1579, "kind": "tree", "manifest_sha256": "cc66d6143ed57347bccea6a5be66473fbd7f9db444e8dcd79ac8782b94360653", "parts": {"audio": null, "photo": null, "video": null}, "tree": "media"}
+{"files": 3015, "kind": "tree", "manifest_sha256": "aedc7ecb7631d62f81193d27cc10de93603d5984f60c5c59502c871450148619", "parts": {"audio": 8, "cargo": 32, "native-bin": 48, "photo": 64, "video": 48, "wiki-text": 16, "zh-docs": 16}, "tree": "home"}
+{"files": 212, "kind": "tree", "manifest_sha256": "e2e0f80188dfddc31a21cdbf45517441718b5ef6a7ed2620a9494f7793a66608", "parts": {"hard": 32, "native-bin": 32, "rustup": 64}, "tree": "bin-hard"}
+{"files": 510, "kind": "tree", "manifest_sha256": "a522a5d5df9320db8272581ca6748fe4c9100501bfb37bbd8ae25514d439bfcc", "parts": {"cargo": 8, "native-bin": 8, "wiki-text": 8}, "tree": "small"}
+{"files": 16258, "kind": "tree", "manifest_sha256": "a757a5aa47b8cc91cb233b21358381d65de45c08a140a1ef10fb5754a6ee9f69", "parts": {"cargo": null, "npm": null, "rustup": null}, "tree": "dup-all"}
+{"files": 12950, "kind": "tree", "manifest_sha256": "d90e35e9ee4ba41646459daa2ba7320b2ad59f26a94e42ec8630a090447bbf62", "parts": {"audio": 8, "cargo": 144, "linux-src": null, "native-bin": 48, "photo": 72, "rustup": 96, "silesia": 48, "video": 40}, "tree": "big"}

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // What the settings, the compress dialog and the tool windows have in common: rows, hints below a
-// field, the level, the limits a tier can be given, and where a new archive goes.
+// field, the limits a tier can be given, and where a new archive goes.
 
 #include "settings_store.hpp"
 #include "shell_request.hpp"
@@ -18,7 +18,6 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QScrollArea;
-class QSlider;
 class QVBoxLayout;
 
 namespace seedarc::gui {
@@ -48,30 +47,9 @@ struct FormProblem {
 
 [[nodiscard]] CompressionResolution resolveSeed(const QString &text);
 [[nodiscard]] QString invalidNameText();
+// For an empty Seed field: the Seed that `config` gives.
+[[nodiscard]] QString seedPlaceholder(const CompressionConfig &config);
 [[nodiscard]] QString seedMeaning(const CompressionResolution &resolved);
-
-// 压缩程度: the five tiers, the fastest on the left.
-class LevelSlider final : public QWidget {
-    Q_OBJECT
-
-  public:
-    explicit LevelSlider(QWidget *parent);
-
-    void setTierName(const QString &name); // an unknown one: the default
-    [[nodiscard]] QString tierName() const;
-    // Not adjustable: `caption` tells what counts instead of the slider.
-    void setAdjustable(bool adjustable, const QString &caption = {});
-
-  signals:
-    void changed();
-
-  private:
-    void showName();
-
-    QLabel *name_ = nullptr;
-    QSlider *slider_ = nullptr;
-    QString caption_;
-};
 
 // The name and the folder of a new .sarc.
 class OutputFields final : public QWidget {

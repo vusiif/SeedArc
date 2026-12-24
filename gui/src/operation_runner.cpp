@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "operation_runner.hpp"
 
+#include "compression_axis.hpp"
+
 #include <QMetaMethod>
 #include <QMetaObject>
 
@@ -425,7 +427,7 @@ bool OperationRunner::startForeignPack(const PackRequest &request) {
     auto outputPath = toFsPath(request.outputArchive);
     seedarc::experimental::ForeignCreateOptions options;
     options.format = *request.foreignFormat;
-    options.tier = request.compression.tierName.toStdString();
+    options.tier = nearestTier(request.compression.tierName).toStdString();
     options.threads = request.runtime.packJobs;
     options.max_files = request.runtime.maxFiles;
     if (request.password) {

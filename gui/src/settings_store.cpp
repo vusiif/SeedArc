@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "settings_store.hpp"
 
+#include "compression_axis.hpp"
+
 #include <QDir>
 #include <QSettings>
 #include <QVariant>
@@ -70,7 +72,7 @@ constexpr auto kKeyRecentArchives = "recent/archives";
         return defaultTierQString();
     }
     const std::string utf8 = trimmed.toUtf8().toStdString();
-    if (seedarc::experimental::find_tier(utf8).has_value()) {
+    if (findLevel(utf8).has_value()) {
         return trimmed;
     }
     return defaultTierQString();
@@ -312,7 +314,7 @@ CompressionResolution resolveCompressionConfig(const CompressionConfig &config) 
     }
 
     const std::string tierUtf8 = config.tierName.trimmed().toUtf8().toStdString();
-    const auto tier = seedarc::experimental::find_tier(tierUtf8);
+    const auto tier = findLevel(tierUtf8);
     if (!tier) {
         resolution.errorMessage = fromUtf8String(tier.error().message);
         return resolution;

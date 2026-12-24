@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新：2026-12-23。**界面重做（GUI-006）的三个阶段都已做完**，版本号已是 1.1.0，还没有发布；用户决定等双轴选档（AXIS-001）做完一起发布（E6）。用户 2026-12-23：“第三阶段写一下计划吧，然后更新一下交接文档，我要开新会话了”。
+更新：2026-12-24。**界面重做（GUI-006）的三个阶段都已做完**，版本号已是 1.1.0，还没有发布；用户决定等双轴选档（AXIS-001）做完一起发布（E6）。用户 2026-12-23：“第三阶段写一下计划吧，然后更新一下交接文档，我要开新会话了”。
 
 **两条线（用户 2026-12-23）**：v1 的双轴选档、服务器上的测试和 1.1.0 发布归原来的会话，看本文件；**v2 归新会话，看 [HANDOFF-v2.md](HANDOFF-v2.md)**，分工也写在那里。
 
@@ -49,9 +49,9 @@ Receive-Job $gui -Wait
 - 过渡动画和里层压缩包是用户 2026-12-23 临时提的，都已做完并推送。
 - 里层压缩包只能看和解压。要能修改得连外层一起重写，另外商量。
 - **E5 已定（2026-12-23）**：重新压缩做完后替换原包，旧包进回收站，可以撤销；规则见 [ADR-0025 第 7 节](docs/decisions/0025-change-open-archive.md)，3.4 已实现。
-- **双轴选档（AXIS-001，进行中）**：时间和体积两条轴反向联动，[原型](docs/ui-prototypes/dual-axis.html)用户已认可。印度、美国两台服务器正在测候选点，方案、任务 ID 和判定见[实验记录](research/experiments/20261223-tier-axis-main-001/record.md)。测完后：取回（用户已同意）→ 按预定标准分析 → 把原型换成正式的点给用户看 → 改压缩窗口、重新压缩窗口和设置。
-- **顺手的小修**：`core/foreign/foreign_archive.cpp:512` 的 `char hex[16]` 装不下 64 位标志，报错文字可能被截短（不越界）；跟双轴一起改。
-- **E6 已定（用户 2026-12-23“等双轴一起发”）**：v1.1.0 等双轴选档（STATUS 的 AXIS-001）做完再发布。双轴做完后要重打安装包，重做沙盒验收。
+- **双轴选档（AXIS-001，界面已改好，2026-12-24）**：三个窗口都用 `level_field`，点表和体积公式在 `compression_axis`，抽样试压在 `size_estimator`。轴上的点就是现有配方，设置里存点的名字（如 `lzma2-5`），旧版本读到不认识的名字会当成均衡；核心的五档和 CLI 没有动。测量和本机核对见[实验记录](research/experiments/20261223-tier-axis-main-001/record.md)。两台服务器上的工作目录还没清理。
+- **顺手的小修已做**：`core/foreign/foreign_archive.cpp` 放 64 位标志的缓冲区改够长，报错文字不再被截短。
+- **E6 已定（用户 2026-12-23“等双轴一起发”）**：v1.1.0 等双轴选档（STATUS 的 AXIS-001）做完再发布。双轴已做完，还要重打安装包、重做沙盒验收、写发布说明。
 
 ---
 
@@ -90,7 +90,7 @@ Receive-Job $gui -Wait
 
 - **本机**：Windows 10，PowerShell 7 优先（用户偏好），MSVC VS 2026（构建目录 `build/msvc-vs2026-release` 等，预设见 `CMakePresets.json`）。CLion MCP 经常连不上，诊断只是辅助（记忆规则），连不上就记一句，不当阻塞。
 - **WSL**：GCC 15.2、Clang、Ninja、vcpkg 在 `~/vcpkg`。**非交互 shell 里没有 `VCPKG_ROOT`**，要先 `export VCPKG_ROOT=~/vcpkg` 再 `cmake --preset gcc-linux-release` / `clang-linux-asan-ubsan`。主克隆 `~/SeedArc`（本地分支较旧，用 `git fetch` 后基于 `origin/main` 开分离 worktree）。`~/SeedArc` 的 `main` 还停在很早的 `01cce388`，不要在它上面构建。核对改动的做法：在 Windows 侧用临时 index 把工作树快照成临时 ref，WSL 里 `git fetch` 后在分离 worktree（如 `~/rar`）里构建，用完删掉 worktree、WSL 分支和 Windows 侧的临时 ref。WSL 有时起不来，报 `CreateVm/HCS/0x800705aa`；请用户手动打开一个 WSL 终端并开着，之后就能用（2026-12-20 两次都这样解决）。
-- **服务器**：2026-12-23 起印度和美国被 AXIS-001 独占，香港空闲；用前先看一眼。用法看 `remote-servers`、`in-long-task`、`hk-long-task`、`rclone-transfer` 这几个 skill；正式计时只在印度；香港可以直接选用。每次上传 / 下载都要用户逐次同意，并计时、记进 `research/local/transfer-log.jsonl`；本地代理会让上传绕道美国，慢是正常的；大文件分块并行传。
+- **服务器**：AXIS-001 已测完，三台都没有本项目的任务在跑；用前先看一眼。用法看 `remote-servers`、`in-long-task`、`hk-long-task`、`rclone-transfer` 这几个 skill；正式计时只在印度；香港可以直接选用。每次上传 / 下载都要用户逐次同意，并计时、记进 `research/local/transfer-log.jsonl`；本地代理会让上传绕道美国，慢是正常的；大文件分块并行传。
 
 ---
 

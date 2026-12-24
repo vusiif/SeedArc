@@ -8,6 +8,8 @@ add_library(seedarc_gui_core STATIC
     src/path_utils.cpp
     src/settings_store.hpp
     src/settings_store.cpp
+    src/compression_axis.hpp
+    src/compression_axis.cpp
     src/pack_queue_model.hpp
     src/pack_queue_model.cpp
     src/operation_runner.hpp
@@ -22,6 +24,8 @@ add_library(seedarc_gui_core STATIC
     src/space_map_layout.cpp
     src/item_fetcher.hpp
     src/item_fetcher.cpp
+    src/size_estimator.hpp
+    src/size_estimator.cpp
     src/take_out.hpp
     src/take_out.cpp
     src/archive_change.hpp
@@ -77,6 +81,8 @@ add_library(seedarc_gui_widgets STATIC
     src/archive_info_dialog.cpp
     src/form_fields.hpp
     src/form_fields.cpp
+    src/level_field.hpp
+    src/level_field.cpp
     src/compress_dialog.hpp
     src/compress_dialog.cpp
     src/settings_dialog.hpp

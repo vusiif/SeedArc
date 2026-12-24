@@ -20,6 +20,7 @@ namespace seedarc::gui {
 
 // Settings that affect the Seed and exact archive bytes.
 struct CompressionConfig {
+    // A tier, or a point between two (compression_axis.hpp).
     QString tierName =
         QString::fromUtf8(seedarc::experimental::default_tier.data(),
                           static_cast<qsizetype>(seedarc::experimental::default_tier.size()));

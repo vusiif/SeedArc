@@ -35,10 +35,14 @@ enum class OperationKind : std::uint8_t {
 };
 
 [[nodiscard]] std::filesystem::path toFsPath(const QString &path);
+// For reading below it: paths longer than Windows otherwise takes ("\\\\?\\"); others unchanged.
+[[nodiscard]] std::filesystem::path extendedPath(const std::filesystem::path &path);
 [[nodiscard]] QString fromFsPath(const std::filesystem::path &path);
 [[nodiscard]] QString fromArchivePath(std::string_view archivePath);
 
 [[nodiscard]] QString formatBytes(std::uint64_t bytes);
+// Of an estimate: two digits that count ("2.0 MiB", "470 KiB").
+[[nodiscard]] QString formatRoughBytes(std::uint64_t bytes);
 [[nodiscard]] QString formatBytesDetailed(std::uint64_t bytes);
 // UTC by default; pass utc = false for the system's local time zone.
 [[nodiscard]] QString formatTimestampNs(std::int64_t nsSinceEpoch, bool utc = true);

@@ -2,10 +2,12 @@
 #include "compress_dialog.hpp"
 
 #include "form_fields.hpp"
+#include "level_field.hpp"
 #include "pack_queue_model.hpp"
 #include "path_utils.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "shell_request.hpp"
+#include "size_estimator.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
 
@@ -94,7 +96,8 @@ void wipe(QString &text) {
 
 CompressDialog::CompressDialog(const QStringList &paths, const AppSettings &settings,
                                QWidget *parent, const QString &format)
-    : QDialog(parent), settings_(settings), inputs_(new PackQueueModel(this)) {
+    : QDialog(parent), settings_(settings), inputs_(new PackQueueModel(this)),
+      estimator_(new SizeEstimator(this)) {
     setObjectName(QStringLiteral("CompressDialog"));
     setWindowTitle(QStringLiteral("压缩"));
     setAcceptDrops(true);
@@ -142,7 +145,7 @@ CompressDialog::CompressDialog(const QStringList &paths, const AppSettings &sett
     bottom->addLayout(buttons);
     page->addWidget(footer_);
 
-    level_->setTierName(settings_.compression.tierName);
+    level_->setLevel(settings_.compression.tierName);
     seed_->setText(settings_.compression.customRecipeOrSeed);
     limits_->setConfig(settings_.compression);
     for (QLineEdit *edit : {name_, seed_, password_, again_}) {
@@ -250,7 +253,7 @@ QWidget *CompressDialog::createMain(QWidget *parent) {
     folderLayout->addWidget(browse_);
     column->addLayout(makeFieldGroup(QStringLiteral("保存到"), folderRow, box));
 
-    level_ = new LevelSlider(box);
+    level_ = new LevelField(box);
     column->addWidget(level_);
     levelHint_ = addHint(column, box);
     return box;
@@ -267,7 +270,6 @@ QWidget *CompressDialog::createMore(QWidget *parent) {
     sarc->setContentsMargins(0, 0, 0, 0);
     sarc->setSpacing(metrics::kSpace3);
     seed_ = new QLineEdit(sarcOptions_);
-    seed_->setPlaceholderText(QStringLiteral("留空：按压缩程度"));
     addRow(sarc, QStringLiteral("Seed 或配方"), seed_, sarcOptions_);
     seedHint_ = addHint(sarc, sarcOptions_);
     limits_ = new LimitFields(sarcOptions_);
@@ -307,8 +309,11 @@ void CompressDialog::connectFields() {
     connect(name_, &QLineEdit::textEdited, this, [this]() { nameChosen_ = true; });
     connect(folder_, &QLineEdit::textEdited, this, [this]() { folderChosen_ = true; });
     connect(name_, &QLineEdit::editingFinished, this, &CompressDialog::takeExtensionFromName);
-    connect(format_, &QComboBox::currentIndexChanged, this, &CompressDialog::refresh);
-    connect(level_, &LevelSlider::changed, this, &CompressDialog::refresh);
+    connect(format_, &QComboBox::currentIndexChanged, this, [this]() {
+        refresh();
+        fitHeight(true); // the axes come and go
+    });
+    connect(level_, &LevelField::changed, this, &CompressDialog::refresh);
     connect(limits_, &LimitFields::changed, this, &CompressDialog::refresh);
     connect(encrypt_, &QCheckBox::toggled, this, [this](bool on) {
         refresh();
@@ -320,6 +325,12 @@ void CompressDialog::connectFields() {
     connect(moreButton_, &QPushButton::toggled, this, &CompressDialog::showMore);
     connect(browse_, &QPushButton::clicked, this, &CompressDialog::chooseFolder);
     connect(start_, &QPushButton::clicked, this, &CompressDialog::start);
+    connect(estimator_, &SizeEstimator::finished, this,
+            [this](const std::optional<SizeEstimate> &estimate) {
+                level_->setEstimating(false);
+                level_->setEstimate(estimate);
+                fitHeight(false);
+            });
     connect(inputs_, &PackQueueModel::queueChanged, this, &CompressDialog::showTotal);
     connect(inputs_, &PackQueueModel::scanningChanged, this, &CompressDialog::showTotal);
 }
@@ -476,6 +487,24 @@ void CompressDialog::showTotal() {
     total_->setText(inputs_->isScanning()         ? QStringLiteral("正在数有多少文件…")
                     : inputs_->anyScanTruncated() ? QStringLiteral("至少 ") + found
                                                   : found);
+    updateEstimate();
+}
+
+// Only a .sarc has the axes the size is shown on; one estimate for the same files is enough.
+void CompressDialog::updateEstimate() {
+    const QStringList paths = inputs_->sourcePaths();
+    if (paths != estimatedFor_) { // what is known is about other files
+        estimator_->cancel();
+        estimatedFor_.clear();
+        level_->setEstimate(std::nullopt);
+        level_->setEstimating(false);
+    }
+    if (estimatedFor_.isEmpty() && !paths.isEmpty() && !inputs_->isScanning() &&
+        formatName() == QStringLiteral("sarc") && seed_->text().trimmed().isEmpty()) {
+        estimatedFor_ = paths;
+        level_->setEstimating(true);
+        estimator_->start(paths);
+    }
 }
 
 void CompressDialog::showMore(bool shown) {
@@ -485,7 +514,6 @@ void CompressDialog::showMore(bool shown) {
 }
 
 void CompressDialog::fitHeight(bool mayShrink) {
-    list_->parentWidget()->layout()->activate(); // it may just have come or gone
     fitFormHeight(this, scroll_, content_, footer_, mayShrink);
 }
 
@@ -519,7 +547,7 @@ void CompressDialog::setBusy(bool busy) {
 
 QString CompressDialog::formatName() const { return format_->currentData().toString(); }
 
-QString CompressDialog::tierName() const { return level_->tierName(); }
+QString CompressDialog::tierName() const { return level_->level(); }
 
 bool CompressDialog::canEncrypt() const {
     return formatName() == QStringLiteral("zip") || formatName() == QStringLiteral("7z");
@@ -596,6 +624,8 @@ void CompressDialog::refresh() {
     passwords_->setVisible(encrypt_->isChecked());
     encryptNames_->setVisible(format == QStringLiteral("7z"));
 
+    level_->setAxesShown(sarc);
+    updateEstimate();
     level_->setAdjustable(!own && !plainTar,
                           own ? QStringLiteral("按 Seed 或配方") : QStringLiteral("不压缩"));
     setHint(levelHint_, plainTar ? QStringLiteral(".tar 只把文件放到一起，不会变小。") : QString());
@@ -608,6 +638,10 @@ void CompressDialog::refresh() {
                              : QStringLiteral("这不是有效的 Seed 或配方。"),
             isInvalid(seed_));
     limits_->setLimitsEnabled(!own);
+    CompressionConfig byLevel;
+    byLevel.tierName = tierName();
+    limits_->readLimits(byLevel);
+    seed_->setPlaceholderText(seedPlaceholder(byLevel));
     limits_->check(own ? QString() : tierName(), QStringLiteral("这几项合不到一起："));
 
     const bool zip = format == QStringLiteral("zip");
@@ -672,6 +706,7 @@ void CompressDialog::start() {
 }
 
 void CompressDialog::done(int result) {
+    estimator_->cancel();
     password_->clear();
     again_->clear();
     QDialog::done(result);

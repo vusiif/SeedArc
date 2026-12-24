@@ -508,7 +508,7 @@ std::expected<void, Error> check_archive(IInArchive *archive, ForeignFormat form
         return std::unexpected(Error{ErrorCode::unsupported_feature,
                                      "the " + name + " archive uses an unsupported feature"});
     }
-    char hex[16];
+    char hex[2 + 16 + 1]; // 0x and 64 bits
     std::snprintf(hex, sizeof(hex), "0x%llX", static_cast<unsigned long long>(flags));
     return std::unexpected(malformed("damaged " + name + " archive (error flags " + hex + ")"));
 }
