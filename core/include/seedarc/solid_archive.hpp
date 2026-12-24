@@ -395,6 +395,30 @@ extract_archive(const std::filesystem::path &archive, const std::filesystem::pat
                 std::span<const std::string> paths, const ExtractOptions &options,
                 std::stop_token stop = {});
 
+// Format version 2 only (ADR-0030 section 7): what can still be read of a damaged archive, into a
+// new directory. Looks for intact file lists and front tables through the whole file, tests every
+// frame by itself, and writes each file whose bytes are all there and check; a file is never
+// written in part. A path with two different contents, or two paths that cannot stand side by
+// side, are left out, all of them. The files come from whatever records were found, so where they
+// come from is not guaranteed: a stored file can hold bytes made to look like a record, which
+// counts only where the archive is damaged around it.
+struct LostFile {
+    std::string path; // archive text: remove control characters before showing it
+    std::string reason;
+};
+struct SalvageSummary {
+    ExtractSummary extracted;
+    std::vector<LostFile> lost; // known by name and not written, by path
+    // Bytes of the archive that no intact record accounts for: files whose names are lost, or only
+    // damaged records. 0 and no lost files: everything was saved.
+    std::uint64_t unexplained_bytes = 0;
+    [[nodiscard]] bool complete() const noexcept { return lost.empty() && unexplained_bytes == 0; }
+};
+// `options` as for extract_archive. Fails, creating nothing, when no file or directory is found.
+[[nodiscard]] std::expected<SalvageSummary, Error>
+salvage_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,
+                const ExtractOptions &options, std::stop_token stop = {});
+
 // ---- appended generations (P7, ADR-0016) ------------------------------------------------------
 // What undo_append needs to know that the archive is still what the append left.
 struct AppendUndo {

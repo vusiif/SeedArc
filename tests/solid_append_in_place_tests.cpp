@@ -285,7 +285,9 @@ void interruption_tests(const fs::path &work) {
         wrong += ok ? 0 : 1;
     };
     // Every length near both ends (the index, the footer), steps between.
-    for (std::size_t n = 1; n < added; n += (n < 40 || n + 80 > added) ? 1 : 211) {
+    const auto end_part = added - 80;
+    for (std::size_t n = 1; n < added;
+         n += (n < 40 || n >= end_part) ? 1 : std::min<std::size_t>(211, end_part - n)) {
         auto bytes = s.after;
         bytes.resize(old + n);
         interrupted(bytes);

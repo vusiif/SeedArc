@@ -452,6 +452,29 @@ elseif(CASE STREQUAL "format_2")
         --in-place)
     expect_cli(5 "" "remove does not take format version 2 archives yet" remove "${work}/b.sarc"
         new.txt -o "${work}/c.sarc")
+    # Salvage: an intact archive, then one with something behind its end, which no longer opens.
+    expect_cli(0 "salvaged: 7 files" "" extract "${work}/b.sarc" -o "${work}/saved" --salvage)
+    file(WRITE "${work}/junk.txt" "something else")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E cat "${work}/b.sarc" "${work}/junk.txt"
+        OUTPUT_FILE "${work}/bad.sarc" COMMAND_ERROR_IS_FATAL ANY)
+    expect_cli(1 "" "seedarc:" extract "${work}/bad.sarc" -o "${work}/no")
+    expect_cli(1 "salvaged: 7 files" "14 bytes of the archive are damaged beyond recognition"
+        extract "${work}/bad.sarc" -o "${work}/saved2" --salvage)
+    foreach(saved IN ITEMS saved saved2)
+        if(NOT EXISTS "${work}/${saved}/new.txt")
+            message(FATAL_ERROR "${CASE}: the appended file was not salvaged into ${saved}")
+        endif()
+        file(REMOVE "${work}/${saved}/new.txt")
+        expect_same_tree("${work}/in" "${work}/${saved}")
+    endforeach()
+    expect_cli(5 "" "only archives of format version 2 can be salvaged" extract "${work}/one.sarc"
+        -o "${work}/no" --salvage)
+    expect_cli(2 "" "--salvage applies only to extract" verify "${work}/b.sarc" --salvage)
+    expect_cli(2 "" "it cannot be given paths" extract "${work}/b.sarc" -o "${work}/no" --salvage
+        new.txt)
+    if(EXISTS "${work}/no")
+        message(FATAL_ERROR "${CASE}: a refused extraction created its output")
+    endif()
     expect_cli(2 "" "--front-tables takes on or off" compress "${work}/in" -o "${work}/d.sarc"
         --front-tables maybe)
 elseif(CASE STREQUAL "round_trip")

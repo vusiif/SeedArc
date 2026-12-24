@@ -134,6 +134,29 @@ std::expected<void, Error> with_cleanup(std::expected<void, Error> r, Staging &s
 }
 } // namespace
 
+std::expected<void, Error> extraction::extract_picked(const std::filesystem::path &target,
+                                                      solid::ArchiveFile &a, const solid::Pick &p,
+                                                      const ExtractOptions &options,
+                                                      ExtractSummary &s,
+                                                      solid::ProgressReporter &progress,
+                                                      std::uint64_t output, std::stop_token stop) {
+    auto staging_dir = staging_for(target);
+    if (!staging_dir) {
+        return std::unexpected(staging_dir.error());
+    }
+    Staging staging{std::move(*staging_dir), stop};
+    auto r = stage(staging, a, p, options, s, progress, output, stop);
+    if (r) {
+        // The staged files' own bytes; directories and names are checked too, but cost little.
+        progress.begin(ProgressPhase::checking, output);
+        r = staging.publish(options.write_jobs, &progress, options.recheck_contents);
+    }
+    if (r) {
+        progress.end();
+    }
+    return with_cleanup(std::move(r), staging);
+}
+
 std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path &archive,
                                                      const std::filesystem::path &new_directory,
                                                      std::stop_token stop) {
@@ -195,24 +218,12 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     if (stop.stop_requested()) {
         return std::unexpected(cancelled());
     }
-    auto staging_dir = staging_for(target);
-    if (!staging_dir) {
-        return std::unexpected(staging_dir.error());
-    }
-    Staging staging{std::move(*staging_dir), stop};
     ExtractSummary s;
     s.unfinished_bytes = a->unfinished;
     solid::ProgressReporter progress{options.on_progress};
-    auto r = stage(staging, *a, *picked, options, s, progress, output, stop);
-    if (r) {
-        // The staged files' own bytes; directories and names are checked too, but cost little.
-        progress.begin(ProgressPhase::checking, output);
-        r = staging.publish(options.write_jobs, &progress, options.recheck_contents);
-    }
-    if (r) {
-        progress.end();
-    }
-    if (auto done = with_cleanup(std::move(r), staging); !done) {
+    if (auto done = extraction::extract_picked(target, *a, *picked, options, s, progress, output,
+                                               std::move(stop));
+        !done) {
         return std::unexpected(done.error());
     }
     return s;

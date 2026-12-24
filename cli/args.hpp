@@ -39,6 +39,7 @@ struct Operands {
     std::optional<std::uint64_t> max_files;
     bool exact_times = false;
     bool no_recheck = false;     // extract only
+    bool salvage = false;        // extract only
     bool password_stdin = false; // list and extract of encrypted archives; compress --encrypt
     bool encrypt = false;        // compress into zip or 7z
     bool encrypt_names = false;  // compress into 7z, with --encrypt

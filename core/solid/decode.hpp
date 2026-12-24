@@ -35,6 +35,10 @@ struct ArchiveFile {
 // A version 2 archive whose end does not check, with the marker of an append in place beside it, is
 // read as it was before that append (ADR-0030 section 6.2); the file is not changed.
 [[nodiscard]] std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path);
+// The file alone, its index neither read nor needed (salvage).
+[[nodiscard]] std::expected<ArchiveFile, Error>
+open_without_index(const std::filesystem::path &path);
+[[nodiscard]] ArchiveFile bytes_without_index(std::span<const std::byte> bytes);
 [[nodiscard]] std::expected<ArchiveFile, Error>
 open_archive_bytes(std::span<const std::byte> bytes);
 // Reads ranges of the archive, which must outlive it. Not while other threads read frames.
@@ -88,6 +92,13 @@ struct DecodeOptions {
                                                      const VisitStored &on_stored = {},
                                                      std::span<const char> wanted = {},
                                                      const DecodeOptions &options = {});
+// Salvage: every frame read and decoded by itself, whatever the others do. Returns one flag per
+// entry: 1 when all its bytes are there and check. A split file with `piece_crc` for its frames
+// (one per frame of the index) is checked piece by piece instead, and its entry gets the CRC32C of
+// the whole. Fails only when cancelled or out of memory.
+[[nodiscard]] std::expected<std::vector<char>, Error>
+check_entries_alone(ArchiveFile &archive, std::span<const std::optional<std::uint32_t>> piece_crc,
+                    const std::stop_token &stop);
 // Every frame as visit_files does, then the front tables of a format version 2 archive against
 // the index: the whole archive checked.
 [[nodiscard]] std::expected<void, Error> visit_archive(ArchiveFile &archive, const VisitFile &each,

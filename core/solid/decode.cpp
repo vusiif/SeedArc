@@ -55,6 +55,23 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a);
 
 std::expected<ArchiveFile, Error> open_file(const std::filesystem::path &path,
                                             std::optional<std::uint64_t> size) {
+    auto opened = open_without_index(path);
+    if (!opened) {
+        return opened;
+    }
+    auto &a = *opened;
+    if (size) {
+        if (*size > a.size) {
+            return std::unexpected(malformed("shorter than before the append"));
+        }
+        a.unfinished = a.size - *size;
+        a.size = *size;
+    }
+    return read_index(std::move(a));
+}
+} // namespace
+
+std::expected<ArchiveFile, Error> open_without_index(const std::filesystem::path &path) {
     ArchiveFile a;
     a.stream.open(path, std::ios::binary);
     if (!a.stream) {
@@ -66,16 +83,8 @@ std::expected<ArchiveFile, Error> open_file(const std::filesystem::path &path,
         return std::unexpected(Error{ErrorCode::io_error, "cannot read the archive size"});
     }
     a.size = static_cast<std::uint64_t>(end);
-    if (size) {
-        if (*size > a.size) {
-            return std::unexpected(malformed("shorter than before the append"));
-        }
-        a.unfinished = a.size - *size;
-        a.size = *size;
-    }
-    return read_index(std::move(a));
+    return a;
 }
-} // namespace
 
 std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path) {
     auto a = open_file(path, std::nullopt);
@@ -105,12 +114,16 @@ ReadAt reader_of(ArchiveFile &archive) {
     };
 }
 
-std::expected<ArchiveFile, Error> open_archive_bytes(std::span<const std::byte> bytes) {
+ArchiveFile bytes_without_index(std::span<const std::byte> bytes) {
     ArchiveFile a;
     a.memory = bytes;
     a.in_memory = true;
     a.size = bytes.size();
-    return read_index(std::move(a));
+    return a;
+}
+
+std::expected<ArchiveFile, Error> open_archive_bytes(std::span<const std::byte> bytes) {
+    return read_index(bytes_without_index(bytes));
 }
 
 namespace {
@@ -592,6 +605,77 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
             Error{ErrorCode::integrity_error, "solid archive: a split file ended early"});
     }
     return {};
+}
+
+std::expected<std::vector<char>, Error>
+check_entries_alone(ArchiveFile &archive, std::span<const std::optional<std::uint32_t>> piece_crc,
+                    const std::stop_token &stop) {
+    auto &m = archive.index;
+    try {
+        std::vector<char> good(m.entries.size(), 0);
+        std::vector<std::vector<const Entry *>> members(m.frames.size());
+        for (const auto &e : m.entries) {
+            members[e.frame].push_back(&e);
+        }
+        const Entry *split = nullptr; // whose frames these are
+        Crc32c running;
+        bool whole = false, pieces = false;
+        for (std::size_t f = 0; f < m.frames.size(); ++f) {
+            if (stop.stop_requested()) {
+                return std::unexpected(cancelled());
+            }
+            if (split != nullptr && f >= std::size_t{split->frame} + split->frames) {
+                split = nullptr;
+            }
+            if (split == nullptr && !members[f].empty() && members[f][0]->frames > 1) {
+                split = members[f][0];
+                running = Crc32c{};
+                whole = true;
+                pieces = piece_crc[f].has_value();
+            }
+            if (split == nullptr && members[f].empty()) {
+                continue;
+            }
+            std::optional<DecodedFrame> decoded;
+            if (auto stored = read_at(archive, m.frames[f].offset, m.frames[f].stored)) {
+                auto d = decode_frame(m, f, std::move(*stored), members[f], false, stop);
+                if (d) {
+                    decoded = std::move(*d);
+                } else if (d.error().code == ErrorCode::cancelled ||
+                           d.error().code == ErrorCode::resource_limit) {
+                    return std::unexpected(d.error());
+                }
+            } else if (stored.error().code == ErrorCode::resource_limit) {
+                return std::unexpected(stored.error());
+            }
+            if (split == nullptr) {
+                for (const auto *e : members[f]) {
+                    if (decoded) {
+                        const auto it = decoded->hashed.find(FileRange{e->frame_offset, e->size});
+                        good[static_cast<std::size_t>(e - m.entries.data())] =
+                            it != decoded->hashed.end() && it->second == e->crc ? 1 : 0;
+                    }
+                }
+                continue;
+            }
+            whole = whole && decoded && (!pieces || piece_crc[f] == crc32c(*decoded->raw));
+            if (whole) {
+                running.update(*decoded->raw);
+            }
+            if (f + 1 == std::size_t{split->frame} + split->frames) {
+                for (const auto *e : members[split->frame]) {
+                    const auto i = static_cast<std::size_t>(e - m.entries.data());
+                    if (pieces) {
+                        m.entries[i].crc = running.value();
+                    }
+                    good[i] = whole && m.entries[i].crc == running.value() ? 1 : 0;
+                }
+            }
+        }
+        return good;
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory checking frames"});
+    }
 }
 
 std::expected<void, Error> visit_archive(ArchiveFile &archive, const VisitFile &each,

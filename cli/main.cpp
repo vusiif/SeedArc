@@ -69,6 +69,7 @@ constexpr std::string_view help =
     "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [--no-recheck]\n"
     "                  [--jobs N|auto] [--memory-budget <bytes>] [--name-encoding <encoding>]\n"
     "                  [--password-stdin] [<path>...]\n"
+    "  seedarc extract <archive> -o <new-directory> --salvage [--max-output <bytes>] [--jobs N]\n"
     "  seedarc --help | --version\n"
     "Operands after -- are never taken as options (paths that begin with '-').\n"
     "\n"
@@ -170,6 +171,13 @@ constexpr std::string_view help =
     "its name, extract re-reads every file it wrote and compares it with the archive's\n"
     "checksum; --no-recheck skips that re-read (faster). The decoded data is still checked\n"
     "before it is written, and the names, sizes and links of the files written still are.\n"
+    "\n"
+    "extract --salvage, for a damaged archive of format version 2: searches the whole file for\n"
+    "intact file lists and writes every file that is still there whole, never part of one. What "
+    "is\n"
+    "missing is listed on standard error, and the exit code is 1 when anything is. An archive\n"
+    "without front tables cannot give back the files of an addition whose own list is damaged.\n"
+    "Files saved this way are only as trustworthy as the damaged archive.\n"
     "\n"
     "splice joins archives into a new one: every generation of each, in the order given, with\n"
     "their compressed data copied as it is (nothing is recompressed). A path in two archives, or\n"
@@ -443,6 +451,26 @@ void note_unfinished(std::uint64_t bytes) {
                      "read as it was before, without the last "
                   << bytes << " bytes (if no append is running: seedarc recover)\n";
     }
+}
+
+int salvage(const fs::path &archive, const fs::path &output,
+            const seedarc::experimental::ExtractOptions &options, std::stop_token stop) {
+    const auto r = seedarc::experimental::salvage_archive(archive, output, options, stop);
+    if (!r) {
+        return report_error(r.error());
+    }
+    for (const auto &l : r->lost) {
+        std::cerr << "seedarc: not saved: " << terminal_text(l.path) << " (" << l.reason << ")\n";
+    }
+    if (r->unexplained_bytes != 0) {
+        std::cerr << "seedarc: " << r->unexplained_bytes
+                  << " bytes of the archive are damaged beyond recognition; files whose names are "
+                     "lost may have been there\n";
+    }
+    std::cout << "salvaged: " << r->extracted.files << " files, " << r->extracted.bytes
+              << " bytes, " << r->extracted.directories << " directories; " << r->lost.size()
+              << " files known to be lost\n";
+    return !std::cout ? 5 : r->complete() ? 0 : 1;
 }
 
 int recover(const fs::path &archive) {
@@ -1126,6 +1154,12 @@ int run(const std::vector<Argument> &arguments) {
     if (!is_extract && operands->max_output) {
         return usage_error("--max-output applies only to extract");
     }
+    if (operands->salvage && !is_extract) {
+        return usage_error("--salvage applies only to extract");
+    }
+    if (operands->salvage && count != 1) {
+        return usage_error("--salvage takes everything it finds; it cannot be given paths");
+    }
     if (!is_extract && operands->no_recheck) {
         return usage_error("--no-recheck applies only to extract");
     }
@@ -1158,7 +1192,7 @@ int run(const std::vector<Argument> &arguments) {
     // An archive of another program is recognised by its first bytes; a SeedArc archive is none
     // of those formats. A recognised but unreadable file reports its own error here.
     std::optional<ForeignLayers> foreign;
-    if (is(command, "list") || is_extract) {
+    if (is(command, "list") || (is_extract && !operands->salvage)) {
         auto d = detect_foreign_archive(input);
         if (!d) {
             return report_error(d.error());
@@ -1230,6 +1264,9 @@ int run(const std::vector<Argument> &arguments) {
                           << " times its size); use --max-output to set a limit\n";
             }
         };
+        if (operands->salvage) {
+            return salvage(input, *operands->output, options, stop);
+        }
         const auto r = extract_archive(input, *operands->output, selected, options, stop);
         if (!r) {
             return report_error(r.error());

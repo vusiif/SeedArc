@@ -227,8 +227,10 @@ struct Budgets {
 };
 
 // One more generation at the end of `m`, from its raw content index. m.additions.back() is its
-// addition with everything but the directories.
-std::expected<void, Error> read_content(View raw, std::uint64_t start, Index &m, Budgets &budgets) {
+// addition with everything but the directories. `placed` false (salvage): where the frames lie is
+// not known, their offsets stay 0.
+std::expected<void, Error> read_content(View raw, std::uint64_t start, Index &m, Budgets &budgets,
+                                        bool placed = true) {
     const auto g = static_cast<std::uint32_t>(m.generations.size());
     auto &addition = m.additions.back();
     Reader r{raw, 0};
@@ -338,12 +340,14 @@ std::expected<void, Error> read_content(View raw, std::uint64_t start, Index &m,
             }
             const auto hash = digest.bytes.subspan(i * facts.sha256.size(), facts.sha256.size());
             std::ranges::copy(hash, facts.sha256.begin());
-            f.offset = offset + (addition.table_bytes.empty() ? 0 : addition.table_bytes[i]);
-            offset = f.offset + f.stored;
+            if (placed) {
+                f.offset = offset + (addition.table_bytes.empty() ? 0 : addition.table_bytes[i]);
+                offset = f.offset + f.stored;
+            }
             m.frames.push_back(f);
             m.facts.push_back(facts);
         }
-        if (offset != addition.index_offset) {
+        if (placed && offset != addition.index_offset) {
             return std::unexpected(malformed("the frames do not fill the addition"));
         }
     }
@@ -861,5 +865,199 @@ std::expected<void, Error> check_front_tables(const ReadAt &read, const Index &m
         }
     }
     return {};
+}
+
+std::optional<RecordHead> record_head_at(std::span<const std::byte> head, std::uint64_t offset,
+                                         std::uint64_t size) {
+    if (head.size() < record_v2_overhead || offset > size) {
+        return std::nullopt;
+    }
+    RecordHead out;
+    if (has_tag(head, table_tag)) {
+        out.kind = RecordKind::front_table;
+    } else if (has_tag(head, index_tag)) {
+        out.kind = RecordKind::content_index;
+    } else if (has_tag(head, aux_tag)) {
+        out.kind = RecordKind::additional;
+    } else {
+        return std::nullopt;
+    }
+    Reader r{head, table_tag.size()};
+    const auto own = *r.get(8), raw = *r.get(4), stored = *r.get(4);
+    if (own != offset || raw == 0 || raw > max_trailer_raw || stored == 0 ||
+        stored > max_trailer_stored) {
+        return std::nullopt;
+    }
+    out.bytes = stored + record_v2_overhead;
+    return out.bytes <= size - offset ? std::optional{out} : std::nullopt;
+}
+
+bool record_intact(std::span<const std::byte> record) {
+    if (record.size() <= record_v2_overhead) {
+        return false;
+    }
+    Reader tail{record, record.size() - 4};
+    return tail.get(4) == crc32c(record.first(record.size() - 4));
+}
+
+bool footer_intact(std::span<const std::byte> bytes, std::uint64_t offset) {
+    return read_footer(bytes, offset).has_value();
+}
+
+std::expected<FrontTable, Error> read_front_table(std::span<const std::byte> record,
+                                                  std::uint64_t offset, SalvageBudget &budget) {
+    const auto bad = [] { return std::unexpected(malformed("bad front table")); };
+    const auto raw = open_record(table_tag, offset, record, budget.metadata);
+    if (!raw) {
+        return std::unexpected(raw.error());
+    }
+    Reader r{*raw, 0};
+    FrontTable out;
+    const auto generation = r.get(4), number = r.get(4), revision = r.get(2), zero = r.get(2),
+               seed = r.get(4);
+    if (!seed || *generation >= max_generations || *zero != 0 ||
+        (*revision != mapping_revision_4 && *revision != mapping_revision_5 &&
+         *revision != mapping_revision_6) ||
+        !canonical_record(static_cast<std::uint16_t>(*revision),
+                          static_cast<std::uint32_t>(*seed))) {
+        return bad();
+    }
+    out.generation = static_cast<std::uint32_t>(*generation);
+    out.number = static_cast<std::uint32_t>(*number);
+    out.recipe = decode_seed(static_cast<std::uint32_t>(*seed));
+    const auto &fields = out.recipe.fields;
+    const auto raw_size = r.get(8), stored = r.get(8), group = r.get(1), codec_id = r.get(1),
+               filter = r.get(1), zero_2 = r.get(1), dictionary = r.get(4);
+    if (!dictionary || left(r) < out.facts.sha256.size() + 4) {
+        return bad();
+    }
+    out.frame.raw = *raw_size;
+    out.frame.stored = *stored;
+    out.frame.group = static_cast<std::uint8_t>(*group);
+    const bool is_store = out.frame.group == store_group;
+    if (*zero_2 != 0 || out.frame.raw == 0 || out.frame.raw > max_frame_raw ||
+        out.frame.raw > frame_limit(fields) || out.frame.stored == 0 ||
+        (is_store ? fields.store == store_none || out.frame.stored != out.frame.raw
+                  : out.frame.group >= max_groups ||
+                        out.frame.stored > max_frame_stored(out.frame.raw))) {
+        return bad();
+    }
+    out.facts = frame_facts(fields, out.frame.group, out.frame.raw);
+    if (*codec_id != out.facts.codec || *filter != out.facts.filter ||
+        *dictionary != out.facts.dictionary) {
+        return bad();
+    }
+    std::ranges::copy(View{*raw}.subspan(r.at, out.facts.sha256.size()), out.facts.sha256.begin());
+    r.at += out.facts.sha256.size();
+    const auto count = r.get(4);
+    if (*count == 0 || *count > max_archive_files || *count > left(r) / 36) {
+        return bad();
+    }
+    const auto files = static_cast<std::size_t>(*count);
+    auto paths = read_paths(r, files, budget.paths);
+    if (!paths) {
+        return std::unexpected(paths.error());
+    }
+    if (left(r) != files * 32) {
+        return bad();
+    }
+    auto size = column(r, files, 8), modified = column(r, files, 8), at = column(r, files, 8),
+         piece = column(r, files, 4), crc = column(r, files, 4);
+    const auto limit = frame_limit(fields);
+    std::uint64_t joined = 0;
+    std::set<std::pair<std::uint64_t, std::uint64_t>> placed;
+    out.files.reserve(files);
+    for (auto &path : *paths) {
+        Entry e;
+        e.path = std::move(path);
+        e.size = *size.get(8);
+        e.modified = static_cast<std::int64_t>(*modified.get(8));
+        e.frame_offset = *at.get(8);
+        e.frame = static_cast<std::uint32_t>(*piece.get(4));
+        e.crc = static_cast<std::uint32_t>(*crc.get(4));
+        e.group = out.frame.group;
+        const auto pieces = frames_for(e.size, limit);
+        if (pieces > std::numeric_limits<std::uint32_t>::max() || e.frame >= pieces ||
+            e.frame > out.number) {
+            return bad();
+        }
+        e.frames = static_cast<std::uint32_t>(pieces);
+        if (pieces > 1) {
+            // A split file has its frames to itself; its copies are alike.
+            if (e.frame_offset != 0 || out.frame.raw != std::min(limit, e.size - e.frame * limit) ||
+                (!out.files.empty() &&
+                 (out.files[0].size != e.size || out.files[0].frame != e.frame ||
+                  out.files[0].crc != e.crc))) {
+                return bad();
+            }
+            joined = out.frame.raw;
+        } else {
+            // The files lie one behind the other; anything else is a copy of an earlier one.
+            if (!out.files.empty() && out.files[0].frames != 1) {
+                return bad();
+            }
+            if (e.frame_offset == joined && e.size <= out.frame.raw - joined) {
+                joined += e.size;
+                placed.emplace(e.frame_offset, e.size);
+            } else if (!placed.contains({e.frame_offset, e.size})) {
+                return bad();
+            }
+        }
+        out.files.push_back(std::move(e));
+    }
+    if (std::max<std::uint64_t>(joined, 1) != out.frame.raw) {
+        return bad();
+    }
+    return out;
+}
+
+std::expected<Index, Error> read_lone_addition(std::span<const std::byte> record,
+                                               std::uint64_t offset,
+                                               std::span<const std::byte> aux_record,
+                                               SalvageBudget &budget) {
+    const auto raw = open_record(index_tag, offset, record, budget.metadata);
+    if (!raw) {
+        return std::unexpected(raw.error());
+    }
+    Index m;
+    m.format = format_version_2;
+    std::uint64_t start = 0;
+    std::uint32_t frames = 0;
+    const bool placed = !aux_record.empty();
+    if (placed) {
+        const auto extra =
+            open_record(aux_tag, offset + record.size(), aux_record, budget.metadata);
+        if (!extra) {
+            return std::unexpected(extra.error());
+        }
+        auto aux = read_additional(*extra);
+        if (!aux) {
+            return std::unexpected(aux.error());
+        }
+        if (aux->addition.index_bytes != record.size() || aux->start < header_bytes ||
+            aux->start > offset) {
+            return std::unexpected(malformed("the additional record is of another addition"));
+        }
+        start = aux->start;
+        frames = aux->frames;
+        m.additions.push_back(std::move(aux->addition));
+    } else {
+        m.additions.emplace_back();
+    }
+    m.additions.back().index_offset = offset;
+    m.additions.back().index_bytes = static_cast<std::uint32_t>(record.size());
+    Budgets budgets;
+    budgets.paths = budget.paths;
+    if (auto ok = read_content(*raw, start, m, budgets, placed); !ok) {
+        return std::unexpected(ok.error());
+    }
+    budget.paths = budgets.paths;
+    if (placed && m.frames.size() != frames) {
+        return std::unexpected(malformed("bad frame count"));
+    }
+    if (auto ok = check_entries(m); !ok) {
+        return std::unexpected(ok.error());
+    }
+    return m;
 }
 } // namespace seedarc::experimental::solid

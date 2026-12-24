@@ -4,6 +4,7 @@
 // frame is decoded and every file checked against its CRC32C, all in memory.
 #include "solid/decode.hpp"
 #include "solid/inspect.hpp"
+#include "solid/salvage.hpp"
 #include "solid/splice.hpp"
 
 #include <algorithm>
@@ -74,12 +75,49 @@ void split_property(std::span<const std::byte> bytes, const solid::Index &m) {
             reread->index.entries == moved->entries && reread->index.frames == moved->frames &&
             reread->index.directories == moved->directories);
 }
+// ADR-0030 section 7: salvage on any bytes. What it plans must be readable, every file whole, and
+// the paths allowed. When the archive is intact (`good`), it finds the same files and nothing lost.
+void salvage_property(std::span<const std::byte> bytes, const solid::Index *good) {
+    constexpr std::uint64_t frame_limit = std::uint64_t{1} << 20;
+    auto a = solid::bytes_without_index(bytes);
+    const auto plan = solid::plan_salvage(a, {}, frame_limit);
+    if (!plan) {
+        require(good == nullptr || good->entries.empty());
+        return;
+    }
+    const auto &m = a.index;
+    require(solid::check_paths(m).has_value());
+    std::vector<char> frames(m.frames.size(), 0);
+    std::uint64_t expected = 0, seen = 0;
+    for (const auto &e : m.entries) {
+        require(e.frames >= 1 && e.frame < m.frames.size() &&
+                e.frames <= m.frames.size() - e.frame);
+        std::fill_n(frames.begin() + e.frame, e.frames, char{1});
+        expected += e.size;
+    }
+    const auto visited = solid::visit_files(
+        a,
+        [&](const solid::Entry &, std::span<const std::byte> piece,
+            const solid::Piece &) -> std::expected<void, seedarc::Error> {
+            seen += piece.size();
+            return {};
+        },
+        {}, {}, frames);
+    require(visited.has_value() && seen == expected);
+    if (good != nullptr && std::ranges::all_of(good->frames, [](const solid::Frame &f) {
+            return f.raw <= frame_limit;
+        })) {
+        require(plan->lost.empty() && plan->unexplained_bytes == 0 &&
+                m.entries.size() == good->entries.size() && m.directories == good->directories);
+    }
+}
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
     const std::span<const std::byte> bytes{reinterpret_cast<const std::byte *>(data), size};
     auto archive = solid::open_archive_bytes(bytes);
     if (!archive) {
+        salvage_property(bytes, nullptr);
         return 0;
     }
     // Properties of an accepted index: every frame lies inside its generation's data area and
@@ -195,11 +233,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     }
 
     if (m.format == solid::format_version_2) { // the front tables too, as verify reads them
-        (void)solid::visit_archive(
+        const auto whole = solid::visit_archive(
             *archive,
             [](const solid::Entry &, std::span<const std::byte>,
                const solid::Piece &) -> std::expected<void, seedarc::Error> { return {}; },
             {});
+        salvage_property(bytes, whole ? &m : nullptr);
     }
 
     // A selection, as extract builds it: input bytes choose which paths to name, whole or cut to

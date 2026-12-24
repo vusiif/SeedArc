@@ -725,4 +725,9 @@ staging_for(const std::filesystem::path &target);
                                                const solid::Pick &p, const ExtractOptions &options,
                                                ExtractSummary &s, solid::ProgressReporter &progress,
                                                std::uint64_t output, std::stop_token stop);
+// staging_for, stage, the checks and the final name; on failure everything is removed again.
+[[nodiscard]] std::expected<void, Error>
+extract_picked(const std::filesystem::path &target, solid::ArchiveFile &a, const solid::Pick &p,
+               const ExtractOptions &options, ExtractSummary &s, solid::ProgressReporter &progress,
+               std::uint64_t output, std::stop_token stop);
 } // namespace seedarc::experimental::extraction

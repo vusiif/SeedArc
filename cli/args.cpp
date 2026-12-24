@@ -175,6 +175,12 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.exact_times = true;
+        } else if (is(a, "--salvage")) {
+            if (operands.salvage) {
+                error = "--salvage given twice";
+                return std::nullopt;
+            }
+            operands.salvage = true;
         } else if (is(a, "--in-place")) {
             if (operands.in_place) {
                 error = "--in-place given twice";

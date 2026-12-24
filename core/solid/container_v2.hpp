@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <optional>
 #include <span>
 #include <stop_token>
 #include <string_view>
@@ -98,4 +99,44 @@ front_table_record(std::uint64_t offset, std::uint32_t g, const Recipe &recipe,
 check_front_tables(const ReadAt &read, const Index &index, std::span<const std::uint32_t> piece_crc,
                    const std::stop_token &stop);
 [[nodiscard]] bool valid_note(std::string_view note);
+
+// ---- salvage (ADR-0030 section 7): single records of a damaged archive ----------------------
+enum class RecordKind : std::uint8_t { front_table, content_index, additional, footer };
+// `head`: the bytes at `offset` of an archive of `size` bytes, record_v2_overhead or more of them.
+// A record that says it lies exactly there and fits: its kind and whole length. Nothing else is
+// checked yet; footers are not found this way.
+struct RecordHead {
+    RecordKind kind = RecordKind::front_table;
+    std::uint64_t bytes = 0;
+};
+[[nodiscard]] std::optional<RecordHead> record_head_at(std::span<const std::byte> head,
+                                                       std::uint64_t offset, std::uint64_t size);
+// The checksum of a whole record found that way.
+[[nodiscard]] bool record_intact(std::span<const std::byte> record);
+// A valid footer that says it lies at `offset`.
+[[nodiscard]] bool footer_intact(std::span<const std::byte> footer, std::uint64_t offset);
+
+// What salvage may still expand: raw records, and paths written out in full.
+struct SalvageBudget {
+    std::uint64_t metadata = max_metadata_raw;
+    std::uint64_t paths = max_path_bytes_total;
+};
+// A front table by itself. The files' `frame` is the piece this frame holds of them, `frames` how
+// many there are, and `crc` the CRC32C of that piece (the whole file when there is one).
+struct FrontTable {
+    std::uint32_t generation = 0;
+    std::uint32_t number = 0; // of the frame in its generation
+    Recipe recipe;
+    Frame frame; // without offset
+    FrameFacts facts;
+    std::vector<Entry> files;
+};
+[[nodiscard]] std::expected<FrontTable, Error>
+read_front_table(std::span<const std::byte> record, std::uint64_t offset, SalvageBudget &budget);
+// One addition by itself, as an index of one generation. With its additional record (else empty)
+// the frames have their offsets and the generation its start; without, the offsets are 0.
+[[nodiscard]] std::expected<Index, Error> read_lone_addition(std::span<const std::byte> record,
+                                                             std::uint64_t offset,
+                                                             std::span<const std::byte> aux_record,
+                                                             SalvageBudget &budget);
 } // namespace seedarc::experimental::solid
