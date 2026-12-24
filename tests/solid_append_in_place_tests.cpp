@@ -7,6 +7,9 @@
 #include "solid/container_v2.hpp"
 #include "solid_test_support.hpp"
 
+#include <chrono>
+#include <thread>
+
 #ifndef _WIN32
 #include <unistd.h>
 #endif
@@ -156,8 +159,20 @@ void same_bytes_tests(const fs::path &work) {
     }
     auto below = options_2();
     below.into = "copy";
-    const auto self = append_in_place(archive, std::span{&inside, 1}, below);
-    check(self && self->added.files == 1, "in place: the archive leaves itself out");
+    // Seen once on Windows: another program's short-lived SELF.SARC.SEEDARC-APPEND.tmp, listed and
+    // gone before it was opened. Refusing then is right, and nothing was written: try again.
+    const auto before = read_all(archive);
+    auto self = append_in_place(archive, std::span{&inside, 1}, below);
+    for (int i = 0; i < 20 && !self && self.error().code == ErrorCode::io_error &&
+                    self.error().message.contains(".SEEDARC-APPEND.tmp");
+         ++i) {
+        check(read_all(archive) == before, "in place: a refused append changes nothing");
+        std::this_thread::sleep_for(std::chrono::milliseconds{100});
+        self = append_in_place(archive, std::span{&inside, 1}, below);
+    }
+    check(self && self->added.files == 1,
+          "in place: the archive leaves itself out: " +
+              (self ? std::to_string(self->added.files) + " files" : self.error().message));
     const auto v = verify_archive(archive);
     check(v && v->files == 5, "in place: five additions verify");
 }

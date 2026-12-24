@@ -73,9 +73,11 @@ std::expected<void, Error> AdditionWriter::begin(const Index &from, AdditionCopy
     }
     Addition addition;
     addition.directories = std::move(part.directories);
-    addition.added_time = old_addition.added_time;
-    addition.note = old_addition.note;
-    addition.table_bytes.resize(old_addition.table_bytes.size());
+    if (!part.content_only) {
+        addition.added_time = old_addition.added_time;
+        addition.note = old_addition.note;
+        addition.table_bytes.resize(old_addition.table_bytes.size());
+    }
     index_.additions.push_back(std::move(addition));
     index_.generations.push_back(std::move(gen));
     return {};

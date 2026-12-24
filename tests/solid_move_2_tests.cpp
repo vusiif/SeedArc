@@ -254,8 +254,77 @@ void directory_tests(const fs::path &work) {
 }
 } // namespace
 
+// Only the content: the same fingerprints, and the same bytes whatever extras the archive had.
+void strip_tests(const fs::path &work) {
+    const auto at = [&](const char *name) { return work / name; };
+    make_tree(at("a"));
+    write_all(at("b") / "big", blocks((std::size_t{16} << 20) + 777, 43)); // split over frames
+    write_all(at("b") / "x.txt", text("b ", 80));
+    fs::create_directories(at("b") / "hollow");
+    const auto strip = [](const fs::path &from, const fs::path &to, std::size_t jobs = 1) {
+        StripOptions o;
+        o.jobs = jobs;
+        return strip_archive(from, to, o);
+    };
+
+    auto timed = options_2(recipe, true, "first");
+    timed.added_time = 12345;
+    check(pack_tree(at("a"), at("rich1.sarc"), timed).has_value() &&
+              append_tree(at("rich1.sarc"), at("b"), at("rich.sarc"), options_2(x86, true, "more"))
+                  .has_value() &&
+              pack_tree(at("a"), at("plain1.sarc"), options_2(recipe, false)).has_value() &&
+              append_tree(at("plain1.sarc"), at("b"), at("plain.sarc"), options_2(x86, false))
+                  .has_value(),
+          "strip: inputs");
+    const auto pre = check_strip(at("rich.sarc"), at("bare.sarc"));
+    check(pre.ok() && !fs::exists(at("bare.sarc")), "strip: the check passes, nothing written");
+    const auto s = strip(at("rich.sarc"), at("bare.sarc"));
+    check(s && s->generations.size() == 2 && s->files == pre.files && s->frames == pre.frames &&
+              s->archive_bytes < s->input_archive_bytes,
+          "strip: numbers" + why(s));
+    check(!same(at("rich.sarc"), at("plain.sarc")) && same(at("bare.sarc"), at("plain.sarc")),
+          "strip: the bytes of an archive made without extras");
+    check(strip(at("rich.sarc"), at("bare4.sarc"), 4) && same(at("bare4.sarc"), at("bare.sarc")),
+          "strip: the thread count changes nothing");
+    check(strip(at("bare.sarc"), at("again.sarc")) && same(at("again.sarc"), at("bare.sarc")),
+          "strip: again gives the same bytes");
+    const auto before = describe_archive(at("rich.sarc"));
+    const auto after = describe_archive(at("bare.sarc"));
+    bool kept = before && after && after->generations.size() == 2;
+    for (std::size_t g = 0; kept && g < 2; ++g) {
+        const auto &a = after->generations[g];
+        kept = a.content_fingerprint == before->generations[g].content_fingerprint &&
+               a.note.empty() && !a.added_time && !a.front_tables;
+    }
+    check(kept, "strip: fingerprints kept, extras gone");
+    auto all = snapshot(at("a"));
+    all.merge(snapshot(at("b")));
+    check_contents(at("bare.sarc"), all, "strip");
+
+    // An empty archive; version 1; an existing output; a damaged frame.
+    fs::create_directories(at("none"));
+    auto empty = options_2(recipe, false, "only a note");
+    empty.allow_empty = true;
+    check(pack_tree(at("none"), at("e.sarc"), empty) && strip(at("e.sarc"), at("e2.sarc")) &&
+              verify_archive(at("e2.sarc")).has_value(),
+          "strip: an empty archive");
+    check(pack_tree(at("a"), at("v1.sarc"), pack_options(recipe, 1)).has_value(), "strip: v1");
+    const auto old = strip(at("v1.sarc"), at("no.sarc"));
+    check(!old && old.error().code == seedarc::ErrorCode::invalid_argument,
+          "strip: version 1 is refused");
+    const auto taken = strip(at("rich.sarc"), at("bare.sarc"));
+    check(!taken && taken.error().code == seedarc::ErrorCode::output_conflict,
+          "strip: an existing output is refused");
+    auto bytes = read_all(at("rich.sarc"));
+    bytes[bytes.size() / 2] ^= 1; // inside the frames of "big"
+    write_all(at("bad.sarc"), bytes);
+    const auto bad = strip(at("bad.sarc"), at("no.sarc"));
+    check(!bad && !fs::exists(at("no.sarc")), "strip: a damaged frame writes nothing");
+}
+
 void move_2_tests(const fs::path &work) {
     move_tests(work / "move");
+    strip_tests(work / "strip");
     directory_tests(work / "directories");
 }
 #endif

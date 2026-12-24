@@ -556,6 +556,7 @@ struct GenerationsOptions {
 };
 using SpliceOptions = GenerationsOptions;
 using SplitOptions = GenerationsOptions;
+using StripOptions = GenerationsOptions;
 
 struct GenerationsSummary {
     std::vector<GenerationSource> generations; // one per generation of the new archive, in order
@@ -567,6 +568,7 @@ struct GenerationsSummary {
 };
 using SpliceSummary = GenerationsSummary;
 using SplitSummary = GenerationsSummary;
+using StripSummary = GenerationsSummary;
 
 // One problem the read-only checks found.
 struct PlanIssue {
@@ -629,6 +631,19 @@ splice_archives(std::span<const std::filesystem::path> archives,
 split_archive(const std::filesystem::path &archive, std::span<const std::uint32_t> generations,
               const std::filesystem::path &output, const SplitOptions &options,
               std::stop_token stop = {});
+
+// Writes a new archive `output` (never replaced) with only the content of `archive`, a version 2
+// one (version 1: invalid_argument, it is all content): every generation, its frames copied as for
+// split, without notes, times and front tables (ADR-0030 section 4). The content fingerprints stay
+// the same, and archives with the same fingerprint give the same bytes.
+[[nodiscard]] std::expected<StripSummary, Error> strip_archive(const std::filesystem::path &archive,
+                                                               const std::filesystem::path &output,
+                                                               const StripOptions &options,
+                                                               std::stop_token stop = {});
+// As check_split.
+[[nodiscard]] GenerationsCheck check_strip(const std::filesystem::path &archive,
+                                           const std::filesystem::path &output,
+                                           std::stop_token stop = {});
 
 // ---- remove files from an archive (ADR-0021) --------------------------------------------------
 // Writes a new archive `output` (never replaced; `archive` is never changed) holding the archive

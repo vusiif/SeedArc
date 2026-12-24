@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// splice_archives, split_archive and their read-only checks (ADR-0020): whole generations moved
-// into a new archive, their frames' stored bytes copied as they are once each frame has decoded
-// and its files have checked; the GEN records, trailer and header rewritten for the new places.
+// splice_archives, split_archive, strip_archive and their read-only checks (ADR-0020): whole
+// generations moved into a new archive, their frames' stored bytes copied as they are once each
+// frame has decoded and its files have checked; the GEN records, trailer and header rewritten for
+// the new places.
 #include "seedarc/solid_archive.hpp"
 
 #include "seedarc/checked_arithmetic.hpp"
@@ -46,6 +47,7 @@ struct Plan {
     std::vector<std::vector<char>> wanted;
     std::uint64_t file_bytes = 0;  // sizes of the files copied (saturating), for progress
     std::uint64_t input_bytes = 0; // the inputs' sizes (saturating)
+    bool content_only = false;     // strip: no notes, times and front tables
     GenerationsCheck check;        // issues, conflict count and the numbers reported
 };
 
@@ -336,6 +338,28 @@ void plan_split(Plan &p, const std::filesystem::path &archive,
     }
 }
 
+// Every generation of a version 2 archive, only its content.
+void plan_strip(Plan &p, const std::filesystem::path &archive, const std::filesystem::path &output,
+                std::stop_token stop) {
+    p.content_only = true;
+    check_output(p, output);
+    if (!open_inputs(p, std::span{&archive, 1}, stop)) {
+        return;
+    }
+    const auto &src = p.archives.front().index;
+    if (src.format != solid::format_version_2) {
+        issue(p, ErrorCode::invalid_argument,
+              "an archive of format version 1 has nothing to strip: it is all content");
+        return;
+    }
+    for (std::uint32_t g = 0; g < src.generations.size(); ++g) {
+        p.parts.push_back({0, g});
+    }
+    if (auto r = assemble(p); !r) {
+        issue(p, r.error().code, r.error().message);
+    }
+}
+
 GenerationsCheck checked(Plan &p) {
     if (p.check.issues.empty()) {
         report(p);
@@ -381,7 +405,8 @@ std::expected<std::uint64_t, Error> write_additions(const Plan &p, SafeOutputFil
         }
         std::vector<solid::AdditionCopy> parts;
         for (; part < p.parts.size() && p.parts[part].input == input; ++part) {
-            parts.push_back({p.parts[part].generation, p.index.additions[part].directories});
+            parts.push_back(
+                {p.parts[part].generation, p.index.additions[part].directories, p.content_only});
         }
         if (auto r = writer.copy(*a, std::move(parts), count, stop, decode); !r) {
             return std::unexpected(r.error());
@@ -393,6 +418,12 @@ std::expected<std::uint64_t, Error> write_additions(const Plan &p, SafeOutputFil
         if (reread.entries != p.index.entries || reread.facts != p.index.facts) {
             return std::unexpected(
                 Error{ErrorCode::integrity_error, "the new archive differs from its inputs"});
+        }
+        if (p.content_only &&
+            !std::ranges::equal(reread.additions, p.archives.front().index.additions, {},
+                                &solid::Addition::fingerprint, &solid::Addition::fingerprint)) {
+            return std::unexpected(
+                Error{ErrorCode::integrity_error, "the content fingerprint changed"});
         }
         return {};
     };
@@ -705,6 +736,32 @@ std::expected<SplitSummary, Error> split_archive(const std::filesystem::path &ar
     try {
         Plan p;
         plan_split(p, archive, generations, output, stop);
+        return write(p, output, options, stop);
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(out_of_memory());
+    }
+}
+
+GenerationsCheck check_strip(const std::filesystem::path &archive,
+                             const std::filesystem::path &output, std::stop_token stop) {
+    try {
+        Plan p;
+        plan_strip(p, archive, output, stop);
+        return checked(p);
+    } catch (const std::bad_alloc &) {
+        GenerationsCheck c;
+        c.issues.push_back({ErrorCode::resource_limit, out_of_memory().message, std::nullopt});
+        return c;
+    }
+}
+
+std::expected<StripSummary, Error> strip_archive(const std::filesystem::path &archive,
+                                                 const std::filesystem::path &output,
+                                                 const StripOptions &options,
+                                                 std::stop_token stop) {
+    try {
+        Plan p;
+        plan_strip(p, archive, output, stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
         return std::unexpected(out_of_memory());

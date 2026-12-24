@@ -24,6 +24,7 @@ namespace seedarc::experimental::solid {
 struct AdditionCopy {
     std::uint32_t generation = 0;
     std::vector<std::string> directories;
+    bool content_only = false; // without its note, time and front tables
 };
 
 class AdditionWriter {
@@ -38,7 +39,8 @@ class AdditionWriter {
 
     // The additions `parts` (ascending) of `from`, one after the other: stored bytes as they are
     // once each frame has decoded and its files have checked (each also goes to `each`), notes and
-    // times kept, front tables written again for the new places where there were some.
+    // times kept, front tables written again for the new places where there were some (none of the
+    // three for a part that is content_only).
     [[nodiscard]] std::expected<void, Error>
     copy(ArchiveFile &from, std::vector<AdditionCopy> parts, const VisitFile &each,
          const std::stop_token &stop, const DecodeOptions &options);

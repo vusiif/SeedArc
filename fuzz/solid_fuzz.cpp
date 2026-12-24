@@ -90,6 +90,10 @@ void split_property_2(solid::ArchiveFile &archive, std::span<const std::byte> by
         parts.push_back({0, m.additions[0].directories});
     }
     const bool all = parts.size() == m.generations.size();
+    const bool bare = (std::to_integer<unsigned>(bytes[bytes.size() / 2]) & 1U) != 0;
+    for (auto &p : parts) {
+        p.content_only = bare;
+    }
     const auto head = solid::header_v2();
     std::vector<std::byte> out(head.begin(), head.end());
     solid::Index moved;
@@ -112,6 +116,9 @@ void split_property_2(solid::ArchiveFile &archive, std::span<const std::byte> by
             reread->index.frames == moved.frames && reread->index.additions == moved.additions);
     require(!all || (reread->index.entries == m.entries && reread->index.facts == m.facts &&
                      reread->index.additions.back().fingerprint == m.additions.back().fingerprint));
+    for (const auto &a : reread->index.additions) {
+        require(!bare || (a.note.empty() && !a.added_time && a.table_bytes.empty()));
+    }
 }
 
 // ADR-0030 section 7: salvage on any bytes. What it plans must be readable, every file whole, and

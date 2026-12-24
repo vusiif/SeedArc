@@ -61,6 +61,8 @@ constexpr std::string_view help =
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc split <archive> --generations <i,j,...> -o <new-archive> [--check] [--json]\n"
     "                [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  seedarc strip <archive> -o <new-archive> [--check] [--json]\n"
+    "                [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc remove <archive> <path>... -o <new-archive> [--check] [--json]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc describe <archive>\n"
@@ -186,8 +188,11 @@ constexpr std::string_view help =
     "same way; choosing every generation gives the same archive again. Recorded empty\n"
     "directories stay when every generation is chosen; otherwise only those below a top-level\n"
     "folder that holds a chosen file (format version 2: every generation takes its own along).\n"
-    "Archives of version 1 and 2 cannot be joined. Both decode and check every frame they copy. "
-    "--check only\n"
+    "Archives of version 1 and 2 cannot be joined. strip writes an archive of format version 2\n"
+    "again with only its content: no notes, added times and front tables, every generation and "
+    "its\n"
+    "content fingerprint as before. Archives with the same fingerprint give the same bytes. All\n"
+    "three decode and check every frame they copy. --check only\n"
     "reads the indexes and reports every problem found (writing nothing); --json prints the\n"
     "result, or the check, as JSON.\n"
     "\n"
@@ -691,6 +696,18 @@ int print_generations(std::string_view verb, const seedarc::experimental::Genera
     return std::cout ? 0 : 5;
 }
 
+int strip(const Operands &o, std::size_t threads, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    if (o.check_only) {
+        return print_check(check_strip(o.positional.front(), *o.output, stop), o.json);
+    }
+    StripOptions options;
+    options.jobs = threads;
+    options.memory_budget = o.memory_budget;
+    const auto r = strip_archive(o.positional.front(), *o.output, options, stop);
+    return r ? print_generations("stripped", *r, o.json) : report_error(r.error());
+}
+
 int splice_or_split(const Operands &o, bool splice, std::size_t threads, std::stop_token stop) {
     using namespace seedarc::experimental;
     const std::span<const std::uint32_t> chosen =
@@ -1098,7 +1115,8 @@ int run(const std::vector<Argument> &arguments) {
     const bool is_split = is(command, "split");
     const bool is_remove = is(command, "remove");
     const bool packs = is_compress || is_append || is_consolidate;
-    const bool moves = is_splice || is_split; // whole generations, nothing recompressed
+    const bool is_strip = is(command, "strip");
+    const bool moves = is_splice || is_split || is_strip; // whole generations, nothing recompressed
     if (!packs && !moves && !is_remove && !is_extract && !is(command, "verify") &&
         !is(command, "describe") && !is(command, "list") && !is(command, "recover")) {
         return usage_error("unknown command or option: " + printable(command));
@@ -1143,7 +1161,7 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error("--into applies only to append");
     }
     if (!moves && !is_remove && (operands->check_only || operands->json)) {
-        return usage_error("--check and --json apply only to splice, split and remove");
+        return usage_error("--check and --json apply only to splice, split, strip and remove");
     }
     const bool decodes = is_extract || is(command, "verify") || moves || is_remove;
     if (!packs && (operands->tier || operands->recipe || operands->max_files ||
@@ -1160,7 +1178,7 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (!packs && !decodes && (operands->jobs_given || operands->memory_budget)) {
         return usage_error("--jobs and --memory-budget apply to compress, append, consolidate, "
-                           "splice, split, remove, extract and verify");
+                           "splice, split, strip, remove, extract and verify");
     }
     // DES-003: threads to decode (and for extract, to write and check) with. Not given or auto:
     // the processor's threads, at most 8 (P5, 2026-12-12: the smallest count within 10% of the
@@ -1260,6 +1278,9 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (is_consolidate) {
         return consolidate(*operands, stop);
+    }
+    if (is_strip) {
+        return strip(*operands, threads, stop);
     }
     if (moves) {
         return splice_or_split(*operands, is_splice, threads, stop);
