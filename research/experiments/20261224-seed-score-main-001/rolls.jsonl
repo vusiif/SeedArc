@@ -1,0 +1,16 @@
+{"tries": 1, "ordered": 0.01535, "ordered_1pc": 0.65093, "random": 0.34947, "random_1pc": 0.10938}
+{"tries": 2, "ordered": 0.00729, "ordered_1pc": 0.83796, "random": 0.24759, "random_1pc": 0.20477}
+{"tries": 3, "ordered": 0.00509, "ordered_1pc": 0.89907, "random": 0.18575, "random_1pc": 0.29094}
+{"tries": 4, "ordered": 0.0036, "ordered_1pc": 0.92593, "random": 0.14158, "random_1pc": 0.36965}
+{"tries": 5, "ordered": 0.00267, "ordered_1pc": 0.93889, "random": 0.10875, "random_1pc": 0.44214}
+{"tries": 6, "ordered": 0.00215, "ordered_1pc": 0.95093, "random": 0.08387, "random_1pc": 0.50934}
+{"tries": 7, "ordered": 0.00179, "ordered_1pc": 0.95556, "random": 0.06478, "random_1pc": 0.57198}
+{"tries": 8, "ordered": 0.00109, "ordered_1pc": 0.97222, "random": 0.05001, "random_1pc": 0.63064}
+{"tries": 9, "ordered": 0.00086, "ordered_1pc": 0.98333, "random": 0.03846, "random_1pc": 0.68582}
+{"tries": 10, "ordered": 0.00071, "ordered_1pc": 0.98519, "random": 0.02934, "random_1pc": 0.73789}
+{"tries": 11, "ordered": 0.00049, "ordered_1pc": 0.98889, "random": 0.02204, "random_1pc": 0.78717}
+{"tries": 12, "ordered": 0.00035, "ordered_1pc": 0.99167, "random": 0.0161, "random_1pc": 0.83394}
+{"tries": 13, "ordered": 0.00029, "ordered_1pc": 0.99444, "random": 0.01116, "random_1pc": 0.87842}
+{"tries": 14, "ordered": 0.00027, "ordered_1pc": 0.99537, "random": 0.00696, "random_1pc": 0.92081}
+{"tries": 15, "ordered": 0.00013, "ordered_1pc": 0.99722, "random": 0.00329, "random_1pc": 0.96128}
+{"tries": 16, "ordered": 0.0, "ordered_1pc": 1.0, "random": 0.0, "random_1pc": 1.0}
