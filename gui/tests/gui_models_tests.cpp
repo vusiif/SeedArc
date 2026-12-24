@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "archive_browser_model.hpp"
+#include "compression_axis.hpp"
+#include "item_fetcher.hpp"
 #include "pack_queue_model.hpp"
 #include "path_utils.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "settings_store.hpp"
+#include "size_estimator.hpp"
 #include "space_map_layout.hpp"
 #include "test_support.hpp"
 
@@ -17,6 +20,7 @@
 #include <QSignalSpy>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <QtTest/QtTest>
 
 #include <algorithm>
@@ -24,10 +28,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -98,6 +104,10 @@ class GuiModelsTests : public QObject {
     void spaceMapPutsTheRestTogether();
     void spaceMapIsFastForLargeFolders();
     void largestOfAFolder();
+    void axisPointsAreRecipesInOrder();
+    void sizeEstimateNeverGrows();
+    void sampleTellsTheSize();
+    void sizeEstimatorAnswersOnlyTheLatest();
 };
 
 namespace {
@@ -1107,6 +1117,148 @@ void GuiModelsTests::recheckSettingAndDecodeBytesTooltip() {
         model.index(1, ArchiveBrowserModel::ColumnName).data(Qt::ToolTipRole).toString();
     QVERIFY(tip.contains(QStringLiteral("单独提取需解码")));
     QVERIFY(tip.contains(QStringLiteral("32.00 MiB")));
+}
+
+void GuiModelsTests::axisPointsAreRecipesInOrder() {
+    using namespace seedarc::gui;
+    const auto &points = axisPoints();
+    std::size_t tierPoints = 0;
+    std::set<std::string> recipes;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const QString name = fromArchivePath(points[i].name);
+        QCOMPARE(axisIndex(name), i);
+        if (i > 0) {
+            QVERIFY(points[i].time > points[i - 1].time && points[i].size < points[i - 1].size);
+        }
+        const auto level = findLevel(points[i].name);
+        QVERIFY(level.has_value());
+        QVERIFY(resolve_recipe(level->recipe).has_value());
+        QVERIFY(recipes.insert(std::string(level->recipe)).second);
+        QCOMPARE(levelOfRecipe(level->recipe), name);
+        QVERIFY(levelDisplayName(name).contains(name));
+        QVERIFY(find_tier(nearestTier(name).toStdString()).has_value());
+        if (isTierPoint(i)) {
+            ++tierPoints;
+            QCOMPARE(nearestTier(name), name);
+        }
+        // It is kept, and packs with its own recipe and Seed.
+        CompressionConfig config;
+        config.tierName = name;
+        const CompressionResolution resolved = resolveCompressionConfig(config);
+        QVERIFY(resolved.valid && resolved.canonicalSeed.has_value());
+        QCOMPARE(resolved.effectiveRecipe.toStdString(), std::string(level->recipe));
+        const ScopedTempDir temp;
+        const SettingsStore store(temp.filePath(QStringLiteral("settings.ini")));
+        AppSettings settings;
+        settings.compression = config;
+        store.save(settings);
+        QCOMPARE(store.load().compression.tierName, name);
+    }
+    QCOMPARE(tierPoints, tiers().size());
+    QCOMPARE(nearestTier(QStringLiteral("zstd-9")), QStringLiteral("fastest"));
+    QCOMPARE(nearestTier(QStringLiteral("lzma2-5")), QStringLiteral("faster"));
+    QCOMPARE(nearestTier(QStringLiteral("lzma2-9e-128")), QStringLiteral("smaller"));
+    QCOMPARE(axisIndex(QStringLiteral("nonsense")), axisIndex(QStringLiteral("medium")));
+    QVERIFY(!findLevel("nonsense").has_value());
+    QVERIFY(levelOfRecipe("nonsense").isEmpty());
+    QCOMPARE(levelDisplayName(QStringLiteral("lzma2-5")),
+             QStringLiteral("较快与均衡之间 (lzma2-5)"));
+}
+
+void GuiModelsTests::sizeEstimateNeverGrows() {
+    using namespace seedarc::gui;
+    QCOMPARE(formatRoughBytes(7), QStringLiteral("7 B"));
+    QCOMPARE(formatRoughBytes(2'086'666), QStringLiteral("2.0 MiB"));
+    QCOMPARE(formatRoughBytes(48'600'000), QStringLiteral("46 MiB"));
+    QCOMPARE(formatRoughBytes(224'727), QStringLiteral("220 KiB"));
+    QCOMPARE(formatRoughBytes(1023 * 1024), QStringLiteral("1.0 MiB"));
+    // LZMA2 did worse on the sample than Zstd: no larger archive for a longer wait.
+    const SizeEstimate odd = sizeEstimate({1000, 1'000'000, 100'000, 50'000, 90'000});
+    QVERIFY(std::ranges::is_sorted(odd.bytes, std::greater<>()));
+    QCOMPARE(odd.bytes.front(), std::uint64_t{1000 + 491'600});
+    // Does not compress: as large as it is, not larger. Nothing to compress: what is stored.
+    QCOMPARE(sizeEstimate({7, 1000, 1000, 1200, 1200}).bytes.back(), std::uint64_t{1007});
+    QCOMPARE(sizeEstimate({7, 0, 0, 0, 0}).bytes.back(), std::uint64_t{7});
+}
+
+void GuiModelsTests::sampleTellsTheSize() {
+    using namespace seedarc::gui;
+    const ScopedTempDir temp;
+    const fs::path tree = temp.fsChild(QStringLiteral("树"));
+    fs::create_directories(tree / "deep");
+    std::string text;
+    for (int i = 0; text.size() < 24U * 1024 * 1024; ++i) {
+        text += "line " + std::to_string(i * 7919 % 100'003) + " of a log\n";
+    }
+    QVERIFY(writeUtf8Text(tree / "deep" / "a.log", text));
+    QVERIFY(writeBytes(tree / "photo.jpg", makeDeterministicBytes(3'000'000, 5)));
+    QVERIFY(writeUtf8Text(tree / "empty.txt", ""));
+    const QStringList paths{fromFsPath(tree)};
+    fs::copy_file(tree / "photo.jpg", tree / "copy of photo.jpg"); // packed once
+    const auto sample = sampleFiles(paths, {});
+    QVERIFY(sample.has_value());
+    QCOMPARE(sample->packedBytes, std::uint64_t{3'000'000});
+    QCOMPARE(sample->plainBytes, std::uint64_t{text.size()});
+    QCOMPARE(sample->sampleBytes, std::uint64_t{16} << 20);
+    QVERIFY(sample->zstdBytes > 0 && sample->lzma2Bytes > 0);
+    QVERIFY(sample->zstdBytes < sample->sampleBytes / 2);
+
+    const SizeEstimate estimate = sizeEstimate(*sample);
+    PackOptions options;
+    options.recipe = find_tier("medium")->recipe;
+    const auto made = pack_tree(tree, temp.fsChild(QStringLiteral("real.sarc")), options);
+    QVERIFY(made.has_value());
+    const double ratio = static_cast<double>(estimate.bytes[axisIndex({})]) /
+                         static_cast<double>(made->archive_bytes);
+    QVERIFY2(ratio > 0.6 && ratio < 1.7, qPrintable(QString::number(ratio)));
+
+    // Stopped, missing and empty: nothing is told.
+    std::stop_source stopped;
+    stopped.request_stop();
+    QVERIFY(!sampleFiles(paths, stopped.get_token()).has_value());
+    QVERIFY(!sampleFiles({temp.filePath(QStringLiteral("none"))}, {}).has_value());
+    QVERIFY(!sampleFiles({fromFsPath(tree / "empty.txt")}, {}).has_value());
+    // Only compressed files: known without a sample.
+    const auto photo = sampleFiles({fromFsPath(tree / "photo.jpg")}, {});
+    QVERIFY(photo.has_value() && photo->sampleBytes == 0);
+    QCOMPARE(photo->packedBytes, std::uint64_t{3'000'000});
+}
+
+void GuiModelsTests::sizeEstimatorAnswersOnlyTheLatest() {
+    using namespace seedarc::gui;
+    const ScopedTempDir temp;
+    const fs::path big = temp.fsChild(QStringLiteral("big.bin"));
+    const fs::path small = temp.fsChild(QStringLiteral("small.jpg"));
+    QVERIFY(writeBytes(big, makeDeterministicBytes(8 * 1024 * 1024, 3)));
+    QVERIFY(writeBytes(small, makeDeterministicBytes(1000, 4)));
+    const auto ownDirectories = []() {
+        return QDir(ItemFetcher::defaultRoot())
+            .entryList({QStringLiteral("open-*")}, QDir::Dirs | QDir::Hidden)
+            .size();
+    };
+    const auto before = ownDirectories();
+    int answers = 0;
+    std::optional<SizeEstimate> last;
+    {
+        SizeEstimator estimator;
+        connect(&estimator, &SizeEstimator::finished, this,
+                [&](const std::optional<SizeEstimate> &estimate) {
+                    ++answers;
+                    last = estimate;
+                });
+        estimator.start({fromFsPath(big)});
+        estimator.start({fromFsPath(small)});
+        QTRY_COMPARE(answers, 1);
+        QVERIFY(last.has_value());
+        QCOMPARE(last->bytes.front(), std::uint64_t{1000});
+        estimator.start({fromFsPath(big)});
+        estimator.cancel();
+        estimator.start({fromFsPath(big)}); // left running
+    }
+    QVERIFY(QThreadPool::globalInstance()->waitForDone(60'000));
+    QCoreApplication::processEvents();
+    QCOMPARE(answers, 1);
+    QVERIFY(ownDirectories() <= before); // no sample is left behind
 }
 
 QTEST_GUILESS_MAIN(GuiModelsTests)

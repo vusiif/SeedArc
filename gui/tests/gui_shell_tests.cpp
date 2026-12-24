@@ -5,6 +5,7 @@
 #include "extract_target_dialog.hpp"
 #include "operation_runner.hpp"
 #include "path_utils.hpp"
+#include "progress_details.hpp"
 #include "quick_window.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "settings_dialog.hpp"
@@ -21,11 +22,13 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QInputDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QString>
 #include <QStringList>
@@ -171,11 +174,14 @@ class GuiShellTests final : public QObject {
     void compressAsZipFromSettings();
     void cancelLeavesNothing();
     void closingAsksThenCancels();
+    void detailsOfTheProgress();
+    void remainingTimeIsRough();
     void compressDialogRenamesAndStarts();
     void compressDialogStartsFromTheSettings();
     void driveRootAsksForAPlace();
     void extractRoundTripAndRename();
     void extractSeveralKeepsGoingAfterAFailure();
+    void extractSeveralShowsTheWhole();
     void extractAsksForThePassword();
     void extractAnswersTheExpansionWarning();
     void extractDialogAsksWhereTo();
@@ -420,6 +426,104 @@ void GuiShellTests::cancelLeavesNothing() {
     QVERIFY(!hasSeedarcTempLeftovers(temp.fsPath()));
 }
 
+void GuiShellTests::detailsOfTheProgress() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString file = temp.filePath(QStringLiteral("大文件.bin"));
+    QVERIFY(writeBytes(toFsPath(file), makeDeterministicBytes(48U << 20U, 1)));
+    AppSettings settings;
+    settings.shell.recipeOrSeed = QStringLiteral("solid/lzma2-5-sdk/g1-r0/frame-whole/dedup");
+    Quick q(ShellAction::CompressQuick, {file}, temp, settings);
+    auto *details = q.window->findChild<ProgressDetails *>();
+    QVERIFY(details->isHidden());
+    // The real thing: the only frame reports from inside, and names the file.
+    int inside = 0;
+    QStringList named;
+    connect(q.runner, &OperationRunner::progressDetailed, q.window.get(),
+            [&](const OperationProgress &p) {
+                if (p.phase != seedarc::experimental::ProgressPhase::encoding) {
+                    return;
+                }
+                inside += p.done != 0 && p.done != p.total ? 1 : 0;
+                if (inside == 12) {
+                    shot(q.window.get(), "quick-details");
+                }
+                for (const auto &f : p.files) {
+                    named += f.path;
+                }
+            });
+    q.window->start();
+    const int before = q.window->height();
+    button(*q.window, QStringLiteral("详细信息"))->click();
+    QVERIFY(details->isVisible());
+    QVERIFY(q.window->height() > before);
+    QVERIFY(q.store.loadProgressDetails()); // the next window opens with them
+    QVERIFY(q.waitClosed());
+    QVERIFY(inside >= 4);
+    named.removeDuplicates();
+    QCOMPARE(named, QStringList{QStringLiteral("大文件.bin")});
+
+    // Several files at once, as they look.
+    ProgressDetails alone;
+    alone.resize(460, alone.sizeHint().height());
+    alone.show();
+    OperationProgress p;
+    p.phase = seedarc::experimental::ProgressPhase::encoding;
+    p.done = quint64{900} << 20;
+    p.total = quint64{2000} << 20;
+    p.filesDone = 12;
+    p.filesTotal = 340;
+    p.files = {{QStringLiteral("视频/很长的名字/2026-12-20 家里的录像.mp4"), quint64{300} << 20,
+                quint64{800} << 20},
+               {QStringLiteral("视频/很长的名字/2026-12-20 家里的录像.mp4"), quint64{400} << 20,
+                quint64{800} << 20}, // another thread in the same file
+               {QStringLiteral("a.txt"), 10, 2048}};
+    alone.setProgress(p);
+    const auto texts = [&alone]() {
+        QStringList out;
+        for (const auto *label : alone.findChildren<QLabel *>()) {
+            if (label->isVisible()) {
+                out += label->text();
+            }
+        }
+        return out;
+    };
+    QTRY_VERIFY(texts().contains(QStringLiteral("已完成 12 / 340 个文件")));
+    QVERIFY(texts().contains(QStringLiteral("50%"))); // one line, the furthest
+    QVERIFY(texts().contains(QStringLiteral("a.txt")));
+    const auto bars = [&alone]() {
+        return std::ranges::count_if(alone.findChildren<QProgressBar *>(),
+                                     [](const QProgressBar *b) { return b->isVisible(); });
+    };
+    QCOMPARE(bars(), 1); // none for the small file
+    p.files.clear();
+    for (int i = 0; i < 7; ++i) {
+        p.files.append({QStringLiteral("f%1").arg(i), 0, 5});
+    }
+    alone.setProgress(p);
+    QTRY_VERIFY(texts().contains(QStringLiteral("另外还有 3 个文件同时在处理")));
+    QCOMPARE(bars(), 0);
+}
+
+void GuiShellTests::remainingTimeIsRough() {
+    QCOMPARE(remainingText(3), QStringLiteral("马上就好"));
+    QCOMPARE(remainingText(31), QStringLiteral("大约还剩 40 秒"));
+    QCOMPARE(remainingText(60), QStringLiteral("大约还剩 1 分钟"));
+    QCOMPARE(remainingText(200), QStringLiteral("大约还剩 4 分钟"));
+    QCOMPARE(remainingText(3600), QStringLiteral("大约还剩 1 小时"));
+    QCOMPARE(remainingText(5000), QStringLiteral("大约还剩 1 小时 20 分钟"));
+    RateMeter rate;
+    rate.add(0, 0);
+    rate.add(500, 1000);
+    QVERIFY(!rate.rate()); // too early
+    rate.add(4000, 8000);
+    QCOMPARE(rate.rate(), std::optional<double>(2000.0));
+    for (int s = 5; s <= 60; ++s) { // slower from here: the early speed is forgotten
+        rate.add(s * 1000, 8000 + static_cast<quint64>(s) * 100);
+    }
+    QCOMPARE(rate.rate(), std::optional<double>(100.0));
+}
+
 void GuiShellTests::closingAsksThenCancels() {
     ScopedTempDir temp;
     QVERIFY(temp.isValid());
@@ -585,6 +689,40 @@ void GuiShellTests::extractSeveralKeepsGoingAfterAFailure() {
     QCOMPARE(q.window->exitCode(), 1);
     QVERIFY(QFile::exists(temp.filePath(QStringLiteral("tree/a.txt"))));
     QVERIFY(!QFile::exists(temp.filePath(QStringLiteral("bad"))));
+}
+
+void GuiShellTests::extractSeveralShowsTheWhole() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    QStringList archives;
+    for (int i = 0; i < 2; ++i) {
+        const QString file = temp.filePath(QStringLiteral("f%1.bin").arg(i));
+        QVERIFY(writeBytes(toFsPath(file), makeDeterministicBytes(20U << 20U, 1U + i)));
+        Quick pack(ShellAction::CompressQuick, {file}, temp);
+        QVERIFY(pack.window->findChildren<QProgressBar *>().size() > 0);
+        pack.window->start();
+        QVERIFY(pack.waitClosed());
+        archives += file + QStringLiteral(".sarc");
+    }
+    Quick q(ShellAction::ExtractQuick, archives, temp);
+    QProgressBar *whole = nullptr;
+    for (auto *bar : q.window->findChildren<QProgressBar *>()) {
+        whole = bar->accessibleName() == QStringLiteral("总进度") ? bar : whole;
+    }
+    QVERIFY(whole != nullptr);
+    q.store.recordProgressDetails(true);
+    QList<int> seen;
+    connect(q.runner, &OperationRunner::progressChanged, q.window.get(), [&]() {
+        seen += whole->value();
+        if (seen.size() == 3) {
+            shot(q.window.get(), "quick-several");
+        }
+    });
+    q.window->start();
+    QVERIFY(q.waitClosed());
+    QVERIFY(std::ranges::is_sorted(seen));
+    QVERIFY(std::ranges::any_of(seen, [](int v) { return v >= 450 && v <= 550; }));
+    QCOMPARE(seen.last(), 1000);
 }
 
 void GuiShellTests::extractAsksForThePassword() {

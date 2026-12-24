@@ -423,13 +423,14 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
         s.input_archive_bytes = p.input_bytes;
         return s;
     };
-    progress.begin(ProgressPhase::decoding, p.file_bytes);
+    progress.begin(ProgressPhase::decoding, p.file_bytes, p.index.entries.size());
     const solid::VisitFile count = [&](const solid::Entry &, std::span<const std::byte> bytes,
-                                       solid::Piece) -> std::expected<void, Error> {
-        progress.add(bytes.size());
+                                       solid::Piece piece) -> std::expected<void, Error> {
+        progress.add(bytes.size(), piece.last ? 1U : 0U);
         return {};
     };
-    const auto decode = solid::decode_options(options.jobs, options.memory_budget);
+    auto decode = solid::decode_options(options.jobs, options.memory_budget);
+    decode.progress = &progress;
     if (m.format == solid::format_version_2) {
         const auto archive_bytes = write_additions(p, *out, count, decode, progress, stop);
         if (!archive_bytes) {

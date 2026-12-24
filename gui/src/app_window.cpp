@@ -197,6 +197,9 @@ void AppWindow::connectViews() {
     connect(archive_, &ArchiveView::splitRequested, this, &AppWindow::showSplit);
     connect(archive_, &ArchiveView::nameEncodingChosen, this,
             [this](ForeignNameEncoding encoding) { inspect(archivePath_, encoding); });
+    banner_->setDetailsShown(store_.loadProgressDetails());
+    connect(banner_, &TaskBanner::detailsToggled, this,
+            [this](bool shown) { store_.recordProgressDetails(shown); });
     connect(banner_, &TaskBanner::cancelRequested, this, [this]() {
         if (expansionBox_ != nullptr) {
             expansionBox_->close();
@@ -279,6 +282,7 @@ void AppWindow::connectRunner() {
             [this](seedarc::experimental::ProgressPhase phase, quint64 done, quint64 total) {
                 banner_->setProgress(phaseText(phase, runner_->currentOperation()), done, total);
             });
+    connect(runner_, &OperationRunner::progressDetailed, banner_, &TaskBanner::setDetails);
     connect(runner_, &OperationRunner::expansionConfirmationRequired, this,
             &AppWindow::onExpansionPrompt);
     connect(runner_, &OperationRunner::operationFailed, this, &AppWindow::onFailed);

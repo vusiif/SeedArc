@@ -221,17 +221,19 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
                     ? std::numeric_limits<std::uint64_t>::max()
                     : total + e.size;
     }
-    progress.begin(ProgressPhase::decoding, total);
+    progress.begin(ProgressPhase::decoding, total, a->index.entries.size());
+    auto decode = solid::decode_options(options.jobs, options.memory_budget);
+    decode.progress = &progress;
     auto r = solid::visit_archive(
         *a,
         [&](const solid::Entry &, std::span<const std::byte> bytes,
             const solid::Piece &piece) -> std::expected<void, Error> {
             s.bytes += bytes.size();
             s.files += piece.last ? 1 : 0;
-            progress.add(bytes.size());
+            progress.add(bytes.size(), piece.last ? 1U : 0U);
             return {};
         },
-        stop, {}, solid::decode_options(options.jobs, options.memory_budget));
+        stop, {}, decode);
     if (!r) {
         return std::unexpected(r.error());
     }

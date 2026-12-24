@@ -23,9 +23,10 @@ class QScrollArea;
 
 namespace seedarc::gui {
 
-class LevelSlider;
+class LevelField;
 class LimitFields;
 class PackQueueModel;
+class SizeEstimator;
 
 class CompressDialog final : public QDialog {
     Q_OBJECT
@@ -69,6 +70,7 @@ class CompressDialog final : public QDialog {
     void chooseFolder();
     void takeExtensionFromName();
     void showTotal();
+    void updateEstimate();
     void refresh();
     void start();
 
@@ -81,6 +83,8 @@ class CompressDialog final : public QDialog {
 
     AppSettings settings_;
     PackQueueModel *inputs_ = nullptr; // what to compress; counts it in the background
+    SizeEstimator *estimator_ = nullptr;
+    QStringList estimatedFor_; // what the estimate, or the one under way, is about
     bool busy_ = false;
     bool wholeDrive_ = false; // has no place next to it
     bool nameChosen_ = false; // by the user, as the next one
@@ -98,7 +102,7 @@ class CompressDialog final : public QDialog {
     QComboBox *format_ = nullptr;
     QLineEdit *folder_ = nullptr;
     QPushButton *browse_ = nullptr;
-    LevelSlider *level_ = nullptr;
+    LevelField *level_ = nullptr;
     QLabel *levelHint_ = nullptr;
 
     QPushButton *moreButton_ = nullptr;

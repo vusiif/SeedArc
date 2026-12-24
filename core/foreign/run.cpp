@@ -159,8 +159,11 @@ std::expected<void, Error> append(Run &run, Writing &w, std::span<const std::byt
         return r;
     }
     auto r = w.session.append(data);
-    if (r && run.progress != nullptr && run.counting_output) {
-        run.progress->add(data.size());
+    if (r && run.progress != nullptr) {
+        run.progress->working(&w, w.path, w.session.bytes_written(), w.declared.value_or(0));
+        if (run.counting_output) {
+            run.progress->add(data.size());
+        }
     }
     return r;
 }
@@ -190,6 +193,10 @@ std::expected<void, Error> finish_file(Run &run, Writing &w) {
     run.tree->committed(w.node, id, size, crc, w.executable);
     ++run.summary.files;
     run.summary.bytes += size;
+    if (run.progress != nullptr) {
+        run.progress->add(0, 1);
+        run.progress->finished(&w);
+    }
     return {};
 }
 } // namespace seedarc::experimental::foreign

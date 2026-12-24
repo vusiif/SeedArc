@@ -17,6 +17,9 @@ class QVariantAnimation;
 
 namespace seedarc::gui {
 
+class ProgressDetails;
+struct OperationProgress;
+
 class TaskBanner final : public QFrame {
     Q_OBJECT
 
@@ -27,6 +30,9 @@ class TaskBanner final : public QFrame {
     void startTask(const QString &text);
     // `total` 0: not known, the bar only moves.
     void setProgress(const QString &phase, std::uint64_t done, std::uint64_t total);
+    // For the details; the button for them is there from the first of these in a task.
+    void setDetails(const OperationProgress &progress);
+    void setDetailsShown(bool shown);
     // The task is over; a result shown in the meantime stays.
     void endTask();
     // `action`, when named, is offered as a button; the banner closes when it is clicked.
@@ -41,6 +47,7 @@ class TaskBanner final : public QFrame {
 
   signals:
     void cancelRequested();
+    void detailsToggled(bool shown); // by the user
 
   private:
     void appear(); // rises from the bottom edge
@@ -52,6 +59,9 @@ class TaskBanner final : public QFrame {
     QLabel *percent_ = nullptr;
     QPushButton *button_ = nullptr;
     QPushButton *closeButton_ = nullptr;
+    QPushButton *detailsButton_ = nullptr;
+    ProgressDetails *details_ = nullptr;
+    bool detailsShown_ = false;
     QProgressBar *bar_ = nullptr;
     QTimer *showTimer_ = nullptr;
     QTimer *hideTimer_ = nullptr;

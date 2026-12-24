@@ -168,7 +168,12 @@ solid::write_generation(const solid::ArchiveSink &out, solid::Index &index,
     for (const auto &f : *plan) {
         raw_total += f.raw; // checked: the frames hold the files once each
     }
-    progress.begin(ProgressPhase::encoding, raw_total);
+    progress.begin(ProgressPhase::encoding, raw_total, entries.size());
+    std::uint64_t stored = 0; // the rest repeat one of these (deduplication)
+    for (const auto &f : *plan) {
+        stored += f.segment ? (f.source_offset == 0 ? 1U : 0U) : f.members.size();
+    }
+    progress.add(0, entries.size() - stored);
     const auto base = index.frames.size();
     if (plan->size() > std::numeric_limits<std::uint32_t>::max() - base) {
         return std::unexpected(Error{ErrorCode::resource_limit, "too many frames for one archive"});
@@ -226,17 +231,14 @@ solid::write_generation(const solid::ArchiveSink &out, solid::Index &index,
         }
         index.frames[base + f] = frame;
         at += encoded.size();
-        auto r = out.append(encoded);
-        if (r) {
-            progress.add((*plan)[f].raw);
-        }
-        return r;
+        return out.append(encoded);
     };
     solid::EncodeOptions encode{options.jobs, options.memory_budget, options.memory_budget_percent};
     if (v2) {
         encode.recorded_dictionary = true;
         encode.piece_crc = &piece_crc;
     }
+    encode.progress = &progress; // counts the frames
     if (research) {
         encode.lzma2_block_bytes = research->lzma2_block_bytes;
         encode.lzma2_block_threads = research->lzma2_block_threads;

@@ -9,6 +9,7 @@
 #include "seedarc/error.hpp"
 #include "solid/container.hpp"
 #include "solid/container_v2.hpp"
+#include "solid/progress.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -76,6 +77,11 @@ inline constexpr std::size_t max_decode_jobs = 16;
 struct DecodeOptions {
     std::size_t jobs = 1; // 1..max_decode_jobs; other values are clamped
     std::optional<std::uint64_t> memory_budget;
+    // Shows the files being decoded and counts part of an LZMA2 frame before `each` sees its
+    // files; `each` adds the real bytes. The phase's total must be what `each` adds.
+    ProgressReporter *progress = nullptr;
+    // The entries `each` counts; unset: all of them. Called on any thread.
+    std::function<bool(const Entry &)> counted;
 };
 // `jobs` and `budget` as the public options give them: an unset budget with more than one job
 // becomes half of the memory this process may use (none when that is unknown).

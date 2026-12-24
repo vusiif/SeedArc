@@ -99,6 +99,37 @@ void move_tests(const fs::path &work) {
               same(at("ab4.sarc"), at("ab.sarc")),
           "splice v2: the thread count changes nothing");
 
+    // Progress: bytes and files end at their totals and never fall; the archive stays the same.
+    const auto watched = [&](auto options, const char *what, auto &&run) {
+        Progress last;
+        bool ok = true;
+        std::uint64_t phases = 0;
+        options.on_progress = [&](const Progress &p) {
+            const bool begins = p.phase != last.phase || p.done < last.done;
+            ok = ok &&
+                 (begins ? p.done == 0 && p.files_done == 0 : p.files_done >= last.files_done) &&
+                 p.files_done <= p.files_total && (p.total == 0 || p.done <= p.total);
+            phases += p.phase == ProgressPhase::decoding && p.files_total != 0 &&
+                              p.files_done == p.files_total && p.files.empty()
+                          ? 1U
+                          : 0U;
+            last = p;
+            last.files = {}; // valid only during the call
+        };
+        check(run(options) && ok && phases > 0, std::string{"progress, version 2: "} + what);
+    };
+    watched(SpliceOptions{}, "splice", [&](const SpliceOptions &o) {
+        return splice_archives(std::vector{at("a3.sarc"), at("b.sarc")}, at("abp.sarc"), o) &&
+               same(at("abp.sarc"), at("ab.sarc"));
+    });
+    watched(RemoveOptions{}, "remove", [&](const RemoveOptions &o) {
+        const std::vector<std::string> gone{"new", "hollow"};
+        return remove_from_archive(at("ab.sarc"), gone, at("rp.sarc"), o) &&
+               same(at("rp.sarc"), at("a3.sarc"));
+    });
+    watched(VerifyOptions{}, "verify",
+            [&](const VerifyOptions &o) { return verify_archive(at("ab.sarc"), o).has_value(); });
+
     // Out again, byte for byte; choosing the first ones gives the archive as it was then.
     check(split(at("ab.sarc"), {3}, at("s-b.sarc")) && same(at("s-b.sarc"), at("b.sarc")),
           "split v2: B comes back");

@@ -1,0 +1,14 @@
+{"kind": "build", "warnings": 0}
+{"bytes": 53135426, "kind": "download", "pool": "node", "sha256": "4f862bab52039835efbe613b532238b6e4dde98d139a34e6923193e073438b13", "url": "https://nodejs.org/dist/v22.11.0/node-v22.11.0-linux-x64.tar.gz"}
+{"bytes": 29186321, "kind": "download", "pool": "python", "sha256": "12445c7b3db3126c41190bfdc1c8239c39c719404e844babbd015a1bc3fafcd4", "url": "https://www.python.org/ftp/python/3.13.0/Python-3.13.0.tgz"}
+{"bytes": 10937359, "kind": "download", "pool": "sqlite-doc", "sha256": "df25c96fafb809c93b8e1c25c6cfd748f449f7d4a657e8c124d38efefe56b34e", "url": "https://www.sqlite.org/2024/sqlite-doc-3470000.zip"}
+{"bytes": 119534723, "kind": "download", "pool": "fonts", "sha256": "7c0864325e0fac13c5054e8b68b0bd87e0f40fface1e673055138f25405c64e6", "url": "https://github.com/be5invis/Iosevka/releases/download/v32.0.0/PkgTTF-IosevkaFixed-32.0.0.zip"}
+{"bytes": 64657225, "kind": "download", "pool": "video2", "sha256": "109e3ede8790bd633f374ca311d9cc61dce8d7f98f5b0797ca98199c9fbceedf", "url": "https://download.blender.org/peach/bigbuckbunny_movies/BigBuckBunny_320x180.mp4.zip"}
+{"bytes": 23477110, "kind": "download", "pool": "video2", "sha256": "78e22a34e10622f1d3a6e793a09d7b9282e2c7172c623efbbe8d407312bf1f1f", "url": "https://download.blender.org/durian/trailer/sintel_trailer-720p.ogv"}
+{"files": 4878, "kind": "tree", "manifest_sha256": "3aded7fdb39190e7d612167141fca5418c889fe9ba596393fd1700894ee184bb", "parts": {"node": null}, "tree": "node"}
+{"files": 4696, "kind": "tree", "manifest_sha256": "6b58f16c602228ac3337263b9578356c2d7dfdf8b2e153105f5c78dade06f41a", "parts": {"python": null}, "tree": "python"}
+{"files": 989, "kind": "tree", "manifest_sha256": "f585cd0be610cec02e387edcb481d9cf2c5dada1756890517cafc5304e65ae41", "parts": {"sqlite-doc": null}, "tree": "sqlite-doc"}
+{"files": 8, "kind": "tree", "manifest_sha256": "dbd9f414fa0345012b510c144551b9735381993126dceb698f4d9648ab377c85", "parts": {"fonts": null}, "tree": "fonts"}
+{"files": 2, "kind": "tree", "manifest_sha256": "9f55fbe847167d985e8e39608f4c9e425705238c130633dd1dfc20861926a2fe", "parts": {"video2": null}, "tree": "video2"}
+{"files": 1884, "kind": "tree", "manifest_sha256": "6c7fd0cf2da334cba4c99f83a627ff2b337715c954b4f070193ac5d1233f1618", "parts": {"fonts": 24, "python": 32, "sqlite-doc": 16, "video2": null}, "tree": "home2"}
+{"files": 798, "kind": "tree", "manifest_sha256": "feb4aeaa75eb8fd9812706a610a8d85402959281cc36bff20a9f93b8cd7a345c", "parts": {"fonts": 8, "python": 8, "sqlite-doc": 8}, "tree": "small2"}

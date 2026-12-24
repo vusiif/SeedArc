@@ -127,25 +127,6 @@ struct PathProbe {
 
 #ifdef _WIN32
 
-[[nodiscard]] std::wstring toExtendedWinPath(const std::filesystem::path &fsPath) {
-    std::wstring wide = fsPath.wstring();
-    for (wchar_t &ch : wide) {
-        if (ch == L'/') {
-            ch = L'\\';
-        }
-    }
-    if (wide.starts_with(L"\\\\?\\") || wide.starts_with(L"\\\\.\\")) {
-        return wide;
-    }
-    if (wide.starts_with(L"\\\\")) {
-        return L"\\\\?\\UNC\\" + wide.substr(2);
-    }
-    if (wide.size() >= 3 && wide[1] == L':' && wide[2] == L'\\') {
-        return L"\\\\?\\" + wide;
-    }
-    return wide;
-}
-
 struct FindHandleGuard {
     HANDLE handle = INVALID_HANDLE_VALUE;
     ~FindHandleGuard() {
@@ -160,7 +141,7 @@ struct FindHandleGuard {
 };
 
 [[nodiscard]] PathProbe probeInputPath(const std::filesystem::path &fsPath) {
-    const std::wstring extPath = toExtendedWinPath(fsPath);
+    const std::wstring extPath = extendedPath(fsPath).wstring();
     WIN32_FILE_ATTRIBUTE_DATA data{};
     if (!GetFileAttributesExW(extPath.c_str(), GetFileExInfoStandard, &data)) {
         return {};
@@ -188,7 +169,7 @@ void scanDirectoryPreviewImpl(const std::filesystem::path &dirPath,
         int depth = 0;
     };
 
-    std::wstring root = toExtendedWinPath(dirPath);
+    std::wstring root = extendedPath(dirPath).wstring();
     while (root.size() > 1 && root.back() == L'\\' && root[root.size() - 2] != L':') {
         root.pop_back();
     }

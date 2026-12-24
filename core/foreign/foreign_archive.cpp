@@ -305,6 +305,7 @@ struct Plan {
     std::vector<UInt32> items; // with a selection: the items to extract, ascending
     // The sizes the archive records for the files written: the total of the decoding phase.
     std::uint64_t bytes = 0;
+    std::uint64_t files = 0; // and their number
 };
 
 std::expected<Plan, Error> plan_items(IInArchive *archive, UInt32 items, Run &run) {
@@ -322,6 +323,7 @@ std::expected<Plan, Error> plan_items(IInArchive *archive, UInt32 items, Run &ru
         }
         if (e.kind == ForeignEntryKind::file) { // links and the like are not written
             plan.bytes = add_sizes(plan.bytes, e.size.value_or(0));
+            ++plan.files;
         }
     }
     if (auto r = run.selection.all_met(); !r) {
@@ -450,8 +452,8 @@ HRESULT ExtractCallback::entry(UInt32 index, ISequentialOutStream **out) {
             return E_ABORT;
         }
         run_.summary.directories += file->directories_made;
-        current_ = std::make_shared<Writing>(
-            Writing{std::move(file->session), file->file, e.modified, e.size, owner_executable(e)});
+        current_ = std::make_shared<Writing>(Writing{
+            std::move(file->session), file->file, e.modified, e.size, owner_executable(e), e.path});
         CMyComPtr<ISequentialOutStream> stream = new FileOutStream(run_, current_);
         *out = stream.Detach();
         return S_OK;
@@ -508,7 +510,7 @@ std::expected<void, Error> check_archive(IInArchive *archive, ForeignFormat form
         return std::unexpected(Error{ErrorCode::unsupported_feature,
                                      "the " + name + " archive uses an unsupported feature"});
     }
-    char hex[16];
+    char hex[2 + 16 + 1]; // 0x and 64 bits
     std::snprintf(hex, sizeof(hex), "0x%llX", static_cast<unsigned long long>(flags));
     return std::unexpected(malformed("damaged " + name + " archive (error flags " + hex + ")"));
 }
@@ -872,7 +874,7 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
                 return std::unexpected(plan.error());
             }
             if (run.progress != nullptr) {
-                run.progress->begin(ProgressPhase::decoding, plan->bytes);
+                run.progress->begin(ProgressPhase::decoding, plan->bytes, plan->files);
             }
             CMyComPtr<IArchiveExtractCallback> callback = new ExtractCallback(run, *archive);
             const auto hr =
@@ -954,7 +956,8 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
             if (!file) {
                 return std::unexpected(file.error());
             }
-            Writing w{std::move(file->session), file->file, outer.modified, std::nullopt};
+            Writing w{
+                std::move(file->session), file->file, outer.modified, std::nullopt, false, *name};
             for (;;) {
                 if (run.stopped()) {
                     return std::unexpected(*run.error);

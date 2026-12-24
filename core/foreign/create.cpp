@@ -116,13 +116,19 @@ class InputFileStream final : public ISequentialInStream, public CMyUnknownImp {
 
   public:
     InputFileStream(Create &run, internal::InputFile file, const internal::InputEntry &entry)
-        : run_(run), file_(std::move(file)), path_(entry.path), left_(entry.size) {}
+        : run_(run), file_(std::move(file)), path_(entry.path), size_(entry.size),
+          left_(entry.size) {}
 
   private:
-    ~InputFileStream() = default;
+    ~InputFileStream() {
+        if (run_.progress != nullptr) {
+            run_.progress->finished(this);
+        }
+    }
     Create &run_;
     internal::InputFile file_;
     std::string path_;
+    std::uint64_t size_;
     std::uint64_t left_;
     bool confirmed_ = false;
 };
@@ -148,6 +154,7 @@ Z7_COM7F_IMF(InputFileStream::Read(void *data, UInt32 size, UInt32 *processedSiz
             }
             left_ -= n;
             if (run_.progress != nullptr) {
+                run_.progress->working(this, path_, size_ - left_, size_);
                 run_.progress->add(n);
             }
             if (processedSize != nullptr) {
@@ -159,6 +166,9 @@ Z7_COM7F_IMF(InputFileStream::Read(void *data, UInt32 size, UInt32 *processedSiz
             if (auto ok = file_.confirm_unchanged(); !ok) {
                 run_.fail(ok.error());
                 return E_ABORT;
+            }
+            if (run_.progress != nullptr) {
+                run_.progress->add(0, 1);
             }
         }
         return S_OK;
@@ -979,7 +989,7 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
     Create run{stop};
     run.progress = &progress;
     run.password = &options.password;
-    progress.begin(ProgressPhase::encoding, summary.input_bytes);
+    progress.begin(ProgressPhase::encoding, summary.input_bytes, summary.files);
     const auto &format = options.format;
     std::expected<void, Error> written;
     if (is_stream(format.outer) && !format.inner) {

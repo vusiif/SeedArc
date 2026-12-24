@@ -18,6 +18,7 @@ class QVBoxLayout;
 
 namespace seedarc::gui {
 
+class LevelField;
 class LimitFields;
 
 class SettingsDialog final : public QDialog {
@@ -53,8 +54,7 @@ class SettingsDialog final : public QDialog {
     QScrollArea *scroll_ = nullptr;
     QComboBox *look_ = nullptr;
     QCheckBox *utc_ = nullptr;
-    QComboBox *tier_ = nullptr;
-    QLabel *tierHint_ = nullptr;
+    LevelField *level_ = nullptr;
     QComboBox *shellFormat_ = nullptr;
     QComboBox *memory_ = nullptr;
     QCheckBox *recheck_ = nullptr;

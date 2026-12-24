@@ -20,6 +20,7 @@ namespace seedarc::gui {
 
 // Settings that affect the Seed and exact archive bytes.
 struct CompressionConfig {
+    // A tier, or a point between two (compression_axis.hpp).
     QString tierName =
         QString::fromUtf8(seedarc::experimental::default_tier.data(),
                           static_cast<qsizetype>(seedarc::experimental::default_tier.size()));
@@ -118,6 +119,10 @@ class SettingsStore {
     [[nodiscard]] QStringList loadRecentArchives() const;
     QStringList recordRecentArchive(const QString &archivePath) const;
     void clearRecentArchives() const;
+
+    // Whether the details under a progress bar were left open.
+    [[nodiscard]] bool loadProgressDetails() const;
+    void recordProgressDetails(bool shown) const;
 
   private:
     [[nodiscard]] std::unique_ptr<QSettings> openSettings() const;

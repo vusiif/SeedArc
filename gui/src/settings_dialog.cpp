@@ -2,6 +2,7 @@
 #include "settings_dialog.hpp"
 
 #include "form_fields.hpp"
+#include "level_field.hpp"
 #include "motion.hpp"
 #include "path_utils.hpp"
 #include "theme.hpp"
@@ -105,12 +106,8 @@ QWidget *SettingsDialog::createCommon(QWidget *parent) {
     column->addWidget(utc_);
 
     addSection(column, QStringLiteral("压缩"), box);
-    tier_ = makeComboBox(box);
-    for (const auto &tier : seedarc::experimental::tiers()) {
-        tier_->addItem(tierDisplayName(tier.name), fromArchivePath(tier.name));
-    }
-    addRow(column, QStringLiteral("压缩程度"), tier_, box);
-    tierHint_ = addHint(column, box);
+    level_ = new LevelField(box);
+    column->addWidget(level_);
     shellFormat_ = makeComboBox(box);
     shellFormat_->addItem(QStringLiteral(".sarc"), QStringLiteral("sarc"));
     shellFormat_->addItem(QStringLiteral(".zip"), QStringLiteral("zip"));
@@ -165,12 +162,13 @@ QWidget *SettingsDialog::createMore(QWidget *parent) {
 }
 
 void SettingsDialog::connectFields() {
-    for (QComboBox *combo : {look_, tier_, shellFormat_, memory_, packJobs_, extractJobs_}) {
+    for (QComboBox *combo : {look_, shellFormat_, memory_, packJobs_, extractJobs_}) {
         connect(combo, &QComboBox::currentIndexChanged, this, &SettingsDialog::take);
     }
     for (QCheckBox *check : {utc_, recheck_}) {
         connect(check, &QCheckBox::toggled, this, &SettingsDialog::take);
     }
+    connect(level_, &LevelField::changed, this, &SettingsDialog::take);
     connect(limits_, &LimitFields::changed, this, &SettingsDialog::take);
     // Half a Seed is a Seed as well: it counts only when the field is left.
     for (QLineEdit *edit : {seed_, shellSeed_, maxFiles_, maxOutput_}) {
@@ -187,9 +185,7 @@ void SettingsDialog::setSettings(const AppSettings &settings) {
         look_->findData(look.followSystem ? kFollowSystem : (look.darkMode ? kDark : kLight)));
     utc_->setChecked(look.utcTimes);
     const CompressionConfig &how = settings.compression;
-    const int tier = tier_->findData(how.tierName);
-    tier_->setCurrentIndex(
-        tier >= 0 ? tier : tier_->findData(fromArchivePath(seedarc::experimental::default_tier)));
+    level_->setLevel(how.tierName);
     seed_->setText(how.customRecipeOrSeed);
     limits_->setConfig(how);
     const RuntimeConfig &run = settings.runtime;
@@ -254,10 +250,9 @@ void SettingsDialog::updateHints() {
             isInvalid(shellSeed_));
 
     // A Seed says everything the tier and its limits would.
-    tier_->setEnabled(!own);
-    setHint(tierHint_, own ? QStringLiteral("现在按“更多选项”里的 Seed 或配方压缩。") : QString());
+    level_->setAdjustable(!own, QStringLiteral("按 Seed 或配方"));
     limits_->setLimitsEnabled(!own);
-    limits_->check(own ? QString() : tier_->currentData().toString(),
+    limits_->check(own ? QString() : level_->level(),
                    QStringLiteral("这几项合不到一起，没有保存："));
 
     bool number = false;
@@ -298,7 +293,7 @@ void SettingsDialog::take() {
         how.customRecipeOrSeed = seed_->text().trimmed();
     }
     if (limits_->areValid()) {
-        how.tierName = tier_->currentData().toString();
+        how.tierName = level_->level();
         limits_->readLimits(how);
     }
 

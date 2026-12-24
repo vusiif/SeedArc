@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "recompress_dialog.hpp"
 
+#include "level_field.hpp"
 #include "path_utils.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
@@ -18,18 +19,6 @@
 #include <algorithm>
 
 namespace seedarc::gui {
-
-namespace {
-
-// The tier with that recipe; empty when it is another one.
-QString tierOf(const QString &recipe) {
-    const auto tiers = seedarc::experimental::tiers();
-    const auto it = std::ranges::find(tiers, std::string_view(recipe.toStdString()),
-                                      &seedarc::experimental::Tier::recipe);
-    return it == tiers.end() ? QString() : fromArchivePath(it->name);
-}
-
-} // namespace
 
 RecompressDialog::RecompressDialog(const QString &archivePath, const ArchiveInfo &info,
                                    const AppSettings &settings, QWidget *parent)
@@ -67,16 +56,16 @@ RecompressDialog::RecompressDialog(const QString &archivePath, const ArchiveInfo
     now->setProperty("role", QStringLiteral("muted"));
     column->addWidget(now);
 
-    const QString tier = tierOf(info.recipe);
-    keep_ = makeCheckBox(
-        QStringLiteral("沿用原来的压缩方式：%1")
-            .arg(tier.isEmpty() ? QStringLiteral("自定义") : tierDisplayName(tier.toStdString())),
-        content_);
+    const QString level = levelOfRecipe(info.recipe.toStdString());
+    keep_ =
+        makeCheckBox(QStringLiteral("沿用原来的压缩方式：%1")
+                         .arg(level.isEmpty() ? QStringLiteral("自定义") : levelDisplayName(level)),
+                     content_);
     keep_->setToolTip(plainToolTip(info.recipe));
     keep_->setChecked(true);
     column->addWidget(keep_);
-    level_ = new LevelSlider(content_);
-    level_->setTierName(tier.isEmpty() ? settings.compression.tierName : tier);
+    level_ = new LevelField(content_);
+    level_->setLevel(level.isEmpty() ? settings.compression.tierName : level);
     column->addWidget(level_);
     levelHint_ = addHint(column, content_);
 
@@ -119,8 +108,11 @@ RecompressDialog::RecompressDialog(const QString &archivePath, const ArchiveInfo
 
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(start_, &QPushButton::clicked, this, &RecompressDialog::start);
-    connect(keep_, &QCheckBox::toggled, this, &RecompressDialog::refresh);
-    connect(level_, &LevelSlider::changed, this, &RecompressDialog::refresh);
+    connect(keep_, &QCheckBox::toggled, this, [this]() {
+        refresh();
+        fitFormHeight(this, scroll_, content_, footer_, true); // the axes come and go
+    });
+    connect(level_, &LevelField::changed, this, &RecompressDialog::refresh);
     connect(seed_, &QLineEdit::textChanged, this, &RecompressDialog::refresh);
     connect(limits_, &LimitFields::changed, this, &RecompressDialog::refresh);
     connect(separate_, &QCheckBox::toggled, this, &RecompressDialog::refresh);
@@ -151,7 +143,6 @@ QWidget *RecompressDialog::createMore(QWidget *parent) {
     output_ = new OutputFields(box);
     column->addWidget(output_);
     seed_ = new QLineEdit(box);
-    seed_->setPlaceholderText(QStringLiteral("留空：按压缩程度"));
     addRow(column, QStringLiteral("Seed 或配方"), seed_, box);
     seedHint_ = addHint(column, box);
     limits_ = new LimitFields(box, false);
@@ -189,8 +180,11 @@ void RecompressDialog::refresh() {
                              : QStringLiteral("这不是有效的 Seed 或配方。"),
             isInvalid(seed_));
     limits_->setLimitsEnabled(!keep && !own);
-    limits_->check(keep || own ? QString() : level_->tierName(),
-                   QStringLiteral("这几项合不到一起："));
+    CompressionConfig byLevel;
+    byLevel.tierName = level_->level();
+    limits_->readLimits(byLevel);
+    seed_->setPlaceholderText(seedPlaceholder(byLevel));
+    limits_->check(keep || own ? QString() : level_->level(), QStringLiteral("这几项合不到一起："));
 
     const bool separate = separate_->isChecked();
     output_->setVisible(separate);
@@ -217,7 +211,7 @@ void RecompressDialog::start() {
     }
     ChangeRequest::Recompression how;
     how.keepRecipe = keep_->isChecked();
-    how.compression.tierName = level_->tierName();
+    how.compression.tierName = level_->level();
     how.compression.customRecipeOrSeed = seed_->text().trimmed();
     limits_->readLimits(how.compression);
     const QString saveAs = separate_->isChecked() ? output_->path() : QString();

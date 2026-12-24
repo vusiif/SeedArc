@@ -831,44 +831,44 @@ QLabel[role="archiveName"] {
     background-color: transparent;
 }
 
-#LevelName {
+#LevelCaption, QLabel[role="axisValue"] {
     font-weight: 600;
 }
 
-QSlider {
-    min-height: 24px;
+QLabel[role="axisValue"] {
+    font-size: @FS_GROUP@;
 }
 
-QSlider::groove:horizontal {
-    height: 4px;
-    border-radius: 2px;
-    background-color: @BORDER@;
-}
-
-QSlider::sub-page:horizontal {
-    border-radius: 2px;
-    background-color: @ACCENT@;
-}
-
-QSlider::handle:horizontal {
-    width: 14px;
-    height: 14px;
-    margin: -6px 0;
-    border: 1px solid @BG_OVERLAY@;
+#LevelNames {
+    background-color: @BG_SUNKEN@;
     border-radius: 8px;
+}
+
+QPushButton[segment="true"] {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 3px 0px;
+    color: @TEXT_SECONDARY@;
+}
+
+QPushButton[segment="true"]:hover {
+    color: @TEXT@;
+}
+
+QPushButton[segment="true"]:checked {
     background-color: @ACCENT@;
+    color: @ACCENT_TEXT@;
+    font-weight: 600;
 }
 
-QSlider::handle:horizontal:hover {
-    background-color: @ACCENT_HOVER@;
+QPushButton[segment="true"]:focus {
+    border: 2px solid @ACCENT_FG@;
+    padding: 2px 0px;
 }
 
-QSlider::handle:horizontal:focus {
-    border: 1px solid @TEXT@;
-}
-
-QSlider::sub-page:horizontal:disabled, QSlider::handle:horizontal:disabled {
-    background-color: @TEXT_DISABLED@;
+QPushButton[segment="true"]:checked:focus {
+    border-color: @PRIMARY_FOCUS@;
 }
 
 #DropHint {

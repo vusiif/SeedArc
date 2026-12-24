@@ -4,6 +4,7 @@
 #include "compress_dialog.hpp"
 #include "extract_target_dialog.hpp"
 #include "path_utils.hpp"
+#include "progress_details.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "theme.hpp"
 #include "ui_helpers.hpp"
@@ -33,6 +34,7 @@ namespace {
 constexpr int kWindowWidth = 520;
 constexpr int kContentWidth = kWindowWidth - 2 * metrics::kSpace6;
 constexpr int kProgressScale = 1000;
+constexpr double kDecodingShare = 0.9;
 constexpr int kElapsedIntervalMs = 250;
 constexpr int kMaxRenames = 20;
 constexpr std::size_t kShownSkipped = 20;
@@ -94,6 +96,19 @@ void QuickWindow::createPage() {
                                metrics::kSpace4);
     layout->setSpacing(metrics::kSpace3);
 
+    if (isExtraction(action_) && paths_.size() > 1) {
+        for (const QString &path : paths_) {
+            archiveBytes_ += static_cast<quint64>(std::max<qint64>(QFileInfo(path).size(), 1));
+        }
+        overallText_ = makeTextLabel(this, "secondary");
+        layout->addWidget(overallText_);
+        overall_ = new QProgressBar(this);
+        overall_->setTextVisible(false);
+        overall_->setRange(0, kProgressScale);
+        overall_->setAccessibleName(QStringLiteral("总进度"));
+        layout->addWidget(overall_);
+    }
+
     heading_ = makeTextLabel(this, "cardTitle");
     layout->addWidget(heading_);
 
@@ -110,6 +125,10 @@ void QuickWindow::createPage() {
     row->addWidget(elapsed_);
     layout->addLayout(row);
 
+    details_ = new ProgressDetails(this);
+    layout->addWidget(details_);
+    connect(details_, &ProgressDetails::heightChanged, this, &QuickWindow::fitHeight);
+
     result_ = new QPlainTextEdit(this);
     result_->setReadOnly(true);
     result_->setAccessibleName(QStringLiteral("结果"));
@@ -118,10 +137,19 @@ void QuickWindow::createPage() {
     layout->addWidget(result_, 1);
 
     auto *buttons = new QHBoxLayout();
+    detailsButton_ = new QPushButton(this);
+    connect(detailsButton_, &QPushButton::clicked, this, [this]() {
+        const bool shown = details_->isHidden();
+        store_.recordProgressDetails(shown);
+        showDetails(shown);
+    });
+    buttons->addWidget(detailsButton_);
+    showDetails(store_.loadProgressDetails());
     buttons->addStretch(1);
     cancelButton_ = new QPushButton(QStringLiteral("取消"), this);
     connect(cancelButton_, &QPushButton::clicked, this, &QuickWindow::cancel);
     buttons->addWidget(cancelButton_);
+    cancelButton_->setFocus(); // not the details, which come first
     closeButton_ = new QPushButton(QStringLiteral("关闭"), this);
     closeButton_->setProperty("variant", QStringLiteral("primary"));
     closeButton_->setVisible(false);
@@ -131,18 +159,8 @@ void QuickWindow::createPage() {
 }
 
 void QuickWindow::connectRunner() {
-    connect(runner_, &OperationRunner::progressChanged, this,
-            [this](seedarc::experimental::ProgressPhase phase, quint64 done, quint64 total) {
-                phase_->setText(progressPhaseText(phase, runner_->currentOperation()));
-                if (total == 0) {
-                    bar_->setRange(0, 0);
-                    return;
-                }
-                const double ratio =
-                    static_cast<double>(std::min(done, total)) / static_cast<double>(total);
-                bar_->setRange(0, kProgressScale);
-                bar_->setValue(static_cast<int>(ratio * kProgressScale));
-            });
+    connect(runner_, &OperationRunner::progressChanged, this, &QuickWindow::showProgress);
+    connect(runner_, &OperationRunner::progressDetailed, details_, &ProgressDetails::setProgress);
     connect(runner_, &OperationRunner::expansionConfirmationRequired, this,
             &QuickWindow::onExpansionPrompt);
     connect(runner_, &OperationRunner::detectFinished, this, [this](const QString &, bool foreign) {
@@ -180,6 +198,46 @@ void QuickWindow::connectRunner() {
             });
     connect(runner_, &OperationRunner::operationCancelled, this, &QuickWindow::onCancelled);
     connect(runner_, &OperationRunner::operationFailed, this, &QuickWindow::onFailed);
+}
+
+void QuickWindow::showProgress(seedarc::experimental::ProgressPhase phase, quint64 done,
+                               quint64 total) {
+    phase_->setText(progressPhaseText(phase, runner_->currentOperation()));
+    if (total == 0) {
+        bar_->setRange(0, 0);
+        return;
+    }
+    const double ratio = static_cast<double>(std::min(done, total)) / static_cast<double>(total);
+    bar_->setRange(0, kProgressScale);
+    bar_->setValue(static_cast<int>(ratio * kProgressScale));
+    if (overall_ != nullptr) {
+        // Reading the files again takes a small part of the time.
+        const double share = phase == seedarc::experimental::ProgressPhase::checking
+                                 ? kDecodingShare + (1 - kDecodingShare) * ratio
+                                 : kDecodingShare * ratio;
+        double all = 0;
+        double before = 0;
+        for (qsizetype i = 0; i < archiveBytes_.size(); ++i) {
+            const auto bytes = static_cast<double>(archiveBytes_[i]);
+            all += bytes;
+            before += i < archiveIndex_ ? bytes : i == archiveIndex_ ? bytes * share : 0;
+        }
+        overall_->setValue(
+            std::max(overall_->value(), static_cast<int>(before / all * kProgressScale)));
+    }
+}
+
+void QuickWindow::showDetails(bool shown) {
+    details_->setVisible(shown);
+    detailsButton_->setText(shown ? QStringLiteral("收起") : QStringLiteral("详细信息"));
+    fitHeight();
+}
+
+void QuickWindow::fitHeight() {
+    if (result_->isHidden()) {
+        layout()->activate();
+        resize(width(), minimumSizeHint().height());
+    }
 }
 
 void QuickWindow::start() {
@@ -265,6 +323,7 @@ void QuickWindow::startPack() {
     }
     setHeading(QStringLiteral("正在压缩成 ") + fileNameOf(pack_.outputArchive));
     pack_.runtime = settings_.runtime;
+    details_->reset();
     clock_.start();
     elapsedTimer_->start();
     present();
@@ -304,11 +363,12 @@ void QuickWindow::startNextArchive() {
     present();
     renames_ = 0;
     const QString archive = paths_[archiveIndex_];
-    QString heading = QStringLiteral("正在解压 ") + fileNameOf(archive);
-    if (paths_.size() > 1) {
-        heading.prepend(QStringLiteral("[%1/%2] ").arg(archiveIndex_ + 1).arg(paths_.size()));
+    setHeading(QStringLiteral("正在解压 ") + fileNameOf(archive));
+    if (overallText_ != nullptr) {
+        overallText_->setText(
+            QStringLiteral("总进度：第 %1 个，共 %2 个").arg(archiveIndex_ + 1).arg(paths_.size()));
     }
-    setHeading(heading);
+    details_->reset();
     bar_->setRange(0, 0);
     phase_->setText(QStringLiteral("识别格式…"));
 
@@ -494,6 +554,12 @@ void QuickWindow::finish() {
                           : QStringLiteral("已完成，有几点要说明"));
     phase_->clear();
     bar_->setVisible(false);
+    if (overall_ != nullptr) {
+        overall_->setVisible(false);
+        overallText_->setVisible(false);
+    }
+    details_->setVisible(false);
+    detailsButton_->setVisible(false);
     result_->setPlainText(messages_.join(QStringLiteral("\n\n")));
     result_->setVisible(true);
     cancelButton_->setVisible(false);

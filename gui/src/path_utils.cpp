@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <string>
 #include <thread>
@@ -59,6 +60,20 @@ QString formatBytes(std::uint64_t bytes) {
                                        QString::fromLatin1(kUnits[unitIndex]));
 }
 
+QString formatRoughBytes(std::uint64_t bytes) {
+    constexpr std::array<const char *, 5> units{"B", "KiB", "MiB", "GiB", "TiB"};
+    auto value = static_cast<double>(bytes);
+    std::size_t unit = 0;
+    for (; value >= 999.5 && unit + 1 < units.size(); ++unit) {
+        value /= 1024;
+    }
+    if (value < 9.95) {
+        return QStringLiteral("%1 %2").arg(value, 0, 'f', unit == 0 ? 0 : 1).arg(units[unit]);
+    }
+    const double step = value < 99.5 ? 1 : 10;
+    return QStringLiteral("%1 %2").arg(std::round(value / step) * step, 0, 'f', 0).arg(units[unit]);
+}
+
 QString formatBytesDetailed(std::uint64_t bytes) {
     if (bytes < 1024) {
         return QStringLiteral("%1 B").arg(bytes);
@@ -98,12 +113,35 @@ QString formatSeedHex(std::uint32_t seed) {
     return QStringLiteral("0x%1").arg(seed, 8, 16, QLatin1Char('0'));
 }
 
+std::filesystem::path extendedPath(const std::filesystem::path &path) {
+#ifdef _WIN32
+    std::wstring wide = path.wstring();
+    for (wchar_t &ch : wide) {
+        if (ch == L'/') {
+            ch = L'\\';
+        }
+    }
+    if (wide.starts_with(L"\\\\?\\") || wide.starts_with(L"\\\\.\\")) {
+        return wide;
+    }
+    if (wide.starts_with(L"\\\\")) {
+        return L"\\\\?\\UNC\\" + wide.substr(2);
+    }
+    if (wide.size() >= 3 && wide[1] == L':' && wide[2] == L'\\') {
+        return L"\\\\?\\" + wide;
+    }
+    return wide;
+#else
+    return path;
+#endif
+}
+
 QString tierDisplayName(std::string_view tierName) {
     if (tierName == "smallest") {
-        return QStringLiteral("极限压缩 (smallest)");
+        return QStringLiteral("最小 (smallest)");
     }
     if (tierName == "smaller") {
-        return QStringLiteral("高压缩 (smaller)");
+        return QStringLiteral("较小 (smaller)");
     }
     if (tierName == "medium") {
         return QStringLiteral("均衡 (medium)");

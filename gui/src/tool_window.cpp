@@ -58,6 +58,9 @@ ToolWindow::ToolWindow(const QString &title, const QString &name, const QString 
 
     banner_ = new TaskBanner(this);
     connect(banner_, &TaskBanner::cancelRequested, runner_, &OperationRunner::cancel);
+    banner_->setDetailsShown(store_.loadProgressDetails());
+    connect(banner_, &TaskBanner::detailsToggled, this,
+            [this](bool shown) { store_.recordProgressDetails(shown); });
     connect(start_, &QPushButton::clicked, this, &ToolWindow::start);
     connect(output_, &OutputFields::changed, this, &ToolWindow::restart);
     delay_->setSingleShot(true);
@@ -173,6 +176,7 @@ void ToolWindow::connectRunner() {
                                          : QStringLiteral("核对并复制…"),
                                      done, total);
             });
+    connect(runner_, &OperationRunner::progressDetailed, banner_, &TaskBanner::setDetails);
     connect(runner_, &OperationRunner::spliceFinished, this, &ToolWindow::onWritten);
     connect(runner_, &OperationRunner::splitFinished, this, &ToolWindow::onWritten);
     connect(runner_, &OperationRunner::operationCancelled, this, [this]() {

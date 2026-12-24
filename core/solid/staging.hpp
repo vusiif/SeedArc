@@ -401,6 +401,9 @@ class Staging {
     // File node `k` re-read below its parent through `lane`.
     std::expected<void, Error> verify_file(std::size_t k, Lane &lane) {
         const auto &n = nodes_[k];
+        if (progress_ != nullptr) {
+            progress_->working(&lane, n.name, 0, n.size);
+        }
         auto parent = open(n.parent, lane);
         if (!parent) {
             return std::unexpected(parent.error());
@@ -408,7 +411,7 @@ class Staging {
         auto r = parent->get().verify_owned_file(
             n.name, n.id, n.size, contents_ ? std::optional{n.crc} : std::nullopt, stop_);
         if (r && progress_ != nullptr) {
-            progress_->add(n.size);
+            progress_->add(n.size, 1);
         }
         return r;
     }

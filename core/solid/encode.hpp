@@ -11,6 +11,7 @@
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/layout.hpp"
+#include "solid/progress.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -39,6 +40,9 @@ struct EncodeOptions {
     // When set: resized to one value per frame; each piece of a split file has its CRC32C there
     // before the frame is delivered.
     std::vector<std::uint32_t> *piece_crc = nullptr;
+    // Counts every frame once it is delivered and shows the files in hand; its phase must have
+    // begun.
+    ProgressReporter *progress = nullptr;
 };
 
 // Called once per frame, in frame order, with the encoded bytes.

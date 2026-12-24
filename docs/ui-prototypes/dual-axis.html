@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SeedArc 双轴原型</title>
-<!-- 可拖的草稿，不读写文件，不联网。12 个点取自 research/experiments/20261215-ops-headroom-main-001
-     （印度服务器，旧数据），按总大小等比放大，只用来试手感；正式的点以 20261223-tier-axis-main-001 为准。 -->
+<!-- 可拖的草稿，不读写文件，不联网。11 个点和数字都来自 research/experiments/20261223-tier-axis-main-001
+     （印度服务器），按总大小等比放大。真的程序里体积是估出来的，会有偏差，这里用的是实测值。 -->
 <style>
 :root{color-scheme:light;font:14px/1.5 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
 --desk:#d5dbe6;--win:#fff;--side:#f5f7fa;--line:#e3e7ee;--groove:#c3cbd9;--ink:#1b2230;--dim:#5b6578;--acc:#3056d3;--on:#fff;--tint:#e8edfc}
@@ -49,7 +49,7 @@ h1{font-size:18px;font-weight:600;margin:0}
   <strong>双轴原型</strong>
   <label>文件 <select id="kind"></select></label>
   <label>总大小 <select id="total"><option value="0.5">500 MB</option><option value="5" selected>5 GB</option><option value="50">50 GB</option></select></label>
-  <label>显示 <select id="show"><option value="abs">具体数字</option><option value="rel">和均衡比</option></select></label>
+  <label>显示 <select id="show"><option value="mix">体积数字，时间比均衡（建议）</option><option value="rel">都和均衡比</option><option value="abs">都是数字（时间估不准）</option></select></label>
   <button id="mode" type="button">深色</button>
 </div>
 <main>
@@ -74,14 +74,17 @@ h1{font-size:18px;font-weight:600;margin:0}
   </section>
 </main>
 <script>
-// 每种文件：[原始字节, [[包字节, 秒] × 12]]，从最快到最小。
+// 每种文件：[原始字节, [[包字节, 秒] × 11]]，从极速到最小。
 const DATA={
- "各种混在一起":[126398766,[[33838046,.549],[31660577,.946],[29205589,1.734],[28657699,4.065],[28021105,16.054],[24628600,22.687],[24235407,24.876],[24118412,28.675],[24107075,32.078],[23966634,57.802],[23963406,62.226],[23963406,60.884]]],
- "程序":[257342222,[[72839483,.822],[69409720,1.363],[67561891,2.455],[63717450,4.688],[62684955,10.28],[53945048,20.059],[50699951,24.534],[50446883,30.763],[49411317,36.099],[48316853,50.647],[44218555,106.713],[43651815,111.27]]],
- "源代码":[268434309,[[30517039,.943],[26936549,1.94],[25696688,2.51],[24974277,3.891],[24303745,14.23],[22477994,20.274],[21355164,25.848],[20951870,39.171],[20655324,47.154],[19348669,58.709],[18491384,119.365],[18481258,122.689]]],
- "英文文章":[50000000,[[17721342,.463],[16313901,.883],[15466726,1.82],[14971559,4.828],[14594673,20.623],[13405671,25.489],[13081309,31.996],[13068649,33.652],[12731285,55.126],[12731285,54.545],[12731285,55.674],[12731285,55.685]]]
+ "普通文件夹（一半是照片视频）":[231239240,[[139606613,1.0],[137757140,1.56],[135429575,1.95],[134861072,3.9],[134193288,15.12],[132221583,16.71],[131912259,19.04],[131741960,25.31],[131660499,61.83],[131656153,62.91],[129300756,82.53]]],
+ "程序":[257342222,[[72839553,1.01],[69409746,1.57],[67561917,2.64],[63717476,5.69],[62684985,11.89],[53945076,22.78],[53240523,27.05],[50446893,34.44],[48316902,56.59],[44218598,119.72],[43651858,123.29]]],
+ "源代码":[268434309,[[30520768,1.45],[26935891,2.43],[25695988,3.24],[24975436,5.04],[24304494,17.28],[22483690,23.04],[21420908,31.9],[20953587,41.76],[19345650,61.34],[18503867,132.63],[18482074,133.25]]],
+ "英文文章":[50000000,[[17721351,0.53],[16313936,0.92],[15466761,1.99],[14971599,5.02],[14594708,21.7],[13405706,25.98],[13136783,31.67],[13068663,33.23],[12731299,57.86],[12731299,58.95],[12731299,58.8]]],
+ "照片、音频、视频":[264167187,[[264220688,0.91],[264215599,0.95],[264215599,1.01],[264215599,0.96],[264215599,0.97],[264215593,1.0],[264215593,1.01],[264219116,0.96],[264215529,1.09],[264215506,1.33],[259421223,77.92]]]
 };
-const TIERS=[["极速",0],["较快",4],["均衡",7],["较小",10],["最小",11]],MID=7;
+// 各点的时间和体积是均衡的几倍（13 组文件的平均）。
+const MEAN=[[0.0351,1.3218],[0.0563,1.2373],[0.0857,1.1763],[0.161,1.1489],[0.4743,1.1306],[0.6306,1.0363],[0.7553,1.0168],[1.0,1.0],[1.531,0.9818],[1.8338,0.966],[2.8577,0.9594]];
+const TIERS=[["极速",0],["较快",4],["均衡",7],["较小",9],["最小",10]],MID=7,NUM=8;  // NUM 之后的点，体积估不准
 const $=id=>document.getElementById(id);
 let pts=[],at=MID;
 
@@ -94,11 +97,20 @@ function span(s){
   if(m<10){const r=Math.round(s/5)*5;return Math.floor(r/60)+" 分"+(r%60?" "+r%60+" 秒":"钟")}
   return m<60?m+" 分钟":Math.floor(m/60)+" 小时"+(m%60?" "+m%60+" 分":"");
 }
+function times(x){  // 是均衡的几倍，说成顺口的话
+  if(x>.95&&x<1.05)return"和均衡一样";
+  if(x<.4)return"约均衡的 1/"+Math.round(1/x);
+  return x<1?"约均衡的 "+Math.round(x*20)*5+"%":"约均衡的 "+x.toFixed(1)+" 倍";
+}
 const pct=x=>{const p=x*100;return(p<10?+p.toFixed(1):Math.round(p))+"%"};
 
 function load(){
   const [raw,list]=DATA[$("kind").value],k=$("total").value*1e9/raw;
   pts=list.map(([b,s])=>({b:b*k,s:s*k}));
+  const show=$("show").value;
+  if(show!=="abs")pts.forEach((p,i)=>p.s=MEAN[i][0]);  // 时间估不准，用平均的倍数
+  if(show==="mix")pts.forEach((p,i)=>{if(i>NUM)p.b=pts[NUM].b*MEAN[i][1]/MEAN[NUM][1]});  // 这两点只用来摆位置
+  if(show==="rel")pts.forEach((p,i)=>p.b=MEAN[i][1]);
   const L=pts.map(p=>Math.log(p.s)),t0=Math.min(...L),t1=Math.max(...L),
         B=pts.map(p=>p.b),b0=Math.min(...B),b1=Math.max(...B);
   pts.forEach((p,i)=>{p.t=(L[i]-t0)/(t1-t0);p.z=(p.b-b0)/(b1-b0)});
@@ -110,8 +122,9 @@ function load(){
   draw();
 }
 function draw(){
-  const p=pts[at],m=pts[MID],rel=$("show").value==="rel";
-  const time=rel?"均衡的 "+pct(p.s/m.s):"约 "+span(p.s),size=rel?"均衡的 "+pct(p.b/m.b):"约 "+bytes(p.b);
+  const p=pts[at],show=$("show").value;
+  const time=show==="abs"?"约 "+span(p.s):times(p.s);
+  const size=show==="rel"?(at===MID?"和均衡一样":"约均衡的 "+pct(p.b)):at>NUM&&show==="mix"?"不超过约 "+bytes(pts[NUM].b):"约 "+bytes(p.b);
   $("tv").textContent=time.replace("约 不到","不到");$("sv").textContent=size;
   for(const [id,key,text] of [["time","t",time],["size","z",size]]){
     const k=$(id).querySelector(".knob");
@@ -120,14 +133,16 @@ function draw(){
     k.setAttribute("aria-valuenow",Math.round(p[key]*100));k.setAttribute("aria-valuetext",text);
   }
   [...$("names").children].forEach((b,i)=>b.setAttribute("aria-pressed",TIERS[i][1]===at));
-  $("hint").textContent=hint(p,rel);
+  $("hint").textContent=hint(p,show);
 }
-function hint(p,rel){
-  const n=pts.slice(at+1).find(q=>q.b<p.b*.999);
-  if(!n)return at===pts.length-1||pts[at+1].b>=p.b*.999?"再等也不会更小了。":"";
-  const less=(p.b-n.b)/p.b;
-  return rel?`想再小 ${pct(less)}，时间要变成现在的 ${two(n.s/p.s)} 倍。`
-            :`想再小 ${bytes(p.b-n.b)}（${pct(less)}），要多等约 ${span(n.s-p.s)}。`.replace("约 不到","不到");
+function hint(p,show){
+  const mix=show==="mix",last=mix?NUM:pts.length-1,small=mix?.995:.999;
+  if(mix&&pts[NUM].b>pts[0].b*.995&&at<=NUM)return"这些文件大多已经压缩过，选哪档大小都差不多，选快的就好。";
+  const n=pts.slice(at+1,last+1).find(q=>q.b<p.b*small),less=n&&(p.b-n.b)/p.b;
+  if(show==="abs")return n?`想再小 ${bytes(p.b-n.b)}（${pct(less)}），要多等约 ${span(n.s-p.s)}。`.replace("约 不到","不到"):"再等也不会更小了。";
+  if(mix&&(at>=NUM||!n))return at===pts.length-1?"这是最小的一档，已经压缩过的照片、视频也会再压一遍。":"往后也许还能再小一点，要看文件内容。";
+  if(!n)return"再等也不会更小了。";
+  return `想再小${mix?" "+bytes(p.b-n.b)+"（"+pct(less)+"）":"约 "+pct(less)}，时间大约变成现在的 ${(n.s/p.s).toFixed(1)} 倍。`;
 }
 // 离指针最近的点；位置一样时，拖体积取更快的那个。
 function nearest(key,x){
@@ -151,7 +166,7 @@ for(const [id,key] of [["time","t"],["size","z"]]){
 }
 for(const [name,i] of TIERS){const b=document.createElement("button");b.type="button";b.textContent=name;b.onclick=()=>go(i);$("names").append(b)}
 for(const k of Object.keys(DATA))$("kind").add(new Option(k));
-$("kind").onchange=$("total").onchange=load;$("show").onchange=draw;
+$("kind").onchange=$("total").onchange=load;$("show").onchange=load;
 $("mode").onclick=()=>{const d=document.documentElement,dark=d.dataset.mode!=="dark";d.dataset.mode=dark?"dark":"";$("mode").textContent=dark?"浅色":"深色"};
 load();
 </script>

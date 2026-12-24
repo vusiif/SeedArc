@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "settings_store.hpp"
 
+#include "compression_axis.hpp"
+
 #include <QDir>
 #include <QSettings>
 #include <QVariant>
@@ -46,6 +48,7 @@ constexpr auto kKeyShellArchiveFormat = "shell/archiveFormat";
 constexpr auto kKeyShellRecipeOrSeed = "shell/recipeOrSeed";
 
 constexpr auto kKeyRecentArchives = "recent/archives";
+constexpr auto kKeyProgressDetails = "progress/details";
 
 [[nodiscard]] bool isAsciiHexDigit(QChar ch) noexcept {
     const char16_t u = ch.unicode();
@@ -70,7 +73,7 @@ constexpr auto kKeyRecentArchives = "recent/archives";
         return defaultTierQString();
     }
     const std::string utf8 = trimmed.toUtf8().toStdString();
-    if (seedarc::experimental::find_tier(utf8).has_value()) {
+    if (findLevel(utf8).has_value()) {
         return trimmed;
     }
     return defaultTierQString();
@@ -312,7 +315,7 @@ CompressionResolution resolveCompressionConfig(const CompressionConfig &config) 
     }
 
     const std::string tierUtf8 = config.tierName.trimmed().toUtf8().toStdString();
-    const auto tier = seedarc::experimental::find_tier(tierUtf8);
+    const auto tier = findLevel(tierUtf8);
     if (!tier) {
         resolution.errorMessage = fromUtf8String(tier.error().message);
         return resolution;
@@ -537,6 +540,16 @@ QStringList SettingsStore::recordRecentArchive(const QString &archivePath) const
 void SettingsStore::clearRecentArchives() const {
     const auto store = openSettings();
     store->remove(QLatin1StringView(kKeyRecentArchives));
+    store->sync();
+}
+
+bool SettingsStore::loadProgressDetails() const {
+    return openSettings()->value(QLatin1StringView(kKeyProgressDetails), false).toBool();
+}
+
+void SettingsStore::recordProgressDetails(bool shown) const {
+    const auto store = openSettings();
+    store->setValue(QLatin1StringView(kKeyProgressDetails), shown);
     store->sync();
 }
 

@@ -25,6 +25,17 @@ struct EncoderDeleter {
     void operator()(CLzma2Enc *p) const noexcept { Lzma2Enc_Destroy(p); }
 };
 
+// The SDK's progress interface (its first member, as the SDK's own thunks have it).
+struct WatchProgress {
+    ICompressProgress vt;
+    const EncodeWatch *watch;
+};
+SRes report_progress(ICompressProgressPtr p, UInt64 in, UInt64) {
+    const auto &self = *reinterpret_cast<const WatchProgress *>(p);
+    // (UInt64)-1: not known
+    return in == ~UInt64{0} || (*self.watch)(in) ? SZ_OK : SZ_ERROR_PROGRESS;
+}
+
 bool has_sdk_match_finder(lzma_match_finder mf) noexcept {
     return mf == LZMA_MF_HC4 || mf == LZMA_MF_BT2 || mf == LZMA_MF_BT3 || mf == LZMA_MF_BT4;
 }
@@ -67,11 +78,10 @@ bool lzma2_sdk_supports(std::uint32_t level, bool extreme) noexcept {
            has_sdk_match_finder(options.mf);
 }
 
-std::expected<std::vector<std::byte>, Error> compress_lzma2_sdk(std::uint32_t level, bool extreme,
-                                                                std::uint32_t dict_size,
-                                                                std::span<const std::byte> input,
-                                                                std::uint64_t block_bytes,
-                                                                unsigned block_threads) {
+std::expected<std::vector<std::byte>, Error>
+compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size,
+                   std::span<const std::byte> input, std::uint64_t block_bytes,
+                   unsigned block_threads, const EncodeWatch &watch) {
     if (block_threads < 1 || block_threads > 16 || (block_bytes != 0 && block_bytes < (1U << 20))) {
         return std::unexpected(
             Error{ErrorCode::invalid_argument, "invalid LZMA SDK block size or thread count"});
@@ -120,13 +130,17 @@ std::expected<std::vector<std::byte>, Error> compress_lzma2_sdk(std::uint32_t le
     // LZMA2 stores incompressible chunks raw; liblzma's block bound plus 1 MiB covers its framing.
     std::vector<std::byte> out(lzma_block_buffer_bound(input.size()) + (std::size_t{1} << 20));
     std::size_t written = out.size();
+    WatchProgress progress{{report_progress}, &watch};
     const auto result = Lzma2Enc_Encode2(
         encoder.get(), nullptr, reinterpret_cast<Byte *>(out.data()), &written, nullptr,
-        reinterpret_cast<const Byte *>(input.data()), input.size(), nullptr);
+        reinterpret_cast<const Byte *>(input.data()), input.size(), watch ? &progress.vt : nullptr);
     // Give back the match finder and dictionary before shrink_to_fit copies the result: with the
     // encoder alive, that copy raised the peak of single-frame tiers by one archive
     // (rev002-servers).
     encoder.reset();
+    if (result == SZ_ERROR_PROGRESS && watch) {
+        return std::unexpected(Error{ErrorCode::cancelled, "packing cancelled"});
+    }
     if (result == SZ_ERROR_MEM) {
         return std::unexpected(Error{ErrorCode::resource_limit, "LZMA SDK encoder out of memory"});
     }
