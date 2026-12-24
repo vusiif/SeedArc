@@ -604,7 +604,14 @@ void GuiAppWindowTests::droppedArchiveOpens() {
 void GuiAppWindowTests::cancelLeavesNothing() {
     const QString archive = temp_->filePath(QStringLiteral("x.sarc"));
     fs::copy_file(toFsPath(sarc_), toFsPath(archive));
-    open(archive);
+    auto *home = window_->findChild<HomeView *>();
+    auto *settings = named<QPushButton>(*home, QStringLiteral("设置"));
+    QVERIFY(settings->isEnabled());
+    window_->openArchive(archive); // a task started from the first page
+    QVERIFY(window_->isBusy());
+    QVERIFY(!settings->isEnabled());
+    waitIdle();
+    QVERIFY(settings->isEnabled());
     window_->extract({});
     QVERIFY(window_->isBusy());
     // The banner is still waiting to show itself; its button works all the same.

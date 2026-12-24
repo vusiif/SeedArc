@@ -152,6 +152,15 @@ foreach(case IN LISTS cli_cases)
     set_tests_properties(cli.${case} PROPERTIES TIMEOUT 300)
 endforeach()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(seedarc_cli_prompt_tests cli_prompt_posix_tests.cpp)
+    seedarc_target_defaults(seedarc_cli_prompt_tests)
+    add_test(NAME cli.password_prompt COMMAND seedarc_cli_prompt_tests "$<TARGET_FILE:seedarc_cli>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/foreign/fixtures/enc-headers.7z"
+        "${CMAKE_CURRENT_BINARY_DIR}/cli-prompt-out-$<CONFIG>")
+    set_tests_properties(cli.password_prompt PROPERTIES TIMEOUT 300)
+endif()
+
 # Golden samples of the frozen format version 1 (ADR-0017 item 6, tests/golden/golden.py):
 # decode - every committed archive keeps its hash, verifies and extracts to its manifest; this is
 #          the permanent promise and must never fail;

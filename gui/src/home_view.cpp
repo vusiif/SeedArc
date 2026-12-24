@@ -181,6 +181,10 @@ void HomeView::setRecent(const QStringList &archives) {
     }
 }
 
+void HomeView::setRunning(bool running) {
+    settingsButton_->setEnabled(!running); // the dialog would cover the button that cancels
+}
+
 void HomeView::setDropHighlight(bool over) {
     dropZone_->setProperty("over", over);
     repolish(dropZone_);

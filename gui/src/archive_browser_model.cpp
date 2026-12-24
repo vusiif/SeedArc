@@ -935,6 +935,7 @@ void ArchiveBrowserModel::rebuildVisibleRows() {
                 vr.generation = file.generation;
                 vr.frames = file.frames;
                 vr.alias = file.alias;
+                vr.decodeBytes = file.decode_bytes;
                 rows_.push_back(std::move(vr));
                 ++currentFileCount_;
             }

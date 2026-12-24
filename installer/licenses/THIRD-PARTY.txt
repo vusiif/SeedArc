@@ -18,7 +18,7 @@ imageformats\qgif.dll, imageformats\qico.dll, imageformats\qjpeg.dll)
     (7-Zip-License.txt, 7-Zip-LGPL-2.1.txt, LZMA-SDK.txt).
     The files used and the patches are in SeedArc's source under third_party/7zip.
 
-unrarun 0.1.0 (reading of RAR archives)
+unrarun 0.2.1 (reading of RAR archives)
     GNU GPL 3.0 or later (unrarun-LICENSE.txt, unrarun-NOTICE.txt).
 
 Zstandard 1.5.7
@@ -27,8 +27,9 @@ Zstandard 1.5.7
 liblzma 5.8.4 (XZ Utils)
     BSD Zero Clause License (liblzma.txt).
 
-KindProbe rules
-    See KindProbe-LICENSE.txt.
+KindProbe rules (recognising file types)
+    GNU GPL 3.0 or later (KindProbe-LICENSE.txt). Some signatures come from Apache Tika, under the
+    Apache License 2.0 (Apache-2.0.txt); its notice and the list are in KindProbe-PROVENANCE.md.
 
 Unicode Character Database 17.0.0 and the Microsoft code page tables from unicode.org
     Unicode License V3 (Unicode-3.0.txt).
