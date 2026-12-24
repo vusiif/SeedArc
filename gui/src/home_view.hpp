@@ -23,6 +23,7 @@ class HomeView final : public QWidget {
     void setRecent(const QStringList &archives);
     // While files are held over the window.
     void setDropHighlight(bool over);
+    void setRunning(bool running);
     void applyColors();
 
   signals:

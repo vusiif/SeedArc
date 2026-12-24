@@ -6,7 +6,7 @@ Seed-Driven Adaptive Compression：使用 C++23 开发的实验性文件与目�
 
 ## 状态与文档
 
-**当前进度以 [STATUS.md](STATUS.md) 为准**，本节只做简述。项目处于 Alpha。早期的分块归档容器（M1–M3）已于 2026-12-02 删除；种子驱动的固实配方格式已按[搬进 core 的计划](docs/core-port-plan.md)移入 `libseedarc`（P2），CLI 的 `compress`、`describe`、`verify`、`extract` 在这个格式上可用（P3）。格式版本 1 已于 2026-12-10 冻结（[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)）：v1 包承诺永远能解，以后改格式只出新版本。2026-12-19 标记版本 **v1.0.0**（[发布说明](docs/release-notes/v1.0.0.md)）：格式 v1 与五档配方定型，软件本身仍是 Alpha，C++ 接口和 CLI 输出还会变，**重要数据请另留备份**。2026-12-24 发布 **v1.1.0**（[发布说明](docs/release-notes/v1.1.0.md)）：归档格式不变，Windows 界面重做，新增[安装包](https://github.com/vusiif/SeedArc/releases/tag/v1.1.0)和右键菜单，能解压和制作 zip、7z、tar 等格式（RAR 只能解压）。
+**当前进度以 [STATUS.md](STATUS.md) 为准**，本节只做简述。项目处于 Alpha。早期的分块归档容器（M1–M3）已于 2026-12-02 删除；种子驱动的固实配方格式已按[搬进 core 的计划](docs/core-port-plan.md)移入 `libseedarc`（P2），CLI 的 `compress`、`describe`、`verify`、`extract` 在这个格式上可用（P3）。格式版本 1 已于 2026-12-10 冻结（[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)）：v1 包承诺永远能解，以后改格式只出新版本。2026-12-19 标记版本 **v1.0.0**（[发布说明](docs/release-notes/v1.0.0.md)）：格式 v1 与五档配方定型，软件本身仍是 Alpha，C++ 接口和 CLI 输出还会变，**重要数据请另留备份**。2026-12-24 发布 **v1.1.0**（[发布说明](docs/release-notes/v1.1.0.md)）：归档格式不变，Windows 界面重做，新增[安装包](https://github.com/vusiif/SeedArc/releases/tag/v1.1.0)和右键菜单，能解压和制作 zip、7z、tar 等格式（RAR 只能解压）。同日发布 **v1.1.1**（[发布说明](docs/release-notes/v1.1.1.md)、[安装包](https://github.com/vusiif/SeedArc/releases/tag/v1.1.1)），只修问题。
 
 在项目根目录使用 MSVC / VS 2026 构建：
 
@@ -21,15 +21,17 @@ ctest --preset msvc-vs2026-debug
 seedarc compress <输入>... -o out.sarc [--tier smallest|smaller|medium|faster|fastest [约束] | --recipe <配方>]
                  [--jobs N|auto] [--memory-budget <字节>] [--max-files N] [--exact-times]
 seedarc compress <输入>... -o out.zip [--format zip|7z|tar|tar.gz|tar.bz2|tar.xz|tar.zst|gz|bz2|xz|zst] [--tier ...] [--jobs N|auto] [--max-files N]
+                 [--encrypt [--encrypt-names] [--password-stdin]]
 seedarc append out.sarc <输入>... -o new.sarc [--into <包内文件夹>] [同上的 --tier / --recipe 与选项]
 seedarc consolidate out.sarc -o new.sarc [--tier ... | --recipe ...] [--jobs N|auto] [--memory-budget <字节>] [--max-files N]
 seedarc splice a.sarc b.sarc... -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
 seedarc split out.sarc --generations <i,j,...> -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
 seedarc remove out.sarc <路径>... -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
 seedarc describe out.sarc
-seedarc list out.sarc
+seedarc list <归档> [--name-encoding <编码>] [--password-stdin]
 seedarc verify out.sarc [--jobs N|auto] [--memory-budget <字节>]
-seedarc extract out.sarc -o <新目录> [--max-output <字节>] [--no-recheck] [--jobs N|auto] [--memory-budget <字节>] [<路径>...]
+seedarc extract out.sarc -o <新目录> [--max-output <字节>] [--no-recheck] [--jobs N|auto] [--memory-budget <字节>]
+                [--name-encoding <编码>] [--password-stdin] [<路径>...]
 ```
 
 以 `-` 开头的路径写在 `--` 之后，例如 `seedarc extract out.sarc -o dir -- -name.txt`。
@@ -43,7 +45,9 @@ seedarc extract out.sarc -o <新目录> [--max-output <字节>] [--no-recheck] [
 - `append` 写出新包：旧包原样保留，再加一代新文件，路径重复会被拒绝。`consolidate` 把所有代重新打成一代。`splice` 把几个包的代按顺序原样拼进一个新包，`split` 把选中的代原样拆进一个新包；两者都不重新压缩。`remove` 写出去掉给定路径的新包。这三个命令的 `--check` 只检查、不写出。
 - `list` 只读索引，列出每个文件的大小、修改时间、所在的代和帧，以及单独取出它要解压多少字节。`extract` 后面给出路径时只取这些文件或目录。
 - 输出不覆盖已有文件或目录，失败不留半成品；空目录会记录，符号链接 / 重解析点拒绝。
-- 其他程序的归档（[ADR-0023](docs/decisions/0023-foreign-archive-formats.md)、[ADR-0024](docs/decisions/0024-rar-extraction-unrarun.md)）：`list` / `extract` 按内容识别 zip、7z、tar、gz、bz2、xz、zst 和 RAR 1.5–7，可以整包解压，也可以只解指定的路径，规则与 .sarc 相同（不覆盖、路径与资源上限）。`compress` 按输出名（`.zip`、`.7z`、`.tar.gz` / `.tgz` 等）或 `--format` 写这些格式，档位决定级别，权限记为 0644 / 0755；gz / bz2 / xz / zst 只放一个文件。RAR 永远只解压。GUI 的浏览页和打包页也有同样的功能。
+- 其他程序的归档（[ADR-0023](docs/decisions/0023-foreign-archive-formats.md)、[ADR-0024](docs/decisions/0024-rar-extraction-unrarun.md)）：`list` / `extract` 按内容识别 zip、7z、tar、gz、bz2、xz、zst 和 RAR 1.5–7，可以整包解压，也可以只解指定的路径，规则与 .sarc 相同（不覆盖、路径与资源上限）。`compress` 按输出名（`.zip`、`.7z`、`.tar.gz` / `.tgz` 等）或 `--format` 写这些格式，档位决定级别，权限记为 0644 / 0755；gz / bz2 / xz / zst 只放一个文件。RAR 永远只解压。图形界面也有同样的功能。`--format sarc` 可以让任何名字的输出都是 .sarc。
+- 加密只用于其他程序的格式，`.sarc` 不加密。zip 和 7z 可以用 `--encrypt` 加密（AES-256），7z 还可以用 `--encrypt-names` 连文件名一起加密；zip 的文件名和大小仍看得见。密码在终端里输入，不显示；`--password-stdin` 改从标准输入的第一行读。密码不能写在命令行参数里。
+- 外来 zip 里没标明编码的文件名会自动猜；猜错时用 `--name-encoding` 指定 `utf-8`、`gbk`、`big5`、`shift_jis`、`euc-kr` 或 `cp437`。
 - 完整说明见 `seedarc --help`。
 
 Release 将上述 preset 名替换为 `msvc-vs2026-release`，可执行文件位于对应目录的 `cli/Release/`。GCC / Clang 用法及检查命令见[开发环境](docs/development.md)，各里程碑验证记录由 STATUS 链接。

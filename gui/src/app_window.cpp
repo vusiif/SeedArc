@@ -409,6 +409,9 @@ void AppWindow::showSettings() {
         settingsDialog_->activateWindow();
         return;
     }
+    if (runner_->isRunning()) {
+        return;
+    }
     settingsDialog_ = new SettingsDialog(settings_, this);
     settingsDialog_->setAttribute(Qt::WA_DeleteOnClose, true);
     connect(settingsDialog_, &SettingsDialog::settingsChanged, this, &AppWindow::applySettings);
@@ -670,6 +673,7 @@ void AppWindow::verify() {
 
 void AppWindow::onRunningChanged(bool running) {
     archive_->setRunning(running);
+    home_->setRunning(running);
     if (running) {
         thumbnails_->pause();
         stopOpening();
