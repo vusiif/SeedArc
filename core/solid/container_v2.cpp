@@ -873,6 +873,16 @@ std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size
     return m;
 }
 
+std::expected<std::vector<std::byte>, Error> additional_record(const ReadAt &read,
+                                                               const Addition &a) {
+    const auto bytes = read_bounded(read, a.aux_offset, a.aux_bytes);
+    if (!bytes) {
+        return std::unexpected(bytes.error());
+    }
+    auto budget = max_metadata_raw;
+    return open_record(aux_tag, a.aux_offset, *bytes, budget);
+}
+
 std::expected<void, Error> check_front_tables(const ReadAt &read, const Index &m,
                                               std::span<const std::uint32_t> piece_crc,
                                               const std::stop_token &stop) {

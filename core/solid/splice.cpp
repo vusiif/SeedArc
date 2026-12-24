@@ -383,7 +383,7 @@ std::expected<solid::ArchiveFile, Error> reopen(const Plan &p, std::uint32_t inp
 }
 
 // Version 2: every addition with its front tables and its own end, in order.
-std::expected<std::uint64_t, Error> write_additions(const Plan &p, SafeOutputFile &out,
+std::expected<std::uint64_t, Error> write_additions(const Plan &p, solid::ArchiveOutput &out,
                                                     const solid::VisitFile &count,
                                                     const solid::DecodeOptions &decode,
                                                     solid::ProgressReporter &progress,
@@ -438,7 +438,7 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
         return std::unexpected(Error{first.code, first.message});
     }
     solid::ProgressReporter progress{options.on_progress};
-    auto out = solid::begin_output(output);
+    auto out = solid::ArchiveOutput::begin(output, options.volume_size, p.index.format);
     if (!out) {
         return std::unexpected(out.error());
     }
@@ -451,6 +451,7 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
         s.empty_directories = p.check.empty_directories;
         s.frames = p.check.frames;
         s.archive_bytes = archive_bytes;
+        s.volumes = out->volumes();
         s.input_archive_bytes = p.input_bytes;
         return s;
     };
@@ -530,6 +531,11 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
         return std::unexpected(archive_bytes.error());
     }
     return done(*archive_bytes);
+}
+
+std::filesystem::path first_file(const std::filesystem::path &output,
+                                 const GenerationsOptions &options) {
+    return options.volume_size ? volume_path(output, 1) : output;
 }
 
 Error out_of_memory() {
@@ -721,7 +727,7 @@ std::expected<SpliceSummary, Error> splice_archives(std::span<const std::filesys
                                                     std::stop_token stop) {
     try {
         Plan p;
-        plan_splice(p, archives, output, stop);
+        plan_splice(p, archives, first_file(output, options), stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
         return std::unexpected(out_of_memory());
@@ -735,7 +741,7 @@ std::expected<SplitSummary, Error> split_archive(const std::filesystem::path &ar
                                                  std::stop_token stop) {
     try {
         Plan p;
-        plan_split(p, archive, generations, output, stop);
+        plan_split(p, archive, generations, first_file(output, options), stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
         return std::unexpected(out_of_memory());
@@ -761,7 +767,7 @@ std::expected<StripSummary, Error> strip_archive(const std::filesystem::path &ar
                                                  std::stop_token stop) {
     try {
         Plan p;
-        plan_strip(p, archive, output, stop);
+        plan_strip(p, archive, first_file(output, options), stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
         return std::unexpected(out_of_memory());

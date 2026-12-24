@@ -9,6 +9,7 @@
 #include "solid/encode.hpp"
 
 #include <algorithm>
+#include <array>
 #include <condition_variable>
 #include <ios>
 #include <map>
@@ -37,6 +38,12 @@ std::expected<std::vector<std::byte>, Error> read_at(ArchiveFile &a, std::uint64
                               bytes.begin());
             return bytes;
         }
+        if (a.volumes) {
+            if (auto r = a.volumes->read(offset, bytes); !r) {
+                return std::unexpected(r.error());
+            }
+            return bytes;
+        }
         auto &in = a.stream;
         in.clear();
         in.seekg(static_cast<std::streamoff>(offset));
@@ -51,11 +58,57 @@ std::expected<std::vector<std::byte>, Error> read_at(ArchiveFile &a, std::uint64
     }
 }
 
+// The stored bytes of frame f; of a salvaged one, those before the first that is missing.
+std::expected<std::vector<std::byte>, Error> read_stored(ArchiveFile &a, std::size_t f) {
+    const auto &frame = a.index.frames[f];
+    auto size = frame.stored;
+    if (a.index.salvaged) {
+        size = bytes_there(a, frame.offset, frame.stored);
+        if (size == 0) {
+            return std::unexpected(Error{ErrorCode::integrity_error, "the frame is missing"});
+        }
+    }
+    return read_at(a, frame.offset, size);
+}
+
 std::expected<ArchiveFile, Error> read_index(ArchiveFile a);
+
+ArchiveFile in_volumes(VolumeSet volumes) {
+    ArchiveFile a;
+    a.size = volumes.size();
+    a.volumes = std::move(volumes);
+    return a;
+}
+
+std::expected<ArchiveFile, Error> open_bare(const std::filesystem::path &path, bool damaged) {
+    ArchiveFile a;
+    a.stream.open(path, std::ios::binary);
+    if (!a.stream) {
+        return std::unexpected(Error{ErrorCode::io_error, "cannot open the archive"});
+    }
+    a.stream.seekg(0, std::ios::end);
+    const auto end = static_cast<std::streamoff>(a.stream.tellg());
+    if (!a.stream || end < 0) {
+        return std::unexpected(Error{ErrorCode::io_error, "cannot read the archive size"});
+    }
+    a.size = static_cast<std::uint64_t>(end);
+    const auto head = read_at(a, 0, std::min<std::uint64_t>(a.size, header_bytes));
+    if (!head) {
+        return std::unexpected(head.error());
+    }
+    if (!VolumeSet::applies(path, *head)) {
+        return a;
+    }
+    auto volumes = damaged ? VolumeSet::open_damaged(path) : VolumeSet::open(path);
+    if (!volumes) {
+        return std::unexpected(volumes.error());
+    }
+    return in_volumes(std::move(*volumes));
+}
 
 std::expected<ArchiveFile, Error> open_file(const std::filesystem::path &path,
                                             std::optional<std::uint64_t> size) {
-    auto opened = open_without_index(path);
+    auto opened = open_bare(path, false);
     if (!opened) {
         return opened;
     }
@@ -72,18 +125,7 @@ std::expected<ArchiveFile, Error> open_file(const std::filesystem::path &path,
 } // namespace
 
 std::expected<ArchiveFile, Error> open_without_index(const std::filesystem::path &path) {
-    ArchiveFile a;
-    a.stream.open(path, std::ios::binary);
-    if (!a.stream) {
-        return std::unexpected(Error{ErrorCode::io_error, "cannot open the archive"});
-    }
-    a.stream.seekg(0, std::ios::end);
-    const auto end = static_cast<std::streamoff>(a.stream.tellg());
-    if (!a.stream || end < 0) {
-        return std::unexpected(Error{ErrorCode::io_error, "cannot read the archive size"});
-    }
-    a.size = static_cast<std::uint64_t>(end);
-    return a;
+    return open_bare(path, true);
 }
 
 std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path) {
@@ -91,6 +133,23 @@ std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path
     if (a || (a.error().code != ErrorCode::malformed_archive &&
               a.error().code != ErrorCode::integrity_error)) {
         return a;
+    }
+    if (is_in_volumes(path)) {
+        const auto marker = read_volume_marker(path);
+        if (!marker || !*marker) {
+            return a;
+        }
+        const auto id = internal::AppendFile::identity_of(volume_path(path, 1));
+        if (!id || *id != (*marker)->archive) {
+            return a;
+        }
+        auto before = open_volumes(path, (*marker)->volumes);
+        if (!before || before->size != (*marker)->size ||
+            before->index.additions.back().fingerprint != (*marker)->fingerprint) {
+            return a;
+        }
+        before->unfinished = before->volumes->newer_bytes();
+        return before;
     }
     const auto marker = read_marker(path);
     if (!marker || !*marker) {
@@ -108,10 +167,33 @@ std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path
     return before;
 }
 
+bool is_in_volumes(const std::filesystem::path &path) {
+    std::ifstream in(path, std::ios::binary);
+    std::array<std::byte, header_bytes> head{};
+    in.read(reinterpret_cast<char *>(head.data()), static_cast<std::streamsize>(head.size()));
+    return !in.bad() && in.is_open() &&
+           VolumeSet::applies(path, std::span{head}.first(static_cast<std::size_t>(in.gcount())));
+}
+
+std::expected<ArchiveFile, Error> open_volumes(const std::filesystem::path &path,
+                                               std::optional<std::uint32_t> count) {
+    auto volumes = VolumeSet::open(path, count);
+    if (!volumes) {
+        return std::unexpected(volumes.error());
+    }
+    return read_index(in_volumes(std::move(*volumes)));
+}
+
 ReadAt reader_of(ArchiveFile &archive) {
     return [&archive](std::uint64_t offset, std::uint64_t size) {
         return read_at(archive, offset, size);
     };
+}
+
+std::uint64_t bytes_there(const ArchiveFile &a, std::uint64_t offset, std::uint64_t size) {
+    return offset >= a.size ? 0
+           : a.volumes      ? a.volumes->bytes_there(offset, size)
+                            : std::min(size, a.size - offset);
 }
 
 ArchiveFile bytes_without_index(std::span<const std::byte> bytes) {
@@ -124,6 +206,24 @@ ArchiveFile bytes_without_index(std::span<const std::byte> bytes) {
 
 std::expected<ArchiveFile, Error> open_archive_bytes(std::span<const std::byte> bytes) {
     return read_index(bytes_without_index(bytes));
+}
+
+std::expected<ArchiveFile, Error>
+open_volume_bytes(std::span<const std::span<const std::byte>> volumes) {
+    auto set = VolumeSet::of_bytes(volumes, true);
+    if (!set) {
+        return std::unexpected(set.error());
+    }
+    return read_index(in_volumes(std::move(*set)));
+}
+
+std::expected<ArchiveFile, Error>
+volume_bytes_without_index(std::span<const std::span<const std::byte>> volumes) {
+    auto set = VolumeSet::of_bytes(volumes, false);
+    if (!set) {
+        return std::unexpected(set.error());
+    }
+    return in_volumes(std::move(*set));
 }
 
 namespace {
@@ -142,11 +242,19 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
                 return std::unexpected(index.error());
             }
             a.index = std::move(*index);
+            if (a.volumes) {
+                if (auto ok = a.volumes->check(reader_of(a), a.index); !ok) {
+                    return std::unexpected(ok.error());
+                }
+            }
         } catch (const std::bad_alloc &) {
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "out of memory reading the index"});
         }
         return a;
+    }
+    if (a.volumes) {
+        return std::unexpected(malformed("the volumes hold no archive of format version 2"));
     }
     if (const auto h = check_header(*head); !h) {
         return std::unexpected(h.error());
@@ -301,15 +409,37 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
     DecodedFrame out;
     const auto &fields = m.generation_of(frame).recipe.fields;
     std::uint32_t dictionary = 0;
+    bool front_only = false;            // whatever comes out, each file is checked by its CRC32C
     if (m.format == format_version_2) { // ADR-0030: nothing is decoded before its hash agrees
-        if (codec::sha256({stored}) != m.facts[f].sha256) {
+        front_only = m.salvaged && codec::sha256({stored}) != m.facts[f].sha256;
+        if (!m.salvaged && codec::sha256({stored}) != m.facts[f].sha256) {
             return std::unexpected(
                 Error{ErrorCode::integrity_error, "solid archive: frame " + std::to_string(f) +
                                                       " differs from its recorded hash"});
         }
         dictionary = m.facts[f].dictionary;
     }
-    if (is_store) {
+    if (front_only) {
+        // ADR-0031 section 7. Behind what is there or decodes, zeros.
+        try {
+            if (is_store) {
+                stored.resize(static_cast<std::size_t>(frame.raw));
+                out.raw = std::make_shared<std::vector<std::byte>>(std::move(stored));
+            } else {
+                out.raw =
+                    std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(frame.raw));
+                const auto d =
+                    codec::decompress_solid_prefix_codec(fields.codec, stored, *out.raw, stop);
+                if (!d && (d.error().code == ErrorCode::cancelled ||
+                           d.error().code == ErrorCode::resource_limit)) {
+                    return std::unexpected(d.error());
+                }
+            }
+        } catch (const std::bad_alloc &) {
+            return std::unexpected(
+                Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
+        }
+    } else if (is_store) {
         if (stored.size() != frame.raw) {
             return std::unexpected(
                 Error{ErrorCode::integrity_error,
@@ -479,8 +609,7 @@ visit_sequential(ArchiveFile &archive, const std::vector<std::size_t> &order,
         if (stop.stop_requested()) {
             return std::unexpected(cancelled());
         }
-        const auto &frame = archive.index.frames[f];
-        auto stored = read_at(archive, frame.offset, frame.stored);
+        auto stored = read_stored(archive, f);
         if (!stored) {
             return std::unexpected(stored.error());
         }
@@ -534,7 +663,7 @@ visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std:
             }
             const auto i = s.claimed++;
             const auto f = order[i];
-            auto stored = read_at(archive, m.frames[f].offset, m.frames[f].stored);
+            auto stored = read_stored(archive, f);
             lock.unlock();
             auto result = [&]() -> std::expected<DecodedFrame, Error> {
                 if (!stored) {
@@ -730,7 +859,7 @@ check_entries_alone(ArchiveFile &archive, std::span<const std::optional<std::uin
                 continue;
             }
             std::optional<DecodedFrame> decoded;
-            if (auto stored = read_at(archive, m.frames[f].offset, m.frames[f].stored)) {
+            if (auto stored = read_stored(archive, f)) {
                 auto d = decode_frame(m, f, std::move(*stored), members[f], false, {}, stop);
                 if (d) {
                     decoded = std::move(*d);

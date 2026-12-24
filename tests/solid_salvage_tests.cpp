@@ -116,9 +116,6 @@ std::vector<char> flipped(std::vector<char> bytes, std::uint64_t at) {
 bool has(const Saved &s, const Files &files) {
     return std::ranges::all_of(files, [&](const auto &f) { return s.files.contains(f.first); });
 }
-bool names_lost(const Saved &s, const Files &files) {
-    return std::ranges::all_of(files, [&](const auto &f) { return s.lost.contains(f.first); });
-}
 
 void damage_tests(const fs::path &work) {
     const auto with = make_sample(work / "with", true);
@@ -129,7 +126,7 @@ void damage_tests(const fs::path &work) {
               "salvage: an intact archive comes back whole");
     }
     // One byte wrong, anywhere: with front tables at most one addition's files are missing.
-    bool right = true, enough = true, told = true;
+    bool right = true, enough = true, told = true, front = false;
     for (std::size_t at = 0; at < with.bytes.size(); ++at) {
         const auto s = salvage(flipped(with.bytes, at));
         right = right && s.ok && all_right(s, with.all);
@@ -142,11 +139,17 @@ void damage_tests(const fs::path &work) {
         for (std::size_t i = 0; i < with.added.size(); ++i) {
             enough = enough && (has(s, with.added[i]) || (in_frame && i == g));
         }
-        told = told && (!in_frame || names_lost(s, with.added[g]));
+        // The files before the damage can be saved (ADR-0031 section 7); every other is named.
+        for (const auto &[name, bytes] : with.all) {
+            told = told && s.files.contains(name) != s.lost.contains(name);
+        }
+        front = front || (in_frame && !has(s, with.added[g]) &&
+                          s.files.size() > with.all.size() - with.added[g].size());
     }
     check(right, "salvage: one wrong byte: every saved file is right");
     check(enough, "salvage: one wrong byte: only the files of a damaged frame are missing");
     check(told, "salvage: one wrong byte: the missing files are named");
+    check(front, "salvage: one wrong byte: files before it in the frame are saved");
     // Cut anywhere: every addition whose frame is there comes back, by its front table.
     right = enough = true;
     for (std::size_t size = 0; size < with.bytes.size(); size += 3) {
@@ -328,10 +331,13 @@ void disk_tests(const fs::path &work) {
                    "salvage: --max-output");
         o.max_output_bytes.reset();
         const auto r = salvage_archive(work / "bad.sarc", out, o);
-        check(r && !r->complete() && r->lost.size() == s.added[1].size() &&
-                  r->extracted.files == s.all.size() - s.added[1].size(),
+        // b/four.bin lies before the damage in the frame of the second addition.
+        check(r && !r->complete() && r->lost.size() == 1 && r->lost[0].path == "a/three.txt" &&
+                  r->extracted.files == s.all.size() - 1,
               "salvage: counts");
         auto want = snapshot(work / "disk" / "in0");
+        want.merge(snapshot(work / "disk" / "in1"));
+        want.erase("a/three.txt");
         want.merge(snapshot(work / "disk" / "in2"));
         check_same_tree(snapshot(out), want, "salvage: the files on disk");
         check_code(salvage_archive(work / "bad.sarc", out, o), ErrorCode::output_conflict,

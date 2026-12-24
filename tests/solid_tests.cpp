@@ -24,7 +24,8 @@ void recipe_tests() {
         check(r && recipe_text(*r) == t, std::string{"recipe round trip: "} + t);
         check(r && decode_seed(encode_seed(*r)) == r, std::string{"Seed round trip: "} + t);
         check(r && parse_recipe(seed_text(encode_seed(*r))) == r &&
-                  parse_recipe(seed_text(encode_seed(*r)), 2) == r, std::string{"0x form: "} + t);
+                  parse_recipe(seed_text(encode_seed(*r)), 2) == r,
+              std::string{"0x form: "} + t);
     }
     // Seed mapping revision 4 (ADR-0015): fixed vectors, worked out by hand from the order.
     // zstd-9: codec setting 8; ((8 x 6 + 0) x 2 + 0) x 29 + 0.
@@ -75,10 +76,9 @@ void recipe_tests() {
             !canonical_record(8, recipe_count_r6),
         "a record holds its revision's canonical numbers only");
     // Seed mapping revision 7 (ADR-0032): fixed vectors.
-    for (const auto &[text, block, shared] :
-         {std::tuple{"/block-4MiB", block_4mib, 4ULL << 20},
-          std::tuple{"/block-1MiB", block_1mib, 1ULL << 20},
-          std::tuple{"/block-file", block_file, 0ULL}}) {
+    for (const auto &[text, block, shared] : {std::tuple{"/block-4MiB", block_4mib, 4ULL << 20},
+                                              std::tuple{"/block-1MiB", block_1mib, 1ULL << 20},
+                                              std::tuple{"/block-file", block_file, 0ULL}}) {
         const auto t = std::string{"solid/zstd-9/g1-r0/frame-whole"} + text;
         const auto r = parse_recipe(t);
         check(r && recipe_text(*r) == t && encode_seed(*r) == 2784 + block * 297'888U &&
@@ -264,8 +264,7 @@ void resolve_tests() {
           "a non-canonical Seed resolves to the canonical one");
     const auto top = resolve_recipe("0xffffffff");
     check(top && top->recipe_seed == 0xffffffffU % solid::recipe_count_r6 &&
-              resolve_recipe("0xffffffff", 2)->recipe_seed ==
-                  0xffffffffU % solid::recipe_count &&
+              resolve_recipe("0xffffffff", 2)->recipe_seed == 0xffffffffU % solid::recipe_count &&
               top->given_seed == 0xffffffffU && resolve_recipe(top->recipe) &&
               resolve_recipe(top->recipe)->recipe_seed == top->recipe_seed,
           "every Seed value names a recipe");
@@ -643,8 +642,9 @@ int main(int argc, char **argv) {
         const bool many = argc == 3 && std::string_view{argv[2]} == "many";
         const bool in_place = argc == 3 && std::string_view{argv[2]} == "in_place";
         const bool salvage = argc == 3 && std::string_view{argv[2]} == "salvage";
-        if (argc != 2 && !many && !in_place && !salvage) {
-            std::cerr << "usage: seedarc_solid_tests WORK_DIR [many|in_place|salvage]\n";
+        const bool volumes = argc == 3 && std::string_view{argv[2]} == "volumes";
+        if (argc != 2 && !many && !in_place && !salvage && !volumes) {
+            std::cerr << "usage: seedarc_solid_tests WORK_DIR [many|in_place|salvage|volumes]\n";
             return 2;
         }
         const auto work =
@@ -658,6 +658,8 @@ int main(int argc, char **argv) {
                 append_in_place_tests(work);
             } else if (salvage) {
                 salvage_tests(work);
+            } else if (volumes) {
+                volume_tests(work);
             } else {
                 archive_tests(work);
                 filter_tests(&work);

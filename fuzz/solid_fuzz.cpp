@@ -5,8 +5,10 @@
 #include "solid/addition_writer.hpp"
 #include "solid/decode.hpp"
 #include "solid/inspect.hpp"
+#include "solid/pack.hpp"
 #include "solid/salvage.hpp"
 #include "solid/splice.hpp"
+#include "solid/volumes.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -15,6 +17,7 @@
 #include <expected>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace seedarc::experimental;
@@ -123,9 +126,8 @@ void split_property_2(solid::ArchiveFile &archive, std::span<const std::byte> by
 
 // ADR-0030 section 7: salvage on any bytes. What it plans must be readable, every file whole, and
 // the paths allowed. When the archive is intact (`good`), it finds the same files and nothing lost.
-void salvage_property(std::span<const std::byte> bytes, const solid::Index *good) {
+void salvage_property(solid::ArchiveFile a, const solid::Index *good) {
     constexpr std::uint64_t frame_limit = std::uint64_t{1} << 20;
-    auto a = solid::bytes_without_index(bytes);
     const auto plan = solid::plan_salvage(a, {}, frame_limit);
     if (!plan) {
         require(good == nullptr || good->entries.empty());
@@ -157,13 +159,44 @@ void salvage_property(std::span<const std::byte> bytes, const solid::Index *good
                 m.entries.size() == good->entries.size() && m.directories == good->directories);
     }
 }
+
+// ADR-0031: the input as volumes one after another, each as long as its head says. If they open,
+// their pieces are an archive with the same index; salvage takes them with any of them missing.
+void volumes_property(std::span<const std::byte> bytes) {
+    std::vector<std::span<const std::byte>> volumes;
+    std::vector<std::byte> joined;
+    while (!bytes.empty() && volumes.size() < 16) {
+        const auto head = solid::read_volume_head(bytes);
+        const auto rest = bytes.size() - std::min(bytes.size(), solid::volume_head_bytes);
+        const auto size = !head || head->length > rest
+                              ? bytes.size()
+                              : solid::volume_head_bytes + static_cast<std::size_t>(head->length);
+        volumes.push_back(bytes.first(size));
+        if (size > solid::volume_head_bytes) {
+            const auto piece = bytes.first(size).subspan(solid::volume_head_bytes);
+            joined.insert(joined.end(), piece.begin(), piece.end());
+        }
+        bytes = bytes.subspan(size);
+    }
+    if (const auto a = solid::open_volume_bytes(volumes)) {
+        const auto whole = solid::open_archive_bytes(joined);
+        require(whole.has_value() && solid::same_contents(whole->index, a->index));
+    }
+    if (auto a = solid::volume_bytes_without_index(volumes)) {
+        salvage_property(std::move(*a), nullptr);
+    }
+}
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
     const std::span<const std::byte> bytes{reinterpret_cast<const std::byte *>(data), size};
+    if (size >= solid::header_bytes && solid::is_volume(bytes.first(solid::header_bytes))) {
+        volumes_property(bytes);
+        return 0;
+    }
     auto archive = solid::open_archive_bytes(bytes);
     if (!archive) {
-        salvage_property(bytes, nullptr);
+        salvage_property(solid::bytes_without_index(bytes), nullptr);
         return 0;
     }
     // Properties of an accepted index: every frame lies inside its generation's data area and
@@ -284,7 +317,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
             [](const solid::Entry &, std::span<const std::byte>,
                const solid::Piece &) -> std::expected<void, seedarc::Error> { return {}; },
             {});
-        salvage_property(bytes, whole ? &m : nullptr);
+        salvage_property(solid::bytes_without_index(bytes), whole ? &m : nullptr);
         if (visited) {
             split_property_2(*archive, bytes);
         }

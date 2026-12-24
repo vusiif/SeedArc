@@ -82,7 +82,7 @@ set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
 # and generations, and the shared helpers header.
 add_executable(seedarc_solid_tests solid_tests.cpp solid_archive_tests.cpp solid_format_tests.cpp solid_filter_tests.cpp
                                    solid_store_tests.cpp solid_splice_tests.cpp solid_remove_tests.cpp solid_format_2_tests.cpp
-                                   solid_append_in_place_tests.cpp solid_salvage_tests.cpp
+                                   solid_append_in_place_tests.cpp solid_salvage_tests.cpp solid_volume_tests.cpp
                                    solid_move_2_tests.cpp
                                    solid_test_support.hpp)
 target_link_libraries(seedarc_solid_tests PRIVATE SeedArc::core)
@@ -108,6 +108,10 @@ set_tests_properties(solid.append_in_place PROPERTIES TIMEOUT 1800)
 add_test(NAME solid.salvage
          COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-salvage-$<CONFIG>" salvage)
 set_tests_properties(solid.salvage PROPERTIES TIMEOUT 1800)
+# Archives in volumes (ADR-0031).
+add_test(NAME solid.volumes
+         COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-volumes-$<CONFIG>" volumes)
+set_tests_properties(solid.volumes PROPERTIES TIMEOUT 1800)
 
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # File system tests: Windows (NT safe output) and Linux (ADR-0004) run the same test names.

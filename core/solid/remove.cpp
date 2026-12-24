@@ -409,7 +409,8 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
         }
 
         std::vector<PlanIssue> issues;
-        check_output_path(issues, output);
+        const auto first_file = options.volume_size ? volume_path(output, 1) : output;
+        check_output_path(issues, first_file);
         auto opened = solid::open_archive(archive);
         if (!opened) {
             if (!issues.empty()) {
@@ -428,7 +429,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
         }
 
         std::error_code ec;
-        const auto target = std::filesystem::absolute(output, ec);
+        const auto target = std::filesystem::absolute(first_file, ec);
         if (ec || !target.has_filename() || !target.has_parent_path()) {
             return std::unexpected(Error{ErrorCode::invalid_argument, "invalid output path"});
         }
@@ -445,7 +446,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                                          "removing those paths would leave an empty archive"});
         }
 
-        auto out = solid::begin_output(target);
+        auto out = solid::ArchiveOutput::begin(target, options.volume_size, before.format);
         if (!out) {
             return std::unexpected(out.error());
         }
@@ -840,6 +841,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
         summary.empty_directories = new_index.directories.size();
         summary.frames = new_index.frames.size();
         summary.archive_bytes = *archive_bytes;
+        summary.volumes = out->volumes();
         summary.input_archive_bytes = input_archive_bytes;
         summary.leftover = std::move(leftover);
         return summary;

@@ -7,7 +7,9 @@
 #include "filesystem/append_file.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/append_marker.hpp"
+#include "solid/append_volumes.hpp"
 #include "solid/container_v2.hpp"
+#include "solid/decode.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
 
@@ -60,19 +62,6 @@ std::expected<Index, Error> index_at(const AppendFile &file, std::uint64_t size)
     }
 }
 
-std::expected<void, Error> remove_marker(const std::filesystem::path &archive) {
-    const auto path = solid::marker_path(archive);
-    const auto id = AppendFile::identity_of(path);
-    if (!id) {
-        return std::unexpected(id.error());
-    }
-    const auto directory = SafeOutputDirectory::open_existing(archive.parent_path());
-    if (!directory) {
-        return std::unexpected(directory.error());
-    }
-    return directory->remove_owned_child(solid::utf8(path.filename()), *id, false);
-}
-
 // An append under way: the marker is there from begin() to finish(). Unless finished, the archive
 // is cut back, by undo() or at the latest by the destructor.
 class Transaction {
@@ -89,15 +78,7 @@ class Transaction {
     }
 
     std::expected<void, Error> begin() {
-        const auto bytes = solid::marker_bytes(marker_);
-        auto out = solid::begin_output(solid::marker_path(archive_));
-        if (!out) {
-            return std::unexpected(out.error());
-        }
-        if (auto r = out->append(bytes); !r) {
-            return r;
-        }
-        if (auto r = out->commit(bytes.size()); !r) { // flushed, then named
+        if (auto r = solid::write_marker(solid::marker_path(archive_), marker_); !r) {
             return r;
         }
         active_ = true;
@@ -117,7 +98,7 @@ class Transaction {
     // The archive is complete: what is left is only the marker. Returns why that stayed, if so.
     std::string finish() {
         active_ = false;
-        const auto r = remove_marker(archive_);
+        const auto r = solid::remove_marker(solid::marker_path(archive_));
         return r ? std::string{} : "the append marker could not be removed: " + r.error().message;
     }
 
@@ -130,7 +111,7 @@ class Transaction {
         if (auto r = file_.truncate(marker_.size); !r) {
             return r;
         }
-        return remove_marker(archive_);
+        return solid::remove_marker(solid::marker_path(archive_));
     }
 
     AppendFile &file_;
@@ -191,6 +172,9 @@ std::expected<AppendSummary, Error> append_in_place(const std::filesystem::path 
     if (!path) {
         return std::unexpected(path.error());
     }
+    if (solid::is_in_volumes(*path)) {
+        return solid::append_volumes(*path, inputs, options, std::move(stop));
+    }
     auto file = AppendFile::open(*path);
     if (!file) {
         return std::unexpected(file.error());
@@ -217,12 +201,16 @@ std::expected<AppendSummary, Error> append_in_place(const std::filesystem::path 
                       "(seedarc recover), which removes what that append had written"});
         }
         // That append was complete but for its marker.
-        if (auto r = remove_marker(*path); !r) {
+        if (auto r = solid::remove_marker(solid::marker_path(*path)); !r) {
             return std::unexpected(r.error());
         }
     }
     if (!before) {
         return std::unexpected(before.error());
+    }
+    if (options.volume_size) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "an append in place cannot put the archive into volumes"});
     }
     const auto recipe = solid::check_append(*before, options);
     if (!recipe) {
@@ -234,11 +222,11 @@ std::expected<AppendSummary, Error> append_in_place(const std::filesystem::path 
     undo.old_fingerprint = before->additions.back().fingerprint;
     std::string leftover;
     auto summary = solid::append_with(
-        *before, file->size(), *recipe, inputs, options, file->identity(), stop,
+        *before, file->size(), *recipe, inputs, options, std::span{&undo.archive, 1}, stop,
         [&](Index &index,
             const solid::FileSource &source) -> std::expected<solid::Appended, Error> {
             Transaction transaction{
-                *file, *path, {undo.archive, undo.old_bytes, undo.old_fingerprint}};
+                *file, *path, {undo.archive, undo.old_bytes, undo.old_fingerprint, 0}};
             if (auto r = transaction.begin(); !r) {
                 return std::unexpected(r.error());
             }
@@ -262,6 +250,9 @@ std::expected<RecoverSummary, Error> recover_append(const std::filesystem::path 
     const auto path = absolute_path(archive);
     if (!path) {
         return std::unexpected(path.error());
+    }
+    if (solid::is_in_volumes(*path)) {
+        return solid::recover_volumes(*path);
     }
     auto file = AppendFile::open(*path);
     if (!file) {
@@ -314,7 +305,7 @@ std::expected<RecoverSummary, Error> recover_append(const std::filesystem::path 
         }
         s.archive_bytes = file->size();
     }
-    if (auto r = remove_marker(*path); !r) {
+    if (auto r = solid::remove_marker(solid::marker_path(*path)); !r) {
         return std::unexpected(r.error());
     }
     return s;
@@ -329,6 +320,9 @@ std::expected<void, Error> undo_append(const std::filesystem::path &archive,
     const auto path = absolute_path(archive);
     if (!path) {
         return std::unexpected(path.error());
+    }
+    if (solid::is_in_volumes(*path)) {
+        return solid::undo_volumes(*path, undo);
     }
     auto file = AppendFile::open(*path);
     if (!file) {

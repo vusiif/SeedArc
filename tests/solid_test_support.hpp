@@ -301,6 +301,7 @@ void format_2_tests(const fs::path &work);
 void move_2_tests(const fs::path &work);          // solid_move_2_tests.cpp
 void append_in_place_tests(const fs::path &work); // solid_append_in_place_tests.cpp
 void salvage_tests(const fs::path &work);         // solid_salvage_tests.cpp
+void volume_tests(const fs::path &work);          // solid_volume_tests.cpp
 void many_files_tests(const fs::path &work);
 void input_file_tests(const fs::path &work);
 void input_names_tests(const fs::path &work);

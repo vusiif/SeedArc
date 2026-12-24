@@ -165,6 +165,13 @@ using ProgressCallback = std::function<void(const Progress &)>;
 // size; `file`: every file has a frame of its own. Larger files are not affected.
 enum class SmallBlocks : std::uint8_t { none, mib4, mib1, file };
 
+// ADR-0031: an archive of format version 2 may lie in several files.
+inline constexpr std::uint32_t max_volumes = 999;
+inline constexpr std::uint64_t min_volume_bytes = 65536;
+// The name of volume `number` of an archive written to `output` with a volume size.
+[[nodiscard]] std::filesystem::path volume_path(const std::filesystem::path &output,
+                                                std::uint32_t number);
+
 struct PackOptions {
     // Canonical recipe text or a "0x" Seed value. append_tree and consolidate_archive also take
     // it empty: the archive's last generation's recipe.
@@ -207,6 +214,10 @@ struct PackOptions {
     // Set: replaces the recipe's own setting. Unset: the recipe's (without a recipe, the last
     // generation's). Changes the files' compressed bytes.
     std::optional<SmallBlocks> small_blocks;
+    // The archive in volumes of at most this many bytes (ADR-0031), min_volume_bytes or more:
+    // <output without .sarc>.part001.sarc and so on, at most max_volumes. Put together they hold
+    // exactly the bytes of the archive in one file. Front tables are then the default.
+    std::optional<std::uint64_t> volume_size;
     // pack_tree: an input without files or directories gives an empty archive, not an error.
     bool allow_empty = false;
 };
@@ -237,6 +248,9 @@ struct PackSummary {
     std::uint64_t frames = 0;
     std::uint64_t max_frame_raw_bytes = 0;
     std::uint64_t front_table_bytes = 0; // of archive_bytes; 0: without front tables
+    std::uint32_t volumes = 0;           // files written; 0: one that is no volume
+    // The most volumes one frame lies in: losing any of them loses files of all of it.
+    std::uint32_t max_frame_volumes = 0;
     JobsReport jobs;
 };
 
@@ -298,6 +312,8 @@ struct ArchiveDescription {
     std::uint64_t expanded_bytes = 0;
     std::uint64_t trailer_stored_bytes = 0;
     std::uint64_t trailer_raw_bytes = 0;
+    std::uint32_t volumes = 0; // 0: in one file; archive_bytes is without the volumes' heads
+    std::uint64_t volume_size = 0;
     // Bytes behind the archive that an append in place left unfinished, or is writing right now:
     // the archive is read as it was before that append (recover_append cuts them off).
     std::uint64_t unfinished_bytes = 0;
@@ -333,6 +349,7 @@ struct VerifySummary {
     std::uint64_t bytes = 0;
     std::uint64_t frames = 0;
     std::uint64_t unfinished_bytes = 0; // as ArchiveDescription; not checked
+    std::uint32_t volumes = 0;          // each checked against its own SHA-256 too
 };
 // Every index check, then every frame decoded and every file checked against its CRC32C. Needs
 // no source directory.
@@ -425,10 +442,11 @@ extract_archive(const std::filesystem::path &archive, const std::filesystem::pat
 // Format version 2 only (ADR-0030 section 7): what can still be read of a damaged archive, into a
 // new directory. Looks for intact file lists and front tables through the whole file, tests every
 // frame by itself, and writes each file whose bytes are all there and check; a file is never
-// written in part. A path with two different contents, or two paths that cannot stand side by
-// side, are left out, all of them. The files come from whatever records were found, so where they
-// come from is not guaranteed: a stored file can hold bytes made to look like a record, which
-// counts only where the archive is damaged around it.
+// written in part. Of a frame that is damaged or cut short, the files before the damage can be
+// saved. An archive in volumes may have volumes missing. A path with two different contents, or two
+// paths that cannot stand side by side, are left out, all of them. The files come from whatever
+// records were found, so where they come from is not guaranteed: a stored file can hold bytes made
+// to look like a record, which counts only where the archive is damaged around it.
 struct LostFile {
     std::string path; // archive text: remove control characters before showing it
     std::string reason;
@@ -439,7 +457,15 @@ struct SalvageSummary {
     // Bytes of the archive that no intact record accounts for: files whose names are lost, or only
     // damaged records. 0 and no lost files: everything was saved.
     std::uint64_t unexplained_bytes = 0;
-    [[nodiscard]] bool complete() const noexcept { return lost.empty() && unexplained_bytes == 0; }
+    // Of an archive in volumes, by number: not there, and there but too damaged to tell where it
+    // belongs or of another archive. end_missing: there were more volumes behind the last one.
+    std::vector<std::uint32_t> missing_volumes;
+    std::vector<std::uint32_t> unusable_volumes;
+    bool end_missing = false;
+    [[nodiscard]] bool complete() const noexcept {
+        return lost.empty() && unexplained_bytes == 0 && missing_volumes.empty() &&
+               unusable_volumes.empty() && !end_missing;
+    }
 };
 // `options` as for extract_archive. Fails, creating nothing, when no file or directory is found.
 [[nodiscard]] std::expected<SalvageSummary, Error>
@@ -454,6 +480,7 @@ struct AppendUndo {
     std::uint64_t new_bytes = 0;
     std::array<std::byte, 32> old_fingerprint{};
     std::array<std::byte, 32> new_fingerprint{};
+    std::uint32_t old_volumes = 0; // of an archive in volumes, whose first one `archive` is
 };
 struct AppendSummary {
     std::uint32_t generation = 0;  // index of the generation added
@@ -499,6 +526,9 @@ append_tree(const std::filesystem::path &archive, std::span<const std::filesyste
 // Refused with unsupported_feature: version 1 archives, read-only files, links, files with several
 // names, drives without what this needs (append_tree works for those). io_error: in use by another
 // program. On Linux the lock only keeps out programs that ask for it.
+// Of an archive in volumes (`archive` is any of them; all must be there) no volume is changed: new
+// ones of the same size are written behind them, and taking them back removes them. The marker is
+// then "<name>.seedarc-append", without the volume's number.
 [[nodiscard]] std::expected<AppendSummary, Error>
 append_in_place(const std::filesystem::path &archive, std::span<const std::filesystem::path> inputs,
                 const PackOptions &options, std::stop_token stop = {});
@@ -564,6 +594,7 @@ struct GenerationsOptions {
     // Optional; see ProgressCallback (phases decoding, total = the sizes of the files copied, then
     // checking).
     ProgressCallback on_progress;
+    std::optional<std::uint64_t> volume_size; // as PackOptions
 };
 using SpliceOptions = GenerationsOptions;
 using SplitOptions = GenerationsOptions;
@@ -576,6 +607,7 @@ struct GenerationsSummary {
     std::uint64_t frames = 0;
     std::uint64_t archive_bytes = 0;
     std::uint64_t input_archive_bytes = 0; // sum of the inputs' sizes
+    std::uint32_t volumes = 0;             // as PackSummary
 };
 using SpliceSummary = GenerationsSummary;
 using SplitSummary = GenerationsSummary;
@@ -668,6 +700,22 @@ split_archive(const std::filesystem::path &archive, std::span<const std::uint32_
 // with invalid_argument (D4); version 2 writes an empty archive. Version 2 also keeps the notes,
 // times and front tables of rebuilt generations.
 
+struct VolumesSummary {
+    std::uint64_t archive_bytes = 0; // without the volumes' heads
+    std::uint32_t volumes = 0;       // written; 0: one file
+};
+// ADR-0031: the archive's bytes in volumes of at most `volume_size` bytes, or the bytes in any
+// archive's volumes in one file. Nothing is compressed again. slice_archive also takes an archive
+// in volumes, for another size. Frames, and for join_archive the volumes, are checked against
+// their SHA-256; a failure leaves no output.
+[[nodiscard]] std::expected<VolumesSummary, Error>
+slice_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
+              std::uint64_t volume_size, const ProgressCallback &on_progress = {},
+              std::stop_token stop = {});
+[[nodiscard]] std::expected<VolumesSummary, Error>
+join_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
+             const ProgressCallback &on_progress = {}, std::stop_token stop = {});
+
 enum class RemoveAction : std::uint8_t { copy, rebuild, drop };
 
 struct RemoveOptions {
@@ -678,6 +726,7 @@ struct RemoveOptions {
     // 1..100 when memory_budget is unset (R18).
     std::uint32_t memory_budget_percent = 50;
     ProgressCallback on_progress;
+    std::optional<std::uint64_t> volume_size; // as PackOptions
 };
 
 struct RemoveGenerationPlan {
@@ -719,6 +768,7 @@ struct RemoveSummary {
     std::uint64_t frames = 0;
     std::uint64_t archive_bytes = 0;
     std::uint64_t input_archive_bytes = 0;
+    std::uint32_t volumes = 0; // as PackSummary
     // Empty when every staging directory was removed; else what was left behind (the new archive
     // is published and complete either way).
     std::string leftover;

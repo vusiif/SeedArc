@@ -8,6 +8,7 @@
 #include <array>
 #include <cstddef>
 #include <initializer_list>
+#include <memory>
 #include <span>
 
 namespace seedarc::experimental::codec {
@@ -15,4 +16,20 @@ using Sha256Digest = std::array<std::byte, 32>;
 
 // The digest of the parts one after another.
 [[nodiscard]] Sha256Digest sha256(std::initializer_list<std::span<const std::byte>> parts) noexcept;
+
+// The same piece by piece.
+class Sha256Stream {
+  public:
+    Sha256Stream();
+    Sha256Stream(Sha256Stream &&) noexcept;
+    Sha256Stream &operator=(Sha256Stream &&) noexcept;
+    ~Sha256Stream();
+    void update(std::span<const std::byte> bytes) noexcept;
+    // The digest so far; the next update() starts a new one.
+    [[nodiscard]] Sha256Digest finish() noexcept;
+
+  private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
 } // namespace seedarc::experimental::codec

@@ -99,6 +99,9 @@ front_table_record(std::uint64_t offset, std::uint32_t g, const Recipe &recipe,
 // Every addition's records, each checked against itself, its neighbours, the fingerprints and the
 // rules version 1 has for entries, frames and paths. Front tables and frames are not read.
 [[nodiscard]] std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size);
+// The raw additional record of an addition read_index_v2 or addition_tail placed.
+[[nodiscard]] std::expected<std::vector<std::byte>, Error>
+additional_record(const ReadAt &read, const Addition &addition);
 // Every front table must say exactly what the index says. `piece_crc`: per frame of the archive
 // the CRC32C of its bytes when it is a piece of a split file.
 [[nodiscard]] std::expected<void, Error>

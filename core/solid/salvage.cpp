@@ -40,12 +40,11 @@ struct Found {
 class Scanner {
   public:
     Scanner(ArchiveFile &archive, const std::stop_token &stop)
-        : read_(reader_of(archive)), size_(archive.size), stop_(stop),
+        : archive_(archive), read_(reader_of(archive)), size_(archive.size), stop_(stop),
+          gaps_(archive.volumes ? archive.volumes->gaps() : std::vector<Range>{}),
           // Every head that looks right makes its whole record be read; in a file made for it that
           // could be the same bytes over and over.
-          wasted_left_(archive.size > (std::uint64_t{1} << 58)
-                           ? archive.size
-                           : archive.size * 16 + 64 * scan_block) {}
+          wasted_left_(std::min(there(), std::uint64_t{1} << 58) * 16 + 64 * scan_block) {}
 
     // The record at `at`, if one is intact there.
     std::expected<std::optional<Found>, Error> here(std::uint64_t at) {
@@ -73,6 +72,11 @@ class Scanner {
              base += std::min(scan_block, size_ - base)) {
             if (stop_.stop_requested()) {
                 return std::unexpected(Error{ErrorCode::cancelled, "salvaging cancelled"});
+            }
+            if (const auto gap = std::ranges::upper_bound(gaps_, base, {}, &Range::first);
+                gap != gaps_.begin() && std::prev(gap)->second > base + scan_block) {
+                base = std::prev(gap)->second / scan_block * scan_block; // nothing up to there
+                from = std::max(from, base);
             }
             load(base);
             const std::string_view text{reinterpret_cast<const char *>(block_.data()),
@@ -110,10 +114,19 @@ class Scanner {
     }
 
   private:
+    // The bytes that no missing volume took.
+    [[nodiscard]] std::uint64_t there() const {
+        auto n = size_;
+        for (const auto &[from, to] : gaps_) {
+            n -= to - from;
+        }
+        return n;
+    }
+
     std::expected<std::optional<Found>, Error> whole(std::span<const std::byte> head,
                                                      std::uint64_t at) {
         const auto record = record_head_at(head, at, size_);
-        if (!record) {
+        if (!record || bytes_there(archive_, at, record->bytes) != record->bytes) {
             return std::nullopt;
         }
         auto bytes = read_(at, record->bytes);
@@ -152,9 +165,11 @@ class Scanner {
         block_at_ = base;
     }
 
+    ArchiveFile &archive_;
     ReadAt read_;
     std::uint64_t size_;
     const std::stop_token &stop_;
+    std::vector<Range> gaps_; // missing volumes, in order
     std::uint64_t wasted_left_;
     Bytes block_;
     std::uint64_t block_at_ = std::numeric_limits<std::uint64_t>::max();
@@ -236,22 +251,24 @@ std::expected<Records, Error> walk(ArchiveFile &a, const std::stop_token &stop) 
             Table entry{r.offset, at, std::move(*table), false};
             if (stored > a.size - at) { // cut short
                 out.explained.emplace_back(at, a.size);
-                entry.end = a.size;
             } else if (expected_here) {
                 out.explained.emplace_back(at, at + stored);
                 at += stored;
             } else {
                 // Found by searching, it may be part of a file's own bytes: only a frame that is
                 // really there is stepped over.
-                const auto frame = read(at, stored);
-                if (frame && codec::sha256({*frame}) == entry.table.facts.sha256) {
+                const bool there = bytes_there(a, at, stored) == stored;
+                const auto intact = [&] {
+                    const auto frame = read(at, stored);
+                    return frame && codec::sha256({*frame}) == entry.table.facts.sha256;
+                };
+                if (there && intact()) {
                     out.explained.emplace_back(at, at + stored);
                     at += stored;
                 } else {
-                    if (auto ok = scanner.waste(stored); !ok) {
+                    if (auto ok = scanner.waste(there ? stored : 0); !ok) {
                         return std::unexpected(ok.error());
                     }
-                    entry.end = a.size; // reading there fails
                 }
             }
             out.tables.push_back(std::move(entry));
@@ -299,7 +316,7 @@ void place_backwards(Lone &lone, std::vector<Table> &tables, std::uint64_t nowhe
 // addition that only claims a range covers nothing there.
 class Covers {
   public:
-    explicit Covers(ArchiveFile &archive) : read_(reader_of(archive)) {}
+    explicit Covers(ArchiveFile &archive) : archive_(archive), read_(reader_of(archive)) {}
 
     // For additions that do not move until this object is gone.
     bool in_frame(const Lone &a, std::uint64_t offset) {
@@ -316,7 +333,9 @@ class Covers {
             if (known != intact_.end() && known->second.first == a.content.facts[i].sha256) {
                 return known->second.second;
             }
-            const auto bytes = read_(f.offset, f.stored);
+            const auto bytes = bytes_there(archive_, f.offset, f.stored) == f.stored
+                                   ? read_(f.offset, f.stored)
+                                   : std::expected<Bytes, Error>{std::unexpect};
             const bool ok = bytes && codec::sha256({*bytes}) == a.content.facts[i].sha256;
             intact_.insert_or_assign({f.offset, f.stored},
                                      std::pair{a.content.facts[i].sha256, ok});
@@ -339,6 +358,7 @@ class Covers {
         return static_cast<std::size_t>(
             std::ranges::upper_bound(frames, offset, {}, &Frame::offset) - frames.begin());
     }
+    ArchiveFile &archive_;
     ReadAt read_;
     std::map<Range, std::pair<codec::Sha256Digest, bool>> intact_;
 };
@@ -346,7 +366,10 @@ class Covers {
 // The found pieces put together as one index, before anything is decoded.
 class Gathering {
   public:
-    explicit Gathering(std::uint64_t max_raw) : max_raw_(max_raw) { m.format = format_version_2; }
+    explicit Gathering(std::uint64_t max_raw) : max_raw_(max_raw) {
+        m.format = format_version_2;
+        m.salvaged = true;
+    }
 
     Index m;
     std::vector<std::optional<std::uint32_t>> piece_crc; // per frame
@@ -786,6 +809,12 @@ std::expected<SalvageSummary, Error> salvage_archive(const std::filesystem::path
         return std::unexpected(extraction::cancelled());
     }
     SalvageSummary s;
+    if (a->volumes) {
+        const auto &holes = a->volumes->holes();
+        s.missing_volumes = holes.missing;
+        s.unusable_volumes = holes.unusable;
+        s.end_missing = holes.end_missing;
+    }
     s.lost = std::move(plan->lost);
     s.unexplained_bytes = plan->unexplained_bytes;
     if (auto r = extraction::extract_picked(target, *a, *picked, options, s.extracted, progress,

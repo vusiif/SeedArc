@@ -176,6 +176,9 @@ struct Index {
     std::uint64_t trailer_raw_bytes = 0;
     std::vector<FrameFacts> facts;   // version 2: one per frame
     std::vector<Addition> additions; // version 2: one per generation
+    // Put together by salvage: of a frame that is damaged or not all there, the front is decoded,
+    // for the files in it that are whole.
+    bool salvaged = false;
     [[nodiscard]] const Generation &generation_of(const Frame &f) const {
         return generations[f.generation];
     }

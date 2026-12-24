@@ -508,6 +508,55 @@ elseif(CASE STREQUAL "format_2")
         -o "${work}/files.sarc" --format sarc2 --tier fastest --block file)
     expect_cli(0 "block-file" "" describe "${work}/files.sarc")
     expect_cli(0 "verified: 6 files" "" verify "${work}/files.sarc")
+    # Volumes: written, cut and joined to the same bytes, appended to, recovered and salvaged.
+    file(MAKE_DIRECTORY "${work}/set")
+    expect_cli(2 "" "at least 64K" compress "${work}/in" -o "${work}/set/v.sarc" --format sarc2
+        --volume-size 63K)
+    expect_cli(2 "" "at least 64K" compress "${work}/in" -o "${work}/set/v.sarc" --format sarc2
+        --volume-size 1MB)
+    expect_cli(2 "" "need an archive of format version 2" compress "${work}/in"
+        -o "${work}/set/v.sarc" --volume-size 64K)
+    expect_cli(2 "" "--volume-size applies only to SeedArc archives" compress "${work}/in"
+        -o "${work}/set/v.zip" --volume-size 64K)
+    expect_cli(2 "" "--volume-size applies only to" verify "${work}/a.sarc" --volume-size 64K)
+    expect_cli(2 "" "keeps the archive's volume size" append "${work}/a.sarc" "${work}/more"
+        --in-place --volume-size 64K)
+    expect_cli(2 "" "slice requires --volume-size" slice "${work}/a.sarc" -o "${work}/set/v.sarc")
+    expect_cli(2 "" "in one file already" join "${work}/a.sarc" -o "${work}/set/v.sarc")
+    file(GLOB written "${work}/set/*")
+    if(written)
+        message(FATAL_ERROR "${CASE}: a refusal wrote ${written}")
+    endif()
+    expect_cli(0 "volumes: 1, v.part001.sarc; all" "" compress "${work}/in" -o "${work}/set/v.sarc"
+        --format sarc2 --tier fastest --volume-size 64K)
+    expect_cli(0 "volumes: 1, w.part001.sarc" "" slice "${work}/a.sarc" --volume-size 65536
+        -o "${work}/set/w.sarc")
+    file(SHA256 "${work}/set/v.part001.sarc" packed)
+    file(SHA256 "${work}/set/w.part001.sarc" sliced)
+    if(NOT packed STREQUAL sliced)
+        message(FATAL_ERROR "${CASE}: slice differs from packing into volumes")
+    endif()
+    expect_cli(0 "new volumes: 1, v.part002.sarc; the old ones are unchanged" "" append
+        "${work}/set/v.part001.sarc" "${work}/more" --in-place)
+    file(SHA256 "${work}/set/v.part001.sarc" after)
+    if(NOT packed STREQUAL after)
+        message(FATAL_ERROR "${CASE}: append --in-place changed a volume")
+    endif()
+    expect_cli(0 "nothing to recover" "" recover "${work}/set/v.part002.sarc")
+    expect_cli(0 "\"volumes\":2,\"volume_size\":65536" "" describe "${work}/set/v.part002.sarc")
+    expect_cli(0 "verified: 7 files" "" verify "${work}/set/v.part001.sarc")
+    expect_cli(0 "joined: " "" join "${work}/set/v.part002.sarc" -o "${work}/set/joined.sarc")
+    expect_cli(0 "appended" "" append "${work}/a.sarc" "${work}/more" --front-tables on
+        -o "${work}/set/single.sarc")
+    file(SHA256 "${work}/set/joined.sarc" joined)
+    file(SHA256 "${work}/set/single.sarc" single)
+    if(NOT joined STREQUAL single)
+        message(FATAL_ERROR "${CASE}: join differs from the archive in one file")
+    endif()
+    file(REMOVE "${work}/set/v.part001.sarc")
+    expect_cli(1 "" "volume 1 of 2 is missing" list "${work}/set/v.part002.sarc")
+    expect_cli(1 "salvaged: 1 files" "volume 1 is missing" extract "${work}/set/v.part002.sarc"
+        -o "${work}/set/out" --salvage)
     # A note, a time and an empty archive; none of them without being asked for.
     file(MAKE_DIRECTORY "${work}/nothing")
     expect_cli(2 "" "the input is empty" compress "${work}/nothing" -o "${work}/e.sarc" --format sarc2)

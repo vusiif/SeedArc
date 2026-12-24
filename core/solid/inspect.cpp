@@ -96,6 +96,10 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     ArchiveDescription d;
     d.archive_bytes = a->size;
     d.unfinished_bytes = a->unfinished;
+    if (a->volumes) {
+        d.volumes = static_cast<std::uint32_t>(a->volumes->volumes().size());
+        d.volume_size = a->volumes->volume_bytes();
+    }
     d.files = m.entries.size();
     d.empty_directories = m.directories.size();
     d.split_files = static_cast<std::uint64_t>(
@@ -212,6 +216,12 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
         return std::unexpected(a.error());
     }
     VerifySummary s;
+    if (a->volumes) { // first, since it says which files to fetch again
+        if (auto r = a->volumes->check_contents(stop); !r) {
+            return std::unexpected(r.error());
+        }
+        s.volumes = static_cast<std::uint32_t>(a->volumes->volumes().size());
+    }
     s.frames = a->index.frames.size();
     s.unfinished_bytes = a->unfinished;
     solid::ProgressReporter progress{options.on_progress};

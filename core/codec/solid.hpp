@@ -92,5 +92,5 @@ solid_decoder_memory(std::uint32_t codec, std::uint64_t output_size, std::uint32
 decompress_solid_prefix(std::span<const std::byte> prefix, std::span<std::byte> output);
 [[nodiscard]] std::expected<std::size_t, Error>
 decompress_solid_prefix_codec(std::uint32_t codec, std::span<const std::byte> prefix,
-                              std::span<std::byte> output);
+                              std::span<std::byte> output, const std::stop_token &stop = {});
 } // namespace seedarc::experimental::codec

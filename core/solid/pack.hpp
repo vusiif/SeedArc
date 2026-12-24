@@ -11,6 +11,7 @@
 #include "solid/container_v2.hpp"
 #include "solid/input_source.hpp"
 #include "solid/progress.hpp"
+#include "solid/volumes.hpp"
 
 #include <expected>
 #include <filesystem>
@@ -44,8 +45,8 @@ pack_tree_with(std::span<const std::filesystem::path> inputs, const std::filesys
                const PackOptions &options, const PackHooks &hooks, std::stop_token stop);
 
 // The pieces pack_tree and append_tree share with splice and split (ADR-0020):
-// The output: an exclusive temporary next to the final name (never replacing it; output_conflict
-// when the name exists).
+// One file that is no archive in volumes: an exclusive temporary next to the final name (never
+// replacing it; output_conflict when the name exists).
 [[nodiscard]] std::expected<SafeOutputFile, Error>
 begin_output(const std::filesystem::path &output);
 // Trailer and footer after the last frame (index.trailer_offset is set here), the reader's own
@@ -53,7 +54,7 @@ begin_output(const std::filesystem::path &output);
 // Version 2: the last addition's end instead of the trailer; `old` reads the archive it was
 // appended to, whose bytes `out` starts with.
 [[nodiscard]] std::expected<std::uint64_t, Error>
-finish_archive(SafeOutputFile &out, Index &index,
+finish_archive(ArchiveOutput &out, Index &index,
                const std::function<std::expected<void, Error>(const Index &)> &before_commit,
                ProgressReporter &progress, std::stop_token stop, const ReadAt &old = {});
 // The directories among `candidates` with nothing below them among `files` and `candidates`, in
@@ -78,15 +79,14 @@ write_generation(const ArchiveSink &out, Index &index, const FileSource &source,
                  const PackOptions &options, ProgressReporter &progress, std::stop_token stop,
                  const PackHooks *research = nullptr);
 [[nodiscard]] std::expected<JobsReport, Error>
-write_generation(SafeOutputFile &out, Index &index, const FileSource &source,
+write_generation(ArchiveOutput &out, Index &index, const FileSource &source,
                  const PackOptions &options, ProgressReporter &progress, std::stop_token stop,
                  const PackHooks *research = nullptr);
 
 // `recipe` with PackOptions::small_blocks, for an archive of version `format`: only version 2 takes
 // small blocks (ADR-0032).
-[[nodiscard]] std::expected<Recipe, Error> with_small_blocks(Recipe recipe,
-                                                             const PackOptions &options,
-                                                             std::uint32_t format);
+[[nodiscard]] std::expected<Recipe, Error>
+with_small_blocks(Recipe recipe, const PackOptions &options, std::uint32_t format);
 
 // Shared by append_tree and append_in_place, so both make the same bytes.
 // The checks that need only the archive and the options; the new generation's recipe.
@@ -98,12 +98,13 @@ struct Appended {
 };
 using WriteAppended =
     std::function<std::expected<Appended, Error>(Index &index, const FileSource &source)>;
-// Lists the inputs (leaving out the file `skip`), adds them to a copy of `before` as one more
-// generation, checks everything that can be checked before a byte is written, then calls `write`.
+// Lists the inputs (leaving out the files `skip`, at least one), adds them to a copy of `before` as
+// one more generation, checks everything that can be checked before a byte is written, then calls
+// `write`.
 [[nodiscard]] std::expected<AppendSummary, Error>
 append_with(const Index &before, std::uint64_t old_bytes, const Recipe &recipe,
             std::span<const std::filesystem::path> inputs, const PackOptions &options,
-            const ObjectId &skip, std::stop_token stop, const WriteAppended &write);
+            std::span<const ObjectId> skip, std::stop_token stop, const WriteAppended &write);
 // Whether two indexes describe the same generations, files, frames and additions.
 [[nodiscard]] bool same_contents(const Index &a, const Index &b);
 } // namespace seedarc::experimental::solid

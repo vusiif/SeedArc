@@ -27,6 +27,10 @@
 # core-v1-store.sarc (ADR-0022, 2026-12-16): seed mapping revision 6, a zstd-1/x86/store archive
 # holding a compressed text frame and a store_group (0xff) frame with a PNG and its dedup alias,
 # an empty file and an empty directory.
+# core-v2-block-file.sarc (ADR-0032, 2026-12-25): seed mapping revision 7, --block file.
+# core-v2-volumes*.bin (ADR-0031, 2026-12-25): volumes one after another, as the target reads them:
+# three additions in three volumes; the same without the second; the first of two, which cuts its
+# frame.
 # frame: the Zstandard and LZMA2 frame decoders by themselves, full and partial (REV-002 3.3
 # item 9); corpus/frame holds small frames written by make_frame_seeds.py, among them Zstandard
 # frames of several blocks and LZMA2 streams of several chunks (review 2026-12-14 R29), and the

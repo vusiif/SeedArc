@@ -118,8 +118,7 @@ solid::with_small_blocks(Recipe recipe, const PackOptions &options, std::uint32_
     if (options.small_blocks) {
         recipe.fields.block = static_cast<std::uint8_t>(*options.small_blocks);
         if (!valid_recipe(recipe)) {
-            return std::unexpected(
-                Error{ErrorCode::invalid_argument, "not a small-block setting"});
+            return std::unexpected(Error{ErrorCode::invalid_argument, "not a small-block setting"});
         }
     }
     if (recipe.fields.block != block_none && format == format_version) {
@@ -218,7 +217,7 @@ solid::write_generation(const solid::ArchiveSink &out, solid::Index &index,
             return std::unexpected(ok.error());
         }
         const bool large = bytes / solid::front_table_average >= entries.size();
-        if (!entries.empty() && options.front_tables.value_or(large)) {
+        if (!entries.empty() && options.front_tables.value_or(large || options.volume_size)) {
             addition.table_bytes.resize(plan->size());
             frame_files.emplace(entries, 0, plan->size());
         }
@@ -277,7 +276,7 @@ solid::write_generation(const solid::ArchiveSink &out, solid::Index &index,
 }
 
 std::expected<JobsReport, Error>
-solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::FileSource &source,
+solid::write_generation(ArchiveOutput &out, solid::Index &index, const solid::FileSource &source,
                         const PackOptions &options, solid::ProgressReporter &progress,
                         std::stop_token stop, const solid::PackHooks *research) {
     const ArchiveSink sink{[&out] { return out.bytes_written(); },
@@ -293,11 +292,13 @@ bool solid::same_contents(const Index &a, const Index &b) {
 
 namespace {
 // The commit re-reads the whole file; only its start and end are reported.
-std::expected<std::uint64_t, Error> publish(SafeOutputFile &out, solid::ProgressReporter &progress,
+std::expected<std::uint64_t, Error> publish(solid::ArchiveOutput &out, const solid::Index &index,
+                                            const solid::ReadAt &read,
+                                            solid::ProgressReporter &progress,
                                             std::stop_token stop) {
     const auto archive_bytes = out.bytes_written();
     progress.begin(ProgressPhase::checking, archive_bytes);
-    if (auto r = out.commit(archive_bytes, std::move(stop)); !r) {
+    if (auto r = out.commit(index, read, std::move(stop)); !r) {
         return std::unexpected(r.error());
     }
     progress.end();
@@ -306,7 +307,7 @@ std::expected<std::uint64_t, Error> publish(SafeOutputFile &out, solid::Progress
 
 // finish_archive for format version 2 (ADR-0030).
 std::expected<std::uint64_t, Error> finish_version_2(
-    SafeOutputFile &out, solid::Index &index,
+    solid::ArchiveOutput &out, solid::Index &index,
     const std::function<std::expected<void, Error>(const solid::Index &)> &before_commit,
     solid::ProgressReporter &progress, std::stop_token stop, const solid::ReadAt &old) {
     try {
@@ -350,11 +351,11 @@ std::expected<std::uint64_t, Error> finish_version_2(
                 return std::unexpected(r.error());
             }
         }
+        return publish(out, index, read, progress, std::move(stop));
     } catch (const std::bad_alloc &) {
         return std::unexpected(
             Error{ErrorCode::resource_limit, "out of memory checking the written index"});
     }
-    return publish(out, progress, std::move(stop));
 }
 } // namespace
 
@@ -363,7 +364,7 @@ std::expected<std::uint64_t, Error> finish_version_2(
 // index, which must describe exactly the generations, files and frames above; the hook; then
 // publication, the file re-read against the checksum of every byte appended. Returns the size.
 std::expected<std::uint64_t, Error> solid::finish_archive(
-    SafeOutputFile &out, solid::Index &index,
+    ArchiveOutput &out, solid::Index &index,
     const std::function<std::expected<void, Error>(const solid::Index &)> &before_commit,
     solid::ProgressReporter &progress, std::stop_token stop, const solid::ReadAt &old) {
     if (index.format == solid::format_version_2) {
@@ -420,7 +421,7 @@ std::expected<std::uint64_t, Error> solid::finish_archive(
         return std::unexpected(
             Error{ErrorCode::resource_limit, "out of memory checking the written index"});
     }
-    return publish(out, progress, stop);
+    return publish(out, index, {}, progress, stop);
 }
 
 namespace {
@@ -579,7 +580,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     progress.begin(ProgressPhase::preparing, 0);
     // The output first, which the enumeration below leaves out by identity when it lies inside
     // the input.
-    auto out = solid::begin_output(output);
+    auto out = ArchiveOutput::begin(output, options.volume_size, options.format);
     if (!out) {
         return std::unexpected(out.error());
     }
@@ -669,8 +670,11 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     if (!archive_bytes) {
         return std::unexpected(archive_bytes.error());
     }
-    return summarize(index, index.generations.back(), options.recipe, *input_bytes, *archive_bytes,
-                     std::move(*jobs));
+    auto summary = summarize(index, index.generations.back(), options.recipe, *input_bytes,
+                             *archive_bytes, std::move(*jobs));
+    summary.volumes = out->volumes();
+    summary.max_frame_volumes = out->most_volumes(index);
+    return summary;
 }
 } // namespace solid
 
@@ -689,7 +693,7 @@ std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
 namespace {
 // append_tree's writing: the old archive's bytes, then the new generation and the end.
 std::expected<solid::Appended, Error>
-copy_and_append(solid::ArchiveFile &old, SafeOutputFile &out, solid::Index &index,
+copy_and_append(solid::ArchiveFile &old, solid::ArchiveOutput &out, solid::Index &index,
                 const solid::FileSource &source, const PackOptions &options,
                 solid::ProgressReporter &progress, std::stop_token stop) {
     const auto &before = old.index;
@@ -788,15 +792,23 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (!recipe) {
         return std::unexpected(recipe.error());
     }
-    auto out = solid::begin_output(output);
+    auto out = solid::ArchiveOutput::begin(output, options.volume_size, old->index.format);
     if (!out) {
         return std::unexpected(out.error());
     }
-    return solid::append_with(old->index, old->size, *recipe, inputs, options, out->identity(),
-                              stop, [&](solid::Index &index, const solid::FileSource &source) {
-                                  return copy_and_append(*old, *out, index, source, options,
-                                                         progress, stop);
-                              });
+    std::uint32_t spanned = 0;
+    auto summary = solid::append_with(
+        old->index, old->size, *recipe, inputs, options, std::span{&out->identity(), 1}, stop,
+        [&](solid::Index &index, const solid::FileSource &source) {
+            auto r = copy_and_append(*old, *out, index, source, options, progress, stop);
+            spanned = out->most_volumes(index);
+            return r;
+        });
+    if (summary) {
+        summary->added.volumes = out->volumes();
+        summary->added.max_frame_volumes = spanned;
+    }
+    return summary;
 }
 
 std::expected<solid::Recipe, Error> solid::check_append(const Index &before,
@@ -830,12 +842,27 @@ std::expected<solid::Recipe, Error> solid::check_append(const Index &before,
 std::expected<AppendSummary, Error>
 solid::append_with(const Index &before, std::uint64_t old_bytes, const Recipe &recipe,
                    std::span<const std::filesystem::path> inputs, const PackOptions &options,
-                   const ObjectId &skip, std::stop_token stop, const WriteAppended &write) {
+                   std::span<const ObjectId> skip, std::stop_token stop,
+                   const WriteAppended &write) {
     const bool from_last = options.recipe.empty();
     const bool v2 = before.format == solid::format_version_2;
-    auto listing = list_input(inputs, &skip, options.max_files, stop);
+    auto listing = list_input(inputs, &skip.front(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
+    }
+    if (skip.size() > 1) {
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < listing->files.size(); ++i) {
+            if (!std::ranges::contains(skip, listing->files[i].id)) {
+                if (kept != i) {
+                    listing->files[kept] = std::move(listing->files[i]);
+                    listing->owner[kept] = listing->owner[i];
+                }
+                ++kept;
+            }
+        }
+        listing->files.resize(kept);
+        listing->owner.resize(kept);
     }
     std::vector<InputEntry> moved;
     if (!options.into.empty()) {

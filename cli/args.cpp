@@ -102,6 +102,23 @@ std::optional<std::int64_t> parse_utc(const Argument &text) {
            fraction;
 }
 
+std::optional<std::uint64_t> parse_size(const Argument &text) {
+    constexpr std::string_view units = "KMGT";
+    int shift = 0;
+    auto digits = text;
+    for (std::size_t u = 0; u < units.size() && !text.empty(); ++u) {
+        if (text.back() == static_cast<Argument::value_type>(units[u])) {
+            shift = 10 * static_cast<int>(u + 1);
+            digits.pop_back();
+        }
+    }
+    const auto n = parse_unsigned(digits);
+    if (!n || *n > (std::numeric_limits<std::uint64_t>::max() >> shift)) {
+        return std::nullopt;
+    }
+    return *n << shift;
+}
+
 // "0,2,5": generation numbers, comma separated, each at most a u32.
 std::optional<std::vector<std::uint32_t>> parse_generations(const Argument &text) {
     std::vector<std::uint32_t> out;
@@ -181,6 +198,18 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 operands.small_blocks = SmallBlocks::file;
             } else {
                 error = "--block takes 4M, 1M or file";
+                return std::nullopt;
+            }
+        } else if (is(a, "--volume-size")) {
+            const auto *v = value(i, operands.volume_size.has_value(), "--volume-size");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.volume_size = parse_size(*v);
+            if (!operands.volume_size ||
+                *operands.volume_size < seedarc::experimental::min_volume_bytes) {
+                error = "--volume-size takes a number of bytes, or one with K, M, G or T, of at "
+                        "least 64K";
                 return std::nullopt;
             }
         } else if (is(a, "--note")) {

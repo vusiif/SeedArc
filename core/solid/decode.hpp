@@ -10,6 +10,7 @@
 #include "solid/container.hpp"
 #include "solid/container_v2.hpp"
 #include "solid/progress.hpp"
+#include "solid/volumes.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -29,6 +30,7 @@ struct ArchiveFile {
     std::ifstream stream;
     std::span<const std::byte> memory;
     bool in_memory = false;
+    std::optional<VolumeSet> volumes; // instead of the two (ADR-0031): the archive they hold
     std::uint64_t size = 0;
     std::uint64_t unfinished = 0; // bytes behind `size` of an append in place that is not finished
     Index index;
@@ -36,14 +38,29 @@ struct ArchiveFile {
 // A version 2 archive whose end does not check, with the marker of an append in place beside it, is
 // read as it was before that append (ADR-0030 section 6.2); the file is not changed.
 [[nodiscard]] std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path);
-// The file alone, its index neither read nor needed (salvage).
+// Any volume of an archive in volumes stands for all of them.
+// The file alone, its index neither read nor needed (salvage). Volumes may be missing or damaged
+// then: what is not there reads as zeros.
 [[nodiscard]] std::expected<ArchiveFile, Error>
 open_without_index(const std::filesystem::path &path);
 [[nodiscard]] ArchiveFile bytes_without_index(std::span<const std::byte> bytes);
 [[nodiscard]] std::expected<ArchiveFile, Error>
 open_archive_bytes(std::span<const std::byte> bytes);
+[[nodiscard]] std::expected<ArchiveFile, Error>
+open_volume_bytes(std::span<const std::span<const std::byte>> volumes);
+// As open_without_index: volumes may be missing.
+[[nodiscard]] std::expected<ArchiveFile, Error>
+volume_bytes_without_index(std::span<const std::span<const std::byte>> volumes);
 // Reads ranges of the archive, which must outlive it. Not while other threads read frames.
+// Whether `path` is a file of an archive in volumes; false when it cannot be read.
+[[nodiscard]] bool is_in_volumes(const std::filesystem::path &path);
+// The archive in volumes 1 to `count` (default: all there are), whatever a marker says.
+[[nodiscard]] std::expected<ArchiveFile, Error>
+open_volumes(const std::filesystem::path &path, std::optional<std::uint32_t> count = std::nullopt);
 [[nodiscard]] ReadAt reader_of(ArchiveFile &archive);
+// How many of the `size` bytes at `offset` there are before the archive's end or a missing volume.
+[[nodiscard]] std::uint64_t bytes_there(const ArchiveFile &archive, std::uint64_t offset,
+                                        std::uint64_t size);
 
 // Where a call's bytes lie in the file: most files come whole in one call; a split file comes in
 // one call per frame, in order. `last` marks the final call of a file, made only after the file's

@@ -238,7 +238,8 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
                                                              const PackOptions &options,
                                                              std::stop_token stop) {
     std::error_code ec;
-    const auto target = std::filesystem::absolute(output, ec);
+    const auto target =
+        std::filesystem::absolute(options.volume_size ? volume_path(output, 1) : output, ec);
     if (ec || !target.has_filename() || !target.has_parent_path()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid output path"});
     }
@@ -263,7 +264,8 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     if (s.recipe_from_last) {
         pack.recipe = solid::recipe_text(before.generations.back().recipe);
     }
-    const auto parsed = solid::parse_recipe(pack.recipe, pack.format); // before the extraction, not after it
+    const auto parsed =
+        solid::parse_recipe(pack.recipe, pack.format); // before the extraction, not after it
     if (!parsed) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "not a solid recipe (canonical text or 0x Seed value)"});

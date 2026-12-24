@@ -417,7 +417,8 @@ decompress_solid_codec(std::uint32_t codec, std::span<const std::byte> frame,
 
 std::expected<std::size_t, Error> decompress_solid_prefix_codec(std::uint32_t codec,
                                                                 std::span<const std::byte> prefix,
-                                                                std::span<std::byte> output) {
+                                                                std::span<std::byte> output,
+                                                                const std::stop_token &stop) {
     if (codec == solid_zstd) {
         return decompress_solid_prefix(prefix, output);
     }
@@ -438,10 +439,17 @@ std::expected<std::size_t, Error> decompress_solid_prefix_codec(std::uint32_t co
     }
     const LzmaStreamEnd end{&stream};
     stream.next_in = reinterpret_cast<const std::uint8_t *>(prefix.data());
-    stream.avail_in = prefix.size();
     stream.next_out = reinterpret_cast<std::uint8_t *>(output.data());
     stream.avail_out = output.size();
-    while (stream.avail_in > 0 && stream.avail_out > 0) {
+    auto left = prefix.size();
+    while ((stream.avail_in > 0 || left > 0) && stream.avail_out > 0) {
+        if (stream.avail_in == 0) {
+            if (stop.stop_requested()) {
+                return std::unexpected(Error{ErrorCode::cancelled, "decoding cancelled"});
+            }
+            stream.avail_in = std::min(left, stop_check_bytes);
+            left -= stream.avail_in;
+        }
         const auto before_in = stream.avail_in, before_out = stream.avail_out;
         const auto result = lzma_code(&stream, LZMA_RUN);
         if (result == LZMA_STREAM_END) {
