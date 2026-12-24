@@ -50,9 +50,10 @@ constexpr std::string_view help =
     "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc compress <input>... -o <archive> --format <format> [--tier <name>] [--jobs N|auto]\n"
     "                   [--max-files N] [--encrypt [--encrypt-names] [--password-stdin]]\n"
-    "  seedarc append <archive> <input>... -o <new-archive> [--into <folder>]\n"
+    "  seedarc append <archive> <input>... (-o <new-archive> | --in-place) [--into <folder>]\n"
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
+    "  seedarc recover <archive>\n"
     "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe "
     "<recipe>]\n"
     "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
@@ -147,7 +148,14 @@ constexpr std::string_view help =
     "with the files of the inputs, named as compress names them; paths already in the archive\n"
     "are refused. --into puts them below that folder of the archive, new or not.\n"
     "Without --tier or --recipe the new generation uses the last generation's\n"
-    "recipe. consolidate\n"
+    "recipe.\n"
+    "append --in-place writes the new generation at the end of the archive itself, only for\n"
+    "format version 2: nothing already in the file is written to, and the old contents are not\n"
+    "decoded or checked again (verify does that). Meanwhile a small file, the archive's name\n"
+    "with .seedarc-append, lies beside it. On an error or Ctrl+C the archive is cut back to what\n"
+    "it was. If the process is killed or the power fails, the archive still reads as before;\n"
+    "recover then removes what the interrupted append had written, and nothing else.\n"
+    "consolidate\n"
     "repacks every generation into one (by default with the last generation's recipe); it\n"
     "extracts into a temporary directory next to the new archive first, so it needs free space\n"
     "for the whole tree there. extract with paths writes only those files and folders (archive\n"
@@ -428,6 +436,36 @@ int compress(const Operands &o, std::stop_token stop) {
     return std::cout ? 0 : 5;
 }
 
+// Said once per command that read an archive with an unfinished append behind it.
+void note_unfinished(std::uint64_t bytes) {
+    if (bytes != 0) {
+        std::cerr << "seedarc: warning: an append to this archive is unfinished or still running; "
+                     "read as it was before, without the last "
+                  << bytes << " bytes (if no append is running: seedarc recover)\n";
+    }
+}
+
+int recover(const fs::path &archive) {
+    using namespace seedarc::experimental;
+    const auto r = recover_append(archive);
+    if (!r) {
+        return report_error(r.error());
+    }
+    switch (r->action) {
+    case RecoverSummary::Action::nothing:
+        std::cout << "nothing to recover: the archive is complete\n";
+        break;
+    case RecoverSummary::Action::marker_removed:
+        std::cout << "recovered: the last append was complete, only its marker was left\n";
+        break;
+    case RecoverSummary::Action::cut_back:
+        std::cout << "recovered: the archive is as before the interrupted append, "
+                  << r->removed_bytes << " unfinished bytes removed\n";
+        break;
+    }
+    return std::cout ? 0 : 5;
+}
+
 int append(const Operands &o, std::stop_token stop) {
     using namespace seedarc::experimental;
     PackOptions options;
@@ -445,8 +483,9 @@ int append(const Operands &o, std::stop_token stop) {
             return usage_error("--into requires a folder of the archive");
         }
     }
-    const auto r = append_tree(o.positional.front(), std::span{o.positional}.subspan(1), *o.output,
-                               options, stop);
+    const auto inputs = std::span{o.positional}.subspan(1);
+    const auto r = o.in_place ? append_in_place(o.positional.front(), inputs, options, stop)
+                              : append_tree(o.positional.front(), inputs, *o.output, options, stop);
     if (!r) {
         return report_error(r.error());
     }
@@ -456,6 +495,9 @@ int append(const Operands &o, std::stop_token stop) {
               << "archive: " << r->old_archive_bytes << " -> " << added.archive_bytes << " bytes, "
               << added.empty_directories << " empty directories\n";
     print_recipe(added, choice, r->recipe_from_last);
+    if (!r->leftover.empty()) {
+        std::cerr << "seedarc: warning: the archive is complete, but " << r->leftover << '\n';
+    }
     return std::cout ? 0 : 5;
 }
 
@@ -534,7 +576,11 @@ int describe(const fs::path &archive) {
               << ",\"alias_bytes\":" << d->alias_bytes
               << ",\"expanded_bytes\":" << d->expanded_bytes
               << ",\"trailer_stored_bytes\":" << d->trailer_stored_bytes
-              << ",\"trailer_raw_bytes\":" << d->trailer_raw_bytes << "}\n";
+              << ",\"trailer_raw_bytes\":" << d->trailer_raw_bytes;
+    if (d->unfinished_bytes != 0) {
+        std::cout << ",\"unfinished_append_bytes\":" << d->unfinished_bytes;
+    }
+    std::cout << "}\n";
     return std::cout ? 0 : 5;
 }
 
@@ -754,6 +800,7 @@ int list(const fs::path &archive) {
     if (!l) {
         return report_error(l.error());
     }
+    note_unfinished(l->unfinished_bytes);
     std::uint64_t bytes = 0;
     for (const auto &f : l->files) {
         bytes += f.size;
@@ -1006,7 +1053,7 @@ int run(const std::vector<Argument> &arguments) {
     const bool packs = is_compress || is_append || is_consolidate;
     const bool moves = is_splice || is_split; // whole generations, nothing recompressed
     if (!packs && !moves && !is_remove && !is_extract && !is(command, "verify") &&
-        !is(command, "describe") && !is(command, "list")) {
+        !is(command, "describe") && !is(command, "list") && !is(command, "recover")) {
         return usage_error("unknown command or option: " + printable(command));
     }
     std::string problem;
@@ -1026,7 +1073,14 @@ int run(const std::vector<Argument> &arguments) {
                            : is_compress ? std::string{"compress requires an input"}
                                          : printable(command) + " requires exactly one input path");
     }
-    if ((packs || moves || is_remove || is_extract) != operands->output.has_value()) {
+    if (operands->in_place && !is_append) {
+        return usage_error("--in-place applies only to append");
+    }
+    if (operands->in_place && operands->output) {
+        return usage_error("give either -o or --in-place, not both");
+    }
+    if (!operands->in_place &&
+        (packs || moves || is_remove || is_extract) != operands->output.has_value()) {
         return usage_error(packs || moves || is_remove || is_extract
                                ? printable(command) + " requires -o <path>"
                                : printable(command) + " does not take -o");
@@ -1095,6 +1149,9 @@ int run(const std::vector<Argument> &arguments) {
                            "applies to compress and append");
     }
     const auto &input = operands->positional.front();
+    if (is(command, "recover")) {
+        return recover(input);
+    }
     if (is(command, "describe")) {
         return describe(input);
     }
@@ -1177,6 +1234,7 @@ int run(const std::vector<Argument> &arguments) {
         if (!r) {
             return report_error(r.error());
         }
+        note_unfinished(r->unfinished_bytes);
         std::cout << "extracted: " << r->files << " files, " << r->bytes << " bytes, "
                   << r->directories << " directories, " << r->frames << " frames\n";
         return std::cout ? 0 : 5;
@@ -1188,6 +1246,7 @@ int run(const std::vector<Argument> &arguments) {
     if (!r) {
         return report_error(r.error());
     }
+    note_unfinished(r->unfinished_bytes);
     std::cout << "verified: " << r->files << " files, " << r->bytes << " bytes, " << r->frames
               << " frames\n";
     return std::cout ? 0 : 5;

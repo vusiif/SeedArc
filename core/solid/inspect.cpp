@@ -95,6 +95,7 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     const auto &m = a->index;
     ArchiveDescription d;
     d.archive_bytes = a->size;
+    d.unfinished_bytes = a->unfinished;
     d.files = m.entries.size();
     d.empty_directories = m.directories.size();
     d.split_files = static_cast<std::uint64_t>(
@@ -158,7 +159,11 @@ std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &a
     if (!a) {
         return std::unexpected(a.error());
     }
-    return solid::listing_of(a->index);
+    auto listing = solid::listing_of(a->index);
+    if (listing) {
+        listing->unfinished_bytes = a->unfinished;
+    }
+    return listing;
 }
 
 std::expected<ArchiveListing, Error> solid::listing_of(const Index &m) {
@@ -208,6 +213,7 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
     }
     VerifySummary s;
     s.frames = a->index.frames.size();
+    s.unfinished_bytes = a->unfinished;
     solid::ProgressReporter progress{options.on_progress};
     std::uint64_t total = 0; // every file's size, aliases included (saturating, as describe)
     for (const auto &e : a->index.entries) {

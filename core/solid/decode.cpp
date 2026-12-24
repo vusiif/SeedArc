@@ -3,7 +3,9 @@
 
 #include "codec/solid.hpp"
 #include "codec/x86_filter.hpp"
+#include "filesystem/append_file.hpp"
 #include "seedarc/crc32c.hpp"
+#include "solid/append_marker.hpp"
 #include "solid/encode.hpp"
 
 #include <algorithm>
@@ -50,9 +52,9 @@ std::expected<std::vector<std::byte>, Error> read_at(ArchiveFile &a, std::uint64
 }
 
 std::expected<ArchiveFile, Error> read_index(ArchiveFile a);
-} // namespace
 
-std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path) {
+std::expected<ArchiveFile, Error> open_file(const std::filesystem::path &path,
+                                            std::optional<std::uint64_t> size) {
     ArchiveFile a;
     a.stream.open(path, std::ios::binary);
     if (!a.stream) {
@@ -64,7 +66,37 @@ std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path
         return std::unexpected(Error{ErrorCode::io_error, "cannot read the archive size"});
     }
     a.size = static_cast<std::uint64_t>(end);
+    if (size) {
+        if (*size > a.size) {
+            return std::unexpected(malformed("shorter than before the append"));
+        }
+        a.unfinished = a.size - *size;
+        a.size = *size;
+    }
     return read_index(std::move(a));
+}
+} // namespace
+
+std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path) {
+    auto a = open_file(path, std::nullopt);
+    if (a || (a.error().code != ErrorCode::malformed_archive &&
+              a.error().code != ErrorCode::integrity_error)) {
+        return a;
+    }
+    const auto marker = read_marker(path);
+    if (!marker || !*marker) {
+        return a;
+    }
+    const auto id = internal::AppendFile::identity_of(path);
+    if (!id || *id != (*marker)->archive) {
+        return a;
+    }
+    auto before = open_file(path, (*marker)->size);
+    if (!before || before->index.additions.empty() ||
+        before->index.additions.back().fingerprint != (*marker)->fingerprint) {
+        return a; // the first error: the archive is damaged, not merely unfinished
+    }
+    return before;
 }
 
 ReadAt reader_of(ArchiveFile &archive) {

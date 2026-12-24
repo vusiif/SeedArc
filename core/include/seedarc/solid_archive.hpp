@@ -10,7 +10,9 @@
 // (smallest) Seed of each generation's recipe.
 
 #include "seedarc/error.hpp"
+#include "seedarc/safe_output.hpp" // ObjectId
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -269,6 +271,9 @@ struct ArchiveDescription {
     std::uint64_t expanded_bytes = 0;
     std::uint64_t trailer_stored_bytes = 0;
     std::uint64_t trailer_raw_bytes = 0;
+    // Bytes behind the archive that an append in place left unfinished, or is writing right now:
+    // the archive is read as it was before that append (recover_append cuts them off).
+    std::uint64_t unfinished_bytes = 0;
 };
 // Reads only the header, the generation record and the index; every index check applies, the
 // frames are not decoded.
@@ -289,6 +294,7 @@ struct ListedFile {
 struct ArchiveListing {
     std::vector<ListedFile> files;              // archive order
     std::vector<std::string> empty_directories; // byte order
+    std::uint64_t unfinished_bytes = 0;         // as ArchiveDescription
 };
 // The archive's files and recorded empty directories. Like describe_archive it reads only the
 // header, the generation records and the index (every index check applies); no frame is decoded.
@@ -299,6 +305,7 @@ struct VerifySummary {
     std::uint64_t files = 0;
     std::uint64_t bytes = 0;
     std::uint64_t frames = 0;
+    std::uint64_t unfinished_bytes = 0; // as ArchiveDescription; not checked
 };
 // Every index check, then every frame decoded and every file checked against its CRC32C. Needs
 // no source directory.
@@ -322,6 +329,7 @@ struct ExtractSummary {
     std::uint64_t directories = 0; // every directory created, recorded empty ones included
     std::uint64_t bytes = 0;
     std::uint64_t frames = 0;
+    std::uint64_t unfinished_bytes = 0; // as ArchiveDescription
 };
 // Writes every file and recorded empty directory of the archive below a new directory
 // `new_directory` (it must not exist; its parent must); files get their recorded modification
@@ -388,6 +396,14 @@ extract_archive(const std::filesystem::path &archive, const std::filesystem::pat
                 std::stop_token stop = {});
 
 // ---- appended generations (P7, ADR-0016) ------------------------------------------------------
+// What undo_append needs to know that the archive is still what the append left.
+struct AppendUndo {
+    ObjectId archive;
+    std::uint64_t old_bytes = 0;
+    std::uint64_t new_bytes = 0;
+    std::array<std::byte, 32> old_fingerprint{};
+    std::array<std::byte, 32> new_fingerprint{};
+};
 struct AppendSummary {
     std::uint32_t generation = 0;  // index of the generation added
     bool recipe_from_last = false; // PackOptions::recipe was empty
@@ -395,6 +411,10 @@ struct AppendSummary {
     // max_frame_raw_bytes, jobs. Of the whole new archive: archive_bytes, empty_directories.
     PackSummary added;
     std::uint64_t old_archive_bytes = 0;
+    // append_in_place only: for undo_append; and, when the archive is complete but the marker
+    // beside it could not be removed, what went wrong (the next append removes it).
+    std::optional<AppendUndo> undo;
+    std::string leftover;
 };
 // Writes a new archive `output` (never replaced; `archive` is never changed): the archive's
 // generations as they are, then one more holding the regular files of `inputs` (stored under
@@ -417,6 +437,40 @@ append_tree(const std::filesystem::path &archive, std::span<const std::filesyste
                                                               const std::filesystem::path &output,
                                                               const PackOptions &options,
                                                               std::stop_token stop = {});
+
+// Format version 2 only (ADR-0030 section 6): the same generation written at the end of `archive`
+// itself, giving the bytes append_tree would. The one operation that changes an existing file: no
+// byte already there is written to, the file only grows. The old frames are not decoded. While it
+// runs a marker "<archive>.seedarc-append" lies beside the archive, and readers see the archive as
+// it was. Any failure or cancellation cuts the file back to its old size; if even that fails, or
+// the process dies, the marker stays, the archive still reads as before, and recover_append
+// finishes the job. The archive itself is left out when the inputs hold it.
+// Refused with unsupported_feature: version 1 archives, read-only files, links, files with several
+// names, drives without what this needs (append_tree works for those). io_error: in use by another
+// program. On Linux the lock only keeps out programs that ask for it.
+[[nodiscard]] std::expected<AppendSummary, Error>
+append_in_place(const std::filesystem::path &archive, std::span<const std::filesystem::path> inputs,
+                const PackOptions &options, std::stop_token stop = {});
+
+struct RecoverSummary {
+    // Nothing was wrong; only the marker of a finished append was left; or the unfinished bytes
+    // were cut off.
+    enum class Action : std::uint8_t { nothing, marker_removed, cut_back };
+    Action action = Action::nothing;
+    std::uint64_t archive_bytes = 0; // now
+    std::uint64_t removed_bytes = 0;
+};
+// Clears up after an interrupted append_in_place: removes what that append had written, but only
+// if the marker names this very file and the archive before it is intact. Otherwise it changes
+// nothing and fails.
+[[nodiscard]] std::expected<RecoverSummary, Error>
+recover_append(const std::filesystem::path &archive);
+
+// Takes the last append_in_place back by cutting the archive to its old size. What was added is
+// gone from the archive. Refused (output_conflict), changing nothing, unless the archive is the
+// same file, with the size and content that append left.
+[[nodiscard]] std::expected<void, Error> undo_append(const std::filesystem::path &archive,
+                                                     const AppendUndo &undo);
 
 struct ConsolidateSummary {
     std::uint32_t generations_before = 0;

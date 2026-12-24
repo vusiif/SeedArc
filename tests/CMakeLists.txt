@@ -82,6 +82,7 @@ set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
 # and generations, and the shared helpers header.
 add_executable(seedarc_solid_tests solid_tests.cpp solid_archive_tests.cpp solid_format_tests.cpp solid_filter_tests.cpp
                                    solid_store_tests.cpp solid_splice_tests.cpp solid_remove_tests.cpp solid_format_2_tests.cpp
+                                   solid_append_in_place_tests.cpp
                                    solid_test_support.hpp)
 target_link_libraries(seedarc_solid_tests PRIVATE SeedArc::core)
 target_include_directories(seedarc_solid_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
@@ -97,6 +98,11 @@ set_tests_properties(solid.archive PROPERTIES TIMEOUT 2700)
 add_test(NAME solid.many_files
          COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-many-$<CONFIG>" many)
 set_tests_properties(solid.many_files PROPERTIES TIMEOUT 1800)
+# Appending to an archive in place (ADR-0030 section 6), a test of its own so it runs beside the
+# others.
+add_test(NAME solid.append_in_place
+         COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-in-place-$<CONFIG>" in_place)
+set_tests_properties(solid.append_in_place PROPERTIES TIMEOUT 1800)
 
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # File system tests: Windows (NT safe output) and Linux (ADR-0004) run the same test names.

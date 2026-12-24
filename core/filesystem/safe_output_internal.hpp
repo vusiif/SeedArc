@@ -47,6 +47,13 @@ struct WriteFaults {
     // Linux only: publish O_TMPFILE files through /proc/self/fd instead of AT_EMPTY_PATH, so that
     // the fallback used before Linux 6.10 (without CAP_DAC_READ_SEARCH) is tested too.
     bool force_proc_link = false;
+    // AppendFile (append_file.hpp), which also follows max_bytes_per_write and fail_write_at
+    // (counted from the size at open): after each write, with the file's new size; the n-th
+    // flush() fails (0: none); cutting back fails; what was appended reads back changed.
+    std::function<void(std::uint64_t)> after_append;
+    std::size_t fail_append_flush = 0;
+    bool fail_append_truncate = false;
+    bool corrupt_append_read_back = false;
 };
 
 class ScopedWriteFaults {

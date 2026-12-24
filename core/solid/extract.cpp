@@ -201,6 +201,7 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     }
     Staging staging{std::move(*staging_dir), stop};
     ExtractSummary s;
+    s.unfinished_bytes = a->unfinished;
     solid::ProgressReporter progress{options.on_progress};
     auto r = stage(staging, *a, *picked, options, s, progress, output, stop);
     if (r) {

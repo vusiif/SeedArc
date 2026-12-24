@@ -29,8 +29,11 @@ struct ArchiveFile {
     std::span<const std::byte> memory;
     bool in_memory = false;
     std::uint64_t size = 0;
+    std::uint64_t unfinished = 0; // bytes behind `size` of an append in place that is not finished
     Index index;
 };
+// A version 2 archive whose end does not check, with the marker of an append in place beside it, is
+// read as it was before that append (ADR-0030 section 6.2); the file is not changed.
 [[nodiscard]] std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path);
 [[nodiscard]] std::expected<ArchiveFile, Error>
 open_archive_bytes(std::span<const std::byte> bytes);

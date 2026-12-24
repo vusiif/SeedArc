@@ -121,7 +121,7 @@ void round_trip_tests(const fs::path &work) {
     fs::create_directories(tree / "empty" / "inner");
     const auto want = snapshot(tree);
     int n = 0;
-    for (const std::string recipe :
+    for (const std::string &recipe :
          {std::string{zstd_recipe}, std::string{"solid/lzma2-1/g4-r2/frame-16MiB/dedup"},
           std::string{"solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86"},
           std::string{"solid/zstd-3/g2-r0/frame-16MiB/dedup/store"},

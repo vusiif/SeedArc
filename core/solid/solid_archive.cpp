@@ -132,9 +132,10 @@ std::expected<SafeOutputFile, Error> solid::begin_output(const std::filesystem::
 // generation's record offset, body and frame range, its frames, and its entries' frames and
 // CRC32C values.
 std::expected<JobsReport, Error>
-solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::FileSource &source,
-                        const PackOptions &options, solid::ProgressReporter &progress,
-                        std::stop_token stop, const solid::PackHooks *research) {
+solid::write_generation(const solid::ArchiveSink &out, solid::Index &index,
+                        const solid::FileSource &source, const PackOptions &options,
+                        solid::ProgressReporter &progress, std::stop_token stop,
+                        const solid::PackHooks *research) {
     // Review 2026-12-14 R18: 0 would leave no budget at all, above 100 more than the memory there
     // is; refused before any file is read.
     if (!options.memory_budget &&
@@ -253,6 +254,21 @@ solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::F
     return std::move(*jobs);
 }
 
+std::expected<JobsReport, Error>
+solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::FileSource &source,
+                        const PackOptions &options, solid::ProgressReporter &progress,
+                        std::stop_token stop, const solid::PackHooks *research) {
+    const ArchiveSink sink{[&out] { return out.bytes_written(); },
+                           [&out](std::span<const std::byte> bytes) { return out.append(bytes); }};
+    return write_generation(sink, index, source, options, progress, std::move(stop), research);
+}
+
+bool solid::same_contents(const Index &a, const Index &b) {
+    return a.format == b.format && a.entries == b.entries && a.frames == b.frames &&
+           a.directories == b.directories && a.facts == b.facts && a.generations == b.generations &&
+           a.additions == b.additions;
+}
+
 namespace {
 // The commit re-reads the whole file; only its start and end are reported.
 std::expected<std::uint64_t, Error> publish(SafeOutputFile &out, solid::ProgressReporter &progress,
@@ -304,9 +320,7 @@ std::expected<std::uint64_t, Error> finish_version_2(
         if (!reread) {
             return std::unexpected(reread.error());
         }
-        if (reread->entries != index.entries || reread->frames != index.frames ||
-            reread->directories != index.directories || reread->facts != index.facts ||
-            reread->generations != index.generations || reread->additions != index.additions) {
+        if (!solid::same_contents(*reread, index)) {
             return std::unexpected(Error{ErrorCode::integrity_error, "written index differs"});
         }
         if (before_commit) {
@@ -641,6 +655,87 @@ std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
     return pack_tree(std::span{&input, 1}, output, options, stop);
 }
 
+namespace {
+// append_tree's writing: the old archive's bytes, then the new generation and the end.
+std::expected<solid::Appended, Error>
+copy_and_append(solid::ArchiveFile &old, SafeOutputFile &out, solid::Index &index,
+                const solid::FileSource &source, const PackOptions &options,
+                solid::ProgressReporter &progress, std::stop_token stop) {
+    const auto &before = old.index;
+    const bool v2 = before.format == solid::format_version_2;
+    // header | the old GEN records and frames, copied once each frame decodes and its files check
+    // | the new GEN record | its frames | trailer | footer
+    // Version 2 keeps every old byte: the records between the frames are copied from the file.
+    const auto read_old = solid::reader_of(old);
+    if (!v2) {
+        if (auto r = out.append(solid::header(index.trailer_level)); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    const auto copy_up_to = [&](std::uint64_t end) -> std::expected<void, Error> {
+        while (out.bytes_written() < end) {
+            const auto at = out.bytes_written();
+            const auto bytes = read_old(at, std::min(end - at, std::uint64_t{1} << 20));
+            if (!bytes) {
+                return std::unexpected(bytes.error());
+            }
+            if (auto r = out.append(*bytes); !r) {
+                return r;
+            }
+        }
+        return {};
+    };
+    std::size_t next_record = 0;
+    const auto records_up_to = [&](std::size_t frame) -> std::expected<void, Error> {
+        while (next_record < before.generations.size() &&
+               before.generations[next_record].first_frame <= frame) {
+            const auto &g = before.generations[next_record];
+            if (out.bytes_written() != g.record_offset) {
+                return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
+            }
+            if (auto r = out.append(solid::gen_record(g.body)); !r) {
+                return r;
+            }
+            ++next_record;
+        }
+        return {};
+    };
+    const solid::VisitStored copy =
+        [&](std::size_t f, std::span<const std::byte> stored) -> std::expected<void, Error> {
+        if (auto r = v2 ? copy_up_to(before.frames[f].offset) : records_up_to(f); !r) {
+            return r;
+        }
+        if (out.bytes_written() != before.frames[f].offset) {
+            return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
+        }
+        return out.append(stored);
+    };
+    const solid::VisitFile nothing = [](const solid::Entry &, std::span<const std::byte>,
+                                        solid::Piece) -> std::expected<void, Error> { return {}; };
+    // One decoding thread (the default), so `copy` may read the archive too.
+    if (auto r = solid::visit_archive(old, nothing, stop, copy); !r) {
+        return std::unexpected(r.error());
+    }
+    const auto old_end = v2 ? old.size : before.trailer_offset;
+    if (auto r = v2 ? copy_up_to(old_end) : records_up_to(std::numeric_limits<std::size_t>::max());
+        !r) {
+        return std::unexpected(r.error());
+    }
+    if (out.bytes_written() != old_end) {
+        return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
+    }
+    auto jobs = solid::write_generation(out, index, source, options, progress, stop);
+    if (!jobs) {
+        return std::unexpected(jobs.error());
+    }
+    const auto archive_bytes = solid::finish_archive(out, index, {}, progress, stop, read_old);
+    if (!archive_bytes) {
+        return std::unexpected(archive_bytes.error());
+    }
+    return solid::Appended{std::move(*jobs), *archive_bytes};
+}
+} // namespace
+
 std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &archive,
                                                 const std::filesystem::path &input,
                                                 const std::filesystem::path &output,
@@ -658,15 +753,30 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (!old) {
         return std::unexpected(old.error());
     }
-    const auto &before = old->index;
+    const auto recipe = solid::check_append(old->index, options);
+    if (!recipe) {
+        return std::unexpected(recipe.error());
+    }
+    auto out = solid::begin_output(output);
+    if (!out) {
+        return std::unexpected(out.error());
+    }
+    return solid::append_with(old->index, old->size, *recipe, inputs, options, out->identity(),
+                              stop, [&](solid::Index &index, const solid::FileSource &source) {
+                                  return copy_and_append(*old, *out, index, source, options,
+                                                         progress, stop);
+                              });
+}
+
+std::expected<solid::Recipe, Error> solid::check_append(const Index &before,
+                                                        const PackOptions &options) {
     if (before.generations.size() >= solid::max_generations) {
         return std::unexpected(Error{ErrorCode::resource_limit,
                                      "the archive already has " +
                                          std::to_string(solid::max_generations) + " generations"});
     }
-    const bool from_last = options.recipe.empty();
-    const auto chosen = from_last ? std::optional{before.generations.back().recipe}
-                                  : solid::parse_recipe(options.recipe);
+    const auto chosen = options.recipe.empty() ? std::optional{before.generations.back().recipe}
+                                               : solid::parse_recipe(options.recipe);
     if (!chosen) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "not a solid recipe (canonical text or 0x Seed value)"});
@@ -680,15 +790,19 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (auto ok = check_into(options.into); !ok) {
         return std::unexpected(ok.error());
     }
-    const bool v2 = before.format == solid::format_version_2;
     if (auto ok = check_format_options(options, before.format); !ok) {
         return std::unexpected(ok.error());
     }
-    auto out = solid::begin_output(output);
-    if (!out) {
-        return std::unexpected(out.error());
-    }
-    auto listing = list_input(inputs, &out->identity(), options.max_files, stop);
+    return *chosen;
+}
+
+std::expected<AppendSummary, Error>
+solid::append_with(const Index &before, std::uint64_t old_bytes, const Recipe &recipe,
+                   std::span<const std::filesystem::path> inputs, const PackOptions &options,
+                   const ObjectId &skip, std::stop_token stop, const WriteAppended &write) {
+    const bool from_last = options.recipe.empty();
+    const bool v2 = before.format == solid::format_version_2;
+    auto listing = list_input(inputs, &skip, options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
     }
@@ -742,11 +856,11 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
                                                  " files and empty directories"});
     }
     solid::Generation gen;
-    gen.recipe = *chosen;
+    gen.recipe = recipe;
     gen.first_file = static_cast<std::uint32_t>(before.entries.size());
     gen.end_file = static_cast<std::uint32_t>(total);
     index.generations.push_back(gen);
-    index.trailer_level = solid::trailer_level(*chosen); // the last generation's
+    index.trailer_level = solid::trailer_level(recipe); // the last generation's
     const auto input_bytes =
         add_entries(index, index.generations.back(), files, {}, options.time_resolution_ns);
     if (!input_bytes) {
@@ -766,7 +880,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
                   "the new files clash with the archive's paths: " + ok.error().message});
     }
     TreeFiles source{listing->trees, listing->files, listing->owner};
-    auto store_flags = solid::probe_if_needed(source, *chosen, options, stop);
+    auto store_flags = solid::probe_if_needed(source, recipe, options, stop);
     if (!store_flags) {
         return std::unexpected(store_flags.error());
     }
@@ -775,7 +889,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     const auto &last_gen = before.generations.back();
     const bool keep_grouping = from_last && !(v2 && last_gen.first_file == last_gen.end_file);
     active_gen.grouping =
-        keep_grouping ? last_gen.grouping : solid::grouping_of(*chosen, files, *store_flags);
+        keep_grouping ? last_gen.grouping : solid::grouping_of(recipe, files, *store_flags);
     for (std::size_t i = 0; i < files.size(); ++i) {
         index.entries[active_gen.first_file + i].group =
             (!store_flags->empty() && (*store_flags)[i] != 0)
@@ -783,81 +897,16 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
                 : active_gen.grouping.of(active_gen.recipe.plan.rule, files[i].path, files[i].size);
     }
 
-    // header | the old GEN records and frames, copied once each frame decodes and its files check
-    // | the new GEN record | its frames | trailer | footer
-    // Version 2 keeps every old byte: the records between the frames are copied from the file.
-    const auto read_old = solid::reader_of(*old);
-    if (!v2) {
-        if (auto r = out->append(solid::header(index.trailer_level)); !r) {
-            return std::unexpected(r.error());
-        }
-    }
-    const auto copy_up_to = [&](std::uint64_t end) -> std::expected<void, Error> {
-        while (out->bytes_written() < end) {
-            const auto at = out->bytes_written();
-            const auto bytes = read_old(at, std::min(end - at, std::uint64_t{1} << 20));
-            if (!bytes) {
-                return std::unexpected(bytes.error());
-            }
-            if (auto r = out->append(*bytes); !r) {
-                return r;
-            }
-        }
-        return {};
-    };
-    std::size_t next_record = 0;
-    const auto records_up_to = [&](std::size_t frame) -> std::expected<void, Error> {
-        while (next_record < before.generations.size() &&
-               before.generations[next_record].first_frame <= frame) {
-            const auto &g = before.generations[next_record];
-            if (out->bytes_written() != g.record_offset) {
-                return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
-            }
-            if (auto r = out->append(solid::gen_record(g.body)); !r) {
-                return r;
-            }
-            ++next_record;
-        }
-        return {};
-    };
-    const solid::VisitStored copy =
-        [&](std::size_t f, std::span<const std::byte> stored) -> std::expected<void, Error> {
-        if (auto r = v2 ? copy_up_to(before.frames[f].offset) : records_up_to(f); !r) {
-            return r;
-        }
-        if (out->bytes_written() != before.frames[f].offset) {
-            return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
-        }
-        return out->append(stored);
-    };
-    const solid::VisitFile nothing = [](const solid::Entry &, std::span<const std::byte>,
-                                        solid::Piece) -> std::expected<void, Error> { return {}; };
-    // One decoding thread (the default), so `copy` may read the archive too.
-    if (auto r = solid::visit_archive(*old, nothing, stop, copy); !r) {
-        return std::unexpected(r.error());
-    }
-    const auto old_end = v2 ? old->size : before.trailer_offset;
-    if (auto r = v2 ? copy_up_to(old_end) : records_up_to(std::numeric_limits<std::size_t>::max());
-        !r) {
-        return std::unexpected(r.error());
-    }
-    if (out->bytes_written() != old_end) {
-        return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
-    }
-    auto jobs = solid::write_generation(*out, index, source, options, progress, stop);
-    if (!jobs) {
-        return std::unexpected(jobs.error());
-    }
-    const auto archive_bytes = solid::finish_archive(*out, index, {}, progress, stop, read_old);
-    if (!archive_bytes) {
-        return std::unexpected(archive_bytes.error());
+    auto written = write(index, source);
+    if (!written) {
+        return std::unexpected(written.error());
     }
     AppendSummary s;
     s.generation = static_cast<std::uint32_t>(index.generations.size() - 1);
     s.recipe_from_last = from_last;
     s.added = summarize(index, index.generations.back(), options.recipe, *input_bytes,
-                        *archive_bytes, std::move(*jobs));
-    s.old_archive_bytes = old->size;
+                        written->archive_bytes, std::move(written->jobs));
+    s.old_archive_bytes = old_bytes;
     return s;
 }
 

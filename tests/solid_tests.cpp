@@ -606,8 +606,9 @@ int main(int argc, char **argv) {
         pick_tests();
 #if defined(_WIN32) || defined(__linux__)
         const bool many = argc == 3 && std::string_view{argv[2]} == "many";
-        if (argc != 2 && !many) {
-            std::cerr << "usage: seedarc_solid_tests WORK_DIR [many]\n";
+        const bool in_place = argc == 3 && std::string_view{argv[2]} == "in_place";
+        if (argc != 2 && !many && !in_place) {
+            std::cerr << "usage: seedarc_solid_tests WORK_DIR [many|in_place]\n";
             return 2;
         }
         const auto work =
@@ -617,6 +618,8 @@ int main(int argc, char **argv) {
         try {
             if (many) {
                 many_files_tests(work);
+            } else if (in_place) {
+                append_in_place_tests(work);
             } else {
                 archive_tests(work);
                 filter_tests(&work);

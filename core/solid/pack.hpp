@@ -68,8 +68,36 @@ empty_directories(std::vector<std::string> candidates, const std::vector<std::st
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, Error>
 probe_if_needed(TreeFiles &source, const Recipe &recipe, const PackOptions &options,
                 std::stop_token stop);
+// Where a generation's bytes go: a new archive's temporary, or the end of an existing archive.
+struct ArchiveSink {
+    std::function<std::uint64_t()> bytes_written; // the archive's size so far
+    std::function<std::expected<void, Error>(std::span<const std::byte>)> append;
+};
+[[nodiscard]] std::expected<JobsReport, Error>
+write_generation(const ArchiveSink &out, Index &index, const FileSource &source,
+                 const PackOptions &options, ProgressReporter &progress, std::stop_token stop,
+                 const PackHooks *research = nullptr);
 [[nodiscard]] std::expected<JobsReport, Error>
 write_generation(SafeOutputFile &out, Index &index, const FileSource &source,
                  const PackOptions &options, ProgressReporter &progress, std::stop_token stop,
                  const PackHooks *research = nullptr);
+
+// Shared by append_tree and append_in_place, so both make the same bytes.
+// The checks that need only the archive and the options; the new generation's recipe.
+[[nodiscard]] std::expected<Recipe, Error> check_append(const Index &before,
+                                                        const PackOptions &options);
+struct Appended {
+    JobsReport jobs;
+    std::uint64_t archive_bytes = 0;
+};
+using WriteAppended =
+    std::function<std::expected<Appended, Error>(Index &index, const FileSource &source)>;
+// Lists the inputs (leaving out the file `skip`), adds them to a copy of `before` as one more
+// generation, checks everything that can be checked before a byte is written, then calls `write`.
+[[nodiscard]] std::expected<AppendSummary, Error>
+append_with(const Index &before, std::uint64_t old_bytes, const Recipe &recipe,
+            std::span<const std::filesystem::path> inputs, const PackOptions &options,
+            const ObjectId &skip, std::stop_token stop, const WriteAppended &write);
+// Whether two indexes describe the same generations, files, frames and additions.
+[[nodiscard]] bool same_contents(const Index &a, const Index &b);
 } // namespace seedarc::experimental::solid

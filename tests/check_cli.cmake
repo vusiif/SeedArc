@@ -434,6 +434,22 @@ elseif(CASE STREQUAL "format_2")
     endif()
     file(REMOVE "${work}/out/new.txt")
     expect_same_tree("${work}/in" "${work}/out")
+    # In place: the same bytes, no -o; a finished archive has nothing to recover.
+    file(COPY_FILE "${work}/a.sarc" "${work}/grow.sarc")
+    expect_cli(2 "" "not both" append "${work}/grow.sarc" "${work}/more" --in-place -o "${work}/x")
+    expect_cli(2 "" "--in-place applies only to append" verify "${work}/grow.sarc" --in-place)
+    expect_cli(0 "appended: generation 1, 1 files" "" append "${work}/grow.sarc" "${work}/more"
+        --in-place)
+    file(SHA256 "${work}/b.sarc" new_file)
+    file(SHA256 "${work}/grow.sarc" in_place)
+    if(NOT new_file STREQUAL in_place OR EXISTS "${work}/grow.sarc.seedarc-append")
+        message(FATAL_ERROR "${CASE}: append --in-place differs from append -o, or left its marker")
+    endif()
+    expect_cli(0 "nothing to recover" "" recover "${work}/grow.sarc")
+    expect_cli(5 "" "already in the archive" append "${work}/grow.sarc" "${work}/more" --in-place)
+    expect_cli(0 "compressed" "" compress "${work}/in" -o "${work}/one.sarc" --tier fastest)
+    expect_cli(5 "" "only archives of format version 2" append "${work}/one.sarc" "${work}/more"
+        --in-place)
     expect_cli(5 "" "remove does not take format version 2 archives yet" remove "${work}/b.sarc"
         new.txt -o "${work}/c.sarc")
     expect_cli(2 "" "--front-tables takes on or off" compress "${work}/in" -o "${work}/d.sarc"
