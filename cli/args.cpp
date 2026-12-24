@@ -3,8 +3,10 @@
 #include "args.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <limits>
+#include <system_error>
 
 namespace seedarc::cli {
 bool is(const Argument &argument, std::string_view text) {
@@ -50,6 +52,54 @@ std::optional<std::uint64_t> parse_unsigned(const Argument &text) {
         value = value * 10 + digit;
     }
     return value;
+}
+
+std::optional<std::int64_t> parse_utc(const Argument &text) {
+    using namespace std::chrono;
+    if (is(text, "now")) {
+        return duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count();
+    }
+    constexpr std::string_view shape = "dddd-dd-ddTdd:dd:dd"; // d: a digit
+    if (text.size() <= shape.size() || text.back() != 'Z') {
+        return std::nullopt;
+    }
+    const auto digit = [&](std::size_t i) { return text[i] >= '0' && text[i] <= '9'; };
+    for (std::size_t i = 0; i < shape.size(); ++i) {
+        if (shape[i] == 'd' ? !digit(i) : text[i] != static_cast<Argument::value_type>(shape[i])) {
+            return std::nullopt;
+        }
+    }
+    const auto number = [&](std::size_t at, std::size_t count) {
+        int value = 0;
+        for (auto i = at; i < at + count; ++i) {
+            value = value * 10 + static_cast<int>(text[i] - '0');
+        }
+        return value;
+    };
+    std::int64_t fraction = 0;
+    if (const auto rest = text.size() - 1 - shape.size(); rest != 0) { // .d to .ddddddddd
+        if (rest < 2 || rest > 10 || text[shape.size()] != '.') {
+            return std::nullopt;
+        }
+        for (std::size_t k = 0; k < 9; ++k) {
+            const auto i = shape.size() + 1 + k;
+            if (k + 1 < rest && !digit(i)) {
+                return std::nullopt;
+            }
+            fraction = fraction * 10 + (k + 1 < rest ? static_cast<int>(text[i] - '0') : 0);
+        }
+    }
+    const year_month_day day{year{number(0, 4)}, month{static_cast<unsigned>(number(5, 2))},
+                             std::chrono::day{static_cast<unsigned>(number(8, 2))}};
+    const auto h = number(11, 2), m = number(14, 2), s = number(17, 2);
+    if (!day.ok() || day.year() < year{1678} || day.year() > year{2261} || h > 23 || m > 59 ||
+        s > 59) {
+        return std::nullopt;
+    }
+    return duration_cast<nanoseconds>(sys_days{day}.time_since_epoch() + hours{h} + minutes{m} +
+                                      seconds{s})
+               .count() +
+           fraction;
 }
 
 // "0,2,5": generation numbers, comma separated, each at most a u32.
@@ -117,6 +167,38 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.front_tables = is(*v, "on");
+        } else if (is(a, "--note")) {
+            const auto *v = value(i, operands.note.has_value(), "--note");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            try {
+                const auto text = fs::path{*v}.u8string();
+                operands.note.emplace(reinterpret_cast<const char *>(text.data()), text.size());
+            } catch (const std::system_error &) { // Windows: an unpaired surrogate
+                error = "the note is not valid Unicode";
+                return std::nullopt;
+            }
+            if (operands.note->empty()) {
+                error = "--note requires a text; leave it out for no note";
+                return std::nullopt;
+            }
+        } else if (is(a, "--added-time")) {
+            const auto *v = value(i, operands.added_time.has_value(), "--added-time");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            operands.added_time = parse_utc(*v);
+            if (!operands.added_time) {
+                error = "--added-time takes now or a UTC time such as 2026-01-02T03:04:05Z";
+                return std::nullopt;
+            }
+        } else if (is(a, "--allow-empty")) {
+            if (operands.allow_empty) {
+                error = "--allow-empty given twice";
+                return std::nullopt;
+            }
+            operands.allow_empty = true;
         } else if (is(a, "--name-encoding")) {
             const auto *v = value(i, operands.name_encoding.has_value(), "--name-encoding");
             if (v == nullptr) {

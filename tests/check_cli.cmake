@@ -493,6 +493,66 @@ elseif(CASE STREQUAL "format_2")
     endif()
     expect_cli(2 "" "--front-tables takes on or off" compress "${work}/in" -o "${work}/d.sarc"
         --front-tables maybe)
+    # A note, a time and an empty archive; none of them without being asked for.
+    file(MAKE_DIRECTORY "${work}/nothing")
+    expect_cli(2 "" "the input is empty" compress "${work}/nothing" -o "${work}/e.sarc" --format sarc2)
+    expect_cli(0 "compressed: 0 files" "" compress "${work}/nothing" -o "${work}/e.sarc" --format sarc2
+        --allow-empty --note "第一次 \"a\\b/c\"" --added-time 2026-01-02T03:04:05.5Z)
+    expect_cli(0 "\"added_time\":1767323045500000000,\"note\":" "" describe "${work}/e.sarc")
+    string(JSON note GET "${cli_stdout}" generations 0 note)
+    if(NOT note STREQUAL "第一次 \"a\\b/c\"")
+        message(FATAL_ERROR "${CASE}: the note came back as ${note}")
+    endif()
+    expect_cli(0 "appended: generation 1, 6 files" "" append "${work}/e.sarc" "${work}/in" --in-place
+        --note later --added-time now)
+    expect_cli(0 "\"note\":\"later\"" "" describe "${work}/e.sarc")
+    string(JSON time GET "${cli_stdout}" generations 1 added_time)
+    string(TIMESTAMP now "%s" UTC)
+    string(LENGTH "${time}" digits)
+    if(NOT digits EQUAL 19)
+        message(FATAL_ERROR "${CASE}: --added-time now recorded ${time}")
+    endif()
+    string(SUBSTRING "${time}" 0 10 seconds)
+    math(EXPR age "${now} - ${seconds}")
+    if(age LESS -5 OR age GREATER 600)
+        message(FATAL_ERROR "${CASE}: --added-time now recorded ${time}, now is ${now}")
+    endif()
+    expect_cli(0 "verified: 6 files" "" verify "${work}/e.sarc")
+    expect_cli(0 "consolidated: 2 generations" "" consolidate "${work}/e.sarc" -o "${work}/one2.sarc")
+    expect_cli(0 "\"files\":6" "" describe "${work}/one2.sarc")
+    if(cli_stdout MATCHES "\"note\"|added_time")
+        message(FATAL_ERROR "${CASE}: consolidate kept a note or a time: ${cli_stdout}")
+    endif()
+    # The ends of the range, a leap day, and before 1970.
+    foreach(pair "1678-01-01T00:00:00Z=-9214560000000000000" "2261-12-31T23:59:59.999999999Z=9214646399999999999"
+            "2024-02-29T00:00:00.000000001Z=1709164800000000001" "1969-12-31T23:59:59.9Z=-100000000")
+        string(REPLACE "=" ";" pair "${pair}")
+        list(GET pair 0 given)
+        list(GET pair 1 want)
+        file(REMOVE "${work}/t.sarc")
+        expect_cli(0 "compressed" "" compress "${work}/nothing" -o "${work}/t.sarc" --format sarc2
+            --allow-empty --added-time "${given}")
+        expect_cli(0 "\"added_time\":${want}}" "" describe "${work}/t.sarc")
+    endforeach()
+    foreach(bad 2026-02-29T00:00:00Z 2026-01-02 2026-01-02T03:04:05 2026-01-02T24:00:00Z
+            2026-01-02T03:04:60Z 2026-01-02T03:04:05.Z 2026-01-02T03:04:05.1234567890Z
+            2026-01-02t03:04:05Z 1677-12-31T00:00:00Z 2262-01-01T00:00:00Z 2026-01-02T03:04:05.1xZ 5)
+        expect_cli(2 "" "--added-time takes now or" compress "${work}/in" -o "${work}/d.sarc"
+            --format sarc2 --added-time "${bad}")
+    endforeach()
+    expect_cli(2 "" "need format version 2" compress "${work}/in" -o "${work}/d.sarc" --note x)
+    expect_cli(2 "" "need format version 2" append "${work}/one.sarc" "${work}/more" -o "${work}/d.sarc"
+        --added-time now)
+    expect_cli(2 "" "apply only to SeedArc archives of format version 2" compress "${work}/in"
+        -o "${work}/d.zip" --note x)
+    expect_cli(2 "" "apply only to compress, append and consolidate" verify "${work}/a.sarc" --note x)
+    expect_cli(2 "" "--allow-empty applies only to compress" append "${work}/a.sarc" "${work}/more"
+        -o "${work}/d.sarc" --allow-empty)
+    expect_cli(2 "" "--allow-empty given twice" compress "${work}/in" -o "${work}/d.sarc" --allow-empty
+        --allow-empty)
+    if(EXISTS "${work}/d.sarc" OR EXISTS "${work}/d.zip")
+        message(FATAL_ERROR "${CASE}: a refusal wrote an archive")
+    endif()
 elseif(CASE STREQUAL "round_trip")
     fresh_work(round-trip)
     make_tree("${work}/in")

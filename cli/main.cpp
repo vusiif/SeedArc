@@ -209,6 +209,13 @@ constexpr std::string_view help =
     "--front-tables on|off, for archives of format version 2 only: a copy of the file list before\n"
     "every frame, for salvaging a damaged archive; by default when the files added average at\n"
     "least 32 KiB.\n"
+    "--note <text> and --added-time now|<UTC time> (2026-01-02T03:04:05Z, up to nine decimals),\n"
+    "for format version 2 only: recorded with what compress, append or consolidate adds, and\n"
+    "shown by describe. Nothing is recorded without them, so the same input gives the same\n"
+    "archive. They change neither the compressed files nor the content fingerprint. consolidate\n"
+    "drops the notes and times of the generations it joins.\n"
+    "--allow-empty lets compress --format sarc2 write an empty archive when the inputs hold\n"
+    "nothing, for appending to later.\n"
     "\n"
     "Exit codes: 0 success, 1 damaged or invalid archive, 2 usage error, 3 not implemented,\n"
     "4 cancelled, 5 I/O, conflict, limit, unsupported or path error.\n"
@@ -266,6 +273,9 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
     }
     options.max_files = o.max_files.value_or(default_max_files);
     options.front_tables = o.front_tables;
+    options.note = o.note.value_or(std::string{});
+    options.added_time = o.added_time;
+    options.allow_empty = o.allow_empty;
     if (o.exact_times) {
         options.time_resolution_ns = exact_time_resolution_ns;
     }
@@ -349,9 +359,12 @@ std::expected<std::string, Error> new_password(bool from_stdin, std::stop_token 
 int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLayers &format,
                      std::stop_token stop) {
     using namespace seedarc::experimental;
-    if (o.recipe || o.constraints.any() || o.exact_times || o.memory_budget || o.front_tables) {
-        return usage_error("--recipe, --exact-times, --memory-budget, --front-tables and the "
-                           "constraints apply "
+    if (o.front_tables || o.note || o.added_time || o.allow_empty) {
+        return usage_error("--front-tables, --note, --added-time and --allow-empty apply only to "
+                           "SeedArc archives of format version 2 (--format sarc2)");
+    }
+    if (o.recipe || o.constraints.any() || o.exact_times || o.memory_budget) {
+        return usage_error("--recipe, --exact-times, --memory-budget and the constraints apply "
                            "only to SeedArc archives (--format sarc)");
     }
     ForeignCreateOptions options;
@@ -1135,8 +1148,12 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error("--tier, --recipe, --max-files, --exact-times and the constraints "
                            "apply only to compress, append and consolidate");
     }
-    if (!packs && operands->front_tables) {
-        return usage_error("--front-tables applies only to compress, append and consolidate");
+    if (!packs && (operands->front_tables || operands->note || operands->added_time)) {
+        return usage_error("--front-tables, --note and --added-time apply only to compress, append "
+                           "and consolidate");
+    }
+    if (!is_compress && operands->allow_empty) {
+        return usage_error("--allow-empty applies only to compress");
     }
     if (!packs && !decodes && (operands->jobs_given || operands->memory_budget)) {
         return usage_error("--jobs and --memory-budget apply to compress, append, consolidate, "

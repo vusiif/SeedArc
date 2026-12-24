@@ -296,8 +296,14 @@ Linux 上的文件锁只对配合的程序有效，挡不住别的程序同时�
 - 删除时，新变空的目录记在最后一次往里面放过东西的那次添加上。重做的那次添加保留说明、时间和有没有表。删光后写出空包。
 - 代码在 `core/solid/addition_writer.*`，三个命令共用。测试在 `tests/solid_move_2_tests.cpp`；`solid_fuzz` 对能完整解码的 v2 输入也拆一遍。
 
+说明、添加时间和空包（命令行）：
+
+- `compress --format sarc2`、`append`、`consolidate` 可用 `--note <文字>` 和 `--added-time now|<UTC 时间>`；不写就不记录。`describe` 显示。
+- `compress --format sarc2 --allow-empty`：输入里什么都没有时写空包。
+- `consolidate` 把几次添加合成一次，原来的说明和时间不保留；要留就重新给。
+
 还没做：
 
 - 真正断电的测试。已测的是：模拟在各处中断，以及随机强杀进程 60 次。
-- 命令行写添加时间、说明和空包（库接口已有）；界面。
+- 界面。
 - 第 10 节里的 libFuzzer 长跑、不同编译器写出的整包逐字节对比，以及和 v1 的整包体积对比。GCC 14、Clang 20、ASan + UBSan、TSan 和随机改坏已在 2026-12-24 跑过，见 `STATUS.md` 的 V2-001。

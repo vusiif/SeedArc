@@ -28,11 +28,14 @@ struct Operands {
     std::optional<fs::path> output;
     std::optional<Argument> tier;
     std::optional<Argument> recipe;
-    std::optional<Argument> format;        // compress only
-    std::optional<fs::path> into;          // append only
-    bool in_place = false;                 // append only, instead of -o
-    std::optional<bool> front_tables;      // compress, append, consolidate; format version 2
-    std::optional<Argument> name_encoding; // list and extract of archives of other programs
+    std::optional<Argument> format;         // compress only
+    std::optional<fs::path> into;           // append only
+    bool in_place = false;                  // append only, instead of -o
+    std::optional<bool> front_tables;       // compress, append, consolidate; format version 2
+    std::optional<std::string> note;        // the same three commands and version: UTF-8
+    std::optional<std::int64_t> added_time; // as note: nanoseconds since 1970-01-01 UTC
+    bool allow_empty = false;               // compress only; format version 2
+    std::optional<Argument> name_encoding;  // list and extract of archives of other programs
     bool jobs_given = false;
     std::optional<unsigned> jobs; // given but unset: auto
     std::optional<std::uint64_t> memory_budget;
@@ -50,6 +53,9 @@ struct Operands {
     seedarc::experimental::Constraints constraints;
 };
 
+// "now", or a UTC time as list prints it, 2020-01-02T03:04:05Z with up to nine decimals:
+// nanoseconds since 1970-01-01 UTC, years 1678 to 2261.
+std::optional<std::int64_t> parse_utc(const Argument &text);
 // "0,2,5": generation numbers, comma separated, each at most a u32.
 std::optional<std::vector<std::uint32_t>> parse_generations(const Argument &text);
 // The options and operands after the command (arguments[2] on); `error` says why on nullopt.
