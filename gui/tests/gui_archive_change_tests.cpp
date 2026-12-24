@@ -5,11 +5,13 @@
 // With SEEDARC_GUI_SHOTS set to a directory, the new states of the window are saved there.
 #include "app_window.hpp"
 #include "archive_change.hpp"
+#include "drag_out.hpp"
 #include "history_strip.hpp"
 #include "task_banner.hpp"
 #include "test_support.hpp"
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QDropEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -60,6 +62,7 @@ class GuiArchiveChangeTests final : public QObject {
     void fullDiskChangesNothing();
     void endedAfterTheReplacementKeepsBoth();
     void undoNeedsBothFilesUntouched();
+    void failedUndoCanBeTriedAgain();
     void realRecycleBin();
 
     void removesAndGoesBack();
@@ -441,6 +444,26 @@ void GuiArchiveChangeTests::undoNeedsBothFilesUntouched() {
     QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
 }
 
+void GuiArchiveChangeTests::failedUndoCanBeTriedAgain() {
+    const auto done = add(request({folder_}), system());
+    QVERIFY(done.has_value() && done->undo.has_value());
+    const auto now = readBytes(toFsPath(archive_));
+    const HANDLE held = CreateFileW(toFsPath(archive_).c_str(), GENERIC_READ, FILE_SHARE_READ,
+                                    nullptr, OPEN_EXISTING, 0, nullptr);
+    QVERIFY(held != INVALID_HANDLE_VALUE);
+    const auto failed = undoChange(*done->undo, system());
+    CloseHandle(held);
+    QVERIFY(!failed.has_value());
+    QVERIFY(readBytes(toFsPath(archive_)) == now);
+    QVERIFY(readBytes(toFsPath(done->undo->old)) == before_); // in the bin as before
+    QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
+
+    const auto undone = undoChange(*done->undo, system());
+    QVERIFY2(undone.has_value(), undone ? "" : undone.error().message.c_str());
+    QVERIFY(readBytes(toFsPath(archive_)) == before_);
+    QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
+}
+
 void GuiArchiveChangeTests::realRecycleBin() {
     if (!recycleBinTakes(archive_, before_.size())) {
         QSKIP("no recycle bin for the temporary directory");
@@ -793,10 +816,29 @@ void GuiArchiveChangeTests::deleteKeyRemoves() {
     QCOMPARE(table->model()->rowCount(), 1);
     shot(*window, "change-removed");
     QCOMPARE(contents(archive_).size(), std::size_t{1});
-    for (QPushButton *b : banner->findChildren<QPushButton *>()) {
-        if (b->text() == QStringLiteral("撤销")) {
-            b->click();
-            break;
+    const auto undo = [&banner]() {
+        for (QPushButton *b : banner->findChildren<QPushButton *>()) {
+            if (b->text() == QStringLiteral("撤销")) {
+                b->click();
+                break;
+            }
+        }
+    };
+    // Not while another program still copies what was dragged out; then from the menu.
+    std::shared_ptr<DragOut> dragged;
+    window->setDragger([&dragged](const std::shared_ptr<DragOut> &d) { dragged = d; });
+    table->selectAll();
+    window->dragOut();
+    QVERIFY(dragged != nullptr);
+    dragged->setCopying(true);
+    undo();
+    QVERIFY(!window->isBusy());
+    QVERIFY(banner->text().contains(QStringLiteral("还没复制完")));
+    dragged->setCopying(false);
+    for (QAction *action : window->findChildren<QAction *>()) {
+        if (action->text() == QStringLiteral("撤销上次修改")) {
+            QVERIFY(action->isEnabled());
+            action->trigger();
         }
     }
     QTRY_VERIFY_WITH_TIMEOUT(banner->text().contains(QStringLiteral("已撤销")), 30'000);

@@ -22,7 +22,7 @@ void crossfade(QWidget *host, const QRect &area, const std::function<void()> &ch
                int durationMs = 150);
 
 // Lets a window grow or shrink to `height`. `scroll`, which fills it, shows no scroll bar on the
-// way there.
+// way there. A window that would reach below the screen moves up.
 void animateHeight(QWidget *window, QScrollArea *scroll, int height);
 // Its height once that is over; the present one when nothing moves.
 [[nodiscard]] int finalHeight(const QWidget *window);

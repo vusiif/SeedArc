@@ -495,7 +495,9 @@ void deep_tests(const fs::path &work) {
 #ifdef _WIN32
     // Review 2026-12-14 R9: device paths are refused before they are opened, and a trailing
     // separator after "\\?\X:" is kept (stripping it named the volume device).
-    for (const auto *device : {L"\\\\.\\NUL", L"\\\\.\\pipe\\seedarc-none", L"//./NUL"}) {
+    for (const auto *device : {L"\\\\.\\NUL", L"\\\\.\\pipe\\seedarc-none", L"//./NUL",
+                               L"\\\\?\\pipe\\seedarc-none", L"//?/pipe/seedarc-none",
+                               L"\\\\?\\NUL", L"\\\\?\\GLOBALROOT\\Device\\Null", L"\\\\?\\C:"}) {
         check_code(in::InputTree::open(fs::path{device}), ErrorCode::unsupported_feature,
                    "a device path is refused");
     }

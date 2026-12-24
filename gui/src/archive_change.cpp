@@ -555,23 +555,28 @@ std::expected<ChangeOutcome, Error> undoChange(const ChangeUndo &undo, const Cha
             return failure(ErrorCode::io_error,
                            QStringLiteral("没能把原来的压缩包从回收站拿出来。"));
         }
-        // The bin's own note about a file "$Rxyz" is called "$Ixyz".
-        const QFileInfo info(undo.old);
-        if (info.fileName().startsWith(QStringLiteral("$R"))) {
-            std::error_code ec;
-            fs::remove(
-                toFsPath(info.absolutePath() + QStringLiteral("/$I") + info.fileName().sliced(2)),
-                ec);
-        }
     }
     const QString backup = freeNameBeside(undo.archive, QStringLiteral("撤销前"));
-    if (backup.isEmpty()) {
-        return failure(ErrorCode::output_conflict, QStringLiteral("找不到可用的临时文件名。"));
-    }
-    if (auto placed = putInPlace(undo.archive, undo.now, old, backup, system); !placed) {
-        placed.error().message +=
-            QStringLiteral("原来的压缩包叫“%1”。").arg(nameOf(old)).toUtf8().toStdString();
+    auto placed = backup.isEmpty()
+                      ? std::expected<void, Error>(failure(
+                            ErrorCode::output_conflict, QStringLiteral("找不到可用的临时文件名。")))
+                      : putInPlace(undo.archive, undo.now, old, backup, system);
+    if (!placed) {
+        // Back to where it was, so that undoing can be tried again; not when it is what is left
+        // under a name the message gives.
+        if (!beside && fileStamp(undo.archive) && !system.move(old, undo.old) &&
+            fileStamp(old) == undo.oldStamp) {
+            placed.error().message +=
+                QStringLiteral("原来的压缩包叫“%1”。").arg(nameOf(old)).toUtf8().toStdString();
+        }
         return std::unexpected(placed.error());
+    }
+    // The bin's own note about a file "$Rxyz" is called "$Ixyz".
+    if (const QFileInfo info(undo.old);
+        !beside && info.fileName().startsWith(QStringLiteral("$R"))) {
+        std::error_code ec;
+        fs::remove(
+            toFsPath(info.absolutePath() + QStringLiteral("/$I") + info.fileName().sliced(2)), ec);
     }
     ChangeOutcome out;
     putAway(undo.archive, backup, undo.now, false, system, out);

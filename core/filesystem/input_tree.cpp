@@ -302,7 +302,16 @@ std::expected<InputTree, Error> InputTree::open(const std::filesystem::path &inp
     }
     // Device paths ("\\.\NUL", "\\.\pipe\x", "\\.\C:") name no file: opening one may already act
     // (a pipe connection), so they are refused before anything is opened.
-    if (native.starts_with(L"\\\\.\\") || native.starts_with(L"//./")) {
+    // "\\?\" leads to the same devices, unless a drive, a share or a volume follows.
+    const auto is_extended_file = [](std::wstring_view rest) {
+        const auto letter = rest.empty() ? L'\0' : static_cast<wchar_t>(rest[0] | 0x20);
+        return (letter >= L'a' && letter <= L'z' && rest.substr(1).starts_with(L":\\")) ||
+               _wcsnicmp(rest.data(), L"UNC\\", 4) == 0 ||
+               (_wcsnicmp(rest.data(), L"Volume{", 7) == 0 && rest.contains(L"}\\"));
+    };
+    if (native.starts_with(L"\\\\.\\") || native.starts_with(L"//./") ||
+        (native.starts_with(L"\\\\?\\") &&
+         !is_extended_file(std::wstring_view{native}.substr(4)))) {
         return std::unexpected(
             Error{ErrorCode::unsupported_feature, "a device path is not an input"});
     }

@@ -377,6 +377,10 @@ void AppWindow::undoLastChange() {
     if (closing_ || runner_->isRunning() || !undo_ || undo_->archive != archivePath_) {
         return;
     }
+    if (const auto drag = drag_.lock(); drag && drag->isBusy()) {
+        banner_->showResult(QStringLiteral("拖出的文件还没复制完，等一下再撤销"));
+        return;
+    }
     undoing_ = true;
     (void)runner_->startUndoChange(*undo_);
 }

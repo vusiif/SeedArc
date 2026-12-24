@@ -10,6 +10,7 @@
 // them: the SDK encoder of the recipes and liblzma (.sarc frames) do not.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 namespace seedarc::experimental::foreign {
@@ -18,14 +19,36 @@ namespace seedarc::experimental::foreign {
 // every read passes its ForeignLimits.
 void set_decoder_memory_limit(std::uint64_t block, std::uint64_t total) noexcept;
 
-// How many allocations the caps have refused so far, the size of the last one, and whether that
-// one was refused by the total (else by the block cap).
+// How many allocations the caps have refused, the size of the last one, and whether that one was
+// refused by the total (else by the block cap).
 struct DecoderRefusals {
     std::uint64_t count = 0;
     std::uint64_t last_size = 0;
     bool last_by_total = false;
 };
-[[nodiscard]] DecoderRefusals decoder_refusals() noexcept;
+
+// Where refusals are noted. Several reads may run at once, and one must not take another's for its
+// own: each read has a log, and its threads note there while a RefusalScope says so.
+struct RefusalLog {
+    std::atomic<std::uint64_t> count{0};
+    std::atomic<std::uint64_t> last_size{0};
+    std::atomic<bool> last_by_total{false};
+};
+class RefusalScope { // for the thread that makes it
+  public:
+    explicit RefusalScope(RefusalLog *log) noexcept;
+    ~RefusalScope();
+    RefusalScope(const RefusalScope &) = delete;
+    RefusalScope &operator=(const RefusalScope &) = delete;
+
+  private:
+    RefusalLog *before_;
+};
+[[nodiscard]] RefusalLog *refusal_log() noexcept; // this thread's; null without a scope
+
+// What `log` holds, null for the refusals on threads without one: 7-Zip's own, which its
+// multithreaded LZMA2 and xz decoders start. Those cannot be told apart between reads.
+[[nodiscard]] DecoderRefusals decoder_refusals(const RefusalLog *log) noexcept;
 
 // The bytes the capped allocators hold right now (for tests).
 [[nodiscard]] std::uint64_t decoder_memory_in_use() noexcept;
