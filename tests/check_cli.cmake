@@ -493,6 +493,21 @@ elseif(CASE STREQUAL "format_2")
     endif()
     expect_cli(2 "" "--front-tables takes on or off" compress "${work}/in" -o "${work}/d.sarc"
         --front-tables maybe)
+    # Small blocks (ADR-0032).
+    expect_cli(2 "" "--block takes 4M, 1M or file" compress "${work}/in" -o "${work}/d.sarc"
+        --format sarc2 --block 256K)
+    expect_cli(2 "" "small blocks need format version 2" compress "${work}/in" -o "${work}/d.sarc"
+        --block 4M)
+    expect_cli(2 "" "--block does not apply to a recipe" compress "${work}/in" -o "${work}/d.sarc"
+        --format sarc2 --block 4M --recipe solid/zstd-1/g1-r0/frame-16MiB)
+    expect_cli(2 "" "apply only to SeedArc archives of format version 2" compress "${work}/in"
+        -o "${work}/d.zip" --block 4M)
+    expect_cli(2 "" "apply only to compress, append and consolidate" verify "${work}/a.sarc"
+        --block 4M)
+    expect_cli(0 "frame-32MiB/block-file/dedup/x86/store (tier fastest)" "" compress "${work}/in"
+        -o "${work}/files.sarc" --format sarc2 --tier fastest --block file)
+    expect_cli(0 "block-file" "" describe "${work}/files.sarc")
+    expect_cli(0 "verified: 6 files" "" verify "${work}/files.sarc")
     # A note, a time and an empty archive; none of them without being asked for.
     file(MAKE_DIRECTORY "${work}/nothing")
     expect_cli(2 "" "the input is empty" compress "${work}/nothing" -o "${work}/e.sarc" --format sarc2)

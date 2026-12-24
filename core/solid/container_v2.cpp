@@ -216,6 +216,31 @@ Bytes content(const Index &m, std::size_t g) {
     return out;
 }
 
+// The bytes content() gives for generation `g` once it has `frames` frames.
+std::uint64_t content_bytes(const Index &m, std::size_t g, std::uint64_t frames) {
+    const auto &gen = m.generations[g];
+    const auto paths = [](const auto &items, auto get) {
+        std::uint64_t bytes = 0;
+        std::string_view last;
+        for (const auto &item : items) {
+            const std::string_view path = get(item);
+            const auto differ = std::ranges::mismatch(path, last);
+            bytes += path_columns + static_cast<std::uint64_t>(path.end() - differ.in1);
+            last = path;
+        }
+        return bytes;
+    };
+    Bytes start;
+    put_strategy(start, gen.recipe);
+    put_grouping(start, gen.grouping);
+    const auto files = std::span{m.entries}.subspan(gen.first_file, gen.end_file - gen.first_file);
+    return start.size() + 12 + files.size() * (entry_columns - path_columns) +
+           frames * frame_columns +
+           paths(files, [](const Entry &e) -> std::string_view { return e.path; }) +
+           paths(m.additions[g].directories,
+                 [](const std::string &d) -> std::string_view { return d; });
+}
+
 codec::Sha256Digest fingerprint(const codec::Sha256Digest &before, View raw) {
     return codec::sha256({as_bytes(print_tag), before, raw});
 }
@@ -238,9 +263,8 @@ std::expected<void, Error> read_content(View raw, std::uint64_t start, Index &m,
     if (!seed || *zero != 0) {
         return std::unexpected(malformed("bad content index"));
     }
-    if (*revision != mapping_revision_4 && *revision != mapping_revision_5 &&
-        *revision != mapping_revision_6) {
-        return std::unexpected(unsupported("not a seed mapping revision 4, 5 or 6 recipe"));
+    if (*revision < mapping_revision_4 || *revision > mapping_revision_7) {
+        return std::unexpected(unsupported("not a seed mapping revision 4 to 7 recipe"));
     }
     if (!canonical_record(static_cast<std::uint16_t>(*revision),
                           static_cast<std::uint32_t>(*seed))) {
@@ -601,6 +625,24 @@ Bytes front_table(std::uint32_t g, const Recipe &recipe, std::uint32_t first_fra
 }
 } // namespace
 
+std::expected<void, Error> check_content_size(const Index &index, std::uint64_t new_frames) {
+    std::uint64_t bytes = 0;
+    for (std::size_t g = 0; g < index.generations.size(); ++g) {
+        const auto &gen = index.generations[g];
+        bytes += content_bytes(index, g,
+                               g + 1 == index.generations.size() ? new_frames
+                                                                 : gen.end_frame - gen.first_frame);
+    }
+    if (bytes > max_metadata_raw) {
+        return std::unexpected(too_large(
+            "the index would be larger than " + std::to_string(max_metadata_raw >> 20) + " MiB" +
+            (shared_limit(index.generations.back().recipe.fields) == 0
+                 ? "; blocks of 1 MiB (--block 1M) instead of one per file need far less"
+                 : "")));
+    }
+    return {};
+}
+
 bool valid_note(std::string_view note) {
     return note.size() <= max_note_bytes && internal::unicode::decode_utf8(note).has_value();
 }
@@ -916,8 +958,6 @@ std::expected<FrontTable, Error> read_front_table(std::span<const std::byte> rec
     const auto generation = r.get(4), number = r.get(4), revision = r.get(2), zero = r.get(2),
                seed = r.get(4);
     if (!seed || *generation >= max_generations || *zero != 0 ||
-        (*revision != mapping_revision_4 && *revision != mapping_revision_5 &&
-         *revision != mapping_revision_6) ||
         !canonical_record(static_cast<std::uint16_t>(*revision),
                           static_cast<std::uint32_t>(*seed))) {
         return bad();
@@ -963,7 +1003,8 @@ std::expected<FrontTable, Error> read_front_table(std::span<const std::byte> rec
     }
     auto size = column(r, files, 8), modified = column(r, files, 8), at = column(r, files, 8),
          piece = column(r, files, 4), crc = column(r, files, 4);
-    const auto limit = frame_limit(fields);
+    const auto limit = frame_limit(fields), shared = shared_limit(fields);
+    const auto alone = [&](const Entry &e) { return e.size > shared; }; // has its frames to itself
     std::uint64_t joined = 0;
     std::set<std::pair<std::uint64_t, std::uint64_t>> placed;
     out.files.reserve(files);
@@ -982,8 +1023,8 @@ std::expected<FrontTable, Error> read_front_table(std::span<const std::byte> rec
             return bad();
         }
         e.frames = static_cast<std::uint32_t>(pieces);
-        if (pieces > 1) {
-            // A split file has its frames to itself; its copies are alike.
+        if (alone(e)) {
+            // Its copies are alike.
             if (e.frame_offset != 0 || out.frame.raw != std::min(limit, e.size - e.frame * limit) ||
                 (!out.files.empty() &&
                  (out.files[0].size != e.size || out.files[0].frame != e.frame ||
@@ -993,10 +1034,11 @@ std::expected<FrontTable, Error> read_front_table(std::span<const std::byte> rec
             joined = out.frame.raw;
         } else {
             // The files lie one behind the other; anything else is a copy of an earlier one.
-            if (!out.files.empty() && out.files[0].frames != 1) {
+            if (!out.files.empty() && alone(out.files[0])) {
                 return bad();
             }
-            if (e.frame_offset == joined && e.size <= out.frame.raw - joined) {
+            if (e.frame_offset == joined && e.size <= out.frame.raw - joined &&
+                e.size <= shared - joined) {
                 joined += e.size;
                 placed.emplace(e.frame_offset, e.size);
             } else if (!placed.contains({e.frame_offset, e.size})) {

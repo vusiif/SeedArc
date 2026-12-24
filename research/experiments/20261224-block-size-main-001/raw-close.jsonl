@@ -1,0 +1,12 @@
+{"name": "small", "codec": "lzma2-9e", "limit": 1048576, "empty_files": 0, "open": {"frames": 12, "packed": 2115018}, "close": {"frames": 12, "packed": 2115018}}
+{"name": "small", "codec": "lzma2-9e", "limit": 4194304, "empty_files": 0, "open": {"frames": 3, "packed": 2018412}, "close": {"frames": 3, "packed": 2018412}}
+{"name": "small", "codec": "zstd-3", "limit": 1048576, "empty_files": 0, "open": {"frames": 12, "packed": 2601899}, "close": {"frames": 12, "packed": 2601899}}
+{"name": "small", "codec": "zstd-3", "limit": 4194304, "empty_files": 0, "open": {"frames": 3, "packed": 2554446}, "close": {"frames": 3, "packed": 2554446}}
+{"name": "linux", "codec": "lzma2-9e", "limit": 1048576, "empty_files": 0, "open": {"frames": 50, "packed": 7126602}, "close": {"frames": 50, "packed": 7126602}}
+{"name": "linux", "codec": "lzma2-9e", "limit": 4194304, "empty_files": 0, "open": {"frames": 13, "packed": 6758005}, "close": {"frames": 13, "packed": 6758005}}
+{"name": "linux", "codec": "zstd-3", "limit": 1048576, "empty_files": 0, "open": {"frames": 50, "packed": 9592553}, "close": {"frames": 50, "packed": 9592553}}
+{"name": "linux", "codec": "zstd-3", "limit": 4194304, "empty_files": 0, "open": {"frames": 13, "packed": 9434026}, "close": {"frames": 13, "packed": 9434026}}
+{"name": "qt", "codec": "lzma2-9e", "limit": 1048576, "empty_files": 0, "open": {"frames": 91, "packed": 72685103}, "close": {"frames": 99, "packed": 72790766}}
+{"name": "qt", "codec": "lzma2-9e", "limit": 4194304, "empty_files": 0, "open": {"frames": 43, "packed": 71090566}, "close": {"frames": 46, "packed": 71142635}}
+{"name": "qt", "codec": "zstd-3", "limit": 1048576, "empty_files": 0, "open": {"frames": 91, "packed": 97915462}, "close": {"frames": 99, "packed": 98035961}}
+{"name": "qt", "codec": "zstd-3", "limit": 4194304, "empty_files": 0, "open": {"frames": 43, "packed": 96605695}, "close": {"frames": 46, "packed": 96647250}}

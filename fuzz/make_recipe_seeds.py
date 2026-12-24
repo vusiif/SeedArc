@@ -3,8 +3,9 @@
 the five tier recipes' canonical texts (core/solid/tiers.cpp) with and without the x86 filter and
 KindProbe store routing, their canonical Seeds as "0x" text and as 4 bytes little endian, the
 edges of the numbering (0, recipe_count_r4 - 1, recipe_count_r4, recipe_count_r5 - 1,
-recipe_count_r5, recipe_count - 1, recipe_count, 0xffffffff), and a few near misses of the
-canonical spelling. The numbering is seed mapping revision 6 as recipe.hpp describes it; the
+recipe_count_r5, recipe_count_r6 - 1, recipe_count_r6, recipe_count - 1, recipe_count,
+0xffffffff), the medium tier with small blocks, and a few near misses of the
+canonical spelling. The numbering is seed mapping revision 7 as recipe.hpp describes it; the
 replay test checks every value against the C++ mapping, so a slip here only weakens a seed. Run
 once; the seeds are kept in Git."""
 import struct
@@ -34,10 +35,12 @@ def codec_settings():
 SETTINGS = codec_settings()
 RECIPE_COUNT_R4 = len(SETTINGS) * len(FRAMES) * 2 * PLAN_COUNT
 RECIPE_COUNT_R5 = 2 * RECIPE_COUNT_R4
-RECIPE_COUNT = 2 * RECIPE_COUNT_R5
+RECIPE_COUNT_R6 = 2 * RECIPE_COUNT_R5
+RECIPE_COUNT = 4 * RECIPE_COUNT_R6
 assert RECIPE_COUNT_R4 == 74_472
 assert RECIPE_COUNT_R5 == 148_944
-assert RECIPE_COUNT == 297_888
+assert RECIPE_COUNT_R6 == 297_888
+assert RECIPE_COUNT == 1_191_552
 
 
 def number(codec, level, extreme, dict_code, sdk, frame, dedup, x86, store=False):
@@ -79,10 +82,17 @@ def main():
                 write(f'seed-{label}', f'0x{value:x}'.encode())
                 write(f'value-{label}', struct.pack('<I', value))
     for value in (0, RECIPE_COUNT_R4 - 1, RECIPE_COUNT_R4, RECIPE_COUNT_R5 - 1, RECIPE_COUNT_R5,
-                  RECIPE_COUNT - 1, RECIPE_COUNT, 0xffffffff):
+                  RECIPE_COUNT_R6 - 1, RECIPE_COUNT_R6, RECIPE_COUNT - 1, RECIPE_COUNT, 0xffffffff):
         write(f'value-{value:08x}', struct.pack('<I', value))
         write(f'seed-{value:08x}', f'0x{value:x}'.encode())
+    setting, frame = TIERS['medium']
+    for block, name in enumerate(('4MiB', '1MiB', 'file'), 1):
+        recipe = text(setting, frame, True, True).replace('/dedup', f'/block-{name}/dedup')
+        value = number(*setting, frame, 1, True, True) + block * RECIPE_COUNT_R6
+        write(f'text-medium-block-{name}', recipe.encode())
+        write(f'seed-medium-block-{name}', f'0x{value:x}'.encode())
     near = {
+        'near-block-order': 'solid/zstd-1/g1-r0/frame-whole/dedup/block-4MiB',
         'near-leading-zero': 'solid/zstd-03/g1-r0/frame-32MiB/dedup',
         'near-zstd-extreme': 'solid/zstd-3e/g1-r0/frame-32MiB',
         'near-k1-rule1': 'solid/zstd-3/g1-r1/frame-whole',

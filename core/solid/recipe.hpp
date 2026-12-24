@@ -23,10 +23,18 @@ namespace seedarc::experimental::solid {
 inline constexpr std::uint16_t mapping_revision_4 = 4;
 inline constexpr std::uint16_t mapping_revision_5 = 5;
 inline constexpr std::uint16_t mapping_revision_6 = 6;
+// ADR-0032 (EXPERIMENTAL, format version 2 only): revision 7 adds the small-block field.
+inline constexpr std::uint16_t mapping_revision_7 = 7;
 inline constexpr std::uint8_t filter_none = 0;
 inline constexpr std::uint8_t filter_x86 = 1; // codec/x86_filter.hpp
 inline constexpr std::uint8_t store_none = 0;
 inline constexpr std::uint8_t store_kindprobe_r2 = 1; // kind_probe.hpp builtin_ruleset (seedarc-r2)
+// Small blocks (ADR-0032): files up to this size share frames of at most this size; a larger file
+// has frames of its own, split at the frame limit. block_file: no file shares a frame.
+inline constexpr std::uint8_t block_none = 0; // files up to the frame limit share frames
+inline constexpr std::uint8_t block_4mib = 1;
+inline constexpr std::uint8_t block_1mib = 2;
+inline constexpr std::uint8_t block_file = 3;
 inline constexpr std::uint8_t max_groups = 8;
 inline constexpr std::uint8_t encoder_liblzma = 0;
 inline constexpr std::uint8_t encoder_sdk = 1;
@@ -53,6 +61,7 @@ struct RecipeFields {
     std::uint8_t encoder = 0;          // LZMA2 only, encoder_* (ADR-0012)
     std::uint8_t filter = filter_none; // filter_* (ADR-0019, revision 5; any codec)
     std::uint8_t store = store_none;   // store_* (ADR-0022, revision 6; any codec)
+    std::uint8_t block = block_none;   // block_* (ADR-0032, revision 7; any codec)
     bool operator==(const RecipeFields &) const = default;
 };
 
@@ -64,6 +73,9 @@ struct Recipe {
 
 [[nodiscard]] bool valid_recipe(const Recipe &r) noexcept;
 [[nodiscard]] std::uint64_t frame_limit(const RecipeFields &f) noexcept;
+// The most bytes that files sharing a frame may have together, and so the largest file that may
+// share one; at most the frame limit, and equal to it without small blocks.
+[[nodiscard]] std::uint64_t shared_limit(const RecipeFields &f) noexcept;
 [[nodiscard]] std::uint32_t dict_size(const RecipeFields &f) noexcept; // 0: the preset's own
 
 // Seed mapping revision 4 (ADR-0015): the valid recipes are numbered densely, 0 to
@@ -79,15 +91,20 @@ struct Recipe {
 // filter: number = revision 4 number + filter x recipe_count_r4.
 //
 // Seed mapping revision 6 (ADR-0022): the revision 5 numbers, then the same recipes with KindProbe
-// seedarc-r2 store routing: number = revision 5 number + store x recipe_count_r5. recipe_count,
-// encode_seed, decode_seed, canonical_seed and parse_recipe's 0x form are revision 6's; each GEN
-// record holds a Seed in its revision's own canonical band (canonical_record).
+// seedarc-r2 store routing: number = revision 5 number + store x recipe_count_r5.
+//
+// Seed mapping revision 7 (ADR-0032, EXPERIMENTAL): the revision 6 numbers, then the same recipes
+// with small blocks: number = revision 6 number + block x recipe_count_r6. recipe_count,
+// encode_seed, decode_seed, canonical_seed and parse_recipe's 0x form are revision 7's; each GEN
+// record holds a Seed in its revision's own canonical band (canonical_record). Format version 1
+// holds revisions 4 to 6 only, and there a 0x value keeps its revision 6 meaning (parse_recipe).
 inline constexpr std::uint32_t codec_setting_count = 19 + 100 + 95;
 inline constexpr std::uint32_t plan_count = 1 + 7 * 4;
 inline constexpr std::uint32_t recipe_count_r4 =
     codec_setting_count * static_cast<std::uint32_t>(frame_limits.size()) * 2 * plan_count;
 inline constexpr std::uint32_t recipe_count_r5 = 2 * recipe_count_r4;
-inline constexpr std::uint32_t recipe_count = 2 * recipe_count_r5;
+inline constexpr std::uint32_t recipe_count_r6 = 2 * recipe_count_r5;
+inline constexpr std::uint32_t recipe_count = 4 * recipe_count_r6;
 // `r` must be valid (valid_recipe); the result is canonical.
 [[nodiscard]] std::uint32_t encode_seed(const Recipe &r) noexcept;
 // Any value; the recipe is always valid.
@@ -95,9 +112,11 @@ inline constexpr std::uint32_t recipe_count = 2 * recipe_count_r5;
 [[nodiscard]] constexpr bool canonical_seed(std::uint32_t value) noexcept {
     return value < recipe_count;
 }
-// The revision a GEN record of `r` carries: 6 with store routing, 5 with x86 filter, else 4.
+// The revision a GEN record of `r` carries: 7 with small blocks, 6 with store routing, 5 with x86
+// filter, else 4.
 [[nodiscard]] constexpr std::uint16_t mapping_revision(const Recipe &r) noexcept {
-    return r.fields.store != store_none     ? mapping_revision_6
+    return r.fields.block != block_none     ? mapping_revision_7
+           : r.fields.store != store_none   ? mapping_revision_6
            : r.fields.filter != filter_none ? mapping_revision_5
                                             : mapping_revision_4;
 }
@@ -107,17 +126,21 @@ inline constexpr std::uint32_t recipe_count = 2 * recipe_count_r5;
                                               std::uint32_t value) noexcept {
     return revision == mapping_revision_4   ? value < recipe_count_r4
            : revision == mapping_revision_5 ? value >= recipe_count_r4 && value < recipe_count_r5
-           : revision == mapping_revision_6 ? value >= recipe_count_r5 && value < recipe_count
+           : revision == mapping_revision_6 ? value >= recipe_count_r5 && value < recipe_count_r6
+           : revision == mapping_revision_7 ? value >= recipe_count_r6 && value < recipe_count
                                             : false;
 }
 // "0x" then 1-8 lower-case hex digits.
 [[nodiscard]] std::optional<std::uint32_t> parse_seed_text(std::string_view text) noexcept;
 
-// Canonical text, e.g. solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup; optional trailing
-// "/x86" (revision 5) and "/store" (revision 6) in that order.
+// Canonical text, e.g. solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup; optional
+// "/block-..." (revision 7) after the frame, "/x86" (revision 5) and "/store" (revision 6) at the
+// end in that order.
 [[nodiscard]] std::string recipe_text(const Recipe &r);
-// The canonical text (it must print back exactly) or any Seed value as "0x" + lower-case hex.
-[[nodiscard]] std::optional<Recipe> parse_recipe(std::string_view text);
+// The canonical text (it must print back exactly) or any Seed value as "0x" + lower-case hex. A
+// Seed value means what it does in archives of format version `format`: version 1 is frozen with
+// the numbers of revision 6, so there it is taken mod recipe_count_r6 and never has small blocks.
+[[nodiscard]] std::optional<Recipe> parse_recipe(std::string_view text, std::uint32_t format = 1);
 // "0x" + lower-case hex without leading zeros, as the research tool's describe prints it.
 [[nodiscard]] std::string seed_text(std::uint32_t value);
 

@@ -88,6 +88,12 @@ front_table_record(std::uint64_t offset, std::uint32_t g, const Recipe &recipe,
 // fills in the addition's places and fingerprint.
 [[nodiscard]] std::expected<std::vector<std::byte>, Error> addition_tail(Index &index);
 
+// Whether the content indexes stay within what a reader takes, with `new_frames` frames in the last
+// generation, whose own are not in `index` yet. For refusing before anything is compressed; the
+// writer checks the finished records again.
+[[nodiscard]] std::expected<void, Error> check_content_size(const Index &index,
+                                                            std::uint64_t new_frames);
+
 // ---- reading --------------------------------------------------------------------------------
 [[nodiscard]] bool is_version_2(std::span<const std::byte> header) noexcept;
 // Every addition's records, each checked against itself, its neighbours, the fingerprints and the

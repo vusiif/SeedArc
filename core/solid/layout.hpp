@@ -5,6 +5,8 @@
 // per group, files in archive order; a frame closes before a file that does not fit the recipe's
 // frame limit. A file larger than the limit closes the group's open frame and is split over
 // limit-sized frames of its own, the last one shorter (ADR-0014, plan 9.5 way A).
+// With small blocks (ADR-0032) files share a frame only up to shared_limit(recipe) together, and
+// every larger file has frames of its own, one when it is within the frame limit.
 // ADR-0008 dedup: a non-empty file equal to an earlier file of the same group (same size and
 // CRC32C, then byte for byte) becomes an alias of the first copy and adds no frame bytes, but
 // still counts towards the frame budget (a split file closes the open frame either way).

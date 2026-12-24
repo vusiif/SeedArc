@@ -423,16 +423,16 @@ void routing_and_format_tests(const fs::path &work) {
         check_code(solid::open_archive_bytes(to_bytes(bad)), ErrorCode::malformed_archive,
                    "store: rev 6 GEN record with rev 5 seed refused");
     }
-    // 6e. rev 6 GEN record with seed >= recipe_count
+    // 6e. rev 6 GEN record with seed >= recipe_count_r6
     {
         const auto bad = rewrite_gen(raw6, [](std::vector<std::byte> &b) {
-            std::uint32_t v = solid::recipe_count;
+            std::uint32_t v = solid::recipe_count_r6;
             for (std::size_t i = 0; i < 4; ++i) {
                 b[20 + i] = static_cast<std::byte>((v >> (8 * i)) & 0xff);
             }
         });
         check_code(solid::open_archive_bytes(to_bytes(bad)), ErrorCode::malformed_archive,
-                   "store: rev 6 GEN record past recipe_count refused");
+                   "store: rev 6 GEN record past recipe_count_r6 refused");
     }
     // 6f. rev 7 unsupported
     {

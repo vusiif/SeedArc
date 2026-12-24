@@ -113,6 +113,23 @@ std::int64_t round_time(std::int64_t t, std::uint32_t step) {
 
 } // namespace
 
+std::expected<solid::Recipe, Error>
+solid::with_small_blocks(Recipe recipe, const PackOptions &options, std::uint32_t format) {
+    if (options.small_blocks) {
+        recipe.fields.block = static_cast<std::uint8_t>(*options.small_blocks);
+        if (!valid_recipe(recipe)) {
+            return std::unexpected(
+                Error{ErrorCode::invalid_argument, "not a small-block setting"});
+        }
+    }
+    if (recipe.fields.block != block_none && format == format_version) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "small blocks need format version 2 (seed mapping revision "
+                                     "7); version 1 archives hold revisions 4 to 6"});
+    }
+    return recipe;
+}
+
 std::expected<SafeOutputFile, Error> solid::begin_output(const std::filesystem::path &output) {
     std::error_code ec;
     const auto target = std::filesystem::absolute(output, ec);
@@ -196,6 +213,9 @@ solid::write_generation(const solid::ArchiveSink &out, solid::Index &index,
         std::uint64_t bytes = 0; // add_entries checked the sum
         for (const auto &e : entries) {
             bytes += e.size;
+        }
+        if (auto ok = solid::check_content_size(index, plan->size()); !ok) {
+            return std::unexpected(ok.error());
         }
         const bool large = bytes / solid::front_table_average >= entries.size();
         if (!entries.empty() && options.front_tables.value_or(large)) {
@@ -423,6 +443,11 @@ PackSummary summarize(const solid::Index &index, const solid::Generation &gen,
     for (auto f = gen.first_frame; f < gen.end_frame; ++f) {
         s.max_frame_raw_bytes = std::max(s.max_frame_raw_bytes, index.frames[f].raw);
     }
+    if (!index.additions.empty()) { // `gen` is the last one
+        for (const auto bytes : index.additions.back().table_bytes) {
+            s.front_table_bytes += bytes;
+        }
+    }
     s.jobs = std::move(jobs);
     return s;
 }
@@ -541,10 +566,14 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
                                                  const std::filesystem::path &output,
                                                  const PackOptions &options, const PackHooks &hooks,
                                                  std::stop_token stop) {
-    const auto recipe = parse_recipe(options.recipe);
-    if (!recipe) {
+    const auto parsed = parse_recipe(options.recipe, options.format);
+    if (!parsed) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "not a solid recipe (canonical text or 0x Seed value)"});
+    }
+    const auto recipe = with_small_blocks(*parsed, options, options.format);
+    if (!recipe) {
+        return std::unexpected(recipe.error());
     }
     ProgressReporter progress{options.on_progress};
     progress.begin(ProgressPhase::preparing, 0);
@@ -778,7 +807,7 @@ std::expected<solid::Recipe, Error> solid::check_append(const Index &before,
                                          std::to_string(solid::max_generations) + " generations"});
     }
     const auto chosen = options.recipe.empty() ? std::optional{before.generations.back().recipe}
-                                               : solid::parse_recipe(options.recipe);
+                                               : solid::parse_recipe(options.recipe, before.format);
     if (!chosen) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "not a solid recipe (canonical text or 0x Seed value)"});
@@ -795,7 +824,7 @@ std::expected<solid::Recipe, Error> solid::check_append(const Index &before,
     if (auto ok = check_format_options(options, before.format); !ok) {
         return std::unexpected(ok.error());
     }
-    return *chosen;
+    return solid::with_small_blocks(*chosen, options, before.format);
 }
 
 std::expected<AppendSummary, Error>
@@ -905,7 +934,7 @@ solid::append_with(const Index &before, std::uint64_t old_bytes, const Recipe &r
     }
     AppendSummary s;
     s.generation = static_cast<std::uint32_t>(index.generations.size() - 1);
-    s.recipe_from_last = from_last;
+    s.recipe_from_last = from_last && recipe == last_gen.recipe;
     s.added = summarize(index, index.generations.back(), options.recipe, *input_bytes,
                         written->archive_bytes, std::move(written->jobs));
     s.old_archive_bytes = old_bytes;

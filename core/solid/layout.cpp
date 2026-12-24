@@ -80,6 +80,7 @@ std::expected<std::vector<FramePlan>, Error>
 plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t groups,
             const RecipeFields &recipe, std::size_t threads, std::stop_token stop) {
     const auto limit = frame_limit(recipe);
+    const auto shared = shared_limit(recipe);
     std::uint64_t frame_count = 0; // an upper bound, before dedup
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const auto need = frames_for(files.size(i), limit);
@@ -192,8 +193,8 @@ plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t group
             }
             const auto size = files.size(i);
             auto &e = entries[i];
-            if (size > limit) {
-                // Split: the open frame of the group closes; limit-sized frames of its own.
+            if (size > shared) {
+                // The open frame of the group closes; frames of its own, split at the limit.
                 open = false;
                 e.frame_offset = 0;
                 e.frames = static_cast<std::uint32_t>(frames_for(size, limit));
@@ -208,13 +209,13 @@ plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t group
                     piece.members.push_back(i);
                     piece.crc_known.push_back(known[i]);
                     piece.raw = std::min(limit, size - at);
-                    piece.segment = true;
+                    piece.segment = e.frames > 1;
                     piece.source_offset = at;
                     plan.push_back(std::move(piece));
                 }
                 continue;
             }
-            if (!open || size > limit - budget) {
+            if (!open || size > shared - budget) {
                 plan.push_back({g, {}, {}, 0});
                 open = true;
                 budget = 0;

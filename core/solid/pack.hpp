@@ -82,6 +82,12 @@ write_generation(SafeOutputFile &out, Index &index, const FileSource &source,
                  const PackOptions &options, ProgressReporter &progress, std::stop_token stop,
                  const PackHooks *research = nullptr);
 
+// `recipe` with PackOptions::small_blocks, for an archive of version `format`: only version 2 takes
+// small blocks (ADR-0032).
+[[nodiscard]] std::expected<Recipe, Error> with_small_blocks(Recipe recipe,
+                                                             const PackOptions &options,
+                                                             std::uint32_t format);
+
 // Shared by append_tree and append_in_place, so both make the same bytes.
 // The checks that need only the archive and the options; the new generation's recipe.
 [[nodiscard]] std::expected<Recipe, Error> check_append(const Index &before,

@@ -211,6 +211,11 @@ constexpr std::string_view help =
     "alone, alias (stored once under an earlier file with the same bytes) and the path; then one\n"
     "line per recorded empty directory, its path ending in /.\n"
     "\n"
+    "--block 4M|1M|file, for archives of format version 2 only: small files share blocks of at\n"
+    "most that size (file: every file has its own) instead of the tier's 32 MiB to 1 GiB, so one\n"
+    "file is reached by decoding less and damage reaches fewer files, but the archive is larger.\n"
+    "Larger files are packed as before. append and consolidate without a tier or recipe keep the\n"
+    "last generation's setting unless --block gives another.\n"
     "--front-tables on|off, for archives of format version 2 only: a copy of the file list before\n"
     "every frame, for salvaging a damaged archive; by default when the files added average at\n"
     "least 32 KiB.\n"
@@ -243,6 +248,10 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
     if (o.constraints.any() && !o.tier && (o.recipe || !default_to_tier)) {
         return usage_error("--max-extract, --max-decode-memory, --max-pack-memory and "
                            "--fast-decode apply to a tier, not to a recipe; give --tier");
+    }
+    if (o.recipe && o.small_blocks) {
+        return usage_error("--block does not apply to a recipe, which says it itself "
+                           "(/block-4MiB, /block-1MiB or /block-file after the frame)");
     }
     if (o.recipe) {
         const auto text = ascii(*o.recipe);
@@ -278,6 +287,7 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
     }
     options.max_files = o.max_files.value_or(default_max_files);
     options.front_tables = o.front_tables;
+    options.small_blocks = o.small_blocks;
     options.note = o.note.value_or(std::string{});
     options.added_time = o.added_time;
     options.allow_empty = o.allow_empty;
@@ -300,6 +310,9 @@ void print_recipe(const seedarc::experimental::PackSummary &packed, const PackCh
     for (const auto &c : choice.changes) {
         std::cout << "\nconstraint: " << c.constraint << " changed " << c.field << ' ' << c.from
                   << " -> " << c.to;
+    }
+    if (packed.front_table_bytes != 0) {
+        std::cout << "\nfront tables: " << packed.front_table_bytes << " bytes";
     }
     std::cout << "\nseed: 0x" << std::hex << packed.recipe_seed;
     if (packed.given_seed && *packed.given_seed != packed.recipe_seed) {
@@ -364,9 +377,9 @@ std::expected<std::string, Error> new_password(bool from_stdin, std::stop_token 
 int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLayers &format,
                      std::stop_token stop) {
     using namespace seedarc::experimental;
-    if (o.front_tables || o.note || o.added_time || o.allow_empty) {
-        return usage_error("--front-tables, --note, --added-time and --allow-empty apply only to "
-                           "SeedArc archives of format version 2 (--format sarc2)");
+    if (o.front_tables || o.small_blocks || o.note || o.added_time || o.allow_empty) {
+        return usage_error("--block, --front-tables, --note, --added-time and --allow-empty apply "
+                           "only to SeedArc archives of format version 2 (--format sarc2)");
     }
     if (o.recipe || o.constraints.any() || o.exact_times || o.memory_budget) {
         return usage_error("--recipe, --exact-times, --memory-budget and the constraints apply "
@@ -1169,9 +1182,10 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error("--tier, --recipe, --max-files, --exact-times and the constraints "
                            "apply only to compress, append and consolidate");
     }
-    if (!packs && (operands->front_tables || operands->note || operands->added_time)) {
-        return usage_error("--front-tables, --note and --added-time apply only to compress, append "
-                           "and consolidate");
+    if (!packs && (operands->front_tables || operands->small_blocks || operands->note ||
+                   operands->added_time)) {
+        return usage_error("--block, --front-tables, --note and --added-time apply only to "
+                           "compress, append and consolidate");
     }
     if (!is_compress && operands->allow_empty) {
         return usage_error("--allow-empty applies only to compress");

@@ -223,8 +223,8 @@ std::expected<std::uint64_t, Error> recipe_pack_memory(std::string_view recipe) 
     return pack_memory(r->fields);
 }
 
-std::expected<ResolvedRecipe, Error> resolve_recipe(std::string_view recipe) {
-    const auto r = solid::parse_recipe(recipe); // the parse pack_tree uses
+std::expected<ResolvedRecipe, Error> resolve_recipe(std::string_view recipe, std::uint32_t format) {
+    const auto r = solid::parse_recipe(recipe, format); // the parse pack_tree uses
     if (!r) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "not a solid recipe (canonical text or 0x Seed value)"});

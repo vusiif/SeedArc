@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Format version 2 (ADR-0030): the container, content fingerprints, front tables, empty archives,
-// additions and refusals.
+// additions, small blocks (ADR-0032) and refusals.
 #include "codec/lzma_sdk.hpp"
 #include "codec/sha256.hpp"
 #include "codec/solid.hpp"
@@ -296,6 +296,206 @@ void addition_tests(const fs::path &work) {
     check(!fs::exists(bad) && !leftovers(work), "refusals leave nothing");
 }
 
+// ADR-0032: files share a frame up to 1 or 4 MiB, or not at all; larger ones have their own.
+void small_block_tests(const fs::path &work) {
+    constexpr std::size_t mib = std::size_t{1} << 20;
+    const auto tree = work / "v2-blocks";
+    write_all(tree / "a1.bin", blocks(600'000, 1));
+    write_all(tree / "a2.bin", blocks(mib - 600'000, 2)); // fills 1 MiB exactly
+    write_all(tree / "a3.txt", text("one more ", 10));
+    write_all(tree / "b-empty", {});
+    write_all(tree / "b-full.bin", blocks(mib, 3));
+    write_all(tree / "b-over.bin", blocks(mib + 1, 4)); // one frame of its own
+    write_all(tree / "b-over2.bin", blocks(mib + 1, 4));
+    write_all(tree / "c-copy.txt", text("one more ", 10));
+    write_all(tree / "d-empty", {});
+    write_all(tree / "d-empty2", {});
+    write_all(tree / "e-limit.bin", blocks(16 * mib, 5));     // the frame limit: one frame
+    write_all(tree / "e-split.bin", blocks(16 * mib + 1, 6)); // two
+    write_all(tree / "f.png", noise(3 * mib / 2, 7));
+    write_all(tree / "g.exe", x86_image(Head::pe_x64, 200'000, 3));
+    const auto want = snapshot(tree);
+    const auto pack = [&](const std::string &name, const std::string &recipe, unsigned jobs) {
+        auto o = options_2(recipe, true);
+        o.jobs = jobs;
+        const auto r = pack_tree(tree, work / name, o);
+        check(r.has_value(), "blocks: packs " + recipe + (r ? "" : ": " + r.error().message));
+        check(r && r->front_table_bytes > 0, "blocks: the tables' size is reported");
+    };
+    const auto frame_of = [](const solid::Index &m, std::string_view path) {
+        const auto e = std::ranges::find(m.entries, path, &solid::Entry::path);
+        return e == m.entries.end() ? UINT32_MAX : e->frame;
+    };
+    for (const std::string &block : {std::string{"4MiB"}, std::string{"1MiB"}, std::string{"file"}}) {
+        for (const auto &[head, tail] :
+             {std::pair{"solid/zstd-1/g1-r0/frame-16MiB/block-", "/dedup/x86/store"},
+              std::pair{"solid/zstd-1/g4-r2/frame-16MiB/block-", ""},
+              std::pair{"solid/lzma2-1-sdk/g1-r0/frame-16MiB/block-", "/dedup"}}) {
+            const auto recipe = head + block + tail;
+            pack("v2-bl.sarc", recipe, 1);
+            pack("v2-bl4.sarc", recipe, 4);
+            check(read_all(work / "v2-bl.sarc") == read_all(work / "v2-bl4.sarc"),
+                  "blocks: the same with 4 jobs: " + recipe);
+            const auto v = verify_archive(work / "v2-bl.sarc");
+            check(v.has_value(), "blocks: verifies, tables included: " + recipe +
+                                     (v ? "" : ": " + v.error().message));
+            const auto out = work / "v2-bl-out";
+            check(extract_archive(work / "v2-bl.sarc", out).has_value(), "blocks: extracts");
+            check_same_tree(snapshot(out), want, "blocks: round trip " + recipe);
+            fs::remove_all(out);
+            const auto image = bytes_of(work / "v2-bl.sarc");
+            const auto a = solid::open_archive_bytes(image);
+            check(a.has_value(), "blocks: opens");
+            if (a) {
+                const auto &m = a->index;
+                const auto shared = solid::shared_limit(m.generations[0].recipe.fields);
+                std::vector<std::uint64_t> held(m.frames.size(), 0);
+                for (const auto &e : m.entries) {
+                    ++held[e.frame];
+                }
+                bool within = true;
+                for (std::size_t f = 0; f < held.size(); ++f) {
+                    const auto &frame = m.frames[f];
+                    within = within && (frame.raw <= std::max<std::uint64_t>(shared, 1) ||
+                                        held[f] <= 2); // a large file, perhaps with its copy
+                }
+                check(within, "blocks: only one large file per frame: " + recipe);
+                check(frame_of(m, "e-split.bin") != frame_of(m, "e-limit.bin"),
+                      "blocks: large files do not share");
+                for (const auto &e : m.entries) {
+                    check(e.frames == (e.path == "e-split.bin" ? 2U : 1U),
+                          "blocks: only a file above the frame limit is split: " + e.path);
+                }
+            }
+            fs::remove(work / "v2-bl.sarc");
+            fs::remove(work / "v2-bl4.sarc");
+        }
+    }
+    // Where frames begin, with one group and dedup.
+    const auto frames = [&](const std::string &recipe) {
+        pack("v2-bl.sarc", recipe, 2);
+        const auto image = bytes_of(work / "v2-bl.sarc");
+        fs::remove(work / "v2-bl.sarc");
+        return solid::open_archive_bytes(image);
+    };
+    if (const auto a = frames("solid/zstd-1/g1-r0/frame-16MiB/block-1MiB/dedup"); a) {
+        const auto &m = a->index;
+        check(frame_of(m, "a1.bin") == frame_of(m, "a2.bin") &&
+                  frame_of(m, "a3.txt") == frame_of(m, "a2.bin") + 1 &&
+                  frame_of(m, "b-empty") == frame_of(m, "a3.txt") &&
+                  frame_of(m, "b-full.bin") == frame_of(m, "a3.txt") + 1 &&
+                  frame_of(m, "b-over.bin") == frame_of(m, "b-full.bin") + 1 &&
+                  frame_of(m, "b-over2.bin") == frame_of(m, "b-over.bin") &&
+                  frame_of(m, "c-copy.txt") == frame_of(m, "a3.txt"),
+              "blocks: 1 MiB is filled exactly, one byte more has its own frame");
+    }
+    if (const auto a = frames("solid/zstd-1/g1-r0/frame-16MiB/block-file/dedup"); a) {
+        const auto &m = a->index;
+        std::set<std::uint32_t> own;
+        for (const auto &e : m.entries) {
+            if (e.size > 0) {
+                own.insert(e.frame);
+            }
+        }
+        check(own.size() == 9 && // 11 files with data, two of them copies
+                  !own.contains(frame_of(m, "b-empty")) && !own.contains(frame_of(m, "d-empty")) &&
+                  frame_of(m, "d-empty") == frame_of(m, "d-empty2") &&
+                  m.frames[frame_of(m, "d-empty")].raw == 1,
+              "blocks: every file with data by itself, empty ones in a row together");
+    }
+
+    // The option, version 1, and what append and consolidate take over.
+    const auto first = work / "v2-bl-small", more = work / "v2-bl-more";
+    write_all(first / "1.txt", text("one ", 50));
+    write_all(first / "2.txt", text("two ", 50));
+    write_all(more / "3.txt", text("three ", 50));
+    write_all(more / "4.txt", text("four ", 50));
+    const auto base = work / "v2-bl-base.sarc", next = work / "v2-bl-next.sarc",
+               bad = work / "v2-bl-bad.sarc";
+    const std::string plain = "solid/zstd-1/g1-r0/frame-16MiB/dedup";
+    const std::string filed = "solid/zstd-1/g1-r0/frame-16MiB/block-file/dedup";
+    auto o = options_2(plain, false);
+    o.small_blocks = SmallBlocks::file;
+    const auto packed = pack_tree(first, base, o);
+    check(packed && packed->recipe == filed && packed->frames == 2 && packed->front_table_bytes == 0,
+          "blocks: the option changes the recipe");
+    o.format = 1;
+    check_code(pack_tree(first, bad, o), ErrorCode::invalid_argument, "blocks: not in version 1");
+    check_code(pack_tree(first, bad, pack_options(filed, 1)), ErrorCode::invalid_argument,
+               "blocks: a recipe with them neither");
+    o.format = 2;
+    // A 0x value of revision 7: small blocks in version 2, its frozen meaning in version 1.
+    const auto number = solid::seed_text(solid::encode_seed(*solid::parse_recipe(filed)));
+    const auto as_1 = work / "v2-bl-seed1.sarc", as_2 = work / "v2-bl-seed2.sarc";
+    const auto r1 = pack_tree(first, as_1, pack_options(number, 1));
+    const auto r2 = pack_tree(first, as_2, options_2(number, false));
+    check(r1 && r1->recipe == plain && r2 && r2->recipe == filed && read_all(as_2) == read_all(base),
+          "blocks: a Seed value means what it does in the archive's version");
+    o.small_blocks = static_cast<SmallBlocks>(4);
+    check_code(pack_tree(first, bad, o), ErrorCode::invalid_argument, "blocks: an unknown setting");
+    check(!fs::exists(bad) && !leftovers(work), "blocks: refusals leave nothing");
+    auto more_options = pack_options("", 1);
+    auto r = append_tree(base, more, next, more_options);
+    check(r && r->recipe_from_last && r->added.recipe == filed && r->added.frames == 2,
+          "blocks: append keeps the last generation's recipe");
+    fs::remove(next);
+    r = append_tree(base, more, next, pack_options(plain, 1));
+    check(r && !r->recipe_from_last && r->added.recipe == plain && r->added.frames == 1,
+          "blocks: append with a recipe without them");
+    check(verify_archive(next).has_value(), "blocks: additions with and without verify");
+    const auto whole = work / "v2-bl-whole.sarc";
+    const auto joined = consolidate_archive(base, whole, more_options);
+    check(joined && joined->recipe_from_last && joined->packed.recipe == filed,
+          "blocks: consolidate keeps the last generation's recipe");
+    fs::remove(next);
+    more_options.small_blocks = SmallBlocks::mib1;
+    r = append_tree(base, more, next, more_options);
+    check(r && !r->recipe_from_last &&
+              r->added.recipe == "solid/zstd-1/g1-r0/frame-16MiB/block-1MiB/dedup",
+          "blocks: append with them");
+    const auto one = work / "v2-bl-one.sarc";
+    check(pack_tree(first, one, pack_options(plain, 1)).has_value(), "blocks: a version 1 archive");
+    check_code(append_tree(one, more, bad, more_options), ErrorCode::invalid_argument,
+               "blocks: not appended to version 1");
+    check_code(consolidate_archive(one, bad, more_options), ErrorCode::invalid_argument,
+               "blocks: nor by consolidating it");
+    const auto removed = work / "v2-bl-removed.sarc";
+    const std::string gone = "1.txt";
+    check(remove_from_archive(next, std::span{&gone, 1}, removed).has_value() &&
+              verify_archive(removed).has_value(),
+          "blocks: remove");
+
+    // Frames that do not follow the recipe: a record claiming another block setting.
+    const auto image = bytes_of(base);
+    auto opened = solid::open_archive_bytes(image);
+    check(opened.has_value(), "blocks: opens");
+    if (opened) {
+        auto m = opened->index;
+        for (const auto block : {solid::block_none, solid::block_1mib, solid::block_4mib}) {
+            m.generations[0].recipe.fields.block = block;
+            const auto tail = solid::addition_tail(m);
+            check(tail.has_value(), "blocks: crafted");
+            if (tail) {
+                Bytes changed(image.begin(), image.begin() + static_cast<std::ptrdiff_t>(
+                                                                 m.trailer_offset));
+                changed.insert(changed.end(), tail->begin(), tail->end());
+                check_code(verify_bytes(changed), ErrorCode::malformed_archive,
+                           "blocks: frames of another setting are refused");
+            }
+        }
+    }
+
+    // Refused before anything is compressed when the index would be too large: 55 bytes a frame.
+    if (opened) {
+        check(solid::check_content_size(opened->index, 4'000'000).has_value(),
+              "blocks: 4 million frames fit");
+        const auto full = solid::check_content_size(opened->index, 5'000'000);
+        check(!full && full.error().code == ErrorCode::resource_limit &&
+                  full.error().message.contains("--block 1M"),
+              "blocks: 5 million do not");
+    }
+}
+
 void damage_tests(const fs::path &work) {
     const auto tree = work / "v2-damage", more = work / "v2-damage-2";
     write_all(tree / "a.txt", text("alpha ", 20));
@@ -412,6 +612,7 @@ void format_2_tests(const fs::path &work) {
     round_trip_tests(work);
     split_file_tests(work);
     addition_tests(work);
+    small_block_tests(work);
     damage_tests(work);
     crafted_tests(work);
 }

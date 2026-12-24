@@ -83,7 +83,21 @@ constexpr CodecTable codec_table = make_codec_table();
 static_assert(codec_table.filled == codec_setting_count, "codec setting count");
 static_assert(recipe_count_r4 == 74'472, "revision 4 recipe count (ADR-0015)");
 static_assert(recipe_count_r5 == 148'944, "revision 5 recipe count (ADR-0019)");
-static_assert(recipe_count == 297'888, "revision 6 recipe count (ADR-0022)");
+static_assert(recipe_count_r6 == 297'888, "revision 6 recipe count (ADR-0022)");
+static_assert(recipe_count == 1'191'552, "revision 7 recipe count (ADR-0032)");
+
+// By block_*: the shared limit (0: none, the frame limit applies) and the recipe text.
+struct Block {
+    std::uint64_t limit;
+    std::string_view text;
+};
+constexpr std::array<Block, 4> blocks{{
+    {0, ""},
+    {4ULL << 20, "/block-4MiB"},
+    {1ULL << 20, "/block-1MiB"},
+    {0, "/block-file"},
+}};
+static_assert(recipe_count == blocks.size() * recipe_count_r6, "one band per block setting");
 
 std::uint32_t plan_index(const Plan &p) noexcept {
     return p.k == 1 ? 0U : 1U + (std::uint32_t{p.k} - 2) * 4 + p.rule;
@@ -99,10 +113,15 @@ bool valid_recipe(const Recipe &r) noexcept {
            (f.encoder == encoder_liblzma ||
             (f.encoder == encoder_sdk && f.codec == codec::solid_lzma2 &&
              codec::lzma2_sdk_supports(f.level, f.extreme))) &&
-           f.filter <= filter_x86 && f.store <= store_kindprobe_r2;
+           f.filter <= filter_x86 && f.store <= store_kindprobe_r2 &&
+           f.block < blocks.size();
 }
 
 std::uint64_t frame_limit(const RecipeFields &f) noexcept { return frame_limits[f.frame_code]; }
+
+std::uint64_t shared_limit(const RecipeFields &f) noexcept {
+    return f.block == block_none ? frame_limit(f) : std::min(blocks[f.block].limit, frame_limit(f));
+}
 
 std::uint32_t dict_size(const RecipeFields &f) noexcept { return dict_sizes[f.dict_code]; }
 
@@ -120,11 +139,13 @@ std::uint32_t encode_seed(const Recipe &r) noexcept {
             (f.dedup ? 1U : 0U)) *
                plan_count +
            plan_index(r.plan) + (f.filter == filter_x86 ? recipe_count_r4 : 0U) +
-           (f.store == store_kindprobe_r2 ? recipe_count_r5 : 0U);
+           (f.store == store_kindprobe_r2 ? recipe_count_r5 : 0U) + f.block * recipe_count_r6;
 }
 
 Recipe decode_seed(std::uint32_t value) noexcept {
     auto n = value % recipe_count;
+    const auto block = static_cast<std::uint8_t>(n / recipe_count_r6);
+    n %= recipe_count_r6;
     const auto store = n >= recipe_count_r5 ? store_kindprobe_r2 : store_none;
     n %= recipe_count_r5;
     const auto filter = n >= recipe_count_r4 ? filter_x86 : filter_none;
@@ -147,7 +168,8 @@ Recipe decode_seed(std::uint32_t value) noexcept {
                 s.dict_code,
                 s.encoder,
                 filter,
-                store};
+                store,
+                block};
     return r;
 }
 
@@ -178,14 +200,16 @@ std::string recipe_text(const Recipe &r) {
            (f.extreme ? "e" : "") +
            (f.dict_code != 0 ? "-dict" + std::to_string(dict_size(f) >> 20) + "MiB" : "") +
            (f.encoder == encoder_sdk ? "-sdk" : "") + "/g" + std::to_string(r.plan.k) + "-r" +
-           std::to_string(r.plan.rule) + "/frame-" + frame + (f.dedup ? "/dedup" : "") +
+           std::to_string(r.plan.rule) + "/frame-" + frame + std::string{blocks[f.block].text} +
+           (f.dedup ? "/dedup" : "") +
            (f.filter == filter_x86 ? "/x86" : "") + (f.store == store_kindprobe_r2 ? "/store" : "");
 }
 
-std::optional<Recipe> parse_recipe(std::string_view text) {
+std::optional<Recipe> parse_recipe(std::string_view text, std::uint32_t format) {
     if (text.starts_with("0x")) {
         const auto value = parse_seed_text(text);
-        return value ? std::optional{decode_seed(*value)} : std::nullopt;
+        return value ? std::optional{decode_seed(format == 1 ? *value % recipe_count_r6 : *value)}
+                     : std::nullopt;
     }
     const std::string_view original = text;
     // Consumes `prefix`, then a non-empty field up to `stop` (or the end when stop is '\0').
@@ -222,6 +246,13 @@ std::optional<Recipe> parse_recipe(std::string_view text) {
     if (text.ends_with("/dedup")) {
         r.fields.dedup = true; // the canonical check below rejects any other spelling
         text.remove_suffix(6);
+    }
+    for (std::uint8_t b = block_none + 1; b < blocks.size(); ++b) { // revision 7 (ADR-0032)
+        if (text.ends_with(blocks[b].text)) {
+            r.fields.block = b;
+            text.remove_suffix(blocks[b].text.size());
+            break;
+        }
     }
     const auto codec_name = take("solid/", '-');
     const auto codec = codec_name ? std::ranges::find(codec_names, *codec_name) : codec_names.end();
@@ -305,9 +336,10 @@ std::uint32_t trailer_level(const Recipe &r) {
         {"solid/zstd-17/g1-r0/frame-32MiB/dedup", 9},
         {"solid/zstd-3/g1-r0/frame-32MiB/dedup", 3},
     }};
-    auto base = r; // revisions 5 / 6: filter and store do not change the trailer level
+    auto base = r; // revisions 5 to 7: these fields do not change the trailer level
     base.fields.filter = filter_none;
     base.fields.store = store_none;
+    base.fields.block = block_none;
     const auto text = recipe_text(base);
     for (const auto &l : levels) {
         if (l.recipe == text) {

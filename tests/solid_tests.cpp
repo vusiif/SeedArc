@@ -23,7 +23,8 @@ void recipe_tests() {
         const auto r = parse_recipe(t);
         check(r && recipe_text(*r) == t, std::string{"recipe round trip: "} + t);
         check(r && decode_seed(encode_seed(*r)) == r, std::string{"Seed round trip: "} + t);
-        check(r && parse_recipe(seed_text(encode_seed(*r))) == r, std::string{"0x form: "} + t);
+        check(r && parse_recipe(seed_text(encode_seed(*r))) == r &&
+                  parse_recipe(seed_text(encode_seed(*r)), 2) == r, std::string{"0x form: "} + t);
     }
     // Seed mapping revision 4 (ADR-0015): fixed vectors, worked out by hand from the order.
     // zstd-9: codec setting 8; ((8 x 6 + 0) x 2 + 0) x 29 + 0.
@@ -39,8 +40,8 @@ void recipe_tests() {
     check(seed_text(0) == "0x0" && seed_text(0xae0) == "0xae0", "Seed text");
     // Seed mapping revision 5 (ADR-0019) and revision 6 (ADR-0022).
     static_assert(recipe_count_r4 == 74'472 && recipe_count_r5 == 2 * recipe_count_r4 &&
-                      recipe_count == 2 * recipe_count_r5,
-                  "revision 6 count");
+                      recipe_count_r6 == 2 * recipe_count_r5 && recipe_count == 4 * recipe_count_r6,
+                  "revision 6 and 7 counts");
     const auto medium_x86 = parse_recipe("solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86");
     const auto medium_store = parse_recipe("solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store");
     check(medium && medium_x86 && medium_store && medium_x86->fields.filter == filter_x86 &&
@@ -67,10 +68,34 @@ void recipe_tests() {
             !canonical_record(4, recipe_count_r4) && canonical_record(5, recipe_count_r4) &&
             canonical_record(5, recipe_count_r5 - 1) && !canonical_record(5, recipe_count_r4 - 1) &&
             !canonical_record(5, recipe_count_r5) && canonical_record(6, recipe_count_r5) &&
-            canonical_record(6, recipe_count - 1) && !canonical_record(6, recipe_count_r5 - 1) &&
-            !canonical_record(6, recipe_count) && !canonical_record(3, 0) &&
-            !canonical_record(7, recipe_count_r5),
+            canonical_record(6, recipe_count_r6 - 1) && !canonical_record(6, recipe_count_r5 - 1) &&
+            !canonical_record(6, recipe_count_r6) && !canonical_record(3, 0) &&
+            canonical_record(7, recipe_count_r6) && canonical_record(7, recipe_count - 1) &&
+            !canonical_record(7, recipe_count_r6 - 1) && !canonical_record(7, recipe_count) &&
+            !canonical_record(8, recipe_count_r6),
         "a record holds its revision's canonical numbers only");
+    // Seed mapping revision 7 (ADR-0032): fixed vectors.
+    for (const auto &[text, block, shared] :
+         {std::tuple{"/block-4MiB", block_4mib, 4ULL << 20},
+          std::tuple{"/block-1MiB", block_1mib, 1ULL << 20},
+          std::tuple{"/block-file", block_file, 0ULL}}) {
+        const auto t = std::string{"solid/zstd-9/g1-r0/frame-whole"} + text;
+        const auto r = parse_recipe(t);
+        check(r && recipe_text(*r) == t && encode_seed(*r) == 2784 + block * 297'888U &&
+                  mapping_revision(*r) == 7 && shared_limit(r->fields) == shared &&
+                  frame_limit(r->fields) == 1ULL << 30,
+              "Seed of zstd-9 whole with small blocks: " + t);
+        const auto full = std::string{"solid/lzma2-9e-sdk/g1-r0/frame-32MiB"} + text;
+        const auto all = parse_recipe(full + "/dedup/x86/store");
+        check(all && medium_store && trailer_level(*all) == trailer_level(*medium_store) &&
+                  encode_seed(*all) == encode_seed(*medium_store) + block * 297'888U,
+              "small blocks with every other field: " + full);
+        check(!parse_recipe(full + "/dedup" + text), "small blocks twice are refused");
+    }
+    check(zstd9 && shared_limit(zstd9->fields) == frame_limit(zstd9->fields) &&
+              !parse_recipe("solid/zstd-9/g1-r0/frame-whole/block-16MiB") &&
+              !parse_recipe("solid/zstd-9/g1-r0/frame-whole/dedup/block-4MiB"),
+          "without small blocks; other spellings");
     // Every number below recipe_count is a valid recipe and its own canonical Seed.
     bool dense = true;
     std::set<std::string> texts;
@@ -96,6 +121,9 @@ void recipe_tests() {
                         auto bad_store = r; // only store_none and store_kindprobe_r2 exist
                         bad_store.fields.store = 2;
                         valid += valid_recipe(bad_store) ? 1000U : 0U;
+                        auto bad_block = r; // block_none to block_file
+                        bad_block.fields.block = 4;
+                        valid += valid_recipe(bad_block) ? 1000U : 0U;
                     }
                 }
             }
@@ -111,7 +139,12 @@ void recipe_tests() {
     }
     static_assert(canonical_seed(recipe_count - 1) && !canonical_seed(recipe_count),
                   "canonical bound");
-    check(parse_recipe("0xffffffff") == decode_seed(0xffffffffU) &&
+    // Version 1 keeps revision 6's numbers, version 2 has revision 7's.
+    check(parse_recipe("0xffffffff") == decode_seed(0xffffffffU % 297'888U) &&
+              parse_recipe("0xffffffff", 2) == decode_seed(0xffffffffU) &&
+              parse_recipe(seed_text(recipe_count_r6 + 2784)) == zstd9 &&
+              parse_recipe(seed_text(recipe_count_r6 + 2784), 2) ==
+                  parse_recipe("solid/zstd-9/g1-r0/frame-whole/block-4MiB") &&
               parse_recipe("0x0000ae0") == zstd9 && parse_seed_text("0x400000") == 0x400000U,
           "every 0x value parses");
     for (const auto *bad : {"solid/lzma2-9-SDK/g1-r0/frame-whole",
@@ -230,7 +263,9 @@ void resolve_tests() {
               other->given_seed == medium_seed + solid::recipe_count,
           "a non-canonical Seed resolves to the canonical one");
     const auto top = resolve_recipe("0xffffffff");
-    check(top && top->recipe_seed == 0xffffffffU % solid::recipe_count &&
+    check(top && top->recipe_seed == 0xffffffffU % solid::recipe_count_r6 &&
+              resolve_recipe("0xffffffff", 2)->recipe_seed ==
+                  0xffffffffU % solid::recipe_count &&
               top->given_seed == 0xffffffffU && resolve_recipe(top->recipe) &&
               resolve_recipe(top->recipe)->recipe_seed == top->recipe_seed,
           "every Seed value names a recipe");

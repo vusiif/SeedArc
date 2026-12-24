@@ -262,10 +262,17 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     pack.allow_empty = before.format == solid::format_version_2;
     if (s.recipe_from_last) {
         pack.recipe = solid::recipe_text(before.generations.back().recipe);
-    } else if (!solid::parse_recipe(options.recipe)) { // before the extraction, not after it
+    }
+    const auto parsed = solid::parse_recipe(pack.recipe, pack.format); // before the extraction, not after it
+    if (!parsed) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "not a solid recipe (canonical text or 0x Seed value)"});
     }
+    const auto recipe = solid::with_small_blocks(*parsed, options, before.format);
+    if (!recipe) {
+        return std::unexpected(recipe.error());
+    }
+    s.recipe_from_last = s.recipe_from_last && *recipe == before.generations.back().recipe;
     std::map<std::string_view, const solid::Entry *, std::less<>> old;
     try {
         for (const auto &e : before.entries) {

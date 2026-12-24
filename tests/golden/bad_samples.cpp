@@ -302,7 +302,7 @@ std::vector<Case> make_cases(const std::vector<char> &base) {
                      "a revision 6 record holding a Seed past the revision 6 recipe count",
                      gen_changed(base, [&](auto &b) {
                          b[16] = std::byte{6};
-                         set_seed(b, seed_of(b) + solid::recipe_count);
+                         set_seed(b, seed_of(b) + solid::recipe_count_r6);
                          return true;
                      })});
     index_case("rev4-store-group", "a revision 4 frame claiming store_group 0xff", [](auto &m) {

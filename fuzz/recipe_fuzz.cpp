@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Fuzz target: the recipe texts and the seed mapping (solid/recipe.hpp, revisions 4, 5 and 6;
+// Fuzz target: the recipe texts and the seed mapping (solid/recipe.hpp, revisions 4 to 7;
 // review 2026-12-14 R29, ADR-0022). The whole input is one text for parse_recipe and
 // parse_seed_text; when it has at least 4 bytes, the first 4 (little endian) are also a Seed
 // value. Only what the header promises is asserted:
@@ -9,9 +9,10 @@
 //     the same recipe, and seed_text prints a value that parse_seed_text and parse_recipe read
 //     back;
 //   * parse_recipe accepts a text without "0x" only when it is that canonical spelling of a valid
-//     recipe, and a "0x" text exactly when parse_seed_text does, meaning decode_seed of the value;
-//   * neither the x86 filter (revision 5) nor KindProbe store routing (revision 6) changes a
-//     recipe's trailer level.
+//     recipe, and a "0x" text exactly when parse_seed_text does, meaning decode_seed of the value
+//     (in format version 1, of the value mod recipe_count_r6);
+//   * neither the x86 filter (revision 5), KindProbe store routing (revision 6) nor small blocks
+//     (revision 7) change a recipe's trailer level.
 // fuzz/make_recipe_seeds.py writes the seeds.
 #include "solid/recipe.hpp"
 
@@ -33,6 +34,7 @@ void require(bool condition) {
 std::uint32_t base_trailer_level(solid::Recipe r) {
     r.fields.filter = solid::filter_none;
     r.fields.store = solid::store_none;
+    r.fields.block = solid::block_none;
     return solid::trailer_level(r);
 }
 
@@ -64,8 +66,10 @@ void check_value(std::uint32_t value) {
     require(solid::canonical_seed(value) == (solid::encode_seed(r) == value));
     const auto text = solid::seed_text(value);
     require(solid::parse_seed_text(text) == value);
-    const auto parsed = solid::parse_recipe(text);
+    const auto parsed = solid::parse_recipe(text, 2);
     require(parsed && *parsed == r);
+    const auto first = solid::parse_recipe(text); // format version 1: revision 6's numbers
+    require(first && *first == solid::decode_seed(value % solid::recipe_count_r6));
 }
 
 void check_text(std::string_view text) {
@@ -74,7 +78,7 @@ void check_text(std::string_view text) {
         require(text.starts_with("0x") && text.size() >= 3 && text.size() <= 10);
         require(solid::parse_seed_text(solid::seed_text(*value)) == value);
     }
-    const auto r = solid::parse_recipe(text);
+    const auto r = solid::parse_recipe(text, 2);
     if (text.starts_with("0x")) {
         require(r.has_value() == value.has_value());
         require(!r || *r == solid::decode_seed(*value));

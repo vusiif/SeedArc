@@ -132,7 +132,7 @@ void archive_tests(const fs::path &work) {
     // A non-canonical Seed of the same recipe: same bytes (the canonical Seed is recorded); the
     // summary keeps the value given.
     const auto canonical = solid::encode_seed(*seed);
-    const auto given = canonical + 7 * solid::recipe_count;
+    const auto given = canonical + 7 * solid::recipe_count_r6;
     const auto by_alias =
         pack_tree(tree, work / "seed-alias.sarc", pack_options(solid::seed_text(given), 1u));
     check(by_alias && by_alias->recipe_seed == canonical && by_alias->given_seed == given &&

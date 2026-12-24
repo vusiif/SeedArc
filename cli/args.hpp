@@ -32,6 +32,7 @@ struct Operands {
     std::optional<fs::path> into;           // append only
     bool in_place = false;                  // append only, instead of -o
     std::optional<bool> front_tables;       // compress, append, consolidate; format version 2
+    std::optional<seedarc::experimental::SmallBlocks> small_blocks; // as front_tables
     std::optional<std::string> note;        // the same three commands and version: UTF-8
     std::optional<std::int64_t> added_time; // as note: nanoseconds since 1970-01-01 UTC
     bool allow_empty = false;               // compress only; format version 2

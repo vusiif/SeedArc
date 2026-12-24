@@ -144,9 +144,11 @@ std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body, std::u
 // not fit the frame limit; an all-empty frame holds one zero byte. A file larger than the limit
 // closes the open frame and takes limit-sized frames of its own (the last one the rest).
 // Duplicates may only repeat an earlier file of the same group and generation, and only under
-// dedup. One generation at a time: its entries against its frames, with its recipe.
+// dedup. With small blocks (ADR-0032) the shared limit stands for the frame limit, except that a
+// larger file is split at the frame limit. One generation at a time: its entries against its frames, with its recipe.
 std::expected<void, Error> check_recipe_frames(const Index &m, const Generation &gen) {
     const auto limit = frame_limit(gen.recipe.fields);
+    const auto shared = shared_limit(gen.recipe.fields);
     const auto mismatch = [] {
         return std::unexpected(malformed("solid frames do not follow the recipe"));
     };
@@ -194,7 +196,7 @@ std::expected<void, Error> check_recipe_frames(const Index &m, const Generation 
             if (grp == store_group && e.size == 0) {
                 return mismatch();
             }
-            if (e.size > limit) {
+            if (e.size > shared) {
                 if (!flush() || e.frame_offset != 0 || e.frames != frames_for(e.size, limit)) {
                     return mismatch();
                 }
@@ -220,7 +222,7 @@ std::expected<void, Error> check_recipe_frames(const Index &m, const Generation 
                 next += e.frames;
                 continue;
             }
-            if (e.frames != 1 || (e.size > limit - budget && !flush())) {
+            if (e.frames != 1 || (e.size > shared - budget && !flush())) {
                 return mismatch();
             }
             if (next >= gen.end_frame) {

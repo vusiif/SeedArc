@@ -111,8 +111,10 @@ struct ResolvedRecipe {
 };
 // Canonical recipe text or a "0x" Seed value (lowercase hex, 1-8 digits; every value names a
 // recipe). Anything else, the empty string included, fails with invalid_argument. Reads nothing
-// and depends on nothing but the text.
-[[nodiscard]] std::expected<ResolvedRecipe, Error> resolve_recipe(std::string_view recipe);
+// and depends on nothing but the text and the archive's format version (1 or 2): only version 2
+// has Seed values for small blocks (ADR-0032); in version 1 every value keeps its frozen meaning.
+[[nodiscard]] std::expected<ResolvedRecipe, Error> resolve_recipe(std::string_view recipe,
+                                                                  std::uint32_t format = 1);
 
 // Progress of pack_tree, extract_archive and verify_archive (GUI-001). append_tree reports the
 // encoding of its new generation and the final check; consolidate_archive reports the packing of
@@ -159,6 +161,10 @@ struct Progress {
 // exception from it is caught, and that operation reports nothing more (it carries on).
 using ProgressCallback = std::function<void(const Progress &)>;
 
+// ADR-0032: how small files are put together. Files up to that size share frames of at most that
+// size; `file`: every file has a frame of its own. Larger files are not affected.
+enum class SmallBlocks : std::uint8_t { none, mib4, mib1, file };
+
 struct PackOptions {
     // Canonical recipe text or a "0x" Seed value. append_tree and consolidate_archive also take
     // it empty: the archive's last generation's recipe.
@@ -187,8 +193,9 @@ struct PackOptions {
     ProgressCallback on_progress;
     // pack_tree: the archive's format version, 1 or 2. Version 2 (ADR-0030) is EXPERIMENTAL: not
     // frozen, a later build may refuse the archive. append_tree and consolidate_archive keep the
-    // archive's own version. The rest applies to version 2 only (else invalid_argument) and
-    // changes neither the files' compressed bytes nor the content fingerprint.
+    // archive's own version. The rest, and a recipe with small blocks, applies to version 2
+    // only (else invalid_argument); unless said otherwise it changes neither the files'
+    // compressed bytes nor the content fingerprint.
     std::uint32_t format = 1;
     // A copy of the file list before every frame, for salvaging a damaged archive. Unset: when the
     // files added average at least 32 KiB.
@@ -197,6 +204,9 @@ struct PackOptions {
     // 65536 bytes (empty: none).
     std::optional<std::int64_t> added_time;
     std::string note;
+    // Set: replaces the recipe's own setting. Unset: the recipe's (without a recipe, the last
+    // generation's). Changes the files' compressed bytes.
+    std::optional<SmallBlocks> small_blocks;
     // pack_tree: an input without files or directories gives an empty archive, not an error.
     bool allow_empty = false;
 };
@@ -226,6 +236,7 @@ struct PackSummary {
     std::uint64_t archive_bytes = 0;
     std::uint64_t frames = 0;
     std::uint64_t max_frame_raw_bytes = 0;
+    std::uint64_t front_table_bytes = 0; // of archive_bytes; 0: without front tables
     JobsReport jobs;
 };
 
@@ -446,7 +457,7 @@ struct AppendUndo {
 };
 struct AppendSummary {
     std::uint32_t generation = 0;  // index of the generation added
-    bool recipe_from_last = false; // PackOptions::recipe was empty
+    bool recipe_from_last = false; // the recipe is the last generation's, unchanged
     // Of the new generation: recipe, seeds, files, split_files, input_bytes, frames,
     // max_frame_raw_bytes, jobs. Of the whole new archive: archive_bytes, empty_directories.
     PackSummary added;
@@ -515,7 +526,7 @@ recover_append(const std::filesystem::path &archive);
 struct ConsolidateSummary {
     std::uint32_t generations_before = 0;
     std::uint64_t archive_bytes_before = 0;
-    bool recipe_from_last = false; // PackOptions::recipe was empty
+    bool recipe_from_last = false; // the recipe is the last generation's, unchanged
     PackSummary packed;            // the new archive, as pack_tree reports it
     // Empty when the staging directory was removed; else what was left behind (the new archive
     // is published and complete either way).

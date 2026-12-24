@@ -167,6 +167,22 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.front_tables = is(*v, "on");
+        } else if (is(a, "--block")) {
+            const auto *v = value(i, operands.small_blocks.has_value(), "--block");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            using seedarc::experimental::SmallBlocks;
+            if (is(*v, "4M")) {
+                operands.small_blocks = SmallBlocks::mib4;
+            } else if (is(*v, "1M")) {
+                operands.small_blocks = SmallBlocks::mib1;
+            } else if (is(*v, "file")) {
+                operands.small_blocks = SmallBlocks::file;
+            } else {
+                error = "--block takes 4M, 1M or file";
+                return std::nullopt;
+            }
         } else if (is(a, "--note")) {
             const auto *v = value(i, operands.note.has_value(), "--note");
             if (v == nullptr) {
