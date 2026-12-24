@@ -306,4 +306,4 @@ Linux 上的文件锁只对配合的程序有效，挡不住别的程序同时�
 
 - 真正断电的测试。已测的是：模拟在各处中断，以及随机强杀进程 60 次。
 - 界面。
-- 第 10 节里的 libFuzzer 长跑、不同编译器写出的整包逐字节对比。和 v1 的整包体积对比已做，见 [20261224-v2-size-main-001](../../research/experiments/20261224-v2-size-main-001/record.md)。GCC 14、Clang 20、ASan + UBSan、TSan 和随机改坏已在 2026-12-24 跑过，见 `STATUS.md` 的 V2-001。
+- 第 10 节里的 libFuzzer 长跑。GCC 14（Linux）与 MSVC（Windows）写出的整包逐字节对比已在 2026-12-24 做过：同一份输入，五个档位，v1 / v2 / v2 带文件表，压缩、追加、删除、拆分共 34 个包全部相同。和 v1 的整包体积对比已做，见 [20261224-v2-size-main-001](../../research/experiments/20261224-v2-size-main-001/record.md)。GCC 14、Clang 20、ASan + UBSan、TSan 和随机改坏已在 2026-12-24 跑过，见 `STATUS.md` 的 V2-001。
