@@ -167,6 +167,20 @@ struct PackOptions {
     std::string into;
     // Optional; see ProgressCallback.
     ProgressCallback on_progress;
+    // pack_tree: the archive's format version, 1 or 2. Version 2 (ADR-0030) is EXPERIMENTAL: not
+    // frozen, a later build may refuse the archive. append_tree and consolidate_archive keep the
+    // archive's own version. The rest applies to version 2 only (else invalid_argument) and
+    // changes neither the files' compressed bytes nor the content fingerprint.
+    std::uint32_t format = 1;
+    // A copy of the file list before every frame, for salvaging a damaged archive. Unset: when the
+    // files added average at least 32 KiB.
+    std::optional<bool> front_tables;
+    // Recorded with what is added now: nanoseconds since 1970-01-01 UTC, and UTF-8 text of at most
+    // 65536 bytes (empty: none).
+    std::optional<std::int64_t> added_time;
+    std::string note;
+    // pack_tree: an input without files or directories gives an empty archive, not an error.
+    bool allow_empty = false;
 };
 
 struct JobsReport {
@@ -224,6 +238,13 @@ struct GenerationDescription {
     std::uint64_t raw_bytes = 0; // sum of its frames' raw sizes
     std::string recipe;          // canonical text
     std::uint32_t recipe_seed = 0;
+    // Format version 2 only: SHA-256 (lower-case hex) of the content up to and including this
+    // generation; whether its frames have front tables; when it was added and its note, if
+    // recorded. The note is the archive's text: remove control characters before showing it.
+    std::string content_fingerprint;
+    bool front_tables = false;
+    std::optional<std::int64_t> added_time;
+    std::string note;
 };
 
 struct ArchiveDescription {
@@ -233,7 +254,7 @@ struct ArchiveDescription {
     std::uint64_t split_files = 0;
     std::uint32_t format_version = 0;
     bool experimental =
-        false; // the header's pre-freeze flag; false for every archive read (ADR-0017)
+        false; // the format is not frozen: true for version 2 (ADR-0030), false for version 1
     std::uint32_t trailer_level = 0;
     std::string recipe; // canonical text, of the last generation (the one append continues)
     std::uint32_t recipe_seed = 0;

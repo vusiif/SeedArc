@@ -39,8 +39,10 @@
 // level is the last generation's. The reader accepts exactly this shape: other versions, flags,
 // gaps between records and frames or anything after them are refused. The reader limits below
 // are the smallest range every later reader must accept (ADR-0017 item 4): they may grow, never
-// shrink. Internal to libseedarc.
+// shrink. The model below (Index) also holds a format version 2 archive (ADR-0030), whose bytes
+// container_v2.hpp defines. Internal to libseedarc.
 
+#include "codec/sha256.hpp"
 #include "seedarc/error.hpp"
 #include "solid/recipe.hpp"
 
@@ -134,12 +136,36 @@ struct Generation {
     std::uint32_t end_file = 0;
     std::uint32_t first_frame = 0; // its frames: [first_frame, end_frame)
     std::uint32_t end_frame = 0;
+    // Version 2 has no GEN record (an empty body): the generation starts with its data.
     [[nodiscard]] std::uint64_t data_start() const noexcept {
-        return record_offset + record_overhead + body.size();
+        return body.empty() ? record_offset : record_offset + record_overhead + body.size();
     }
     bool operator==(const Generation &) const = default;
 };
+// Version 2 only: what the content index says about a frame besides Frame.
+struct FrameFacts {
+    std::uint8_t codec = 0; // 0 stored, 1 Zstandard, 2 LZMA2
+    std::uint8_t filter = filter_none;
+    std::uint32_t dictionary = 0; // the furthest a decoder must look back
+    codec::Sha256Digest sha256{}; // of the stored bytes
+    bool operator==(const FrameFacts &) const = default;
+};
+// Version 2 only: what an addition (a generation) has besides Generation. It starts at the
+// generation's record_offset.
+struct Addition {
+    std::vector<std::string> directories; // the empty directories it brought, byte order
+    std::uint64_t index_offset = 0;       // its content index record
+    std::uint32_t index_bytes = 0;
+    std::uint64_t aux_offset = 0; // its additional record, right behind
+    std::uint32_t aux_bytes = 0;
+    codec::Sha256Digest fingerprint{};      // of the content up to and including it
+    std::vector<std::uint32_t> table_bytes; // per frame its front table's record; empty: none
+    std::optional<std::int64_t> added_time; // nanoseconds since 1970-01-01 UTC
+    std::string note;                       // empty: none
+    bool operator==(const Addition &) const = default;
+};
 struct Index {
+    std::uint32_t format = format_version;
     std::vector<Generation> generations;  // at least one
     std::vector<Entry> entries;           // archive order, generation by generation
     std::vector<Frame> frames;            // by offset, generation by generation
@@ -148,6 +174,8 @@ struct Index {
     std::uint64_t trailer_offset = 0;
     std::uint64_t trailer_stored_bytes = 0;
     std::uint64_t trailer_raw_bytes = 0;
+    std::vector<FrameFacts> facts;   // version 2: one per frame
+    std::vector<Addition> additions; // version 2: one per generation
     [[nodiscard]] const Generation &generation_of(const Frame &f) const {
         return generations[f.generation];
     }
@@ -211,6 +239,13 @@ parse_index(std::span<const std::byte> header_bytes_read,
 // implied and empty directories; listed directories really empty), for a writer to run before it
 // writes anything.
 [[nodiscard]] std::expected<void, Error> check_paths(const Index &index);
+
+// The rest is shared with container_v2.cpp.
+// The entries against their generations, frames and recipes (sets each entry's group).
+[[nodiscard]] std::expected<void, Error> check_entries(Index &index);
+// Key count, keys, group count.
+void put_grouping(std::vector<std::byte> &out, const Grouping &grouping);
+[[nodiscard]] std::expected<Grouping, Error> read_grouping(Reader &r, const Recipe &recipe);
 
 [[nodiscard]] Error malformed(std::string_view what);
 } // namespace seedarc::experimental::solid

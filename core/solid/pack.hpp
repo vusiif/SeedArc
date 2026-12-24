@@ -8,6 +8,7 @@
 #include "seedarc/safe_output.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
+#include "solid/container_v2.hpp"
 #include "solid/input_source.hpp"
 #include "solid/progress.hpp"
 
@@ -49,10 +50,12 @@ pack_tree_with(std::span<const std::filesystem::path> inputs, const std::filesys
 begin_output(const std::filesystem::path &output);
 // Trailer and footer after the last frame (index.trailer_offset is set here), the reader's own
 // checks over what was written, `before_commit`, then publication. Returns the archive's size.
+// Version 2: the last addition's end instead of the trailer; `old` reads the archive it was
+// appended to, whose bytes `out` starts with.
 [[nodiscard]] std::expected<std::uint64_t, Error>
 finish_archive(SafeOutputFile &out, Index &index,
                const std::function<std::expected<void, Error>(const Index &)> &before_commit,
-               ProgressReporter &progress, std::stop_token stop);
+               ProgressReporter &progress, std::stop_token stop, const ReadAt &old = {});
 // The directories among `candidates` with nothing below them among `files` and `candidates`, in
 // byte order, each once.
 [[nodiscard]] std::vector<std::string>

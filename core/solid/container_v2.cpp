@@ -1,0 +1,865 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "solid/container_v2.hpp"
+
+#include "codec/solid.hpp"
+#include "filesystem/unicode_profile.hpp"
+#include "seedarc/crc32c.hpp"
+#include "seedarc/solid_archive.hpp"
+
+#include <algorithm>
+#include <cstring>
+#include <limits>
+#include <optional>
+#include <set>
+#include <string>
+#include <utility>
+
+namespace seedarc::experimental::solid {
+namespace {
+using Tag = std::array<char, 8>;
+using Bytes = std::vector<std::byte>;
+using View = std::span<const std::byte>;
+constexpr Tag header_magic{'S', 'E', 'E', 'D', 'A', 'R', 'C', '1'};
+constexpr Tag footer_magic{'S', 'A', 'R', 'C', 'E', 'N', 'D', '2'};
+constexpr Tag table_tag{'S', 'A', 'R', 'C', 'F', 'T', 'B', '2'};
+constexpr Tag index_tag{'S', 'A', 'R', 'C', 'I', 'D', 'X', '2'};
+constexpr Tag aux_tag{'S', 'A', 'R', 'C', 'A', 'U', 'X', '2'};
+constexpr Tag print_tag{'S', 'A', 'R', 'C', 'F', 'P', '0', '2'};
+constexpr std::uint32_t flag_experimental = 1;
+constexpr std::uint32_t aux_has_tables = 1;
+constexpr std::uint16_t item_added_time = 1;
+constexpr std::uint16_t item_note = 2;
+constexpr std::size_t record_head = 24;   // tag, offset, raw length, stored length
+constexpr std::size_t entry_columns = 40; // bytes per file besides its path's own
+constexpr std::size_t frame_columns = 55; // bytes per frame
+constexpr std::size_t place_bytes = 24;   // an earlier addition in an additional record
+constexpr std::size_t path_columns = 4;   // shared length, rest length
+
+Error corrupt(std::string_view what) {
+    return {ErrorCode::integrity_error, "solid archive: " + std::string{what}};
+}
+Error too_large(std::string_view what) {
+    return {ErrorCode::resource_limit, "solid archive: " + std::string{what}};
+}
+Error unsupported(std::string_view what) {
+    return {ErrorCode::unsupported_feature, "solid archive: " + std::string{what}};
+}
+
+View as_bytes(const Tag &tag) { return std::as_bytes(std::span{tag}); }
+bool has_tag(View bytes, const Tag &tag) {
+    return bytes.size() >= tag.size() && std::memcmp(bytes.data(), tag.data(), tag.size()) == 0;
+}
+void add(Bytes &out, View more) { out.insert(out.end(), more.begin(), more.end()); }
+
+template <class Items, class Get>
+void put_column(Bytes &out, const Items &items, int width, Get get) {
+    for (const auto &item : items) {
+        put(out, static_cast<std::uint64_t>(get(item)), width);
+    }
+}
+
+// ---- records --------------------------------------------------------------------------------
+std::expected<Bytes, Error> make_record(const Tag &tag, std::uint64_t offset, View raw,
+                                        std::uint32_t level) {
+    if (raw.empty() || raw.size() > max_trailer_raw) {
+        return std::unexpected(too_large("an index record would be larger than 256 MiB"));
+    }
+    const auto packed = codec::compress_solid(raw, level);
+    if (!packed) {
+        return std::unexpected(packed.error());
+    }
+    Bytes out;
+    out.reserve(packed->size() + record_v2_overhead);
+    add(out, as_bytes(tag));
+    put(out, offset, 8);
+    put(out, raw.size(), 4);
+    put(out, packed->size(), 4); // compressed from at most 256 MiB
+    add(out, *packed);
+    put(out, crc32c(out), 4);
+    return out;
+}
+
+// The raw bytes of the record `bytes`, read at `offset`. `budget`: raw bytes still allowed.
+std::expected<Bytes, Error> open_record(const Tag &tag, std::uint64_t offset, View bytes,
+                                        std::uint64_t &budget) {
+    if (bytes.size() <= record_v2_overhead || !has_tag(bytes, tag)) {
+        return std::unexpected(malformed("an index record is missing"));
+    }
+    Reader tail{bytes, bytes.size() - 4};
+    if (tail.get(4) != crc32c(bytes.first(bytes.size() - 4))) {
+        return std::unexpected(corrupt("index record checksum mismatch"));
+    }
+    Reader r{bytes, tag.size()};
+    const auto own = r.get(8), raw = r.get(4), stored = r.get(4);
+    if (*own != offset || *stored != bytes.size() - record_v2_overhead || *raw == 0) {
+        return std::unexpected(malformed("bad index record"));
+    }
+    if (*raw > budget) {
+        return std::unexpected(too_large("the index is too large"));
+    }
+    budget -= *raw;
+    Bytes out(static_cast<std::size_t>(*raw));
+    if (auto d = codec::decompress_solid(
+            bytes.subspan(record_head, bytes.size() - record_v2_overhead), out);
+        !d) {
+        return std::unexpected(corrupt("bad index record: " + d.error().message));
+    }
+    return out;
+}
+
+// ---- lists of paths ------------------------------------------------------------------------
+// The lengths each path shares with the one before (as long as possible), the lengths of the
+// rests, then the rests: one spelling for one list.
+template <class Items, class Get> void put_paths(Bytes &out, const Items &items, Get get) {
+    std::string_view last;
+    Bytes rests, lengths;
+    for (const auto &item : items) {
+        const std::string_view path = get(item);
+        const auto differ = std::ranges::mismatch(path, last);
+        const auto shared = static_cast<std::size_t>(differ.in1 - path.begin());
+        put(out, shared, 2);
+        put(lengths, path.size() - shared, 2);
+        add(rests, std::as_bytes(std::span{path.substr(shared)}));
+        last = path;
+    }
+    add(out, lengths);
+    add(out, rests);
+}
+
+std::size_t left(const Reader &r) { return r.bytes.size() - r.at; }
+
+// The next `count` x `width` bytes as a reader of their own (the caller checked they are there).
+Reader column(Reader &r, std::size_t count, std::size_t width) {
+    Reader out{r.bytes.subspan(r.at, count * width), 0};
+    r.at += count * width;
+    return out;
+}
+
+std::expected<std::vector<std::string>, Error> read_paths(Reader &r, std::size_t count,
+                                                          std::uint64_t &budget) {
+    if (count > left(r) / path_columns) {
+        return std::unexpected(malformed("bad path list"));
+    }
+    auto shared = column(r, count, 2), rest = column(r, count, 2);
+    // Prefixes make long paths cheap to store, so their full size is known before any is built.
+    std::uint64_t full = 0, stored = 0;
+    for (auto s = shared, t = rest; s.at < s.bytes.size();) {
+        const auto a = *s.get(2), b = *t.get(2);
+        if (a + b == 0 || a + b > max_path_bytes) {
+            return std::unexpected(malformed("bad path length"));
+        }
+        full += a + b;
+        stored += b;
+    }
+    if (full > budget) {
+        return std::unexpected(too_large("the paths are too long together"));
+    }
+    budget -= full;
+    if (stored > left(r)) {
+        return std::unexpected(malformed("bad path list"));
+    }
+    std::vector<std::string> out;
+    out.reserve(count);
+    std::string last;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto a = static_cast<std::size_t>(*shared.get(2));
+        const auto b = static_cast<std::size_t>(*rest.get(2));
+        const std::string_view tail{reinterpret_cast<const char *>(r.bytes.data() + r.at), b};
+        r.at += b;
+        if (a > last.size() || (a < last.size() && b != 0 && tail.front() == last[a])) {
+            return std::unexpected(malformed("bad path prefix"));
+        }
+        last.resize(a);
+        last += tail;
+        out.push_back(last);
+    }
+    return out;
+}
+
+// ---- the content index ---------------------------------------------------------------------
+void put_strategy(Bytes &out, const Recipe &recipe) {
+    put(out, mapping_revision(recipe), 2);
+    put(out, 0, 2);
+    put(out, encode_seed(recipe), 4);
+}
+
+Bytes content(const Index &m, std::size_t g) {
+    const auto &gen = m.generations[g];
+    const auto &dirs = m.additions[g].directories;
+    const auto files = std::span{m.entries}.subspan(gen.first_file, gen.end_file - gen.first_file);
+    const auto count = gen.end_frame - gen.first_frame;
+    const auto frames = std::span{m.frames}.subspan(gen.first_frame, count);
+    const auto facts = std::span{m.facts}.subspan(gen.first_frame, count);
+    Bytes out;
+    put_strategy(out, gen.recipe);
+    put_grouping(out, gen.grouping);
+    put(out, files.size(), 4);
+    put(out, frames.size(), 4);
+    put(out, dirs.size(), 4);
+    put_paths(out, files, [](const Entry &e) -> std::string_view { return e.path; });
+    put_column(out, files, 8, [](const Entry &e) { return e.size; });
+    put_column(out, files, 8, [](const Entry &e) { return e.modified; });
+    put_column(out, files, 4, [&](const Entry &e) { return e.frame - gen.first_frame; });
+    put_column(out, files, 8, [](const Entry &e) { return e.frame_offset; });
+    put_column(out, files, 4, [](const Entry &e) { return e.frames; });
+    put_column(out, files, 4, [](const Entry &e) { return e.crc; });
+    put_column(out, frames, 8, [](const Frame &f) { return f.raw; });
+    put_column(out, frames, 8, [](const Frame &f) { return f.stored; });
+    put_column(out, frames, 1, [](const Frame &f) { return f.group; });
+    put_column(out, facts, 1, [](const FrameFacts &f) { return f.codec; });
+    put_column(out, facts, 1, [](const FrameFacts &f) { return f.filter; });
+    put_column(out, facts, 4, [](const FrameFacts &f) { return f.dictionary; });
+    for (const auto &f : facts) {
+        add(out, f.sha256);
+    }
+    put_paths(out, dirs, [](const std::string &d) -> std::string_view { return d; });
+    return out;
+}
+
+codec::Sha256Digest fingerprint(const codec::Sha256Digest &before, View raw) {
+    return codec::sha256({as_bytes(print_tag), before, raw});
+}
+
+struct Budgets {
+    std::uint64_t metadata = max_metadata_raw;
+    std::uint64_t paths = max_path_bytes_total;
+    std::uint64_t file_bytes = std::numeric_limits<std::uint64_t>::max();
+};
+
+// One more generation at the end of `m`, from its raw content index. m.additions.back() is its
+// addition with everything but the directories.
+std::expected<void, Error> read_content(View raw, std::uint64_t start, Index &m, Budgets &budgets) {
+    const auto g = static_cast<std::uint32_t>(m.generations.size());
+    auto &addition = m.additions.back();
+    Reader r{raw, 0};
+    const auto revision = r.get(2), zero = r.get(2), seed = r.get(4);
+    if (!seed || *zero != 0) {
+        return std::unexpected(malformed("bad content index"));
+    }
+    if (*revision != mapping_revision_4 && *revision != mapping_revision_5 &&
+        *revision != mapping_revision_6) {
+        return std::unexpected(unsupported("not a seed mapping revision 4, 5 or 6 recipe"));
+    }
+    if (!canonical_record(static_cast<std::uint16_t>(*revision),
+                          static_cast<std::uint32_t>(*seed))) {
+        return std::unexpected(malformed("not a canonical seed"));
+    }
+    Generation gen;
+    gen.recipe = decode_seed(static_cast<std::uint32_t>(*seed));
+    const auto grouping_at = r.at;
+    auto grouping = read_grouping(r, gen.recipe);
+    if (!grouping) {
+        return std::unexpected(grouping.error());
+    }
+    gen.grouping = std::move(*grouping);
+    Bytes again; // one spelling: the keys in order
+    put_grouping(again, gen.grouping);
+    if (!std::ranges::equal(again, raw.subspan(grouping_at, r.at - grouping_at))) {
+        return std::unexpected(malformed("the group keys are not in order"));
+    }
+    const auto nfiles = r.get(4), nframes = r.get(4), ndirs = r.get(4);
+    if (!ndirs || *nfiles > left(r) / entry_columns || *nframes > left(r) / frame_columns ||
+        *ndirs > left(r) / path_columns) {
+        return std::unexpected(malformed("bad counts"));
+    }
+    std::uint64_t dirs_before = 0;
+    for (const auto &a : m.additions) {
+        dirs_before += a.directories.size();
+    }
+    if (*nfiles > max_archive_files - m.entries.size() ||
+        *ndirs > max_archive_files - dirs_before) {
+        return std::unexpected(too_large("too many files or directories"));
+    }
+    if (g > 0 && *nfiles == 0 && *ndirs == 0) {
+        return std::unexpected(malformed("an addition without files or directories"));
+    }
+    if (addition.table_bytes.size() != (addition.table_bytes.empty() ? 0 : *nframes)) {
+        return std::unexpected(malformed("bad front table list"));
+    }
+    const auto files = static_cast<std::size_t>(*nfiles);
+    const auto frames = static_cast<std::size_t>(*nframes);
+    auto paths = read_paths(r, files, budgets.paths);
+    if (!paths) {
+        return std::unexpected(paths.error());
+    }
+    if (left(r) / (entry_columns - path_columns) < files ||
+        (left(r) - files * (entry_columns - path_columns)) / frame_columns < frames) {
+        return std::unexpected(malformed("bad counts"));
+    }
+    gen.record_offset = start;
+    gen.first_file = static_cast<std::uint32_t>(m.entries.size());
+    gen.end_file = gen.first_file + static_cast<std::uint32_t>(files);
+    gen.first_frame =
+        static_cast<std::uint32_t>(m.frames.size()); // 55 raw bytes each: far below 2^32
+    gen.end_frame = gen.first_frame + static_cast<std::uint32_t>(frames);
+    {
+        auto size = column(r, files, 8), modified = column(r, files, 8),
+             frame = column(r, files, 4), at = column(r, files, 8), count = column(r, files, 4),
+             crc = column(r, files, 4);
+        for (auto &path : *paths) {
+            Entry e;
+            e.path = std::move(path);
+            e.size = *size.get(8);
+            e.modified = static_cast<std::int64_t>(*modified.get(8));
+            const auto first = *frame.get(4);
+            e.frame_offset = *at.get(8);
+            e.frames = static_cast<std::uint32_t>(*count.get(4));
+            e.crc = static_cast<std::uint32_t>(*crc.get(4));
+            if (first >= frames || e.frames == 0 || e.size > budgets.file_bytes) {
+                return std::unexpected(malformed("bad solid entry"));
+            }
+            budgets.file_bytes -= e.size;
+            e.frame = gen.first_frame + static_cast<std::uint32_t>(first);
+            m.entries.push_back(std::move(e));
+        }
+    }
+    {
+        auto raw_size = column(r, frames, 8), stored = column(r, frames, 8),
+             group = column(r, frames, 1), codec_id = column(r, frames, 1),
+             filter = column(r, frames, 1), dictionary = column(r, frames, 4),
+             digest = column(r, frames, 32);
+        auto offset = start; // at most 5 million frames of about 1 GiB each: no wrap
+        for (std::size_t i = 0; i < frames; ++i) {
+            Frame f;
+            f.raw = *raw_size.get(8);
+            f.stored = *stored.get(8);
+            f.group = static_cast<std::uint8_t>(*group.get(1));
+            f.generation = g;
+            const bool is_store = f.group == store_group && gen.recipe.fields.store != store_none;
+            if (f.raw == 0 || f.raw > max_frame_raw || f.stored == 0 ||
+                (is_store ? f.stored != f.raw : f.stored > max_frame_stored(f.raw)) ||
+                (!is_store && f.group >= gen.grouping.groups())) {
+                return std::unexpected(malformed("bad frame"));
+            }
+            auto facts = frame_facts(gen.recipe.fields, f.group, f.raw);
+            if (*codec_id.get(1) != facts.codec || *filter.get(1) != facts.filter ||
+                *dictionary.get(4) != facts.dictionary) {
+                return std::unexpected(malformed("a frame does not follow the recipe"));
+            }
+            const auto hash = digest.bytes.subspan(i * facts.sha256.size(), facts.sha256.size());
+            std::ranges::copy(hash, facts.sha256.begin());
+            f.offset = offset + (addition.table_bytes.empty() ? 0 : addition.table_bytes[i]);
+            offset = f.offset + f.stored;
+            m.frames.push_back(f);
+            m.facts.push_back(facts);
+        }
+        if (offset != addition.index_offset) {
+            return std::unexpected(malformed("the frames do not fill the addition"));
+        }
+    }
+    auto dirs = read_paths(r, static_cast<std::size_t>(*ndirs), budgets.paths);
+    if (!dirs) {
+        return std::unexpected(dirs.error());
+    }
+    if (std::ranges::adjacent_find(*dirs, std::ranges::greater_equal{}) != dirs->end()) {
+        return std::unexpected(malformed("bad directory entry"));
+    }
+    if (r.at != raw.size()) {
+        return std::unexpected(malformed("trailing bytes in a content index"));
+    }
+    addition.directories = std::move(*dirs);
+    m.generations.push_back(std::move(gen));
+    return {};
+}
+
+// The archive's empty directories: every addition's, less those something came into later. An
+// addition lists only directories that are new and empty once it is there.
+std::expected<void, Error> join_directories(Index &m) {
+    std::set<std::string_view> all; // views into `m`
+    const auto something_below = [&](std::string_view d) {
+        const auto below = std::string{d} + "/";
+        const auto it = all.lower_bound(below);
+        return it != all.end() && it->starts_with(below);
+    };
+    for (std::size_t g = 0; g < m.generations.size(); ++g) {
+        for (auto i = m.generations[g].first_file; i < m.generations[g].end_file; ++i) {
+            all.insert(m.entries[i].path);
+        }
+        const auto &own = m.additions[g].directories;
+        for (const auto &d : own) {
+            if (!all.insert(d).second) {
+                return std::unexpected(malformed("a listed empty directory is there already"));
+            }
+        }
+        if (std::ranges::any_of(own, something_below)) {
+            return std::unexpected(malformed("a listed empty directory has entries below it"));
+        }
+    }
+    for (const auto &a : m.additions) {
+        for (const auto &d : a.directories) {
+            if (!something_below(d)) {
+                m.directories.push_back(d);
+            }
+        }
+    }
+    std::ranges::sort(m.directories);
+    return {};
+}
+
+// ---- the additional record -----------------------------------------------------------------
+struct Place {
+    std::uint64_t index_offset = 0;
+    std::uint32_t index_bytes = 0;
+    std::uint64_t aux_offset = 0;
+    std::uint32_t aux_bytes = 0;
+    bool operator==(const Place &) const = default;
+};
+struct Aux {
+    std::uint32_t number = 0;
+    std::uint64_t start = 0;
+    std::uint32_t frames = 0;
+    std::vector<Place> before;
+    Addition addition; // without directories and index_offset
+};
+
+void put_item(Bytes &out, std::uint16_t type, View data) {
+    put(out, type, 2);
+    put(out, data.size(), 4);
+    add(out, data);
+}
+
+Bytes additional(const Index &m, std::size_t g) {
+    const auto &a = m.additions[g];
+    const auto &gen = m.generations[g];
+    Bytes out;
+    put(out, g, 4);
+    put(out, a.table_bytes.empty() ? 0 : aux_has_tables, 4);
+    put(out, gen.record_offset, 8);
+    put(out, a.index_bytes, 4);
+    add(out, a.fingerprint);
+    put(out, gen.end_frame - gen.first_frame, 4);
+    put_column(out, a.table_bytes, 4, [](std::uint32_t n) { return n; });
+    for (const auto &b : std::span{m.additions}.first(g)) {
+        put(out, b.index_offset, 8);
+        put(out, b.index_bytes, 4);
+        put(out, b.aux_offset, 8);
+        put(out, b.aux_bytes, 4);
+    }
+    put(out, (a.added_time ? 1 : 0) + (a.note.empty() ? 0 : 1), 2);
+    if (a.added_time) {
+        Bytes time;
+        put(time, static_cast<std::uint64_t>(*a.added_time), 8);
+        put_item(out, item_added_time, time);
+    }
+    if (!a.note.empty()) {
+        put_item(out, item_note, std::as_bytes(std::span{a.note}));
+    }
+    return out;
+}
+
+std::expected<Aux, Error> read_additional(View raw) {
+    const auto bad = [] { return std::unexpected(malformed("bad additional record")); };
+    Aux out;
+    auto &a = out.addition;
+    Reader r{raw, 0};
+    const auto number = r.get(4), flags = r.get(4), start = r.get(8), index_bytes = r.get(4);
+    if (!index_bytes || *number >= max_generations || left(r) < a.fingerprint.size() + 4) {
+        return bad();
+    }
+    if ((*flags & ~std::uint64_t{aux_has_tables}) != 0) {
+        return std::unexpected(unsupported("unknown flags in an additional record"));
+    }
+    out.number = static_cast<std::uint32_t>(*number);
+    out.start = *start;
+    a.index_bytes = static_cast<std::uint32_t>(*index_bytes);
+    std::ranges::copy(raw.subspan(r.at, a.fingerprint.size()), a.fingerprint.begin());
+    r.at += a.fingerprint.size();
+    out.frames = static_cast<std::uint32_t>(*r.get(4));
+    if (*flags != 0) {
+        // Tables come with frames only, so that nothing has two spellings.
+        if (out.frames == 0 || out.frames > left(r) / 4) {
+            return bad();
+        }
+        a.table_bytes.reserve(out.frames);
+        for (std::uint32_t i = 0; i < out.frames; ++i) {
+            a.table_bytes.push_back(static_cast<std::uint32_t>(*r.get(4)));
+            if (a.table_bytes.back() <= record_v2_overhead) {
+                return bad();
+            }
+        }
+    }
+    if (left(r) / place_bytes < out.number) {
+        return bad();
+    }
+    for (std::uint32_t i = 0; i < out.number; ++i) {
+        Place p;
+        p.index_offset = *r.get(8);
+        p.index_bytes = static_cast<std::uint32_t>(*r.get(4));
+        p.aux_offset = *r.get(8);
+        p.aux_bytes = static_cast<std::uint32_t>(*r.get(4));
+        out.before.push_back(p);
+    }
+    const auto items = r.get(2);
+    if (!items) {
+        return bad();
+    }
+    std::uint64_t last = 0;
+    for (std::uint64_t i = 0; i < *items; ++i) {
+        const auto type = r.get(2), length = r.get(4);
+        if (!length || *length > left(r) || *type <= last) {
+            return bad();
+        }
+        last = *type;
+        const auto data = raw.subspan(r.at, static_cast<std::size_t>(*length));
+        r.at += data.size();
+        if (*type == item_added_time) {
+            Reader t{data, 0};
+            const auto time = t.get(8);
+            if (!time || data.size() != 8) {
+                return bad();
+            }
+            a.added_time = static_cast<std::int64_t>(*time);
+        } else if (*type == item_note) {
+            a.note.assign(reinterpret_cast<const char *>(data.data()), data.size());
+            if (a.note.empty() || !valid_note(a.note)) {
+                return bad();
+            }
+        } else {
+            return std::unexpected(unsupported("unknown item in an additional record"));
+        }
+    }
+    return r.at == raw.size() ? std::expected<Aux, Error>{std::move(out)} : bad();
+}
+
+// ---- the footer ----------------------------------------------------------------------------
+Bytes footer(std::uint64_t at, std::uint64_t aux_offset, std::uint32_t aux_bytes) {
+    Bytes out;
+    put(out, at, 8);
+    put(out, aux_offset, 8);
+    put(out, aux_bytes, 4);
+    put(out, flag_experimental, 4);
+    put(out, 0, 8); // features: none defined yet
+    put(out, crc32c(out), 4);
+    add(out, as_bytes(footer_magic));
+    return out;
+}
+
+// Where the footer at `at` says the additional record is; it ends where the footer starts.
+std::expected<Place, Error> read_footer(View bytes, std::uint64_t at) {
+    if (bytes.size() != footer_v2_bytes ||
+        !has_tag(bytes.last(footer_magic.size()), footer_magic)) {
+        return std::unexpected(malformed("bad footer magic"));
+    }
+    Reader r{bytes, 0};
+    const auto own = r.get(8), aux = r.get(8), size = r.get(4), flags = r.get(4),
+               features = r.get(8);
+    if (r.get(4) != crc32c(bytes.first(32))) {
+        return std::unexpected(corrupt("footer checksum mismatch"));
+    }
+    if (*flags != flag_experimental || *features != 0) {
+        return std::unexpected(unsupported("the archive uses features this version does not know"));
+    }
+    if (*own != at || *aux < header_bytes || *aux > at || at - *aux != *size) {
+        return std::unexpected(malformed("bad footer"));
+    }
+    Place out;
+    out.aux_offset = *aux;
+    out.aux_bytes = static_cast<std::uint32_t>(*size);
+    return out;
+}
+
+std::expected<Bytes, Error> read_bounded(const ReadAt &read, std::uint64_t offset,
+                                         std::uint64_t size) {
+    if (size > max_trailer_stored + footer_v2_bytes) {
+        return std::unexpected(too_large("an index record is too large"));
+    }
+    auto bytes = read(offset, size);
+    if (bytes && bytes->size() != size) {
+        return std::unexpected(malformed("range outside the archive"));
+    }
+    return bytes;
+}
+
+// Tag, addition, strategy and the frame's facts, then its files.
+Bytes front_table(std::uint32_t g, const Recipe &recipe, std::uint32_t first_frame,
+                  std::uint32_t frame, const Frame &f, const FrameFacts &facts,
+                  std::span<const Entry *const> files, std::uint32_t piece_crc) {
+    Bytes out;
+    put(out, g, 4);
+    put(out, frame, 4);
+    put_strategy(out, recipe);
+    put(out, f.raw, 8);
+    put(out, f.stored, 8);
+    put(out, f.group, 1);
+    put(out, facts.codec, 1);
+    put(out, facts.filter, 1);
+    put(out, 0, 1);
+    put(out, facts.dictionary, 4);
+    add(out, facts.sha256);
+    put(out, files.size(), 4);
+    put_paths(out, files, [](const Entry *e) -> std::string_view { return e->path; });
+    put_column(out, files, 8, [](const Entry *e) { return e->size; });
+    put_column(out, files, 8, [](const Entry *e) { return e->modified; });
+    put_column(out, files, 8, [](const Entry *e) { return e->frame_offset; });
+    put_column(out, files, 4, [&](const Entry *e) { return frame - (e->frame - first_frame); });
+    put_column(out, files, 4, [&](const Entry *e) { return e->frames > 1 ? piece_crc : e->crc; });
+    return out;
+}
+} // namespace
+
+bool valid_note(std::string_view note) {
+    return note.size() <= max_note_bytes && internal::unicode::decode_utf8(note).has_value();
+}
+
+std::array<std::byte, header_bytes> header_v2() {
+    Bytes out;
+    add(out, as_bytes(header_magic));
+    put(out, format_version_2, 4);
+    put(out, flag_experimental, 4);
+    put(out, 0, 8);
+    put(out, 0, 4);
+    put(out, crc32c(out), 4);
+    std::array<std::byte, header_bytes> fixed{};
+    std::ranges::copy(out, fixed.begin());
+    return fixed;
+}
+
+bool is_version_2(std::span<const std::byte> header) noexcept {
+    Reader r{header, header_magic.size()};
+    return header.size() >= header_bytes && has_tag(header, header_magic) &&
+           r.get(4) == format_version_2;
+}
+
+FrameFacts frame_facts(const RecipeFields &recipe, std::uint8_t group, std::uint64_t raw) noexcept {
+    FrameFacts out;
+    if (group == store_group) {
+        return out;
+    }
+    out.codec = recipe.codec == codec::solid_zstd ? 1 : 2;
+    out.filter = recipe.filter;
+    out.dictionary =
+        codec::solid_frame_dictionary(recipe.codec, recipe.level, recipe.extreme, dict_size(recipe),
+                                      static_cast<std::size_t>(raw));
+    return out;
+}
+
+FrameFiles::FrameFiles(std::span<const Entry> entries, std::uint32_t first_frame,
+                       std::size_t frames)
+    : first_frame_(first_frame), at_first_(frames), owner_(frames) {
+    for (std::size_t f = 0; f < frames; ++f) {
+        owner_[f] = static_cast<std::uint32_t>(f);
+    }
+    for (const auto &e : entries) {
+        const auto first = e.frame - first_frame;
+        at_first_[first].push_back(&e);
+        if (e.frames > 1 && owner_[first + 1] == first + 1) { // aliases share their range
+            std::fill_n(owner_.begin() + first, e.frames, first);
+        }
+    }
+}
+
+std::vector<const Entry *> FrameFiles::of(std::size_t frame) const {
+    std::vector<const Entry *> out;
+    for (const auto *e : at_first_[owner_[frame]]) {
+        if (e->frame - first_frame_ == frame || e->frames > 1) {
+            out.push_back(e);
+        }
+    }
+    return out;
+}
+
+std::expected<std::vector<std::byte>, Error>
+front_table_record(std::uint64_t offset, std::uint32_t g, const Recipe &recipe,
+                   std::uint32_t first_frame, std::uint32_t frame, const Frame &f,
+                   const FrameFacts &facts, std::span<const Entry *const> files,
+                   std::uint32_t piece_crc) {
+    return make_record(table_tag, offset,
+                       front_table(g, recipe, first_frame, frame, f, facts, files, piece_crc),
+                       trailer_level(recipe));
+}
+
+std::expected<std::vector<std::byte>, Error> addition_tail(Index &m) {
+    const auto g = m.generations.size() - 1;
+    if (m.generations.size() > max_generations || m.additions.size() != m.generations.size() ||
+        m.facts.size() != m.frames.size()) {
+        return std::unexpected(too_large("too many additions for one archive"));
+    }
+    auto &a = m.additions[g];
+    const auto level = trailer_level(m.generations[g].recipe);
+    const auto raw = content(m, g);
+    a.fingerprint =
+        fingerprint(g == 0 ? codec::Sha256Digest{} : m.additions[g - 1].fingerprint, raw);
+    a.index_offset = m.trailer_offset;
+    auto out = make_record(index_tag, a.index_offset, raw, level);
+    if (!out) {
+        return std::unexpected(out.error());
+    }
+    a.index_bytes = static_cast<std::uint32_t>(out->size());
+    a.aux_offset = a.index_offset + a.index_bytes;
+    const auto aux = make_record(aux_tag, a.aux_offset, additional(m, g), level);
+    if (!aux) {
+        return std::unexpected(aux.error());
+    }
+    a.aux_bytes = static_cast<std::uint32_t>(aux->size());
+    add(*out, *aux);
+    add(*out, footer(a.aux_offset + a.aux_bytes, a.aux_offset, a.aux_bytes));
+    return out;
+}
+
+std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size) {
+    if (size < header_bytes + footer_v2_bytes) {
+        return std::unexpected(malformed("not a SeedArc solid archive (too short)"));
+    }
+    const auto head = read_bounded(read, 0, header_bytes);
+    if (!head) {
+        return std::unexpected(head.error());
+    }
+    if (!is_version_2(*head)) {
+        return std::unexpected(malformed("not a format version 2 archive"));
+    }
+    if (!std::ranges::equal(*head, header_v2())) {
+        // One answer for other flags and for damage: version 1's frozen bad samples hold a header
+        // that only claims version 2, and every reader must call it unsupported (ADR-0017).
+        return std::unexpected(unsupported("unsupported or damaged header of format version 2"));
+    }
+    Budgets budgets;
+    Index m;
+    m.format = format_version_2;
+    const auto read_aux = [&](const Place &p) -> std::expected<Aux, Error> {
+        const auto bytes = read_bounded(read, p.aux_offset, p.aux_bytes);
+        if (!bytes) {
+            return std::unexpected(bytes.error());
+        }
+        const auto raw = open_record(aux_tag, p.aux_offset, *bytes, budgets.metadata);
+        if (!raw) {
+            return std::unexpected(raw.error());
+        }
+        m.trailer_raw_bytes += raw->size();
+        m.trailer_stored_bytes += bytes->size();
+        return read_additional(*raw);
+    };
+    // The last footer and additional record say where the others are.
+    const auto last_at = size - footer_v2_bytes;
+    const auto last_footer = read_bounded(read, last_at, footer_v2_bytes);
+    if (!last_footer) {
+        return std::unexpected(last_footer.error());
+    }
+    auto last_place = read_footer(*last_footer, last_at);
+    if (!last_place) {
+        return std::unexpected(last_place.error());
+    }
+    auto last = read_aux(*last_place);
+    if (!last) {
+        return std::unexpected(last.error());
+    }
+    if (last->addition.index_bytes > last_place->aux_offset - header_bytes) {
+        return std::unexpected(malformed("bad content index size"));
+    }
+    last_place->index_bytes = last->addition.index_bytes;
+    last_place->index_offset = last_place->aux_offset - last_place->index_bytes;
+    auto places = last->before;
+    places.push_back(*last_place);
+
+    std::uint64_t start = header_bytes;
+    codec::Sha256Digest print{};
+    for (std::uint32_t g = 0; g < places.size(); ++g) {
+        const auto &p = places[g];
+        const bool is_last = g + 1 == places.size();
+        const auto follows = [&](std::uint64_t at, std::uint64_t n) { return n <= last_at - at; };
+        if (p.index_offset < start || p.index_offset > last_at ||
+            !follows(p.index_offset, p.index_bytes) ||
+            p.aux_offset != p.index_offset + p.index_bytes || !follows(p.aux_offset, p.aux_bytes) ||
+            (!is_last && !follows(p.aux_offset + p.aux_bytes, footer_v2_bytes))) {
+            return std::unexpected(malformed("bad place of an addition"));
+        }
+        auto aux = is_last ? std::move(last) : read_aux(p);
+        if (!aux) {
+            return std::unexpected(aux.error());
+        }
+        const auto footer_at = p.aux_offset + p.aux_bytes;
+        if (!is_last) {
+            const auto bytes = read_bounded(read, footer_at, footer_v2_bytes);
+            if (!bytes) {
+                return std::unexpected(bytes.error());
+            }
+            const auto there = read_footer(*bytes, footer_at);
+            if (!there) {
+                return std::unexpected(there.error());
+            }
+            if (there->aux_offset != p.aux_offset) {
+                return std::unexpected(malformed("bad footer"));
+            }
+        }
+        if (aux->number != g || aux->start != start || aux->addition.index_bytes != p.index_bytes ||
+            !std::ranges::equal(aux->before, std::span{places}.first(g))) {
+            return std::unexpected(malformed("the additions do not follow one another"));
+        }
+        const auto stored = read_bounded(read, p.index_offset, p.index_bytes);
+        if (!stored) {
+            return std::unexpected(stored.error());
+        }
+        const auto raw = open_record(index_tag, p.index_offset, *stored, budgets.metadata);
+        if (!raw) {
+            return std::unexpected(raw.error());
+        }
+        m.trailer_raw_bytes += raw->size();
+        m.trailer_stored_bytes += stored->size();
+        print = fingerprint(print, *raw);
+        if (print != aux->addition.fingerprint) {
+            return std::unexpected(corrupt("content fingerprint mismatch"));
+        }
+        auto &a = aux->addition;
+        a.index_offset = p.index_offset;
+        a.aux_offset = p.aux_offset;
+        a.aux_bytes = p.aux_bytes;
+        const auto frames = aux->frames;
+        const auto frames_before = m.frames.size();
+        m.additions.push_back(std::move(a));
+        if (auto ok = read_content(*raw, start, m, budgets); !ok) {
+            return std::unexpected(ok.error());
+        }
+        if (m.frames.size() - frames_before != frames) {
+            return std::unexpected(malformed("bad frame count"));
+        }
+        start = footer_at + footer_v2_bytes;
+    }
+    m.trailer_offset = places.back().index_offset;
+    m.trailer_level = trailer_level(m.generations.back().recipe);
+    if (auto ok = check_entries(m); !ok) {
+        return std::unexpected(ok.error());
+    }
+    if (auto ok = join_directories(m); !ok) {
+        return std::unexpected(ok.error());
+    }
+    if (auto ok = check_paths(m); !ok) {
+        return std::unexpected(ok.error());
+    }
+    return m;
+}
+
+std::expected<void, Error> check_front_tables(const ReadAt &read, const Index &m,
+                                              std::span<const std::uint32_t> piece_crc,
+                                              const std::stop_token &stop) {
+    for (std::uint32_t g = 0; g < m.additions.size(); ++g) {
+        const auto &tables = m.additions[g].table_bytes;
+        if (tables.empty()) {
+            continue;
+        }
+        const auto &gen = m.generations[g];
+        const FrameFiles files{
+            std::span{m.entries}.subspan(gen.first_file, gen.end_file - gen.first_file),
+            gen.first_frame, tables.size()};
+        for (std::uint32_t i = 0; i < tables.size(); ++i) {
+            if (stop.stop_requested()) {
+                return std::unexpected(Error{ErrorCode::cancelled, "reading cancelled"});
+            }
+            const auto f = gen.first_frame + i;
+            const auto at = m.frames[f].offset - tables[i];
+            const auto bytes = read_bounded(read, at, tables[i]);
+            if (!bytes) {
+                return std::unexpected(bytes.error());
+            }
+            auto budget = max_trailer_raw;
+            const auto raw = open_record(table_tag, at, *bytes, budget);
+            if (!raw) {
+                return std::unexpected(raw.error());
+            }
+            if (*raw != front_table(g, gen.recipe, gen.first_frame, i, m.frames[f], m.facts[f],
+                                    files.of(i), piece_crc[f])) {
+                return std::unexpected(corrupt("a front table differs from the index"));
+            }
+        }
+    }
+    return {};
+}
+} // namespace seedarc::experimental::solid

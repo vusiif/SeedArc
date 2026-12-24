@@ -9,6 +9,7 @@
 #include "seedarc/kind_probe.hpp"
 #include "seedarc/safe_output.hpp"
 #include "solid/container.hpp"
+#include "solid/container_v2.hpp"
 #include "solid/decode.hpp"
 #include "solid/encode.hpp"
 #include "solid/input_source.hpp"
@@ -19,6 +20,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <new>
@@ -78,6 +80,26 @@ std::expected<void, Error> check_time_resolution(std::uint32_t ns) {
     return {};
 }
 
+// The options that belong to one format version, for an archive of version `format`.
+std::expected<void, Error> check_format_options(const PackOptions &options, std::uint32_t format) {
+    const auto refuse = [](std::string what) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, std::move(what)});
+    };
+    if (format != solid::format_version && format != solid::format_version_2) {
+        return refuse("the format version must be 1 or 2");
+    }
+    if (format == solid::format_version && (options.front_tables || options.added_time ||
+                                            !options.note.empty() || options.allow_empty)) {
+        return refuse("front tables, an added time, a note and empty archives need format "
+                      "version 2");
+    }
+    if (!solid::valid_note(options.note)) {
+        return refuse("the note must be UTF-8 of at most " + std::to_string(solid::max_note_bytes) +
+                      " bytes");
+    }
+    return {};
+}
+
 // `t` rounded down (towards the past, also before 1970) to a multiple of `step`. The few values
 // within `step` of the int64 minimum, which have no multiple below them, round up instead.
 std::int64_t round_time(std::int64_t t, std::uint32_t step) {
@@ -122,8 +144,11 @@ solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::F
     }
     auto &gen = index.generations.back();
     const auto g = static_cast<std::uint32_t>(index.generations.size() - 1);
+    const bool v2 = index.format == solid::format_version_2;
     gen.record_offset = out.bytes_written();
-    gen.body = solid::gen_body(gen.recipe, gen.grouping, gen.record_offset, g, gen.first_file);
+    if (!v2) {
+        gen.body = solid::gen_body(gen.recipe, gen.grouping, gen.record_offset, g, gen.first_file);
+    }
     // The layout and the encoder work on the generation's own entries in place (frame numbers
     // from 0 until the end below; REV-002 4.1 item 4: no second copy of them during encoding).
     const auto entries = std::span{index.entries}.subspan(gen.first_file);
@@ -147,16 +172,58 @@ solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::F
     if (plan->size() > std::numeric_limits<std::uint32_t>::max() - base) {
         return std::unexpected(Error{ErrorCode::resource_limit, "too many frames for one archive"});
     }
-    if (auto r = out.append(solid::gen_record(gen.body)); !r) {
-        return std::unexpected(r.error());
+    if (!v2) {
+        if (auto r = out.append(solid::gen_record(gen.body)); !r) {
+            return std::unexpected(r.error());
+        }
     }
     gen.first_frame = static_cast<std::uint32_t>(base);
     index.frames.resize(base + plan->size());
+    // Version 2: a hash per frame, and before each frame its front table when wanted.
+    std::vector<std::uint32_t> piece_crc;
+    std::optional<solid::FrameFiles> frame_files;
+    if (v2) {
+        index.facts.resize(index.frames.size());
+        auto &addition = index.additions.back();
+        addition.added_time = options.added_time;
+        addition.note = options.note;
+        std::uint64_t bytes = 0; // add_entries checked the sum
+        for (const auto &e : entries) {
+            bytes += e.size;
+        }
+        const bool large = bytes / solid::front_table_average >= entries.size();
+        if (!entries.empty() && options.front_tables.value_or(large)) {
+            addition.table_bytes.resize(plan->size());
+            frame_files.emplace(entries, 0, plan->size());
+        }
+    }
     std::uint64_t at = out.bytes_written();
     const solid::DeliverFrame deliver =
         [&](std::size_t f, std::span<const std::byte> encoded) -> std::expected<void, Error> {
-        index.frames[base + f] = {at, encoded.size(), std::max<std::uint64_t>((*plan)[f].raw, 1),
-                                  (*plan)[f].group, g};
+        solid::Frame frame{at, encoded.size(), std::max<std::uint64_t>((*plan)[f].raw, 1),
+                           (*plan)[f].group, g};
+        if (v2) {
+            auto facts = solid::frame_facts(gen.recipe.fields, frame.group, frame.raw);
+            facts.sha256 = codec::sha256({encoded});
+            if (frame_files) {
+                // Every file of the frame has its CRC32C by now: the encoder set the members',
+                // the layout the aliases'.
+                const auto table =
+                    solid::front_table_record(at, g, gen.recipe, 0, static_cast<std::uint32_t>(f),
+                                              frame, facts, frame_files->of(f), piece_crc[f]);
+                if (!table) {
+                    return std::unexpected(table.error());
+                }
+                if (auto r = out.append(*table); !r) {
+                    return r;
+                }
+                index.additions.back().table_bytes[f] = static_cast<std::uint32_t>(table->size());
+                at += table->size();
+                frame.offset = at;
+            }
+            index.facts[base + f] = facts;
+        }
+        index.frames[base + f] = frame;
         at += encoded.size();
         auto r = out.append(encoded);
         if (r) {
@@ -165,6 +232,10 @@ solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::F
         return r;
     };
     solid::EncodeOptions encode{options.jobs, options.memory_budget, options.memory_budget_percent};
+    if (v2) {
+        encode.recorded_dictionary = true;
+        encode.piece_crc = &piece_crc;
+    }
     if (research) {
         encode.lzma2_block_bytes = research->lzma2_block_bytes;
         encode.lzma2_block_threads = research->lzma2_block_threads;
@@ -182,6 +253,75 @@ solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::F
     return std::move(*jobs);
 }
 
+namespace {
+// The commit re-reads the whole file; only its start and end are reported.
+std::expected<std::uint64_t, Error> publish(SafeOutputFile &out, solid::ProgressReporter &progress,
+                                            std::stop_token stop) {
+    const auto archive_bytes = out.bytes_written();
+    progress.begin(ProgressPhase::checking, archive_bytes);
+    if (auto r = out.commit(archive_bytes, std::move(stop)); !r) {
+        return std::unexpected(r.error());
+    }
+    progress.end();
+    return archive_bytes;
+}
+
+// finish_archive for format version 2 (ADR-0030).
+std::expected<std::uint64_t, Error> finish_version_2(
+    SafeOutputFile &out, solid::Index &index,
+    const std::function<std::expected<void, Error>(const solid::Index &)> &before_commit,
+    solid::ProgressReporter &progress, std::stop_token stop, const solid::ReadAt &old) {
+    try {
+        index.trailer_offset = out.bytes_written();
+        const auto tail = solid::addition_tail(index);
+        if (!tail) {
+            return std::unexpected(tail.error());
+        }
+        if (auto r = out.append(*tail); !r) {
+            return std::unexpected(r.error());
+        }
+        // The reader asks for the header, the new records and those of the archive before.
+        const solid::ReadAt read =
+            [&](std::uint64_t offset,
+                std::uint64_t size) -> std::expected<std::vector<std::byte>, Error> {
+            const auto head = solid::header_v2();
+            if (offset == 0 && size == head.size()) {
+                return std::vector<std::byte>(head.begin(), head.end());
+            }
+            if (offset < index.trailer_offset && old) {
+                return old(offset, size);
+            }
+            if (offset < index.trailer_offset || offset - index.trailer_offset > tail->size() ||
+                size > tail->size() - (offset - index.trailer_offset)) {
+                return std::unexpected(
+                    Error{ErrorCode::integrity_error, "written index does not check"});
+            }
+            const auto from =
+                tail->begin() + static_cast<std::ptrdiff_t>(offset - index.trailer_offset);
+            return std::vector<std::byte>(from, from + static_cast<std::ptrdiff_t>(size));
+        };
+        const auto reread = solid::read_index_v2(read, out.bytes_written());
+        if (!reread) {
+            return std::unexpected(reread.error());
+        }
+        if (reread->entries != index.entries || reread->frames != index.frames ||
+            reread->directories != index.directories || reread->facts != index.facts ||
+            reread->generations != index.generations || reread->additions != index.additions) {
+            return std::unexpected(Error{ErrorCode::integrity_error, "written index differs"});
+        }
+        if (before_commit) {
+            if (auto r = before_commit(*reread); !r) {
+                return std::unexpected(r.error());
+            }
+        }
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "out of memory checking the written index"});
+    }
+    return publish(out, progress, std::move(stop));
+}
+} // namespace
+
 // Trailer and footer after the last frame; the reader's own checks over what was written (the
 // frames were checked as they were encoded or copied): footer, trailer, GEN records and the whole
 // index, which must describe exactly the generations, files and frames above; the hook; then
@@ -189,7 +329,10 @@ solid::write_generation(SafeOutputFile &out, solid::Index &index, const solid::F
 std::expected<std::uint64_t, Error> solid::finish_archive(
     SafeOutputFile &out, solid::Index &index,
     const std::function<std::expected<void, Error>(const solid::Index &)> &before_commit,
-    solid::ProgressReporter &progress, std::stop_token stop) {
+    solid::ProgressReporter &progress, std::stop_token stop, const solid::ReadAt &old) {
+    if (index.format == solid::format_version_2) {
+        return finish_version_2(out, index, before_commit, progress, stop, old);
+    }
     index.trailer_offset = out.bytes_written();
     auto tail = solid::tail(index);
     if (!tail) {
@@ -241,13 +384,7 @@ std::expected<std::uint64_t, Error> solid::finish_archive(
         return std::unexpected(
             Error{ErrorCode::resource_limit, "out of memory checking the written index"});
     }
-    // The commit re-reads the whole file; only its start and end are reported.
-    progress.begin(ProgressPhase::checking, archive_bytes);
-    if (auto r = out.commit(archive_bytes, stop); !r) {
-        return std::unexpected(r.error());
-    }
-    progress.end();
-    return archive_bytes;
+    return publish(out, progress, stop);
 }
 
 namespace {
@@ -410,6 +547,9 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     if (auto ok = check_into(options.into); !ok) {
         return std::unexpected(ok.error());
     }
+    if (auto ok = check_format_options(options, options.format); !ok) {
+        return std::unexpected(ok.error());
+    }
     auto listing = list_input(inputs, &out->identity(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
@@ -420,7 +560,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     }
     const auto &files = options.into.empty() ? listing->files : moved; // as stored
     auto directories = solid::empty_directories(std::move(listing->directories), paths_of(files));
-    if (files.empty() && directories.empty()) {
+    if (files.empty() && directories.empty() && !options.allow_empty) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "the input is empty"});
     }
     if (files.size() + directories.size() > options.max_files) {
@@ -429,6 +569,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
                                          " files and empty directories"});
     }
     Index index;
+    index.format = options.format;
     index.trailer_level = trailer_level(*recipe); // part of the recipe (strict Seed)
     Generation gen;
     gen.recipe = *recipe;
@@ -440,6 +581,9 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
         return std::unexpected(input_bytes.error());
     }
     index.directories = std::move(directories);
+    if (index.format == format_version_2) {
+        index.additions.emplace_back().directories = index.directories;
+    }
     if (listing->named || !options.into.empty()) {
         if (auto ok = check_paths(index); !ok) {
             return std::unexpected(Error{ErrorCode::invalid_argument,
@@ -464,8 +608,11 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
             return std::unexpected(r.error());
         }
     }
-    // header | GEN record | frames as they are encoded | trailer | footer
-    if (auto r = out->append(header(index.trailer_level)); !r) {
+    // header | GEN record | frames as they are encoded | trailer | footer (version 2: no GEN
+    // record, and the addition's own records at the end)
+    if (auto r = out->append(index.format == format_version_2 ? header_v2()
+                                                              : header(index.trailer_level));
+        !r) {
         return std::unexpected(r.error());
     }
     auto jobs = write_generation(*out, index, source, options, progress, stop, &hooks);
@@ -533,6 +680,10 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     if (auto ok = check_into(options.into); !ok) {
         return std::unexpected(ok.error());
     }
+    const bool v2 = before.format == solid::format_version_2;
+    if (auto ok = check_format_options(options, before.format); !ok) {
+        return std::unexpected(ok.error());
+    }
     auto out = solid::begin_output(output);
     if (!out) {
         return std::unexpected(out.error());
@@ -546,7 +697,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
         moved = move_below(options.into, *listing);
     }
     const auto &files = options.into.empty() ? listing->files : moved; // as stored
-    if (files.empty()) {
+    if (files.empty() && !v2) {
         return std::unexpected(
             Error{ErrorCode::invalid_argument, "nothing to append: the input holds no files"});
     }
@@ -572,6 +723,16 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
         candidates.insert(candidates.end(), listing->directories.begin(),
                           listing->directories.end());
         index.directories = solid::empty_directories(std::move(candidates), paths);
+    }
+    if (v2) { // the addition lists the empty directories it brings
+        solid::Addition addition;
+        std::ranges::set_difference(index.directories, before.directories,
+                                    std::back_inserter(addition.directories));
+        if (files.empty() && addition.directories.empty()) {
+            return std::unexpected(Error{ErrorCode::invalid_argument,
+                                         "nothing to append: the input holds nothing new"});
+        }
+        index.additions.push_back(std::move(addition));
     }
     const auto total = before.entries.size() + files.size();
     if (total + index.directories.size() > options.max_files) {
@@ -610,8 +771,11 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
         return std::unexpected(store_flags.error());
     }
     auto &active_gen = index.generations.back();
-    active_gen.grouping = from_last ? before.generations.back().grouping
-                                    : solid::grouping_of(*chosen, files, *store_flags);
+    // Version 2: an addition without files has no grouping worth keeping.
+    const auto &last_gen = before.generations.back();
+    const bool keep_grouping = from_last && !(v2 && last_gen.first_file == last_gen.end_file);
+    active_gen.grouping =
+        keep_grouping ? last_gen.grouping : solid::grouping_of(*chosen, files, *store_flags);
     for (std::size_t i = 0; i < files.size(); ++i) {
         index.entries[active_gen.first_file + i].group =
             (!store_flags->empty() && (*store_flags)[i] != 0)
@@ -621,9 +785,26 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
 
     // header | the old GEN records and frames, copied once each frame decodes and its files check
     // | the new GEN record | its frames | trailer | footer
-    if (auto r = out->append(solid::header(index.trailer_level)); !r) {
-        return std::unexpected(r.error());
+    // Version 2 keeps every old byte: the records between the frames are copied from the file.
+    const auto read_old = solid::reader_of(*old);
+    if (!v2) {
+        if (auto r = out->append(solid::header(index.trailer_level)); !r) {
+            return std::unexpected(r.error());
+        }
     }
+    const auto copy_up_to = [&](std::uint64_t end) -> std::expected<void, Error> {
+        while (out->bytes_written() < end) {
+            const auto at = out->bytes_written();
+            const auto bytes = read_old(at, std::min(end - at, std::uint64_t{1} << 20));
+            if (!bytes) {
+                return std::unexpected(bytes.error());
+            }
+            if (auto r = out->append(*bytes); !r) {
+                return r;
+            }
+        }
+        return {};
+    };
     std::size_t next_record = 0;
     const auto records_up_to = [&](std::size_t frame) -> std::expected<void, Error> {
         while (next_record < before.generations.size() &&
@@ -641,7 +822,7 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     };
     const solid::VisitStored copy =
         [&](std::size_t f, std::span<const std::byte> stored) -> std::expected<void, Error> {
-        if (auto r = records_up_to(f); !r) {
+        if (auto r = v2 ? copy_up_to(before.frames[f].offset) : records_up_to(f); !r) {
             return r;
         }
         if (out->bytes_written() != before.frames[f].offset) {
@@ -651,20 +832,23 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     };
     const solid::VisitFile nothing = [](const solid::Entry &, std::span<const std::byte>,
                                         solid::Piece) -> std::expected<void, Error> { return {}; };
-    if (auto r = solid::visit_files(*old, nothing, stop, copy); !r) {
+    // One decoding thread (the default), so `copy` may read the archive too.
+    if (auto r = solid::visit_archive(*old, nothing, stop, copy); !r) {
         return std::unexpected(r.error());
     }
-    if (auto r = records_up_to(std::numeric_limits<std::size_t>::max()); !r) {
+    const auto old_end = v2 ? old->size : before.trailer_offset;
+    if (auto r = v2 ? copy_up_to(old_end) : records_up_to(std::numeric_limits<std::size_t>::max());
+        !r) {
         return std::unexpected(r.error());
     }
-    if (out->bytes_written() != before.trailer_offset) {
+    if (out->bytes_written() != old_end) {
         return std::unexpected(Error{ErrorCode::integrity_error, "copy out of step"});
     }
     auto jobs = solid::write_generation(*out, index, source, options, progress, stop);
     if (!jobs) {
         return std::unexpected(jobs.error());
     }
-    const auto archive_bytes = solid::finish_archive(*out, index, {}, progress, stop);
+    const auto archive_bytes = solid::finish_archive(*out, index, {}, progress, stop, read_old);
     if (!archive_bytes) {
         return std::unexpected(archive_bytes.error());
     }

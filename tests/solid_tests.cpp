@@ -628,6 +628,7 @@ int main(int argc, char **argv) {
                 generation_tests(work);
                 splice_tests(work);
                 remove_tests(work);
+                format_2_tests(work);
                 input_file_tests(work);
                 input_names_tests(work);
                 progress_tests(work);

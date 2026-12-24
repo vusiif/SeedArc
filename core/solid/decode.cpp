@@ -67,6 +67,12 @@ std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path
     return read_index(std::move(a));
 }
 
+ReadAt reader_of(ArchiveFile &archive) {
+    return [&archive](std::uint64_t offset, std::uint64_t size) {
+        return read_at(archive, offset, size);
+    };
+}
+
 std::expected<ArchiveFile, Error> open_archive_bytes(std::span<const std::byte> bytes) {
     ArchiveFile a;
     a.memory = bytes;
@@ -83,6 +89,19 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
     auto head = read_at(a, 0, header_bytes);
     if (!head) {
         return std::unexpected(head.error());
+    }
+    if (is_version_2(*head)) {
+        try {
+            auto index = read_index_v2(reader_of(a), a.size);
+            if (!index) {
+                return std::unexpected(index.error());
+            }
+            a.index = std::move(*index);
+        } catch (const std::bad_alloc &) {
+            return std::unexpected(
+                Error{ErrorCode::resource_limit, "out of memory reading the index"});
+        }
+        return a;
     }
     if (const auto h = check_header(*head); !h) {
         return std::unexpected(h.error());
@@ -167,6 +186,15 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
     const bool is_store = frame.group == store_group;
     DecodedFrame out;
     const auto &fields = m.generation_of(frame).recipe.fields;
+    std::uint32_t dictionary = 0;
+    if (m.format == format_version_2) { // ADR-0030: nothing is decoded before its hash agrees
+        if (codec::sha256({stored}) != m.facts[f].sha256) {
+            return std::unexpected(
+                Error{ErrorCode::integrity_error, "solid archive: frame " + std::to_string(f) +
+                                                      " differs from its recorded hash"});
+        }
+        dictionary = m.facts[f].dictionary;
+    }
     if (is_store) {
         if (stored.size() != frame.raw) {
             return std::unexpected(
@@ -192,7 +220,9 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
         }
-        if (auto d = codec::decompress_solid_codec(fields.codec, stored, *out.raw, stop); !d) {
+        if (auto d =
+                codec::decompress_solid_codec(fields.codec, stored, *out.raw, stop, dictionary);
+            !d) {
             if (d.error().code == ErrorCode::cancelled) {
                 return std::unexpected(cancelled());
             }
@@ -456,7 +486,8 @@ std::size_t decode_workers(const Index &m, const std::vector<std::size_t> &order
                 per_frame = std::max(per_frame, frame.raw + frame.stored);
             } else {
                 const auto decoder = codec::solid_decoder_memory(
-                    m.generation_of(frame).recipe.fields.codec, frame.raw);
+                    m.generation_of(frame).recipe.fields.codec, frame.raw,
+                    m.format == format_version_2 ? m.facts[f].dictionary : 0);
                 per_frame = std::max({per_frame, frame.raw + frame.stored, decoder.value_or(0)});
             }
         }
@@ -529,5 +560,38 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
             Error{ErrorCode::integrity_error, "solid archive: a split file ended early"});
     }
     return {};
+}
+
+std::expected<void, Error> visit_archive(ArchiveFile &archive, const VisitFile &each,
+                                         std::stop_token stop, const VisitStored &on_stored,
+                                         const DecodeOptions &options) {
+    const auto &m = archive.index;
+    if (std::ranges::all_of(m.additions, [](const Addition &a) { return a.table_bytes.empty(); })) {
+        return visit_files(archive, each, std::move(stop), on_stored, {}, options);
+    }
+    try {
+        // The tables hold the CRC32C of each piece of a split file, which the index does not.
+        std::vector<std::uint32_t> piece_crc(m.frames.size(), 0);
+        std::vector<char> hashed(m.frames.size(), 0);
+        const VisitFile with_pieces = [&](const Entry &e, std::span<const std::byte> bytes,
+                                          Piece piece) -> std::expected<void, Error> {
+            if (e.frames > 1) {
+                const auto f =
+                    static_cast<std::size_t>(e.frame + piece.offset / m.frames[e.frame].raw);
+                if (hashed[f] == 0) { // once, however many aliases name it
+                    hashed[f] = 1;
+                    piece_crc[f] = crc32c(bytes);
+                }
+            }
+            return each(e, bytes, std::move(piece));
+        };
+        if (auto ok = visit_files(archive, with_pieces, stop, on_stored, {}, options); !ok) {
+            return ok;
+        }
+        return check_front_tables(reader_of(archive), m, piece_crc, stop);
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "out of memory checking the front tables"});
+    }
 }
 } // namespace seedarc::experimental::solid

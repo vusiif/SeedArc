@@ -242,6 +242,8 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     PackOptions pack = options;
     // The times come from the index (hooks.adjust below), not from the extracted files.
     pack.time_resolution_ns = exact_time_resolution_ns;
+    pack.format = before.format;
+    pack.allow_empty = before.format == solid::format_version_2;
     if (s.recipe_from_last) {
         pack.recipe = solid::recipe_text(before.generations.back().recipe);
     } else if (!solid::parse_recipe(options.recipe)) { // before the extraction, not after it

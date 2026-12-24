@@ -107,6 +107,16 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.format = *v;
+        } else if (is(a, "--front-tables")) {
+            const auto *v = value(i, operands.front_tables.has_value(), "--front-tables");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            if (!is(*v, "on") && !is(*v, "off")) {
+                error = "--front-tables takes on or off";
+                return std::nullopt;
+            }
+            operands.front_tables = is(*v, "on");
         } else if (is(a, "--name-encoding")) {
             const auto *v = value(i, operands.name_encoding.has_value(), "--name-encoding");
             if (v == nullptr) {

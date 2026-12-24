@@ -62,6 +62,43 @@ struct Gen {
     Recipe recipe;
     Grouping grouping;
 };
+} // namespace
+
+void put_grouping(std::vector<std::byte> &out, const Grouping &grouping) {
+    put(out, grouping.keys.size(), 4);
+    for (const auto &[key, id] : grouping.keys) {
+        put_text(out, key);
+        out.push_back(static_cast<std::byte>(id));
+    }
+    put(out, grouping.groups(), 4);
+}
+
+std::expected<Grouping, Error> read_grouping(Reader &r, const Recipe &recipe) {
+    Grouping out;
+    const auto nkeys = r.get(4);
+    if (!nkeys || *nkeys >= max_groups) {
+        return std::unexpected(malformed("bad key table"));
+    }
+    std::set<std::uint8_t> ids;
+    for (std::uint64_t i = 0; i < *nkeys; ++i) {
+        auto key = get_text(r, 0);
+        const auto id = r.get(1);
+        if (!key || !id || !ids.insert(static_cast<std::uint8_t>(*id)).second ||
+            !out.keys.emplace(std::move(*key), static_cast<std::uint8_t>(*id)).second) {
+            return std::unexpected(malformed("bad key"));
+        }
+    }
+    const auto ngroups = r.get(4);
+    // Distinct ids with the largest equal to nkeys - 1 cover the range [0, nkeys - 1].
+    if (!ngroups || *ngroups == 0 || *ngroups > max_groups || *nkeys != *ngroups - 1 ||
+        (!ids.empty() && *ids.rbegin() != *nkeys - 1) || *ngroups > recipe.plan.k) {
+        return std::unexpected(malformed("key table does not name every group but the last"));
+    }
+    out.other = static_cast<std::uint8_t>(*ngroups - 1);
+    return out;
+}
+
+namespace {
 
 // The GEN body of a Seed recipe generation (research parse_gen_body, revision-5 Seed branch):
 // its own offset, index and first file must be the ones the trailer gives.
@@ -85,27 +122,12 @@ std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body, std::u
         return std::unexpected(malformed("bad solid recipe record"));
     }
     Gen g{decode_seed(static_cast<std::uint32_t>(*value)), {}};
-    const auto nkeys = r.get(4);
-    if (!nkeys || *nkeys >= max_groups) {
-        return std::unexpected(malformed("bad key table"));
+    auto grouping = read_grouping(r, g.recipe);
+    if (!grouping) {
+        return std::unexpected(grouping.error());
     }
-    std::set<std::uint8_t> ids;
-    for (std::uint64_t i = 0; i < *nkeys; ++i) {
-        auto key = get_text(r, 0);
-        const auto id = r.get(1);
-        if (!key || !id || !ids.insert(static_cast<std::uint8_t>(*id)).second ||
-            !g.grouping.keys.emplace(std::move(*key), static_cast<std::uint8_t>(*id)).second) {
-            return std::unexpected(malformed("bad key"));
-        }
-    }
-    const auto ngroups = r.get(4);
-    // Distinct ids with the largest equal to nkeys - 1 cover the range [0, nkeys - 1].
-    if (!ngroups || *ngroups == 0 || *ngroups > max_groups || *nkeys != *ngroups - 1 ||
-        (!ids.empty() && *ids.rbegin() != *nkeys - 1) || *ngroups > g.recipe.plan.k) {
-        return std::unexpected(malformed("key table does not name every group but the last"));
-    }
-    g.grouping.other = static_cast<std::uint8_t>(*ngroups - 1);
-    for (std::uint64_t i = 0; i < *ngroups; ++i) {
+    g.grouping = std::move(*grouping);
+    for (std::size_t i = 0; i < g.grouping.groups(); ++i) {
         const auto off = r.get(8), size = r.get(4), crc = r.get(4);
         if (!crc || *off != 0 || *size != 0 || *crc != 0) {
             return std::unexpected(malformed("bad group table"));
@@ -268,6 +290,32 @@ Error malformed(std::string_view what) {
     return {ErrorCode::malformed_archive, "solid archive: " + std::string{what}};
 }
 
+std::expected<void, Error> check_entries(Index &m) {
+    for (const auto &g : m.generations) {
+        for (auto i = g.first_file; i < g.end_file; ++i) {
+            auto &e = m.entries[i];
+            if (e.frame < g.first_frame || e.frame >= g.end_frame ||
+                g.end_frame - e.frame < e.frames ||
+                (e.frames == 1 && (e.frame_offset > m.frames[e.frame].raw ||
+                                   m.frames[e.frame].raw - e.frame_offset < e.size))) {
+                return std::unexpected(malformed("solid entry outside its frame"));
+            }
+            e.group = m.frames[e.frame].group;
+            if (e.group == store_group) {
+                if (g.recipe.fields.store == store_none || e.size == 0) {
+                    return std::unexpected(malformed("solid strategy and frame group disagree"));
+                }
+            } else if (e.group != g.grouping.of(g.recipe.plan.rule, e.path, e.size)) {
+                return std::unexpected(malformed("solid strategy and frame group disagree"));
+            }
+        }
+        if (auto ok = check_recipe_frames(m, g); !ok) {
+            return std::unexpected(ok.error());
+        }
+    }
+    return {};
+}
+
 std::expected<void, Error> check_paths(const Index &index) {
     if (auto ok = check_empty_directories(index); !ok) {
         return ok;
@@ -300,12 +348,7 @@ std::vector<std::byte> gen_body(const Recipe &recipe, const Grouping &grouping,
     put(b, mapping_revision(recipe), 2); // 4 base, 5 x86 filter (ADR-0019), 6 store (ADR-0022)
     put(b, 4, 2);
     put(b, encode_seed(recipe), 4);
-    put(b, grouping.keys.size(), 4);
-    for (const auto &[key, id] : grouping.keys) {
-        put_text(b, key);
-        b.push_back(static_cast<std::byte>(id));
-    }
-    put(b, grouping.groups(), 4);
+    put_grouping(b, grouping);
     for (std::size_t i = 0; i < grouping.groups(); ++i) {
         put(b, 0, 8); // no dictionary
         put(b, 0, 4);
@@ -689,27 +732,8 @@ std::expected<Index, Error> parse_index(std::span<const std::byte> header_read,
     if (m.entries.empty() && m.directories.empty()) {
         return std::unexpected(malformed("an archive with neither files nor directories"));
     }
-    for (const auto &g : m.generations) {
-        for (auto i = g.first_file; i < g.end_file; ++i) {
-            auto &e = m.entries[i];
-            if (e.frame < g.first_frame || e.frame >= g.end_frame ||
-                g.end_frame - e.frame < e.frames ||
-                (e.frames == 1 && (e.frame_offset > m.frames[e.frame].raw ||
-                                   m.frames[e.frame].raw - e.frame_offset < e.size))) {
-                return std::unexpected(malformed("solid entry outside its frame"));
-            }
-            e.group = m.frames[e.frame].group;
-            if (e.group == store_group) {
-                if (g.recipe.fields.store == store_none || e.size == 0) {
-                    return std::unexpected(malformed("solid strategy and frame group disagree"));
-                }
-            } else if (e.group != g.grouping.of(g.recipe.plan.rule, e.path, e.size)) {
-                return std::unexpected(malformed("solid strategy and frame group disagree"));
-            }
-        }
-        if (auto ok = check_recipe_frames(m, g); !ok) {
-            return std::unexpected(ok.error());
-        }
+    if (auto ok = check_entries(m); !ok) {
+        return std::unexpected(ok.error());
     }
     if (auto ok = check_empty_directories(m); !ok) {
         return std::unexpected(ok.error());

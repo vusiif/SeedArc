@@ -36,6 +36,12 @@ inline constexpr std::uint32_t solid_lzma2 = 1;
 // The LZMA2 dictionary that covers every match distance of `size` decoded bytes: what the
 // decoder uses, and the cap on every encoder's dictionary.
 [[nodiscard]] std::uint32_t solid_lzma2_dictionary(std::size_t size) noexcept;
+// The bytes a decoder must be able to look back in the frame an encoder with these settings makes
+// of `size` bytes: LZMA2, the dictionary compress_solid_codec and compress_lzma2_sdk both use;
+// Zstandard, the window. Format version 2 records it per frame (ADR-0030). 0: invalid settings.
+[[nodiscard]] std::uint32_t solid_frame_dictionary(std::uint32_t codec, std::uint32_t level,
+                                                   bool extreme, std::uint32_t dict_size,
+                                                   std::size_t size) noexcept;
 
 // The Zstandard frame by itself (solid_zstd at `level`).
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
@@ -46,14 +52,16 @@ compress_solid(std::span<const std::byte> input, std::uint32_t level);
 // One frame by codec. `extreme` (LZMA2 only, ADR-0007) adds LZMA_PRESET_EXTREME: an encoder-only
 // search option, the frame decodes with decompress_solid_codec unchanged. A stop (ErrorCode::
 // cancelled) is looked for within an LZMA2 frame, which can take many seconds; a Zstandard frame
-// is decoded in one go.
+// is decoded in one go. `dictionary`: 0, or what solid_frame_dictionary gave; a frame that looks
+// back further is then refused, and the LZMA2 decoder allocates no more than that.
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
 compress_solid_codec(std::uint32_t codec, std::uint32_t level, std::span<const std::byte> input,
                      bool extreme = false, std::uint32_t dict_size = 0);
 [[nodiscard]] std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
                                                                 std::span<const std::byte> frame,
                                                                 std::span<std::byte> output,
-                                                                const std::stop_token &stop = {});
+                                                                const std::stop_token &stop = {},
+                                                                std::uint32_t dictionary = 0);
 
 // DEV-039: bytes one compress_solid_codec call over `input_size` bytes allocates besides the
 // input itself: the library's own encoder-state estimate for exactly the parameters that call
@@ -68,8 +76,9 @@ solid_encoder_memory(std::uint32_t codec, std::uint32_t level, std::uint64_t inp
 // the decoder state (LZMA2: a dictionary of the output size, solid_lzma2_dictionary; Zstandard:
 // one context, decoding straight into the output). The same for every recipe of the codec: the
 // decoder needs no recorded parameters. For the decode-memory constraint; not a hard limit.
-[[nodiscard]] std::expected<std::uint64_t, Error> solid_decoder_memory(std::uint32_t codec,
-                                                                       std::uint64_t output_size);
+// `dictionary` as in decompress_solid_codec.
+[[nodiscard]] std::expected<std::uint64_t, Error>
+solid_decoder_memory(std::uint32_t codec, std::uint64_t output_size, std::uint32_t dictionary = 0);
 
 // Partial recovery (DEV-017): streams a possibly truncated frame (`prefix` is its first bytes)
 // into `output` and returns how many leading bytes were produced. Same limits as the full

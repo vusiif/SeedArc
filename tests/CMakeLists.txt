@@ -81,7 +81,8 @@ set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
 # One program from four sources (REF-002): in-memory tests and main, archive / dedup / deep, split
 # and generations, and the shared helpers header.
 add_executable(seedarc_solid_tests solid_tests.cpp solid_archive_tests.cpp solid_format_tests.cpp solid_filter_tests.cpp
-                                   solid_store_tests.cpp solid_splice_tests.cpp solid_remove_tests.cpp solid_test_support.hpp)
+                                   solid_store_tests.cpp solid_splice_tests.cpp solid_remove_tests.cpp solid_format_2_tests.cpp
+                                   solid_test_support.hpp)
 target_link_libraries(seedarc_solid_tests PRIVATE SeedArc::core)
 target_include_directories(seedarc_solid_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
 seedarc_target_defaults(seedarc_solid_tests)
@@ -123,7 +124,7 @@ endif()
 # The CLI on the solid recipe format (docs/core-port-plan.md P3): usage, round trips through every
 # tier, refusals; posix_refusals (links, shared output directories) on Linux only.
 set(cli_cases help short_help help_command version missing unknown extra search benchmark usage
-    missing_archive round_trip tiers old_tiers generations splice remove constraints times_frames
+    missing_archive round_trip format_2 tiers old_tiers generations splice remove constraints times_frames
     foreign)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND cli_cases posix_refusals)

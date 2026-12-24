@@ -163,6 +163,15 @@ bool open_inputs(Plan &p, std::span<const std::filesystem::path> archives, std::
             p.archives.emplace_back(); // keeps the inputs' numbering
             continue;
         }
+        if (a->index.format != solid::format_version) {
+            issue(p, ErrorCode::unsupported_feature,
+                  "archive " + std::to_string(i + 1) +
+                      ": splice and split do not take format version 2 archives yet",
+                  i);
+            all = false;
+            p.archives.emplace_back();
+            continue;
+        }
         p.input_bytes = saturating_add(p.input_bytes, a->size);
         a->stream.close();
         p.archives.push_back(std::move(*a));

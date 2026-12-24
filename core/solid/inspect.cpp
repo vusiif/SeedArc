@@ -99,8 +99,8 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     d.empty_directories = m.directories.size();
     d.split_files = static_cast<std::uint64_t>(
         std::ranges::count_if(m.entries, [](const solid::Entry &e) { return e.frames > 1; }));
-    d.format_version = solid::format_version;
-    d.experimental = false; // frozen version 1 (ADR-0017): the reader refuses the experimental flag
+    d.format_version = m.format;
+    d.experimental = m.format != solid::format_version; // version 1 is frozen (ADR-0017)
     d.trailer_level = m.trailer_level;
     d.recipe = solid::recipe_text(m.generations.back().recipe);
     d.recipe_seed = solid::encode_seed(m.generations.back().recipe);
@@ -115,6 +115,17 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
         }
         gd.recipe = solid::recipe_text(gen.recipe);
         gd.recipe_seed = solid::encode_seed(gen.recipe);
+        if (m.format == solid::format_version_2) {
+            const auto &added = m.additions[g];
+            for (const auto b : added.fingerprint) {
+                constexpr std::string_view digits = "0123456789abcdef";
+                gd.content_fingerprint += digits[std::to_integer<std::size_t>(b >> 4)];
+                gd.content_fingerprint += digits[std::to_integer<std::size_t>(b & std::byte{15})];
+            }
+            gd.front_tables = !added.table_bytes.empty();
+            gd.added_time = added.added_time;
+            gd.note = added.note;
+        }
         d.generations.push_back(std::move(gd));
     }
     d.frames = m.frames.size();
@@ -205,7 +216,7 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
                     : total + e.size;
     }
     progress.begin(ProgressPhase::decoding, total);
-    auto r = solid::visit_files(
+    auto r = solid::visit_archive(
         *a,
         [&](const solid::Entry &, std::span<const std::byte> bytes,
             const solid::Piece &piece) -> std::expected<void, Error> {
@@ -214,7 +225,7 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
             progress.add(bytes.size());
             return {};
         },
-        stop, {}, {}, solid::decode_options(options.jobs, options.memory_budget));
+        stop, {}, solid::decode_options(options.jobs, options.memory_budget));
     if (!r) {
         return std::unexpected(r.error());
     }

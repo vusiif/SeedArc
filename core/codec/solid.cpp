@@ -165,10 +165,16 @@ std::uint32_t solid_lzma2_dictionary(std::size_t size) noexcept {
 
 namespace {
 // Raw LZMA2 decoder filter chain for `size` output bytes, with the memory check of codec.cpp.
+// `dictionary`: 0 for one that covers the whole output.
 std::expected<void, Error> lzma2_solid_filters(std::size_t size, lzma_options_lzma &options,
-                                               std::array<lzma_filter, 2> &filters) {
+                                               std::array<lzma_filter, 2> &filters,
+                                               std::uint32_t dictionary = 0) {
     options = {};
     options.dict_size = solid_lzma2_dictionary(size);
+    if (dictionary != 0) {
+        options.dict_size =
+            std::clamp<std::uint32_t>(dictionary, LZMA_DICT_SIZE_MIN, options.dict_size);
+    }
     filters = {{{LZMA_FILTER_LZMA2, &options}, {LZMA_VLI_UNKNOWN, nullptr}}};
     const auto memory = lzma_raw_decoder_memusage(filters.data());
     if (memory == UINT64_MAX || memory > std::uint64_t{options.dict_size} + (1U << 20)) {
@@ -309,8 +315,24 @@ std::expected<std::uint64_t, Error> solid_encoder_memory(std::uint32_t codec, st
     return state + lzma_block_buffer_bound(size);
 }
 
-std::expected<std::uint64_t, Error> solid_decoder_memory(std::uint32_t codec,
-                                                         std::uint64_t output_size) {
+std::uint32_t solid_frame_dictionary(std::uint32_t codec, std::uint32_t level, bool extreme,
+                                     std::uint32_t dict_size, std::size_t size) noexcept {
+    if (!valid_solid_codec(codec, level) || size == 0 || size > max_solid_bytes) {
+        return 0;
+    }
+    if (codec == solid_zstd) {
+        return std::uint32_t{1} << std::min(max_solid_window_log,
+                                            static_cast<unsigned>(window_log_for(size)));
+    }
+    lzma_options_lzma options{};
+    if (lzma_lzma_preset(&options, level | (extreme ? LZMA_PRESET_EXTREME : 0U)) != 0) {
+        return 0;
+    }
+    return std::min(dict_size != 0 ? dict_size : options.dict_size, solid_lzma2_dictionary(size));
+}
+
+std::expected<std::uint64_t, Error>
+solid_decoder_memory(std::uint32_t codec, std::uint64_t output_size, std::uint32_t dictionary) {
     if ((codec != solid_zstd && codec != solid_lzma2) || output_size == 0 ||
         output_size > max_solid_bytes) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid solid codec or size"});
@@ -321,7 +343,7 @@ std::expected<std::uint64_t, Error> solid_decoder_memory(std::uint32_t codec,
     }
     lzma_options_lzma options{};
     std::array<lzma_filter, 2> filters{};
-    if (auto ok = lzma2_solid_filters(size, options, filters); !ok) {
+    if (auto ok = lzma2_solid_filters(size, options, filters, dictionary); !ok) {
         return std::unexpected(ok.error());
     }
     // The LZMA SDK encoder's output may use 1 MiB more than liblzma's bound (lzma_sdk.cpp).
@@ -332,8 +354,14 @@ std::expected<std::uint64_t, Error> solid_decoder_memory(std::uint32_t codec,
 std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
                                                   std::span<const std::byte> frame,
                                                   std::span<std::byte> output,
-                                                  const std::stop_token &stop) {
+                                                  const std::stop_token &stop,
+                                                  std::uint32_t dictionary) {
     if (codec == solid_zstd) {
+        ZSTD_frameHeader header{};
+        if (dictionary != 0 && ZSTD_getFrameHeader(&header, frame.data(), frame.size()) == 0 &&
+            header.windowSize > dictionary) {
+            return std::unexpected(corrupt("the frame needs a larger window than recorded"));
+        }
         return decompress_solid(frame, output);
     }
     if (codec != solid_lzma2) {
@@ -344,7 +372,7 @@ std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
     }
     lzma_options_lzma options{};
     std::array<lzma_filter, 2> filters{};
-    if (auto ok = lzma2_solid_filters(output.size(), options, filters); !ok) {
+    if (auto ok = lzma2_solid_filters(output.size(), options, filters, dictionary); !ok) {
         return ok;
     }
     lzma_stream stream = LZMA_STREAM_INIT;

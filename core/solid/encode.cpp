@@ -5,6 +5,7 @@
 #include "codec/solid.hpp"
 #include "codec/x86_filter.hpp"
 #include "seedarc/crc32c.hpp"
+#include "solid/container_v2.hpp"
 #include "solid/worker_errors.hpp"
 
 #include <algorithm>
@@ -177,6 +178,9 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     // heap allocation per frame (its message is past the small-string buffer).
     std::vector<std::expected<std::vector<std::byte>, Error>> encoded(count);
     std::vector<std::uint32_t> piece_crc(count, 0); // split files: the CRC32C of each piece
+    if (options.piece_crc != nullptr) {
+        options.piece_crc->assign(count, 0);
+    }
     // Joins, encodes, then decodes the frame and compares it with what was joined.
     const auto encode_one = [&](std::size_t f) {
         try {
@@ -192,6 +196,9 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                     return;
                 }
                 piece_crc[f] = *added; // combined in frame order once every piece is done
+                if (options.piece_crc != nullptr) {
+                    (*options.piece_crc)[f] = *added;
+                }
             }
             for (std::size_t m = 0; !plan[f].segment && m < members.size(); ++m) {
                 const auto i = members[m];
@@ -229,7 +236,12 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                 return;
             }
             std::vector<std::byte> check(joined.size());
-            if (auto d = codec::decompress_solid_codec(recipe.codec, *out, check); !d) {
+            const auto dictionary =
+                options.recorded_dictionary
+                    ? frame_facts(recipe, plan[f].group, joined.size()).dictionary
+                    : 0;
+            if (auto d = codec::decompress_solid_codec(recipe.codec, *out, check, {}, dictionary);
+                !d) {
                 encoded[f] =
                     std::unexpected(Error{ErrorCode::integrity_error,
                                           "written frame does not decode: " + d.error().message});

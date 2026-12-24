@@ -30,6 +30,7 @@ struct Operands {
     std::optional<Argument> recipe;
     std::optional<Argument> format;        // compress only
     std::optional<fs::path> into;          // append only
+    std::optional<bool> front_tables;      // compress, append, consolidate; format version 2
     std::optional<Argument> name_encoding; // list and extract of archives of other programs
     bool jobs_given = false;
     std::optional<unsigned> jobs; // given but unset: auto

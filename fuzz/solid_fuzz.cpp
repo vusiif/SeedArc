@@ -190,8 +190,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
                         : (again.error().code == visited.error().code &&
                            again.error().message == visited.error().message));
     }
-    if (visited) {
+    if (visited && m.format == solid::format_version) { // split takes version 1 only
         split_property(bytes, m);
+    }
+
+    if (m.format == solid::format_version_2) { // the front tables too, as verify reads them
+        (void)solid::visit_archive(
+            *archive,
+            [](const solid::Entry &, std::span<const std::byte>,
+               const solid::Piece &) -> std::expected<void, seedarc::Error> { return {}; },
+            {});
     }
 
     // A selection, as extract builds it: input bytes choose which paths to name, whole or cut to

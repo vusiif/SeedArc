@@ -1,0 +1,101 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// The bytes of a SeedArc solid archive, format version 2 (ADR-0030). EXPERIMENTAL: not frozen, a
+// later build may refuse what this one writes. The frames are those of version 1 for the same
+// Seed; only the container around them is new:
+//
+//   header (32) | addition 0 | addition 1 | ...
+//   addition  ([front table record] frame)* | content index record | additional record | footer
+//   (44)
+//
+//   header    "SEEDARC1", then u32 LE: format version 2, flags (bit 0: experimental), three
+//             zeros, CRC32C of the 28 bytes before
+//   record    tag (8) | its own offset (8) | raw length (4) | stored length (4) | one Zstandard
+//             frame | CRC32C of everything before (4). Tags "SARCFTB2", "SARCIDX2", "SARCAUX2".
+//   footer    its own offset (8) | the additional record's offset (8) and size (4) | flags (4) |
+//             features (8) | CRC32C of the 32 bytes before (4) | "SARCEND2"
+//
+// The content index holds only what belongs to its own addition, and no archive offsets. The
+// fingerprints chain over the raw content indexes:
+//   F(i) = SHA-256("SARCFP02" | F(i - 1), or 32 zero bytes | content(i)).
+// Front tables, the time an addition was made and its note are in the other records, so they
+// never change a fingerprint. An addition appended to an archive leaves every older byte as it is.
+// The model is container.hpp's Index, with `facts` and `additions`. Internal to libseedarc.
+
+#include "codec/sha256.hpp"
+#include "seedarc/error.hpp"
+#include "solid/container.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <functional>
+#include <span>
+#include <stop_token>
+#include <string_view>
+#include <vector>
+
+namespace seedarc::experimental::solid {
+inline constexpr std::uint32_t format_version_2 = 2;
+inline constexpr std::size_t footer_v2_bytes = 44;
+inline constexpr std::size_t record_v2_overhead = 28;
+inline constexpr std::size_t max_note_bytes = 65536;
+// Reader limits (ADR-0030 section 8): the raw content indexes and additional records together,
+// and every path written out in full.
+inline constexpr std::uint64_t max_metadata_raw = max_trailer_raw;
+inline constexpr std::uint64_t max_path_bytes_total = std::uint64_t{256} << 20;
+// Front tables by default from this average file size on (ADR-0030 G2).
+inline constexpr std::uint64_t front_table_average = 32768;
+
+// `size` bytes at `offset` of the archive.
+using ReadAt = std::function<std::expected<std::vector<std::byte>, Error>(std::uint64_t offset,
+                                                                          std::uint64_t size)>;
+
+// ---- writing --------------------------------------------------------------------------------
+[[nodiscard]] std::array<std::byte, header_bytes> header_v2();
+// What the recipe says about a frame (sha256 left zero).
+[[nodiscard]] FrameFacts frame_facts(const RecipeFields &recipe, std::uint8_t group,
+                                     std::uint64_t raw) noexcept;
+
+// The files in each of a generation's frames, aliases included, in archive order; a split file is
+// in every one of its frames. The entries' frame numbers count from `first_frame`. Keeps pointers
+// into `entries`.
+class FrameFiles {
+  public:
+    FrameFiles(std::span<const Entry> entries, std::uint32_t first_frame, std::size_t frames);
+    [[nodiscard]] std::vector<const Entry *> of(std::size_t frame) const; // 0-based
+
+  private:
+    std::uint32_t first_frame_;
+    std::vector<std::vector<const Entry *>> at_first_; // each file at its first frame
+    std::vector<std::uint32_t> owner_;                 // the first frame of the split file here
+};
+
+// The front table record of frame `frame` (0-based) of generation `g`, to lie at `offset`, right
+// before the frame. `piece_crc`: the CRC32C of the frame's bytes when it is a piece of a split
+// file.
+[[nodiscard]] std::expected<std::vector<std::byte>, Error>
+front_table_record(std::uint64_t offset, std::uint32_t g, const Recipe &recipe,
+                   std::uint32_t first_frame, std::uint32_t frame, const Frame &f,
+                   const FrameFacts &facts, std::span<const Entry *const> files,
+                   std::uint32_t piece_crc);
+
+// The end of the last generation of `index`: content index, additional record and footer, from
+// index.trailer_offset on. Everything else of the generation and its Addition must be set; this
+// fills in the addition's places and fingerprint.
+[[nodiscard]] std::expected<std::vector<std::byte>, Error> addition_tail(Index &index);
+
+// ---- reading --------------------------------------------------------------------------------
+[[nodiscard]] bool is_version_2(std::span<const std::byte> header) noexcept;
+// Every addition's records, each checked against itself, its neighbours, the fingerprints and the
+// rules version 1 has for entries, frames and paths. Front tables and frames are not read.
+[[nodiscard]] std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size);
+// Every front table must say exactly what the index says. `piece_crc`: per frame of the archive
+// the CRC32C of its bytes when it is a piece of a split file.
+[[nodiscard]] std::expected<void, Error>
+check_front_tables(const ReadAt &read, const Index &index, std::span<const std::uint32_t> piece_crc,
+                   const std::stop_token &stop);
+[[nodiscard]] bool valid_note(std::string_view note);
+} // namespace seedarc::experimental::solid

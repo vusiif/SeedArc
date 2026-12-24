@@ -33,6 +33,12 @@ struct EncodeOptions {
     // public API; the automatic worker count does not account for the block threads.
     std::uint64_t lzma2_block_bytes = 0;
     unsigned lzma2_block_threads = 1;
+    // Format version 2 (ADR-0030). The check of a written frame decodes with the dictionary the
+    // archive will record for it, as its readers do.
+    bool recorded_dictionary = false;
+    // When set: resized to one value per frame; each piece of a split file has its CRC32C there
+    // before the frame is delivered.
+    std::vector<std::uint32_t> *piece_crc = nullptr;
 };
 
 // Called once per frame, in frame order, with the encoded bytes.

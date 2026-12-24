@@ -8,6 +8,7 @@
 
 #include "seedarc/error.hpp"
 #include "solid/container.hpp"
+#include "solid/container_v2.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +34,8 @@ struct ArchiveFile {
 [[nodiscard]] std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path);
 [[nodiscard]] std::expected<ArchiveFile, Error>
 open_archive_bytes(std::span<const std::byte> bytes);
+// Reads ranges of the archive, which must outlive it. Not while other threads read frames.
+[[nodiscard]] ReadAt reader_of(ArchiveFile &archive);
 
 // Where a call's bytes lie in the file: most files come whole in one call; a split file comes in
 // one call per frame, in order. `last` marks the final call of a file, made only after the file's
@@ -82,4 +85,10 @@ struct DecodeOptions {
                                                      const VisitStored &on_stored = {},
                                                      std::span<const char> wanted = {},
                                                      const DecodeOptions &options = {});
+// Every frame as visit_files does, then the front tables of a format version 2 archive against
+// the index: the whole archive checked.
+[[nodiscard]] std::expected<void, Error> visit_archive(ArchiveFile &archive, const VisitFile &each,
+                                                       std::stop_token stop,
+                                                       const VisitStored &on_stored = {},
+                                                       const DecodeOptions &options = {});
 } // namespace seedarc::experimental::solid

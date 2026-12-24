@@ -44,6 +44,8 @@ std::uint64_t saturating_add(std::uint64_t a, std::uint64_t b) noexcept {
                : a + b;
 }
 
+constexpr const char *no_version_2 = "remove does not take format version 2 archives yet";
+
 Error out_of_memory() {
     return {ErrorCode::resource_limit, "out of memory planning archive removal"};
 }
@@ -282,6 +284,10 @@ RemovePlan check_remove(const std::filesystem::path &archive, std::span<const st
             return make_public_plan({}, 0, std::move(issues));
         }
         const auto archive_bytes = opened->size;
+        if (opened->index.format != solid::format_version) {
+            add_issue(issues, ErrorCode::unsupported_feature, no_version_2);
+            return make_public_plan({}, archive_bytes, std::move(issues));
+        }
         opened->stream.close();
         if (stop.stop_requested()) {
             add_issue(issues, ErrorCode::cancelled, cancelled_error().message);
@@ -326,6 +332,9 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                 return std::unexpected(Error{issues.front().code, issues.front().message});
             }
             return std::unexpected(opened.error());
+        }
+        if (opened->index.format != solid::format_version) {
+            return std::unexpected(Error{ErrorCode::unsupported_feature, no_version_2});
         }
         const auto &before = opened->index;
         const auto input_archive_bytes = opened->size;

@@ -95,7 +95,8 @@ constexpr std::string_view help =
     "compress also writes archives of other programs: --format zip, 7z, tar, tar.gz, tar.bz2,\n"
     "tar.xz, tar.zst, or gz, bz2, xz, zst for one file; without --format an output named .zip,\n"
     ".7z, .tar, .tar.gz / .tgz, .tar.bz2, .tar.xz, .tar.zst, .gz, .bz2, .xz or .zst gets that\n"
-    "format (--format sarc keeps a SeedArc archive under any name). The inputs are read and\n"
+    "format (--format sarc keeps a SeedArc archive under any name; --format sarc2 writes the\n"
+    "experimental format version 2, which later versions may not read). The inputs are read and\n"
     "named as for a SeedArc archive; files and directories are stored with their modification\n"
     "times and fixed permissions (0644, 0755), names in UTF-8. --tier picks the format's level\n"
     "(smallest .. fastest: 7-Zip levels 9 7 5 3 1, zstd 19 15 9 6 3); --jobs sets the encoder\n"
@@ -186,6 +187,10 @@ constexpr std::string_view help =
     "alone, alias (stored once under an earlier file with the same bytes) and the path; then one\n"
     "line per recorded empty directory, its path ending in /.\n"
     "\n"
+    "--front-tables on|off, for archives of format version 2 only: a copy of the file list before\n"
+    "every frame, for salvaging a damaged archive; by default when the files added average at\n"
+    "least 32 KiB.\n"
+    "\n"
     "Exit codes: 0 success, 1 damaged or invalid archive, 2 usage error, 3 not implemented,\n"
     "4 cancelled, 5 I/O, conflict, limit, unsupported or path error.\n"
     "Planned commands (not implemented): search, benchmark\n";
@@ -241,6 +246,7 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
                                          *o.constraints.max_pack_memory);
     }
     options.max_files = o.max_files.value_or(default_max_files);
+    options.front_tables = o.front_tables;
     if (o.exact_times) {
         options.time_resolution_ns = exact_time_resolution_ns;
     }
@@ -324,8 +330,9 @@ std::expected<std::string, Error> new_password(bool from_stdin, std::stop_token 
 int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLayers &format,
                      std::stop_token stop) {
     using namespace seedarc::experimental;
-    if (o.recipe || o.constraints.any() || o.exact_times || o.memory_budget) {
-        return usage_error("--recipe, --exact-times, --memory-budget and the constraints apply "
+    if (o.recipe || o.constraints.any() || o.exact_times || o.memory_budget || o.front_tables) {
+        return usage_error("--recipe, --exact-times, --memory-budget, --front-tables and the "
+                           "constraints apply "
                            "only to SeedArc archives (--format sarc)");
     }
     ForeignCreateOptions options;
@@ -381,13 +388,15 @@ int compress(const Operands &o, std::stop_token stop) {
     using namespace seedarc::experimental;
     // --format, or the output's name (.zip, .tar.gz, ...); anything else is a SeedArc archive.
     std::optional<ForeignLayers> foreign;
+    bool version_2 = false;
     if (o.format) {
         const auto name = ascii(*o.format);
-        if (!name || *name != "sarc") {
+        version_2 = name && *name == "sarc2";
+        if (!name || (*name != "sarc" && !version_2)) {
             foreign = name ? parse_foreign_format(*name) : std::nullopt;
             if (!foreign) {
                 return usage_error("--format takes sarc, zip, 7z, tar, tar.gz, tar.bz2, tar.xz, "
-                                   "tar.zst, gz, bz2, xz or zst");
+                                   "tar.zst, gz, bz2, xz, zst or sarc2 (experimental)");
             }
         }
     } else {
@@ -405,6 +414,7 @@ int compress(const Operands &o, std::stop_token stop) {
     if (const auto bad = pack_options(o, true, options, choice)) {
         return *bad;
     }
+    options.format = version_2 ? 2 : 1;
     const auto packed = pack_tree(std::span{o.positional}, *o.output, options, stop);
     if (!packed) {
         return report_error(packed.error());
@@ -504,8 +514,19 @@ int describe(const fs::path &archive) {
         const auto &g = d->generations[i];
         std::cout << (i == 0 ? "" : ",") << "{\"index\":" << g.index << ",\"files\":" << g.files
                   << ",\"frames\":" << g.frames << ",\"raw_bytes\":" << g.raw_bytes
-                  << ",\"recipe\":" << json_string(g.recipe) << ",\"recipe_seed\":" << g.recipe_seed
-                  << '}';
+                  << ",\"recipe\":" << json_string(g.recipe)
+                  << ",\"recipe_seed\":" << g.recipe_seed;
+        if (d->format_version == 2) {
+            std::cout << ",\"content_fingerprint\":\"" << g.content_fingerprint
+                      << "\",\"front_tables\":" << (g.front_tables ? "true" : "false");
+            if (g.added_time) {
+                std::cout << ",\"added_time\":" << *g.added_time;
+            }
+            if (!g.note.empty()) {
+                std::cout << ",\"note\":" << json_string(g.note);
+            }
+        }
+        std::cout << '}';
     }
     std::cout << "],\"frames\":" << d->frames
               << ",\"max_frame_raw_bytes\":" << d->max_frame_raw_bytes
@@ -1028,6 +1049,9 @@ int run(const std::vector<Argument> &arguments) {
                    operands->constraints.any() || operands->exact_times)) {
         return usage_error("--tier, --recipe, --max-files, --exact-times and the constraints "
                            "apply only to compress, append and consolidate");
+    }
+    if (!packs && operands->front_tables) {
+        return usage_error("--front-tables applies only to compress, append and consolidate");
     }
     if (!packs && !decodes && (operands->jobs_given || operands->memory_budget)) {
         return usage_error("--jobs and --memory-budget apply to compress, append, consolidate, "
