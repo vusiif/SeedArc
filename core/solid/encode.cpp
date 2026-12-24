@@ -102,11 +102,14 @@ std::optional<std::uint64_t> resident_bytes() {
     return std::nullopt;
 }
 
-std::expected<std::vector<std::byte>, Error>
-compress(const RecipeFields &f, std::span<const std::byte> joined, const EncodeOptions &options) {
+std::expected<std::vector<std::byte>, Error> compress(const RecipeFields &f,
+                                                      std::span<const std::byte> joined,
+                                                      const EncodeOptions &options,
+                                                      const codec::EncodeWatch &watch) {
     if (f.encoder == encoder_sdk) {
         return codec::compress_lzma2_sdk(f.level, f.extreme, dict_size(f), joined,
-                                         options.lzma2_block_bytes, options.lzma2_block_threads);
+                                         options.lzma2_block_bytes, options.lzma2_block_threads,
+                                         watch);
     }
     if (options.lzma2_block_bytes != 0) {
         return std::unexpected(
@@ -116,6 +119,70 @@ compress(const RecipeFields &f, std::span<const std::byte> joined, const EncodeO
 }
 
 Error cancelled() { return {ErrorCode::cancelled, "packing cancelled"}; }
+
+// Shows where the encoder is in one frame: the file there, and the frame's bytes and files so far.
+// Used by one thread at a time.
+class FrameWatch {
+  public:
+    FrameWatch(ProgressReporter &progress, const FramePlan &plan, std::span<const Entry> entries,
+               const FileSource &files)
+        : progress_(progress), plan_(plan), entries_(entries), files_(files) {}
+    FrameWatch(const FrameWatch &) = delete;
+    FrameWatch &operator=(const FrameWatch &) = delete;
+    // A piece of a split file stays shown until its last piece is delivered.
+    ~FrameWatch() {
+        if (!plan_.segment) {
+            progress_.finished(this);
+        }
+    }
+
+    void reading(std::size_t file) {
+        if (plan_.segment) {
+            progress_.working_more(&entries_[file], entries_[file].path, 0, files_.size(file));
+        } else {
+            progress_.working(this, entries_[file].path, 0, files_.size(file));
+        }
+    }
+
+    // The first `at` bytes of the frame are encoded.
+    void encoded(std::uint64_t at) {
+        at = std::clamp(at, at_, plan_.raw);
+        // The check that follows the encoder takes about this share of the time, so the bar does
+        // not stand still at the end of a frame that is the whole archive.
+        const auto bytes = at - at / 32;
+        ProgressAhead more{bytes - ahead_.bytes, 0};
+        if (plan_.segment) {
+            const auto file = plan_.members.front();
+            progress_.working_more(&entries_[file], entries_[file].path, at - at_,
+                                   files_.size(file), more);
+        } else if (!plan_.members.empty()) {
+            while (member_ + 1 < plan_.members.size() &&
+                   start_ + files_.size(plan_.members[member_]) <= at) {
+                start_ += files_.size(plan_.members[member_]);
+                ++member_;
+            }
+            more.files = member_ - ahead_.files;
+            const auto file = plan_.members[member_];
+            progress_.working(this, entries_[file].path, at - start_, files_.size(file), more);
+        }
+        at_ = at;
+        ahead_.bytes += more.bytes;
+        ahead_.files += more.files;
+    }
+
+    // What was shown for the frame so far: to be settled when the frame is counted.
+    [[nodiscard]] ProgressAhead ahead() const noexcept { return ahead_; }
+
+  private:
+    ProgressReporter &progress_;
+    const FramePlan &plan_;
+    std::span<const Entry> entries_;
+    const FileSource &files_;
+    std::uint64_t at_ = 0;
+    std::size_t member_ = 0;  // the file at at_
+    std::uint64_t start_ = 0; // and where it begins
+    ProgressAhead ahead_{};
+};
 } // namespace
 
 std::expected<std::uint64_t, Error> worker_pack_memory(const RecipeFields &recipe,
@@ -177,6 +244,9 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     // heap allocation per frame (its message is past the small-string buffer).
     std::vector<std::expected<std::vector<std::byte>, Error>> encoded(count);
     std::vector<std::uint32_t> piece_crc(count, 0); // split files: the CRC32C of each piece
+    auto *const progress_reports =
+        options.progress != nullptr && options.progress->active() ? options.progress : nullptr;
+    std::vector<ProgressAhead> ahead(progress_reports != nullptr ? count : 0); // as `encoded`
     // Joins, encodes, then decodes the frame and compares it with what was joined.
     const auto encode_one = [&](std::size_t f) {
         try {
@@ -184,7 +254,14 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
             std::vector<std::byte> joined;
             joined.reserve(static_cast<std::size_t>(std::max<std::uint64_t>(plan[f].raw, 1)));
             const auto &members = plan[f].members;
+            std::optional<FrameWatch> shown;
+            if (progress_reports != nullptr) {
+                shown.emplace(*progress_reports, plan[f], entries, files);
+            }
             if (plan[f].segment) {
+                if (shown) {
+                    shown->reading(members.front());
+                }
                 auto added = files.append(members.front(), plan[f].source_offset, plan[f].raw,
                                           std::nullopt, joined);
                 if (!added) {
@@ -197,6 +274,9 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                 const auto i = members[m];
                 const bool known = plan[f].crc_known[m] != 0;
                 const auto at = joined.size();
+                if (shown) {
+                    shown->reading(i);
+                }
                 auto added =
                     files.append(i, 0, files.size(i),
                                  known ? std::optional{entries[i].crc} : std::nullopt, joined);
@@ -217,19 +297,38 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
             if (is_store) {
                 // ADR-0022: store frames hold uncompressed bytes directly; CRC32C of every member
                 // was already computed above.
+                if (shown) {
+                    shown->encoded(plan[f].raw);
+                    ahead[f] = shown->ahead();
+                }
                 encoded[f] = std::move(joined);
                 return;
             }
             if (joined.empty()) {
                 joined.push_back(std::byte{0}); // retain a frame for all-empty files
             }
-            auto out = compress(recipe, joined, options);
+            // Also without progress reports: a frame can take minutes, and a stop should not wait.
+            const auto watch = [&](std::uint64_t at) {
+                if (shown) {
+                    shown->encoded(at);
+                }
+                return !stop.stop_requested();
+            };
+            auto out = compress(recipe, joined, options, watch);
+            if (shown && out) {
+                shown->encoded(plan[f].raw);
+                ahead[f] = shown->ahead();
+            }
             if (!out) {
                 encoded[f] = std::unexpected(out.error());
                 return;
             }
             std::vector<std::byte> check(joined.size());
-            if (auto d = codec::decompress_solid_codec(recipe.codec, *out, check); !d) {
+            if (auto d = codec::decompress_solid_codec(recipe.codec, *out, check, stop); !d) {
+                if (d.error().code == ErrorCode::cancelled) {
+                    encoded[f] = std::unexpected(cancelled());
+                    return;
+                }
                 encoded[f] =
                     std::unexpected(Error{ErrorCode::integrity_error,
                                           "written frame does not decode: " + d.error().message});
@@ -328,7 +427,18 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     const auto deliver_frame = [&](std::size_t f) -> std::expected<void, Error> {
         auto bytes = std::move(*encoded[f]);
         encoded[f] = std::vector<std::byte>{}; // delivered: release the slot
-        return deliver(f, bytes);
+        auto r = deliver(f, bytes);
+        if (r && progress_reports != nullptr) {
+            const auto &p = plan[f];
+            const auto file = p.members.empty() ? 0 : p.members.front();
+            const bool last = p.segment && p.source_offset + p.raw == files.size(file);
+            progress_reports->settle(ahead[f]);
+            progress_reports->add(p.raw, p.segment ? (last ? 1U : 0U) : p.members.size());
+            if (last) {
+                progress_reports->finished(&entries[file]);
+            }
+        }
+        return r;
     };
     // After every frame: each split file's CRC32C from its pieces, in order. A file whose CRC32C
     // the layout read (dedup) must still have it; the pieces were read through separate opens.

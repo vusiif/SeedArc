@@ -128,16 +128,32 @@ enum class ProgressPhase : std::uint8_t {
     checking,  // pack: the written archive re-read before publication (archive bytes; only its
                // start and end are reported); extract: the staged files re-read (their bytes)
 };
+// A file being worked on. Several at once when several threads run; a large file that several
+// threads decode can be there more than once, each time with one thread's place in it.
+struct ProgressFile {
+    std::string path;       // as in the archive
+    std::uint64_t done = 0; // of its bytes, 0 when only the start is known
+    std::uint64_t size = 0; // 0: empty or not known
+};
 struct Progress {
     ProgressPhase phase = ProgressPhase::preparing;
     std::uint64_t done = 0;
     std::uint64_t total = 0; // 0: not known in advance
+    // Files finished in this phase, and how many it has (0: not known in advance). As with done,
+    // files_done never decreases and ends at files_total.
+    std::uint64_t files_done = 0;
+    std::uint64_t files_total = 0;
+    // The files in hand, in no particular order; empty at the start and the end of a phase. Valid
+    // only during the call.
+    std::span<const ProgressFile> files{};
 };
 // Each phase that runs is reported in the order above, starting with done = 0 and, when the phase
-// completes, ending with done = total. In between, done never decreases and never passes total;
-// reports come at most about every thousandth of total and at least 1 MiB apart, so a million
-// small files do not mean a million calls. Calls come one at a time but not necessarily on the
-// calling thread; the callback must return quickly and must not call back into this library. An
+// completes, ending with done = total. In between, done never decreases and never passes total. It
+// also counts part of a frame still being encoded or decoded, where the codec tells how far it is
+// (LZMA2; a Zstandard frame counts when it is finished). Reports come about every thousandth of
+// total (at least 1 MiB), or a tenth of a second after the last one if something changed, so a
+// million small files do not mean a million calls. Calls come one at a time but not necessarily on
+// the calling thread; the callback must return quickly and must not call back into this library. An
 // exception from it is caught, and that operation reports nothing more (it carries on).
 using ProgressCallback = std::function<void(const Progress &)>;
 

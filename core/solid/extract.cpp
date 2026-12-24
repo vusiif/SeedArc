@@ -65,9 +65,13 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
                 Error{ErrorCode::resource_limit, "cannot start writing threads"});
         }
     }
-    const auto decode = solid::decode_options(options.decode_jobs, options.memory_budget);
+    auto decode = solid::decode_options(options.decode_jobs, options.memory_budget);
     const auto *first = a.index.entries.data();
-    progress.begin(ProgressPhase::decoding, output);
+    decode.progress = &progress;
+    decode.counted = [&staging, first](const solid::Entry &e) {
+        return staging.picked(static_cast<std::size_t>(&e - first));
+    };
+    progress.begin(ProgressPhase::decoding, output, staging.entries());
     auto visited = solid::visit_files(
         a,
         [&](const solid::Entry &e, std::span<const std::byte> bytes,
@@ -92,7 +96,7 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
             }
             s.bytes += bytes.size();
             s.files += piece.last ? 1 : 0;
-            progress.add(bytes.size());
+            progress.add(bytes.size(), piece.last ? 1U : 0U);
             return {};
         },
         stop, {}, p.frames, decode);
@@ -205,7 +209,7 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     auto r = stage(staging, *a, *picked, options, s, progress, output, stop);
     if (r) {
         // The staged files' own bytes; directories and names are checked too, but cost little.
-        progress.begin(ProgressPhase::checking, output);
+        progress.begin(ProgressPhase::checking, output, staging.entries());
         r = staging.publish(options.write_jobs, &progress, options.recheck_contents);
     }
     if (r) {

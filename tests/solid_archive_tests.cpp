@@ -8,6 +8,7 @@
 #include "filesystem/safe_output_internal.hpp"
 
 #include <initializer_list>
+#include <set>
 #include <stdexcept>
 #include <stop_token>
 
@@ -769,10 +770,13 @@ bool well_formed(const std::vector<Progress> &calls, std::initializer_list<Progr
                 return false; // out of order, repeated, or not starting at 0
             }
             ++expected;
-        } else if (c.done < calls[i - 1].done || c.total != calls[i - 1].total) {
+        } else if (c.done < calls[i - 1].done || c.total != calls[i - 1].total ||
+                   c.files_done < calls[i - 1].files_done ||
+                   c.files_total != calls[i - 1].files_total) {
             return false;
         }
-        if (c.total != 0 && c.done > c.total) {
+        if ((c.total != 0 && c.done > c.total) ||
+            (c.files_total != 0 && c.files_done > c.files_total)) {
             return false;
         }
     }
@@ -853,6 +857,159 @@ void progress_tests(const fs::path &work) {
               last_of(extract.calls, ProgressPhase::checking).total == input,
           "extract: both phases end at the output bytes");
     check_same_tree(snapshot(out), snapshot(tree), "extract with progress");
+
+    // One LZMA2 frame for everything: reports from inside it, with the file at that place, both
+    // ways; the repeated file counts, and a stop does not wait for the end of the frame.
+    {
+        const auto one = work / "progress-one";
+        fs::create_directories(one);
+        write_all(one / "a.bin", blocks(9u << 20, 11));
+        write_all(one / "b.bin", blocks(9u << 20, 12));
+        write_all(one / "c.bin", blocks(9u << 20, 12)); // the same as b.bin
+        struct Seen {
+            std::vector<Progress> calls;
+            std::set<std::string> names;
+            std::size_t inside = 0; // reports between the start and the end of `phase`
+            bool sane = true;
+            ProgressCallback callback(ProgressPhase phase) {
+                return [this, phase](const Progress &p) {
+                    calls.push_back(p);
+                    calls.back().files = {}; // valid only during the call
+                    for (const auto &f : p.files) {
+                        names.insert(f.path);
+                        sane = sane && f.done <= f.size;
+                    }
+                    inside += p.phase == phase && p.done != 0 && p.done != p.total ? 1U : 0U;
+                };
+            }
+        };
+        const auto two = std::set<std::string>{"a.bin", "b.bin"};
+        PackOptions whole = pack_options("solid/lzma2-5-sdk/g1-r0/frame-whole/dedup", 1u);
+        const auto silent = pack_tree(one, work / "progress-one-quiet.sarc", whole);
+        Seen packing;
+        whole.on_progress = packing.callback(ProgressPhase::encoding);
+        const auto packed = pack_tree(one, work / "progress-one.sarc", whole);
+        check(silent && packed && packed->frames == 1, "one frame packed");
+        check(read_all(work / "progress-one-quiet.sarc") == read_all(work / "progress-one.sarc"),
+              "reports from inside a frame do not change it");
+        const auto end = last_of(packing.calls, ProgressPhase::encoding);
+        check(well_formed(packing.calls, {ProgressPhase::preparing, ProgressPhase::encoding,
+                                          ProgressPhase::checking}) &&
+                  packing.inside >= 4 && packing.sane && packing.names == two,
+              "pack: reports from inside the only frame, with its files");
+        check(end.total == (18u << 20) && end.done == end.total && end.files_total == 3 &&
+                  end.files_done == 3,
+              "pack: every file counted, the repeated one included");
+
+        Seen unpacking;
+        ExtractOptions wo;
+        wo.on_progress = unpacking.callback(ProgressPhase::decoding);
+        const auto unpacked =
+            extract_archive(work / "progress-one.sarc", work / "progress-one-out", {}, wo);
+        const auto decoded_one = last_of(unpacking.calls, ProgressPhase::decoding);
+        check(
+            unpacked &&
+                well_formed(unpacking.calls, {ProgressPhase::decoding, ProgressPhase::checking}) &&
+                unpacking.inside >= 4 && unpacking.sane && decoded_one.files_done == 3 &&
+                last_of(unpacking.calls, ProgressPhase::checking).files_done == 3,
+            "extract: reports from inside the only frame");
+        Seen picking;
+        wo.on_progress = picking.callback(ProgressPhase::decoding);
+        const std::vector<std::string> just_a{"a.bin"};
+        check(extract_archive(work / "progress-one.sarc", work / "progress-one-a", just_a, wo) &&
+                  picking.names == std::set<std::string>{"a.bin"} &&
+                  last_of(picking.calls, ProgressPhase::decoding).files_total == 1 &&
+                  last_of(picking.calls, ProgressPhase::decoding).done == (9u << 20),
+              "partial extract: only the files asked for are named and counted");
+
+        std::stop_source inside;
+        std::uint64_t reached = 0;
+        whole.on_progress = [&](const Progress &p) {
+            if (p.phase == ProgressPhase::encoding && p.done != 0) {
+                reached = p.done;
+                inside.request_stop();
+            }
+        };
+        check_code(pack_tree(one, work / "progress-one-stop.sarc", whole, inside.get_token()),
+                   ErrorCode::cancelled, "cancelled inside a frame");
+        check(reached != 0 && reached < (12u << 20) && !leftovers(work),
+              "and not only at its end, with nothing left");
+        for (const auto *name : {"progress-one", "progress-one-out", "progress-one-a"}) {
+            fs::remove_all(work / name);
+        }
+        fs::remove(work / "progress-one.sarc");
+        fs::remove(work / "progress-one-quiet.sarc");
+    }
+
+    // A file over several frames, encoded by several threads: one file, its bytes added up.
+    {
+        const auto split = work / "progress-split";
+        fs::create_directories(split);
+        write_all(split / "big.bin", blocks(40u << 20, 13));
+        PackOptions po2 = pack_options("solid/lzma2-5-sdk/g1-r0/frame-16MiB/dedup", 3u);
+        std::uint64_t furthest = 0;
+        bool alone = true;
+        Recorded calls;
+        po2.on_progress = [&](const Progress &p) {
+            calls.calls.push_back(p);
+            calls.calls.back().files = {};
+            alone = alone && p.files.size() <= 1;
+            for (const auto &f : p.files) {
+                alone = alone && f.path == "big.bin" && f.size == (40u << 20);
+                furthest = std::max(furthest, f.done);
+            }
+        };
+        check(pack_tree(split, work / "progress-split.sarc", po2).has_value() && alone &&
+                  furthest > (16u << 20) &&
+                  last_of(calls.calls, ProgressPhase::encoding).files_done == 1,
+              "a split file is one file in hand");
+        check(well_formed(calls.calls, {ProgressPhase::preparing, ProgressPhase::encoding,
+                                        ProgressPhase::checking}),
+              "a split file: done never falls");
+        ExtractOptions so;
+        so.decode_jobs = 3;
+        Recorded back;
+        so.on_progress = back.callback();
+        check(extract_archive(work / "progress-split.sarc", work / "progress-split-out", {}, so) &&
+                  well_formed(back.calls, {ProgressPhase::decoding, ProgressPhase::checking}) &&
+                  last_of(back.calls, ProgressPhase::decoding).files_done == 1,
+              "a split file extracted by several threads");
+        fs::remove_all(split);
+        fs::remove_all(work / "progress-split-out");
+        fs::remove(work / "progress-split.sarc");
+    }
+
+    // One thread, one file over three frames: the total never runs ahead of the file itself.
+    {
+        const auto split = work / "progress-honest";
+        fs::create_directories(split);
+        write_all(split / "big.bin", blocks(40u << 20, 14));
+        PackOptions one = pack_options("solid/lzma2-5-sdk/g1-r0/frame-16MiB/dedup", 1u);
+        bool honest = true;
+        std::size_t compared = 0;
+        const auto watch = [&](ProgressPhase phase) {
+            return [&, phase](const Progress &p) {
+                if (p.phase == phase && p.files.size() == 1) {
+                    ++compared;
+                    honest = honest && p.done <= p.files[0].done;
+                }
+            };
+        };
+        one.on_progress = watch(ProgressPhase::encoding);
+        check(pack_tree(split, work / "progress-honest.sarc", one).has_value() && honest &&
+                  compared > 5,
+              "pack: no frame counts twice");
+        compared = 0;
+        ExtractOptions back;
+        back.on_progress = watch(ProgressPhase::decoding);
+        check(extract_archive(work / "progress-honest.sarc", work / "progress-honest-out", {},
+                              back) &&
+                  honest && compared > 5,
+              "extract: no frame counts twice");
+        fs::remove_all(split);
+        fs::remove_all(work / "progress-honest-out");
+        fs::remove(work / "progress-honest.sarc");
+    }
 
     // Only the selected files count.
     Recorded part;

@@ -2,6 +2,7 @@
 #include "task_banner.hpp"
 
 #include "motion.hpp"
+#include "progress_details.hpp"
 #include "theme.hpp"
 
 #include <QHBoxLayout>
@@ -47,7 +48,9 @@ TaskBanner::TaskBanner(QWidget *parent)
     button_ = new QPushButton(this);
     closeButton_ = new QPushButton(QStringLiteral("关闭"), this);
     row->addWidget(text_, 1);
+    detailsButton_ = new QPushButton(this);
     row->addWidget(percent_);
+    row->addWidget(detailsButton_);
     row->addWidget(button_);
     row->addWidget(closeButton_);
     column->addLayout(row);
@@ -55,6 +58,15 @@ TaskBanner::TaskBanner(QWidget *parent)
     bar_->setTextVisible(false);
     bar_->setAccessibleName(QStringLiteral("进度"));
     column->addWidget(bar_);
+    details_ = new ProgressDetails(this);
+    column->addWidget(details_);
+    detailsButton_->setVisible(false);
+    setDetailsShown(false);
+    connect(details_, &ProgressDetails::heightChanged, this, &TaskBanner::place);
+    connect(detailsButton_, &QPushButton::clicked, this, [this]() {
+        setDetailsShown(!detailsShown_);
+        emit detailsToggled(detailsShown_);
+    });
 
     showTimer_->setSingleShot(true);
     showTimer_->setInterval(kShowDelayMs);
@@ -101,6 +113,9 @@ void TaskBanner::startTask(const QString &text) {
     button_->setEnabled(true);
     button_->setVisible(true);
     closeButton_->setVisible(false);
+    detailsButton_->setVisible(false);
+    details_->setVisible(false);
+    details_->reset();
     bar_->setRange(0, 0);
     animateProgressBar(bar_, 0);
     bar_->setVisible(true);
@@ -124,6 +139,24 @@ void TaskBanner::setProgress(const QString &phase, std::uint64_t done, std::uint
     percent_->setText(QStringLiteral("%1 %2%").arg(phase).arg(static_cast<int>(share * 100.0)));
 }
 
+void TaskBanner::setDetails(const OperationProgress &progress) {
+    if (state_ != State::running) {
+        return;
+    }
+    details_->setProgress(progress);
+    if (detailsButton_->isHidden()) {
+        detailsButton_->setVisible(true);
+        setDetailsShown(detailsShown_);
+    }
+}
+
+void TaskBanner::setDetailsShown(bool shown) {
+    detailsShown_ = shown;
+    detailsButton_->setText(shown ? QStringLiteral("收起") : QStringLiteral("详细信息"));
+    details_->setVisible(shown && !detailsButton_->isHidden());
+    place();
+}
+
 void TaskBanner::endTask() {
     showTimer_->stop();
     if (state_ == State::running) {
@@ -138,6 +171,8 @@ void TaskBanner::showResult(const QString &text, const QString &actionName,
     text_->setText(text);
     percent_->setVisible(false);
     bar_->setVisible(false);
+    detailsButton_->setVisible(false);
+    details_->setVisible(false);
     action_ = std::move(action);
     button_->setText(actionName);
     button_->setEnabled(true);

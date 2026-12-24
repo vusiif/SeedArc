@@ -25,6 +25,21 @@
 
 namespace seedarc::gui {
 
+// seedarc::experimental::Progress, for the details of a progress bar.
+struct WorkingFile {
+    QString path;
+    quint64 done = 0;
+    quint64 size = 0; // 0: empty or not known
+};
+struct OperationProgress {
+    seedarc::experimental::ProgressPhase phase = seedarc::experimental::ProgressPhase::preparing;
+    quint64 done = 0;
+    quint64 total = 0;
+    quint64 filesDone = 0;
+    quint64 filesTotal = 0;
+    QList<WorkingFile> files;
+};
+
 struct PackRequest {
     QStringList inputPaths;
     QString outputArchive;
@@ -168,6 +183,8 @@ class OperationRunner : public QObject {
   signals:
     void runningChanged(bool running);
     void progressChanged(seedarc::experimental::ProgressPhase phase, quint64 done, quint64 total);
+    // The same report in full, right after progressChanged.
+    void progressDetailed(const seedarc::gui::OperationProgress &progress);
     void expansionConfirmationRequired(quint64 promptId, quint64 outputBytes, quint64 archiveBytes);
 
     void packFinished(const seedarc::experimental::PackSummary &summary);

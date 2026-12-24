@@ -208,10 +208,12 @@ std::expected<void, Error> OutputTree::publish(bool contents, solid::ProgressRep
     }
     if (progress != nullptr) {
         std::uint64_t total = 0;
+        std::uint64_t files = 0;
         for (const auto &n : nodes_) {
             total += n.directory ? 0 : n.size;
+            files += n.directory ? 0U : 1U;
         }
-        progress->begin(ProgressPhase::checking, total);
+        progress->begin(ProgressPhase::checking, total, files);
     }
     try {
         if (auto r = set_directory_times(); !r) {
@@ -236,6 +238,9 @@ std::expected<void, Error> OutputTree::publish(bool contents, solid::ProgressRep
                 return std::unexpected(parent.error());
             }
             if (!n.directory) {
+                if (progress != nullptr) {
+                    progress->working(this, n.name, 0, n.size);
+                }
                 if (auto r = parent->get().verify_owned_file(
                         n.name, n.id, n.size, contents ? std::optional{n.crc32c} : std::nullopt,
                         stop_, OwnedFileExtras{n.executable, zone_});
@@ -243,7 +248,7 @@ std::expected<void, Error> OutputTree::publish(bool contents, solid::ProgressRep
                     return r;
                 }
                 if (progress != nullptr) {
-                    progress->add(n.size);
+                    progress->add(n.size, 1);
                 }
                 continue;
             }

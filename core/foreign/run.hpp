@@ -117,6 +117,7 @@ struct Writing {
     std::optional<std::uint64_t> declared;
     // The recorded Unix mode gives the owner the execute bit (restored on Linux).
     bool executable = false;
+    std::string path; // for the progress reports
 };
 
 // Whether an entry's recorded Unix mode lets its owner run it.

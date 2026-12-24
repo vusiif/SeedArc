@@ -370,27 +370,30 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             std::clamp<std::size_t>(options.jobs.value_or(std::min<unsigned>(
                                         std::max(1U, std::thread::hardware_concurrency()), 8U)),
                                     1, solid::max_encode_jobs);
-        const auto decode_opts = solid::decode_options(decode_threads, options.memory_budget);
+        auto decode_opts = solid::decode_options(decode_threads, options.memory_budget);
 
         solid::ProgressReporter progress{options.on_progress};
+        decode_opts.progress = &progress;
         const bool any_rebuild =
             std::ranges::any_of(sel.generations, [](const RemoveGenerationPlan &gp) {
                 return gp.action == RemoveAction::rebuild && gp.kept_files > 0;
             });
         std::uint64_t total_copied_bytes = 0;
+        std::uint64_t total_copied_files = 0;
         if (!any_rebuild) {
             for (const auto &gp : sel.generations) {
                 if (gp.action == RemoveAction::copy) {
                     total_copied_bytes = saturating_add(total_copied_bytes, gp.kept_bytes);
+                    total_copied_files += gp.kept_files;
                 }
             }
-            progress.begin(ProgressPhase::decoding, total_copied_bytes);
+            progress.begin(ProgressPhase::decoding, total_copied_bytes, total_copied_files);
         }
 
         const solid::VisitFile count_bytes = [&](const solid::Entry &,
                                                  std::span<const std::byte> bytes,
-                                                 solid::Piece) -> std::expected<void, Error> {
-            progress.add(bytes.size());
+                                                 solid::Piece piece) -> std::expected<void, Error> {
+            progress.add(bytes.size(), piece.last ? 1U : 0U);
             return {};
         };
 
@@ -461,7 +464,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
 
                 if (old_g.first_frame < old_g.end_frame) {
                     if (any_rebuild) {
-                        progress.begin(ProgressPhase::decoding, gp.kept_bytes);
+                        progress.begin(ProgressPhase::decoding, gp.kept_bytes, gp.kept_files);
                     }
                     std::vector<char> wanted(before.frames.size(), 0);
                     std::fill(wanted.begin() + old_g.first_frame, wanted.begin() + old_g.end_frame,

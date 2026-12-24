@@ -11,6 +11,7 @@
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/layout.hpp"
+#include "solid/progress.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +34,9 @@ struct EncodeOptions {
     // public API; the automatic worker count does not account for the block threads.
     std::uint64_t lzma2_block_bytes = 0;
     unsigned lzma2_block_threads = 1;
+    // Counts every frame once it is delivered and shows the files in hand; its phase must have
+    // begun.
+    ProgressReporter *progress = nullptr;
 };
 
 // Called once per frame, in frame order, with the encoded bytes.

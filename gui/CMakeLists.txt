@@ -56,6 +56,8 @@ add_library(seedarc_gui_widgets STATIC
     src/quick_window.cpp
     src/window_frame.hpp
     src/window_frame.cpp
+    src/progress_details.hpp
+    src/progress_details.cpp
     src/task_banner.hpp
     src/task_banner.cpp
     src/home_view.hpp

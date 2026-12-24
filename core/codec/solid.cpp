@@ -332,7 +332,8 @@ std::expected<std::uint64_t, Error> solid_decoder_memory(std::uint32_t codec,
 std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
                                                   std::span<const std::byte> frame,
                                                   std::span<std::byte> output,
-                                                  const std::stop_token &stop) {
+                                                  const std::stop_token &stop,
+                                                  const DecodeWatch &watch) {
     if (codec == solid_zstd) {
         return decompress_solid(frame, output);
     }
@@ -368,6 +369,9 @@ std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
         result = lzma_code(&stream, LZMA_RUN);
         const auto produced = step - stream.avail_out;
         left -= produced;
+        if (watch) {
+            watch(output.size() - left);
+        }
         if (produced == 0 && stream.avail_in == before_in) {
             break; // no progress possible: truncated, or more data than the output holds
         }

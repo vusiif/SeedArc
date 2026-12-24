@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <span>
 #include <stop_token>
 #include <vector>
@@ -50,10 +51,14 @@ compress_solid(std::span<const std::byte> input, std::uint32_t level);
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
 compress_solid_codec(std::uint32_t codec, std::uint32_t level, std::span<const std::byte> input,
                      bool extreme = false, std::uint32_t dict_size = 0);
+// `watch`, when set, is called on the calling thread between the steps of an LZMA2 frame with the
+// bytes decoded so far; it must not throw.
+using DecodeWatch = std::function<void(std::uint64_t decoded)>;
 [[nodiscard]] std::expected<void, Error> decompress_solid_codec(std::uint32_t codec,
                                                                 std::span<const std::byte> frame,
                                                                 std::span<std::byte> output,
-                                                                const std::stop_token &stop = {});
+                                                                const std::stop_token &stop = {},
+                                                                const DecodeWatch &watch = {});
 
 // DEV-039: bytes one compress_solid_codec call over `input_size` bytes allocates besides the
 // input itself: the library's own encoder-state estimate for exactly the parameters that call

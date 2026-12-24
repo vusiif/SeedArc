@@ -329,12 +329,14 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
     std::vector<bool> wanted(entries.size(), false);
     std::size_t end_of_wanted = 0; // one past the last wanted entry
     std::uint64_t total = 0;
+    std::uint64_t files = 0;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const auto e = to_entry(entries[i], i, run);
         if (run.selection.wants(e.path)) {
             wanted[i] = true;
             end_of_wanted = i + 1;
             total = add_sizes(total, e.size.value_or(0));
+            files += e.kind == ForeignEntryKind::file ? 1U : 0U;
         }
     }
     if (auto r = run.selection.all_met(); !r) {
@@ -401,7 +403,8 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
                 return halt(file.error());
             }
             run.summary.directories += file->directories_made;
-            current.emplace(Writing{std::move(file->session), file->file, e.modified, e.size});
+            current.emplace(
+                Writing{std::move(file->session), file->file, e.modified, e.size, false, e.path});
             sink.emplace(run, *current);
             return &*sink;
         }
@@ -425,7 +428,7 @@ std::expected<void, Error> read_rar(const std::filesystem::path &path, Run &run,
     };
 
     if (run.progress != nullptr) {
-        run.progress->begin(ProgressPhase::decoding, total);
+        run.progress->begin(ProgressPhase::decoding, total, files);
     }
     unrarun::ExtractOptions extract;
     extract.verify_checksum = true;

@@ -15,6 +15,7 @@
 #include "home_view.hpp"
 #include "merge_window.hpp"
 #include "motion.hpp"
+#include "operation_runner.hpp"
 #include "preview_pane.hpp"
 #include "recompress_dialog.hpp"
 #include "seedarc/foreign_archive.hpp"
@@ -618,6 +619,24 @@ void GuiAppWindowTests::cancelLeavesNothing() {
     banner->setProgress(QStringLiteral("解压"), 42, 100);
     QTRY_VERIFY(banner->isVisible());
     shot("running");
+    OperationProgress p;
+    p.phase = seedarc::experimental::ProgressPhase::encoding;
+    p.done = quint64{900} << 20;
+    p.total = quint64{2000} << 20;
+    p.filesDone = 12;
+    p.filesTotal = 340;
+    p.files = {
+        {QStringLiteral("视频/2026-12-20 家里的录像.mp4"), quint64{400} << 20, quint64{800} << 20},
+        {QStringLiteral("文稿/说明.txt"), 0, 2048}};
+    banner->setDetails(p);
+    const int low = banner->height();
+    button(*banner, QStringLiteral("详细信息"))->click();
+    QTRY_VERIFY(banner->height() > low);
+    QTRY_VERIFY(banner->geometry().bottom() < window_->height());
+    QTest::qWait(400);
+    shot("running-details");
+    button(*banner, QStringLiteral("收起"))->click();
+    QTRY_COMPARE(banner->height(), low);
     banner->dismiss();
 }
 

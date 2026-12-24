@@ -156,13 +156,82 @@ struct DecodedFrame {
     std::vector<std::byte> stored;
     std::shared_ptr<std::vector<std::byte>> raw;
     std::map<FileRange, std::uint32_t> hashed;
+    ProgressAhead ahead; // shown while decoding, to be settled before its files are counted
+};
+
+// Shows where the decoder is in one frame, for the counted files of it (DecodeOptions::counted).
+class DecodeProgress {
+  public:
+    // `members`: the files of the frame, or of the split range it belongs to.
+    DecodeProgress(const DecodeOptions &options, const Frame &frame, std::size_t f,
+                   std::span<const Entry *const> members)
+        : progress_(*options.progress), raw_(frame.raw) {
+        for (const auto *e : members) {
+            if (options.counted && !options.counted(*e)) {
+                continue;
+            }
+            if (e->frames > 1) {
+                if (f - e->frame < e->frames) {
+                    split_ = split_ == nullptr ? e : split_;
+                    bytes_ += std::min(raw_, UINT64_MAX - bytes_);
+                }
+                continue;
+            }
+            files_.push_back(e);
+            bytes_ += std::min(e->size, UINT64_MAX - bytes_);
+        }
+        std::ranges::stable_sort(files_, {}, &Entry::frame_offset);
+        if (split_ != nullptr) {
+            // Every piece is as long as the first, but for the last one.
+            const auto k = static_cast<std::uint64_t>(f - split_->frame);
+            start_ =
+                k + 1 == split_->frames ? split_->size - std::min(raw_, split_->size) : k * raw_;
+        }
+    }
+    DecodeProgress(const DecodeProgress &) = delete;
+    DecodeProgress &operator=(const DecodeProgress &) = delete;
+    ~DecodeProgress() { progress_.finished(this); }
+
+    void decoded(std::uint64_t at) {
+        if (raw_ == 0 || (files_.empty() && split_ == nullptr)) {
+            return;
+        }
+        // The counted bytes in proportion, less a share for the check and the writing.
+        const auto share = static_cast<double>(at) / static_cast<double>(raw_) * 0.9;
+        const auto bytes =
+            std::max(ahead_.bytes, static_cast<std::uint64_t>(static_cast<double>(bytes_) * share));
+        const ProgressAhead more{bytes - ahead_.bytes, 0};
+        ahead_.bytes = bytes;
+        if (split_ != nullptr) {
+            progress_.working(this, split_->path, start_ + at, split_->size, more);
+            return;
+        }
+        while (next_ + 1 < files_.size() && files_[next_ + 1]->frame_offset <= at) {
+            ++next_;
+        }
+        const auto &e = *files_[next_];
+        progress_.working(this, e.path, at - std::min(at, e.frame_offset), e.size, more);
+    }
+
+    [[nodiscard]] ProgressAhead ahead() const noexcept { return ahead_; }
+
+  private:
+    ProgressReporter &progress_;
+    std::uint64_t raw_;
+    std::uint64_t bytes_ = 0; // of the counted files in this frame
+    std::vector<const Entry *> files_;
+    std::size_t next_ = 0;
+    const Entry *split_ = nullptr;
+    std::uint64_t start_ = 0; // where its piece of split_ begins
+    ProgressAhead ahead_{};
 };
 
 // Runs on any thread: touches only the index (read-only) and its own buffers.
 std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
                                                 std::vector<std::byte> stored,
                                                 std::span<const Entry *const> members,
-                                                bool keep_stored, const std::stop_token &stop) {
+                                                bool keep_stored, const DecodeOptions &options,
+                                                const std::stop_token &stop) {
     const auto &frame = m.frames[f];
     const bool is_store = frame.group == store_group;
     DecodedFrame out;
@@ -192,7 +261,23 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
         }
-        if (auto d = codec::decompress_solid_codec(fields.codec, stored, *out.raw, stop); !d) {
+        std::optional<DecodeProgress> shown;
+        codec::DecodeWatch watch;
+        if (options.progress != nullptr && options.progress->active()) {
+            try {
+                shown.emplace(options, frame, f, members);
+                shown->decoded(0);
+                watch = [&shown](std::uint64_t at) { shown->decoded(at); };
+            } catch (const std::bad_alloc &) {
+                return std::unexpected(
+                    Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
+            }
+        }
+        auto d = codec::decompress_solid_codec(fields.codec, stored, *out.raw, stop, watch);
+        if (shown) {
+            out.ahead = shown->ahead();
+        }
+        if (!d) {
             if (d.error().code == ErrorCode::cancelled) {
                 return std::unexpected(cancelled());
             }
@@ -311,11 +396,11 @@ class Delivery {
     std::map<SplitRange, Crc32c> running_; // CRC32C state per split range with pieces to come
 };
 
-std::expected<void, Error> visit_sequential(ArchiveFile &archive,
-                                            const std::vector<std::size_t> &order,
-                                            const std::vector<std::vector<const Entry *>> &members,
-                                            bool keep_stored, Delivery &delivery,
-                                            const std::stop_token &stop) {
+std::expected<void, Error>
+visit_sequential(ArchiveFile &archive, const std::vector<std::size_t> &order,
+                 const std::vector<std::vector<const Entry *>> &members,
+                 const std::vector<std::uint32_t> &owner, bool keep_stored, Delivery &delivery,
+                 const DecodeOptions &options, const std::stop_token &stop) {
     for (const auto f : order) {
         if (stop.stop_requested()) {
             return std::unexpected(cancelled());
@@ -325,10 +410,13 @@ std::expected<void, Error> visit_sequential(ArchiveFile &archive,
         if (!stored) {
             return std::unexpected(stored.error());
         }
-        auto decoded =
-            decode_frame(archive.index, f, std::move(*stored), members[f], keep_stored, stop);
+        auto decoded = decode_frame(archive.index, f, std::move(*stored), members[owner[f]],
+                                    keep_stored, options, stop);
         if (!decoded) {
             return std::unexpected(decoded.error());
+        }
+        if (options.progress != nullptr) {
+            options.progress->settle(decoded->ahead);
         }
         if (auto r = delivery.frame(f, *decoded); !r) {
             return r;
@@ -343,8 +431,9 @@ std::expected<void, Error> visit_sequential(ArchiveFile &archive,
 // one, as the sequential path does. At most `workers` frames are read but not yet handed over.
 std::expected<void, Error>
 visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std::size_t workers,
-               const std::vector<std::vector<const Entry *>> &members, bool keep_stored,
-               Delivery &delivery, const std::stop_token &stop) {
+               const std::vector<std::vector<const Entry *>> &members,
+               const std::vector<std::uint32_t> &owner, bool keep_stored, Delivery &delivery,
+               const DecodeOptions &options, const std::stop_token &stop) {
     struct Shared {
         std::mutex mutex;
         std::condition_variable_any changed;
@@ -378,7 +467,8 @@ visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std:
                     return std::unexpected(stored.error());
                 }
                 try {
-                    return decode_frame(m, f, std::move(*stored), members[f], keep_stored, stop);
+                    return decode_frame(m, f, std::move(*stored), members[owner[f]], keep_stored,
+                                        options, stop);
                 } catch (const std::bad_alloc &) {
                     return std::unexpected(
                         Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
@@ -431,6 +521,9 @@ visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std:
         s.changed.notify_all();
         if (!*result) {
             return std::unexpected(result->error());
+        }
+        if (options.progress != nullptr) {
+            options.progress->settle((*result)->ahead);
         }
         if (auto r = delivery.frame(order[i], **result); !r) {
             return r;
@@ -518,9 +611,10 @@ std::expected<void, Error> visit_files(ArchiveFile &archive, const VisitFile &ea
     Delivery delivery{m, members, owner, each, on_stored};
     const bool keep_stored = static_cast<bool>(on_stored);
     const auto workers = decode_workers(m, order, options);
-    auto visited =
-        workers > 1 ? visit_parallel(archive, order, workers, members, keep_stored, delivery, stop)
-                    : visit_sequential(archive, order, members, keep_stored, delivery, stop);
+    auto visited = workers > 1 ? visit_parallel(archive, order, workers, members, owner,
+                                                keep_stored, delivery, options, stop)
+                               : visit_sequential(archive, order, members, owner, keep_stored,
+                                                  delivery, options, stop);
     if (!visited) {
         return visited;
     }

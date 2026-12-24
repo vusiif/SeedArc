@@ -28,6 +28,7 @@ class QTimer;
 namespace seedarc::gui {
 
 class CompressDialog;
+class ProgressDetails;
 
 class QuickWindow final : public QWidget {
     Q_OBJECT
@@ -72,6 +73,9 @@ class QuickWindow final : public QWidget {
     void onCancelled();
     void onExpansionPrompt(quint64 promptId, quint64 outputBytes, quint64 archiveBytes);
 
+    void showProgress(seedarc::experimental::ProgressPhase phase, quint64 done, quint64 total);
+    void showDetails(bool shown);
+    void fitHeight();
     void setHeading(const QString &text);
     void cancel();
     void addProblem(const QString &text);
@@ -113,6 +117,12 @@ class QuickWindow final : public QWidget {
     QLabel *phase_ = nullptr;
     QLabel *elapsed_ = nullptr;
     QProgressBar *bar_ = nullptr;
+    // Several archives: all of them, by the size of their files, over the bar of this one.
+    QLabel *overallText_ = nullptr;
+    QProgressBar *overall_ = nullptr;
+    QList<quint64> archiveBytes_;
+    ProgressDetails *details_ = nullptr;
+    QPushButton *detailsButton_ = nullptr;
     QPlainTextEdit *result_ = nullptr;
     QPushButton *cancelButton_ = nullptr;
     QPushButton *closeButton_ = nullptr;

@@ -48,6 +48,7 @@ constexpr auto kKeyShellArchiveFormat = "shell/archiveFormat";
 constexpr auto kKeyShellRecipeOrSeed = "shell/recipeOrSeed";
 
 constexpr auto kKeyRecentArchives = "recent/archives";
+constexpr auto kKeyProgressDetails = "progress/details";
 
 [[nodiscard]] bool isAsciiHexDigit(QChar ch) noexcept {
     const char16_t u = ch.unicode();
@@ -539,6 +540,16 @@ QStringList SettingsStore::recordRecentArchive(const QString &archivePath) const
 void SettingsStore::clearRecentArchives() const {
     const auto store = openSettings();
     store->remove(QLatin1StringView(kKeyRecentArchives));
+    store->sync();
+}
+
+bool SettingsStore::loadProgressDetails() const {
+    return openSettings()->value(QLatin1StringView(kKeyProgressDetails), false).toBool();
+}
+
+void SettingsStore::recordProgressDetails(bool shown) const {
+    const auto store = openSettings();
+    store->setValue(QLatin1StringView(kKeyProgressDetails), shown);
     store->sync();
 }
 

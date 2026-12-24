@@ -120,6 +120,10 @@ class SettingsStore {
     QStringList recordRecentArchive(const QString &archivePath) const;
     void clearRecentArchives() const;
 
+    // Whether the details under a progress bar were left open.
+    [[nodiscard]] bool loadProgressDetails() const;
+    void recordProgressDetails(bool shown) const;
+
   private:
     [[nodiscard]] std::unique_ptr<QSettings> openSettings() const;
 

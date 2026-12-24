@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -31,10 +32,15 @@ namespace seedarc::experimental::codec {
 // many input bytes, each starting with a dictionary reset, encoded by up to `block_threads`
 // threads. The bytes depend on `block_bytes` and not on `block_threads`. Every Seed means
 // block_bytes = 0 (one block); nothing in the product passes anything else.
+//
+// `watch`, when set, is called with the input bytes encoded so far, about every 2 MiB or less;
+// returning false stops the encoder (ErrorCode::cancelled). It must not throw. It never changes
+// the bytes.
+using EncodeWatch = std::function<bool(std::uint64_t encoded)>;
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
 compress_lzma2_sdk(std::uint32_t level, bool extreme, std::uint32_t dict_size,
                    std::span<const std::byte> input, std::uint64_t block_bytes = 0,
-                   unsigned block_threads = 1);
+                   unsigned block_threads = 1, const EncodeWatch &watch = {});
 // Budget estimate for --jobs auto: liblzma's encoder-state estimate for the same settings (above
 // the SDK's measured peak, DEV-054 / DEV-057) plus the output buffer. Not a hard limit.
 [[nodiscard]] std::expected<std::uint64_t, Error>

@@ -188,14 +188,19 @@ bool OperationRunner::launchOperation(OperationKind kind, WorkerFn &&workerFn) {
 
 seedarc::experimental::ProgressCallback OperationRunner::makeProgressCallback(std::uint64_t opId) {
     return [this, opId](const seedarc::experimental::Progress &progress) {
+        OperationProgress full{progress.phase,      progress.done,        progress.total,
+                               progress.files_done, progress.files_total, {}};
+        for (const auto &file : progress.files) { // valid only during this call
+            full.files.append({fromArchivePath(file.path), file.done, file.size});
+        }
         QMetaObject::invokeMethod(
             this,
-            [this, opId, phase = progress.phase, done = static_cast<quint64>(progress.done),
-             total = static_cast<quint64>(progress.total)]() {
+            [this, opId, full = std::move(full)]() {
                 if (opId != opId_ || !running_ || stopSource_.stop_requested()) {
                     return;
                 }
-                emit progressChanged(phase, done, total);
+                emit progressChanged(full.phase, full.done, full.total);
+                emit progressDetailed(full);
             },
             Qt::QueuedConnection);
     };

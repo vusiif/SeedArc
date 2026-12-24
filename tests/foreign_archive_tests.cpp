@@ -332,6 +332,14 @@ void legacy_name_tests() {
 // The progress reports (ProgressCallback): each phase from 0 to its total, never backwards.
 struct Recorded {
     std::vector<Progress> reports;
+    std::vector<std::string> named; // the files in hand, as reported
+    void add(const Progress &p) {
+        reports.push_back(p);
+        reports.back().files = {}; // valid only during the call
+        for (const auto &f : p.files) {
+            named.push_back(f.done <= f.size || f.size == 0 ? f.path : "too far: " + f.path);
+        }
+    }
     [[nodiscard]] bool well_formed(std::initializer_list<ProgressPhase> phases) const {
         std::vector<ProgressPhase> seen;
         for (std::size_t i = 0; i < reports.size(); ++i) {
@@ -362,9 +370,12 @@ void progress_tests() {
         const std::string name{fixture};
         Recorded rec;
         ForeignExtractOptions o;
-        o.on_progress = [&rec](const Progress &p) { rec.reports.push_back(p); };
+        o.on_progress = [&rec](const Progress &p) { rec.add(p); };
         const auto r = extract(fixture, fresh_target(), o);
         check(r.has_value(), name + ": extracts with progress");
+        check(r && rec.reports.back().files_total == r->files &&
+                  rec.reports.back().files_done == r->files,
+              name + ": files counted");
         check(rec.well_formed({ProgressPhase::decoding, ProgressPhase::checking}),
               name + ": decoding then checking, each from 0 to its total");
         const auto decoded = std::ranges::find_if(
@@ -757,14 +768,51 @@ void create_progress_tests() {
         ForeignCreateOptions options;
         options.format = *parse_foreign_format(ext);
         options.threads = 2;
-        options.on_progress = [&rec](const Progress &p) { rec.reports.push_back(p); };
+        options.on_progress = [&rec](const Progress &p) { rec.add(p); };
         const auto r = create_foreign_archive(std::vector<fs::path>{base / "tree"},
                                               work / (std::string{"progress."} + ext), options);
         check(r.has_value(), name + ": written");
         check(rec.well_formed({ProgressPhase::preparing, ProgressPhase::encoding}),
               name + ": preparing then encoding, each from 0 to its total");
+        check(!rec.reports.empty() && r && rec.reports.back().files_total == r->files &&
+                  rec.reports.back().files_done == r->files,
+              name + ": files counted");
         check(!rec.reports.empty() && r && rec.reports.back().total == r->input_bytes,
               name + ": encoding total = input bytes");
+    }
+    // A file large enough for reports on the way: it is the one named, in both directions.
+    const auto big = work / "progress-big.bin";
+    {
+        std::vector<char> bytes(std::size_t{6} << 20);
+        std::uint32_t x = 7;
+        for (auto &b : bytes) {
+            x = x * 1664525U + 1013904223U;
+            b = static_cast<char>(x >> 24);
+        }
+        std::ofstream(big, std::ios::binary)
+            .write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+    const auto only_big = [](const Recorded &rec) {
+        return !rec.named.empty() && std::ranges::all_of(rec.named, [](const auto &n) {
+            return n == "progress-big.bin";
+        });
+    };
+    for (const auto *ext : {"zip", "7z", "tar.zst"}) {
+        const std::string name = std::string{"progress of a large file, "} + ext;
+        const auto archive = work / (std::string{"progress-big."} + ext);
+        Recorded packing;
+        ForeignCreateOptions options;
+        options.format = *parse_foreign_format(ext);
+        options.on_progress = [&packing](const Progress &p) { packing.add(p); };
+        check(create_foreign_archive(std::vector<fs::path>{big}, archive, options).has_value() &&
+                  only_big(packing),
+              name + ": named while packing");
+        Recorded unpacking;
+        ForeignExtractOptions back;
+        back.on_progress = [&unpacking](const Progress &p) { unpacking.add(p); };
+        check(extract_foreign_archive(archive, fresh_target(), back).has_value() &&
+                  only_big(unpacking),
+              name + ": named while extracting");
     }
 }
 
