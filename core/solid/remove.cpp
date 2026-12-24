@@ -32,6 +32,7 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -50,8 +51,11 @@ Error out_of_memory() {
 
 Error cancelled_error() { return {ErrorCode::cancelled, "remove cancelled"}; }
 
-bool covers(std::string_view want, std::string_view path) noexcept {
-    return path.starts_with(want) && (path.size() == want.size() || path[want.size()] == '/');
+std::string_view without_slashes(std::string_view path) noexcept {
+    while (path.ends_with('/')) {
+        path.remove_suffix(1);
+    }
+    return path;
 }
 
 void add_issue(std::vector<PlanIssue> &issues, ErrorCode code, std::string message) {
@@ -111,13 +115,36 @@ solid::RemovalSelection solid::plan_removal(const Index &index,
         return sel;
     }
 
+    // Looked up by path, not path by path: a front end may name every file (as solid::pick).
+    std::unordered_map<std::string_view, bool> wanted; // whether something has that path
+    wanted.reserve(paths.size());
+    for (const auto &given : paths) {
+        if (const auto want = without_slashes(given); !want.empty()) {
+            wanted.emplace(want, false);
+        }
+    }
+    // The path itself, or a directory it is below, is wanted.
+    const auto covered = [&wanted](std::string_view path) {
+        bool any = false;
+        for (std::size_t end = 0; end != std::string_view::npos;) {
+            end = path.find('/', end + 1);
+            if (const auto it = wanted.find(path.substr(0, end)); it != wanted.end()) {
+                it->second = any = true;
+            }
+        }
+        return any;
+    };
+    for (std::size_t i = 0; i < index.entries.size(); ++i) {
+        sel.removed_files[i] = covered(index.entries[i].path) ? 1 : 0;
+    }
+    for (std::size_t i = 0; i < index.directories.size(); ++i) {
+        sel.removed_dirs[i] = covered(index.directories[i]) ? 1 : 0;
+    }
+
     std::set<std::string_view> want_set;
     std::uint64_t path_errors = 0;
     for (const auto &given : paths) {
-        std::string_view want = given;
-        while (want.ends_with('/')) {
-            want.remove_suffix(1);
-        }
+        const auto want = without_slashes(given);
         if (want.empty()) {
             if (++path_errors <= max_listed_conflicts) {
                 add_issue(sel.issues, ErrorCode::invalid_argument,
@@ -125,20 +152,7 @@ solid::RemovalSelection solid::plan_removal(const Index &index,
             }
             continue;
         }
-        bool found = false;
-        for (std::size_t i = 0; i < index.entries.size(); ++i) {
-            if (covers(want, index.entries[i].path)) {
-                sel.removed_files[i] = 1;
-                found = true;
-            }
-        }
-        for (std::size_t i = 0; i < index.directories.size(); ++i) {
-            if (covers(want, index.directories[i])) {
-                sel.removed_dirs[i] = 1;
-                found = true;
-            }
-        }
-        if (!found) {
+        if (!wanted.find(want)->second) {
             if (++path_errors <= max_listed_conflicts) {
                 add_issue(sel.issues, ErrorCode::invalid_argument, "not in the archive: " + given);
             }

@@ -856,13 +856,13 @@ auto with_password(bool from_stdin, std::stop_token stop, Attempt attempt)
 }
 
 int foreign_list(const fs::path &archive, seedarc::experimental::ForeignNameEncoding encoding,
-                 bool password_stdin) {
+                 bool password_stdin, std::stop_token stop) {
     seedarc::experimental::ForeignListOptions options;
     options.name_encoding = encoding;
     const auto l =
-        with_password(password_stdin, {}, [&](const std::optional<std::string> &password) {
+        with_password(password_stdin, stop, [&](const std::optional<std::string> &password) {
             options.password = password;
-            auto r = seedarc::experimental::list_foreign_archive(archive, options);
+            auto r = seedarc::experimental::list_foreign_archive(archive, options, stop);
             if (options.password) {
                 seedarc::cli::wipe(*options.password);
             }
@@ -879,6 +879,9 @@ int foreign_list(const fs::path &archive, seedarc::experimental::ForeignNameEnco
     for (const auto &e : l->entries) {
         if (!std::cout) {
             return 5;
+        }
+        if (stop.stop_requested()) {
+            return report_error({seedarc::ErrorCode::cancelled, "list cancelled"});
         }
         const bool dir = e.kind == seedarc::experimental::ForeignEntryKind::directory;
         files += e.kind == seedarc::experimental::ForeignEntryKind::file ? 1 : 0;
@@ -1100,8 +1103,8 @@ int run(const std::vector<Argument> &arguments) {
         }
         name_encoding = *parsed;
     }
-    if (is(command, "list")) {
-        return foreign ? foreign_list(input, name_encoding, operands->password_stdin) : list(input);
+    if (is(command, "list") && !foreign) {
+        return list(input); // short, and Ctrl+C may simply end it
     }
 #ifdef _WIN32
     const CancelOnConsoleEvent cancel_on_console_event;
@@ -1109,6 +1112,11 @@ int run(const std::vector<Argument> &arguments) {
     const CancelOnSignal cancel_on_signal;
 #endif
     const auto stop = cancellation().get_token();
+    if (is(command, "list")) {
+        // Cancelled like the others: ended in the middle of the password prompt, it would leave
+        // the terminal without its echo.
+        return foreign_list(input, name_encoding, operands->password_stdin, stop);
+    }
     if (is_compress) {
         return compress(*operands, stop);
     }

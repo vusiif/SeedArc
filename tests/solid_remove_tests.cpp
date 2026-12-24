@@ -187,6 +187,35 @@ void remove_plan_tests() {
         const auto p_bad = solid::plan_removal(idx, bad_paths);
         check(p_bad.issues.size() == 4, "remove plan: all 4 bad paths reported");
     }
+
+    // 11. The rule, path by path: itself or anything below it, and no name that only starts alike.
+    {
+        const auto idx = make_plan_index(
+            {{0, {{"a", 1}, {"ab/c", 1}, {"d/e/f", 1}, {"d/e.txt", 1}, {"d/ef/g", 1}}},
+             {1, {{"d/e/h/i", 1}, {"z/a", 1}}}},
+            {"d/e/none", "d/en", "q/r"});
+        const std::vector<std::string> rm{"d/e/", "a", "d/e/f", "q", "ab/c/x", "d/e"};
+        const auto p = solid::plan_removal(idx, rm);
+        check(p.removed_files == decltype(p.removed_files){1, 0, 1, 0, 0, 1, 0} &&
+                  p.removed_dirs == decltype(p.removed_dirs){1, 0, 1},
+              "remove plan: a path selects itself and what is below it");
+        check(p.issues.size() == 1 && p.issues[0].message.ends_with("ab/c/x"),
+              "remove plan: a path below a file selects nothing");
+    }
+
+    // 12. Naming every file one by one: a quarter of an hour if each name looked at every file.
+    {
+        std::vector<std::pair<std::string, std::uint64_t>> files;
+        std::vector<std::string> rm;
+        for (int i = 0; i < 300'000; ++i) {
+            files.emplace_back("folder/file-" + std::to_string(i), 1);
+            rm.push_back(files.back().first);
+        }
+        files.emplace_back("kept", 1);
+        const auto p = solid::plan_removal(make_plan_index({{0, std::move(files)}}, {}), rm);
+        check(p.issues.empty() && p.removed_file_count == rm.size() && p.kept_files == 1,
+              "remove plan: many paths at once");
+    }
 }
 
 #if defined(_WIN32) || defined(__linux__)

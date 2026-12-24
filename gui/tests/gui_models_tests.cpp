@@ -716,6 +716,7 @@ void GuiModelsTests::archiveBrowserModelNavigationSortingAndBoundedSearch() {
     nestedA.modified = 1'700'000'100'000'000'000LL;
     nestedA.generation = 0;
     nestedA.frames = 1;
+    nestedA.decode_bytes = 512ULL << 20;
     listing.files.push_back(nestedA);
 
     ListedFile nestedB;
@@ -781,6 +782,8 @@ void GuiModelsTests::archiveBrowserModelNavigationSortingAndBoundedSearch() {
     QVERIFY(!model.isSearchTruncated());
     QCOMPARE(model.rowCount(), 1);
     QCOMPARE(model.archivePathAt(0), QStringLiteral("docs/guide/intro.md"));
+    // The preview asks before it unpacks this much, for a search result too.
+    QCOMPARE(model.decodeBytesAt(0), 512ULL << 20);
 
     // R8: Caseless CJK UTF-8 search fast path + typed sorting across columns
     model.setSearchFilter(QStringLiteral("中文文档"));
