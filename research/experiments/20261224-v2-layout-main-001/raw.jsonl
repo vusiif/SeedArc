@@ -1,0 +1,17 @@
+{"kind": "checks", "name": "linux-fastest", "options_keep_print": true, "append_keeps_old_bytes": true, "append_keeps_first_print": true, "cut_back_opens": true, "order_changes_print": true, "empty_archive_bytes": 222, "empty_opens": true, "strip_is_unique": true, "flips": 172, "flips_missed": 0, "torn_appends_opened": 0, "salvage_without_tail": 3625, "files": 3625}
+{"kind": "checks", "name": "silesia-medium", "options_keep_print": true, "append_keeps_old_bytes": true, "append_keeps_first_print": true, "cut_back_opens": true, "order_changes_print": true, "empty_archive_bytes": 222, "empty_opens": true, "strip_is_unique": true, "flips": 573, "flips_missed": 0, "torn_appends_opened": 0, "salvage_without_tail": 5, "files": 5}
+{"kind": "checks", "name": "small-medium", "options_keep_print": true, "append_keeps_old_bytes": true, "append_keeps_first_print": true, "cut_back_opens": true, "order_changes_print": true, "empty_archive_bytes": 222, "empty_opens": true, "strip_is_unique": true, "flips": 329, "flips_missed": 0, "torn_appends_opened": 0, "salvage_without_tail": 2526, "files": 2526}
+{"kind": "sizes", "name": "linux-fastest", "v1": 9470324, "v2_off": 9456018, "v2_on": 9530157, "off_percent": -0.1511, "on_percent": 0.6318, "default_on": false}
+{"kind": "sizes", "name": "linux-medium", "v1": 6578263, "v2_off": 6565234, "v2_on": 6636400, "off_percent": -0.1981, "on_percent": 0.8838, "default_on": false}
+{"kind": "sizes", "name": "linux-smallest", "v1": 6507737, "v2_off": 6495981, "v2_on": 6560579, "off_percent": -0.1806, "on_percent": 0.812, "default_on": false}
+{"kind": "sizes", "name": "qt-faster", "v1": 77997068, "v2_off": 77970342, "v2_on": 78055170, "off_percent": -0.0343, "on_percent": 0.0745, "default_on": true}
+{"kind": "sizes", "name": "qt-fastest", "v1": 92122870, "v2_off": 92094390, "v2_on": 92191483, "off_percent": -0.0309, "on_percent": 0.0745, "default_on": true}
+{"kind": "sizes", "name": "qt-medium", "v1": 63285425, "v2_off": 63262647, "v2_on": 63354928, "off_percent": -0.036, "on_percent": 0.1098, "default_on": true}
+{"kind": "sizes", "name": "qt-smaller", "v1": 59297395, "v2_off": 59276269, "v2_on": 59359910, "off_percent": -0.0356, "on_percent": 0.1054, "default_on": true}
+{"kind": "sizes", "name": "qt-smallest", "v1": 58789223, "v2_off": 58765020, "v2_on": 58848281, "off_percent": -0.0412, "on_percent": 0.1005, "default_on": true}
+{"kind": "sizes", "name": "silesia-fastest", "v1": 15820352, "v2_off": 15820495, "v2_on": 15820999, "off_percent": 0.0009, "on_percent": 0.0041, "default_on": true}
+{"kind": "sizes", "name": "silesia-medium", "v1": 11343295, "v2_off": 11343447, "v2_on": 11343944, "off_percent": 0.0013, "on_percent": 0.0057, "default_on": true}
+{"kind": "sizes", "name": "silesia-smallest", "v1": 11343999, "v2_off": 11344086, "v2_on": 11344341, "off_percent": 0.0008, "on_percent": 0.003, "default_on": true}
+{"kind": "sizes", "name": "small-fastest", "v1": 2548532, "v2_off": 2538480, "v2_on": 2586831, "off_percent": -0.3944, "on_percent": 1.5028, "default_on": false}
+{"kind": "sizes", "name": "small-medium", "v1": 1976548, "v2_off": 1967097, "v2_on": 2013644, "off_percent": -0.4782, "on_percent": 1.8768, "default_on": false}
+{"kind": "sizes", "name": "small-smallest", "v1": 1973144, "v2_off": 1963125, "v2_on": 2004420, "off_percent": -0.5078, "on_percent": 1.5851, "default_on": false}
