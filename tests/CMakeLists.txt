@@ -152,6 +152,13 @@ foreach(case IN LISTS cli_cases)
     set_tests_properties(cli.${case} PROPERTIES TIMEOUT 300)
 endforeach()
 
+add_executable(seedarc_cli_output_tests cli_output_tests.cpp "${PROJECT_SOURCE_DIR}/cli/output.cpp")
+target_link_libraries(seedarc_cli_output_tests PRIVATE SeedArc::core)
+target_include_directories(seedarc_cli_output_tests PRIVATE "${PROJECT_SOURCE_DIR}/cli")
+seedarc_target_defaults(seedarc_cli_output_tests)
+add_test(NAME cli.output COMMAND seedarc_cli_output_tests)
+set_tests_properties(cli.output PROPERTIES TIMEOUT 60)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(seedarc_cli_prompt_tests cli_prompt_posix_tests.cpp)
     seedarc_target_defaults(seedarc_cli_prompt_tests)

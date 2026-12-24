@@ -86,7 +86,8 @@ SettingsDialog::SettingsDialog(const AppSettings &settings, QWidget *parent) : Q
                                more_->minimumSizeHint().width() + 2 * metrics::kSpace6) +
                       metrics::kSpace4; // the scroll bar
     scroll_->setMinimumWidth(width);
-    resize(width, content->sizeHint().height() + buttons->sizeHint().height());
+    resize(width, std::min(content->sizeHint().height() + buttons->sizeHint().height(),
+                           tallestForm(this)));
     look_->setFocus();
 }
 
@@ -218,7 +219,7 @@ void SettingsDialog::showMore(bool shown) {
         // Room for it, as far as the screen goes; the rest scrolls.
         const int now = finalHeight(this);
         const int wanted = now + more_->sizeHint().height() + metrics::kSpace3;
-        animateHeight(this, scroll_, std::min(wanted, std::max(now, 720)));
+        animateHeight(this, scroll_, std::min(wanted, std::max(now, tallestForm(this))));
     }
 }
 

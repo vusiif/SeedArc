@@ -147,10 +147,11 @@ IDropTarget *connect(const CLSID &clsid) {
     return target;
 }
 
-// Takes the recorded calls away once `count` are there.
+// Takes the recorded calls away once `count` are there. Waits up to a minute: on a busy computer
+// the stand-in took more than ten seconds to start, and its call was then taken for the next one's.
 std::vector<std::string> takeCalls(const fs::path &directory, std::size_t count) {
     std::vector<fs::path> files;
-    for (int i = 0; i < 200; ++i) {
+    for (int i = 0; i < 1200; ++i) {
         files.clear();
         for (const auto &entry : fs::directory_iterator(directory)) {
             if (entry.path().extension() == L".txt") {

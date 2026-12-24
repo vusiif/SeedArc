@@ -7,6 +7,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QProgressBar>
+#include <QScreen>
 #include <QScrollArea>
 #include <QVariantAnimation>
 
@@ -129,6 +130,21 @@ int finalHeight(const QWidget *window) {
     return running != nullptr ? running->endValue().toInt() : window->height();
 }
 
+namespace {
+void resizeOnScreen(QWidget *window, int height) {
+    window->resize(window->width(), height);
+    if (!window->isVisible()) {
+        return; // placed when it is shown
+    }
+    const QRect screen = window->screen()->availableGeometry();
+    const QRect frame = window->frameGeometry();
+    if (const int below = std::min(frame.bottom() - screen.bottom(), frame.top() - screen.top());
+        below > 0) {
+        window->move(window->x(), window->y() - below);
+    }
+}
+} // namespace
+
 void animateHeight(QWidget *window, QScrollArea *scroll, int height) {
     if (finalHeight(window) == height) {
         return;
@@ -137,7 +153,7 @@ void animateHeight(QWidget *window, QScrollArea *scroll, int height) {
     delete window->findChild<QVariantAnimation *>(kHeightAnimation, Qt::FindDirectChildrenOnly);
     const int duration = window->isVisible() ? animDuration(kHeightDurationMs) : 0;
     if (duration <= 0) {
-        window->resize(window->width(), height);
+        resizeOnScreen(window, height);
         return;
     }
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -147,9 +163,8 @@ void animateHeight(QWidget *window, QScrollArea *scroll, int height) {
     animation->setStartValue(window->height());
     animation->setEndValue(height);
     animation->setEasingCurve(QEasingCurve::OutCubic);
-    QObject::connect(
-        animation, &QVariantAnimation::valueChanged, window,
-        [window](const QVariant &value) { window->resize(window->width(), value.toInt()); });
+    QObject::connect(animation, &QVariantAnimation::valueChanged, window,
+                     [window](const QVariant &value) { resizeOnScreen(window, value.toInt()); });
     QObject::connect(animation, &QObject::destroyed, scroll,
                      [scroll]() { scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded); });
     animation->start(QAbstractAnimation::DeleteWhenStopped);

@@ -11,6 +11,7 @@
 #include "archive_view.hpp"
 #include "compress_dialog.hpp"
 #include "drag_out.hpp"
+#include "form_fields.hpp"
 #include "history_strip.hpp"
 #include "home_view.hpp"
 #include "merge_window.hpp"
@@ -1943,8 +1944,15 @@ void GuiAppWindowTests::settingsAreTakenAndExplained() {
         finish = b->text() == QStringLiteral("完成") ? b : finish;
     }
     QVERIFY(more != nullptr && finish != nullptr);
+    // On a small screen its buttons stay on it, wherever it was.
+    QCOMPARE(tallestForm(1040, 31), 720);
+    QCOMPARE(tallestForm(680, 31), 649);
+    const QRect screen = dialog->screen()->availableGeometry();
+    dialog->move(dialog->x(), screen.bottom() - dialog->frameGeometry().height() + 1);
     more->click();
-    QCoreApplication::processEvents();
+    QTRY_COMPARE(dialog->height(), finalHeight(dialog));
+    QVERIFY(dialog->frameGeometry().top() >= screen.top());
+    QVERIFY(dialog->frameGeometry().bottom() <= screen.bottom());
     shot("settings-more", dialog);
     for (const QLabel *label : dialog->findChildren<QLabel *>()) {
         QVERIFY2(!label->isVisible() || label->wordWrap() ||

@@ -20,6 +20,7 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -249,6 +250,21 @@ void decoder_memory_tests() {
               std::string{fixture} + ": extracts under the default cap");
     }
     check(no_temporaries(), "no temporaries after the decoder memory cases");
+    // Two reads at once: what one is refused is not why the other fails.
+    {
+        std::jthread refused([](const std::stop_token &stop) {
+            while (!stop.stop_requested()) {
+                (void)list_foreign_archive(fixtures / "bigdict.xz");
+            }
+        });
+        int wrong = 0;
+        for (int i = 0; i < 300; ++i) {
+            const auto r = list_foreign_archive(fixtures / "trunc.tar.gz");
+            wrong += r || r.error().message.find("decoder memory") != std::string::npos ? 1 : 0;
+        }
+        check(wrong == 0, "another read's refusal is not taken for this one's (" +
+                              std::to_string(wrong) + " of 300)");
+    }
 }
 
 void legacy_name_tests() {

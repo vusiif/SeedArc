@@ -635,7 +635,8 @@ std::expected<void, Error> with_stream(ForeignFormat format, FileInStream *file,
         pipe_out.Release();
         std::thread writer;
         try {
-            writer = std::thread([&] {
+            writer = std::thread([&, log = refusal_log()] {
+                const RefusalScope scope(log);
                 const UInt32 index = 0;
                 outer_hr = (*archive)->Extract(&index, 1, 0, callback.get());
                 // Drops the last reference to the pipe's out-stream, whose destructor closes the
@@ -998,10 +999,14 @@ std::expected<ForeignLayers, Error> read_layers(const std::filesystem::path &pat
 std::expected<void, Error>
 with_decoder_cap(const Run &run, const std::function<std::expected<void, Error>()> &read) {
     set_decoder_memory_limit(run.limits.max_dictionary_bytes, run.limits.max_decoder_memory_bytes);
-    const auto before = decoder_refusals().count;
+    const auto strays = decoder_refusals(nullptr).count;
+    RefusalLog log;
+    const RefusalScope scope(&log);
     auto r = read();
     if (!r && r.error().code != ErrorCode::cancelled) {
-        if (const auto after = decoder_refusals(); after.count != before) {
+        const auto own = decoder_refusals(&log);
+        const auto after = own.count != 0 ? own : decoder_refusals(nullptr);
+        if (own.count != 0 || after.count != strays) {
             return std::unexpected(Error{
                 ErrorCode::resource_limit,
                 after.last_by_total
@@ -1171,6 +1176,8 @@ detect_foreign_archive(const std::filesystem::path &archive, std::stop_token sto
         run.listing = &sink;
         foreign::set_decoder_memory_limit(limits.max_dictionary_bytes,
                                           limits.max_decoder_memory_bytes);
+        foreign::RefusalLog log; // nobody asks, but it must not count for another read
+        const foreign::RefusalScope scope(&log);
         auto r = foreign::with_stream(
             format, file->spec(), run, false,
             [&](foreign::PeekInStream &peek, const ForeignEntry &) -> std::expected<void, Error> {

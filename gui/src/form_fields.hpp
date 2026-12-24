@@ -31,6 +31,11 @@ void setHint(QLabel *label, const QString &text, bool problem = false);
 void markInvalid(QWidget *field, bool invalid);
 [[nodiscard]] bool isInvalid(const QWidget *field);
 
+// The most height a form takes without scrolling: 720, or what is left of `available`, the screen
+// without its task bar, below a window frame of `frame`.
+[[nodiscard]] int tallestForm(int available, int frame) noexcept;
+[[nodiscard]] int tallestForm(const QWidget *window); // on the screen it is on
+
 // Gives `window`, which is `scroll` around `content` above `footer`, the height they need, as far
 // as sensible; the rest scrolls.
 void fitFormHeight(QWidget *window, QScrollArea *scroll, QWidget *content, QWidget *footer,

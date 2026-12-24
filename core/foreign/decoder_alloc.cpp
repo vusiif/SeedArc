@@ -16,9 +16,8 @@ namespace {
 constexpr auto unlimited = std::numeric_limits<std::uint64_t>::max();
 std::atomic<std::uint64_t> block_cap{unlimited};
 std::atomic<std::uint64_t> total_cap{unlimited};
-std::atomic<std::uint64_t> refused{0};
-std::atomic<std::uint64_t> refused_size{0};
-std::atomic<bool> refused_by_total{false};
+seedarc::experimental::foreign::RefusalLog stray;
+thread_local seedarc::experimental::foreign::RefusalLog *own = nullptr;
 
 // The blocks handed out and their sizes: the allocator's free gets no size. Decoders allocate a
 // few large buffers per stream or block, so a lock per call costs nothing measurable.
@@ -27,9 +26,10 @@ std::unordered_map<void *, std::uint64_t> held;
 std::uint64_t held_bytes = 0; // includes reservations whose allocation is under way
 
 void note_refusal(std::uint64_t size, bool by_total) {
-    refused_size.store(size, std::memory_order_relaxed);
-    refused_by_total.store(by_total, std::memory_order_relaxed);
-    refused.fetch_add(1, std::memory_order_release);
+    auto &log = own != nullptr ? *own : stray;
+    log.last_size.store(size, std::memory_order_relaxed);
+    log.last_by_total.store(by_total, std::memory_order_relaxed);
+    log.count.fetch_add(1, std::memory_order_release);
 }
 
 template <const ISzAlloc *Base> void *capped_alloc(ISzAllocPtr, size_t size) {
@@ -95,11 +95,16 @@ void set_decoder_memory_limit(std::uint64_t block, std::uint64_t total) noexcept
     total_cap.store(total, std::memory_order_relaxed);
 }
 
-DecoderRefusals decoder_refusals() noexcept {
+RefusalScope::RefusalScope(RefusalLog *log) noexcept : before_(own) { own = log; }
+RefusalScope::~RefusalScope() { own = before_; }
+RefusalLog *refusal_log() noexcept { return own; }
+
+DecoderRefusals decoder_refusals(const RefusalLog *log) noexcept {
+    const auto &from = log != nullptr ? *log : stray;
     DecoderRefusals r;
-    r.count = refused.load(std::memory_order_acquire);
-    r.last_size = refused_size.load(std::memory_order_relaxed);
-    r.last_by_total = refused_by_total.load(std::memory_order_relaxed);
+    r.count = from.count.load(std::memory_order_acquire);
+    r.last_size = from.last_size.load(std::memory_order_relaxed);
+    r.last_by_total = from.last_by_total.load(std::memory_order_relaxed);
     return r;
 }
 

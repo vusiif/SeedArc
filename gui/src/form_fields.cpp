@@ -15,7 +15,9 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
+#include <QStyle>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -27,7 +29,6 @@ namespace {
 
 constexpr std::uint64_t kMiB = 1ULL << 20;
 constexpr std::uint64_t kGiB = 1ULL << 30;
-constexpr int kTallest = 720;
 
 QComboBox *makeLimitCombo(std::initializer_list<std::uint64_t> presets, QWidget *parent) {
     QComboBox *combo = makeComboBox(parent);
@@ -96,6 +97,15 @@ void markInvalid(QWidget *field, bool invalid) {
 
 bool isInvalid(const QWidget *field) { return field->property("invalid").toBool(); }
 
+int tallestForm(int available, int frame) noexcept { return std::clamp(available - frame, 0, 720); }
+
+int tallestForm(const QWidget *window) {
+    // The frame is known only once the window is shown.
+    const int title = window->style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, window);
+    const int frame = std::max(window->frameGeometry().height() - window->height(), title);
+    return tallestForm(window->screen()->availableGeometry().height(), frame);
+}
+
 void fitFormHeight(QWidget *window, QScrollArea *scroll, QWidget *content, QWidget *footer,
                    bool mayShrink) {
     const auto heightOf = [window](QWidget *part) {
@@ -113,7 +123,7 @@ void fitFormHeight(QWidget *window, QScrollArea *scroll, QWidget *content, QWidg
     };
     const int wanted = heightOf(content) + heightOf(footer);
     const int least = mayShrink ? window->minimumHeight() : finalHeight(window);
-    animateHeight(window, scroll, std::max(least, std::min(wanted, kTallest)));
+    animateHeight(window, scroll, std::max(least, std::min(wanted, tallestForm(window))));
 }
 
 std::optional<std::uint64_t> numberOf(const QComboBox *combo) {
