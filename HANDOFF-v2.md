@@ -16,7 +16,7 @@ v2 现在**还没有计划，也没有任何代码**。本文件只收集已经�
 | | v1 会话 | v2 会话 |
 | --- | --- | --- |
 | 目标 | 双轴选档（STATUS 的 AXIS-001），然后发布 1.1.0 | v2 的计划、实验和实现 |
-| 分支 | `main` | 自己的分支（建议叫 `v2`），用单独的 worktree；**1.1.0 发布前不合进 `main`** |
+| 分支 | `main` | `v2`，用单独的 worktree。**v2 的开发只在 `v2` 上，把它当主分支用；v2 第一个正式版发布时才合进 `main`**（用户 2026-12-24）。`main` 的修正照常定期合进 `v2` |
 | 文件 | `gui/`、`installer/`、`core/solid/tiers.cpp`、`core/foreign/`、`docs/release-notes/`、`HANDOFF.md`、AXIS-001 的实验目录 | `HANDOFF-v2.md`、`docs/v2-plan.md`、新写的想法稿和实验目录；代码只在自己的分支上改 |
 | 新 ADR 编号 | 0026–0029 | 从 0030 开始，免得撞号 |
 
