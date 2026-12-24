@@ -20,6 +20,15 @@ Igor Pavlov : Public domain */
 #include "LzFindMt.h"
 #endif
 
+/* SeedArc patch 0009: the hash thread can store CMatchFinder.result while CheckErrors() loads
+   it (see MF_RESULT_STORE in LzFind.c). */
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#define MF_RESULT_LOAD(p) ((SRes)_InterlockedOr((volatile long *)(void *)&(p)->result, 0))
+#else
+#define MF_RESULT_LOAD(p) ((SRes)__atomic_load_n(&(p)->result, __ATOMIC_RELAXED))
+#endif
+
 /* the following LzmaEnc_* declarations is internal LZMA interface for LZMA2 encoder */
 
 SRes LzmaEnc_PrepareForLzma2(CLzmaEncHandle p, ISeqInStreamPtr inStream, UInt32 keepWindowSize,
@@ -2189,7 +2198,7 @@ static SRes CheckErrors(CLzmaEnc *p)
   }
   #endif
 
-  if (MFB.result != SZ_OK)
+  if (MF_RESULT_LOAD(&MFB) != SZ_OK)
     p->result = SZ_ERROR_READ;
   
   if (p->result != SZ_OK)

@@ -1,0 +1,59 @@
+--- a/C/LzFind.c
++++ b/C/LzFind.c
+@@ -9,6 +9,18 @@
+ #include "CpuArch.h"
+ #include "LzFind.h"
+ #include "LzHash.h"
++
++/* SeedArc patch 0009: atomic CMatchFinder.result. With a multithreaded match finder the hash
++   thread stores it in MatchFinder_ReadBlock() while the encoding thread loads it in
++   CheckErrors() (LzmaEnc.c). Relaxed order is enough: only the value itself is used, and the
++   match finder's semaphores already order it before the end of the stream is seen. All other
++   accesses are made by the hash thread itself, or while it is stopped. */
++#if defined(_MSC_VER) && !defined(__clang__)
++#include <intrin.h>
++#define MF_RESULT_STORE(p, v) ((void)_InterlockedExchange((volatile long *)(void *)&(p)->result, (long)(v)))
++#else
++#define MF_RESULT_STORE(p, v) __atomic_store_n(&(p)->result, (SRes)(v), __ATOMIC_RELAXED)
++#endif
+ 
+ #define kBlockMoveAlign       (1 << 7)    // alignment for memmove()
+ #define kBlockSizeAlign       (1 << 16)   // alignment for block allocation
+@@ -165,8 +177,8 @@
+       #pragma GCC diagnostic ignored "-Wcast-qual"
+     #endif
+     */
+-    p->result = ISeqInStream_Read(p->stream,
+-        p->bufBase + (dest - p->bufBase), &size);
++    MF_RESULT_STORE(p, ISeqInStream_Read(p->stream,
++        p->bufBase + (dest - p->bufBase), &size));
+     if (p->result != SZ_OK)
+       return;
+     if (size == 0)
+--- a/C/LzmaEnc.c
++++ b/C/LzmaEnc.c
+@@ -18,6 +18,15 @@
+ #include "LzFind.h"
+ #ifndef Z7_ST
+ #include "LzFindMt.h"
++#endif
++
++/* SeedArc patch 0009: the hash thread can store CMatchFinder.result while CheckErrors() loads
++   it (see MF_RESULT_STORE in LzFind.c). */
++#if defined(_MSC_VER) && !defined(__clang__)
++#include <intrin.h>
++#define MF_RESULT_LOAD(p) ((SRes)_InterlockedOr((volatile long *)(void *)&(p)->result, 0))
++#else
++#define MF_RESULT_LOAD(p) ((SRes)__atomic_load_n(&(p)->result, __ATOMIC_RELAXED))
+ #endif
+ 
+ /* the following LzmaEnc_* declarations is internal LZMA interface for LZMA2 encoder */
+@@ -2189,7 +2198,7 @@
+   }
+   #endif
+ 
+-  if (MFB.result != SZ_OK)
++  if (MF_RESULT_LOAD(&MFB) != SZ_OK)
+     p->result = SZ_ERROR_READ;
+   
+   if (p->result != SZ_OK)

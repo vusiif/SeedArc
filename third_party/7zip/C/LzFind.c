@@ -10,6 +10,18 @@
 #include "LzFind.h"
 #include "LzHash.h"
 
+/* SeedArc patch 0009: atomic CMatchFinder.result. With a multithreaded match finder the hash
+   thread stores it in MatchFinder_ReadBlock() while the encoding thread loads it in
+   CheckErrors() (LzmaEnc.c). Relaxed order is enough: only the value itself is used, and the
+   match finder's semaphores already order it before the end of the stream is seen. All other
+   accesses are made by the hash thread itself, or while it is stopped. */
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <intrin.h>
+#define MF_RESULT_STORE(p, v) ((void)_InterlockedExchange((volatile long *)(void *)&(p)->result, (long)(v)))
+#else
+#define MF_RESULT_STORE(p, v) __atomic_store_n(&(p)->result, (SRes)(v), __ATOMIC_RELAXED)
+#endif
+
 #define kBlockMoveAlign       (1 << 7)    // alignment for memmove()
 #define kBlockSizeAlign       (1 << 16)   // alignment for block allocation
 #define kBlockSizeReserveMin  (1 << 24)   // it's 1/256 from 4 GB dictinary
@@ -165,8 +177,8 @@ static void MatchFinder_ReadBlock(CMatchFinder *p)
       #pragma GCC diagnostic ignored "-Wcast-qual"
     #endif
     */
-    p->result = ISeqInStream_Read(p->stream,
-        p->bufBase + (dest - p->bufBase), &size);
+    MF_RESULT_STORE(p, ISeqInStream_Read(p->stream,
+        p->bufBase + (dest - p->bufBase), &size));
     if (p->result != SZ_OK)
       return;
     if (size == 0)

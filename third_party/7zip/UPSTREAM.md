@@ -27,7 +27,12 @@
   6. `0006-zip-raw-legacy-name.diff`（`CPP/7zip/Archive/Zip/ZipHandler.cpp`，2026-12-20，FMT-001）：zip 处理器多出一个属性 `kpidUserDefined + 0x5341`，名字没有 UTF-8 标志、也没有有效的 Info-ZIP Unicode Path 字段时，给出名字存储的原始字节（每字节一个 UTF-16 单元）。7-Zip 自己在 Windows 上按本机 OEM 代码页解码这类名字，在 Linux 上按 UTF-8 加转义解码，两边结果不同，且转义区和真实的 U+EF80..U+EFFF 分不开；SeedArc 取原始字节后自己按码表解码（`core/foreign/name_encoding.cpp`，码表见 `third_party/unicode-codepages`）。只加属性，不改原有属性和解码。
   7. `0007-capped-decoder-alloc.diff`（`CPP/7zip/Compress/` 下的 `LzmaDecoder.cpp`、`Lzma2Decoder.cpp`、`XzDecoder.cpp`、`ZstdDecoder.cpp`、`PpmdDecoder.cpp`、`PpmdZip.cpp` 的解码器部分，以及 `CPP/7zip/Archive/XzHandler.cpp`，2026-12-20，FMT-001）：这些解码器的内存改由 SeedArc 的限额分配器分配（`g_SeedArc_Dec*`，定义在 `core/foreign/decoder_alloc.cpp`，编进 `seedarc_7zip`）。它们按包里声明的字典、窗口或模型大小分配，限额分配器拒绝超过 `ForeignLimits::max_dictionary_bytes`（默认 1 GiB）的单次分配，解码器随之报内存不足，SeedArc 再改写成说明限额的错误。编码器和 C 目录不动，配方的 SDK 编码器与 .sarc 的 liblzma 解码都不受影响。
   8. `0008-tar-raw-legacy-name.diff`（`CPP/7zip/Archive/Tar/TarHandler.cpp`，2026-12-21，FMT-004）：tar 处理器多出与补丁 6 相同的属性 `kpidUserDefined + 0x5341`，名字不是来自 pax `path` 记录时给出存储的原始字节。7-Zip 把 tar 名字按 UTF-8 加转义解码，转义区和真实的 U+EF80..U+EFFF 分不开，所以不能从解码结果还原字节。只加属性，不改原有属性和解码。
-  - 补丁 3、4、5、6、7、8 未向上游报告（补丁 6、7、8 是 SeedArc 自用的接口，不宜上报；3、4、5 用户 2026-12-21 决定先不报）。MSVC 下金样本不变（编码器字节不变）。
+  9. `0009-matchfinder-result-atomic.diff`（`C/LzFind.c`、`C/LzmaEnc.c`，2026-12-24）：多线程匹配器的哈希线程在 `MatchFinder_ReadBlock` 里写 `CMatchFinder.result`，编码线程同时在 `CheckErrors` 里读，TSan 报出数据竞争（`foreign.archives` 写 7z 时，偶发）。这一处写和这一处读改成原子访问，写法同补丁 1。
+     - 用 relaxed 就够：读到的只有这个错误值本身，不靠它发布别的数据；读入失败后，编码线程要经匹配器的信号量才能看到数据结束，这个先后关系保证最后一次 `CheckErrors` 一定读到错误。
+     - 其余访问不用改：`MatchFinder_ReadBlock`、`MatchFinder_NeedMove` 里的读与写在同一个哈希线程上；`MatchFinder_Init_4` 的写发生在哈希线程停着的时候；`LzFindMt.c` 不直接访问这个字段。
+     - 不改变输出字节。`.sarc` 走 `directInput`，在这一处写之前就返回，不受影响。
+     - 验证：用小程序直接驱动编码器、每次只给 1000 字节（WSL，TSan，`history_size=7`），Clang 21 修正前 6 次有 5 次报 `LzmaEnc.c:2192`，修正后 6 次 0 报告；GCC 15 下修正前后都没有报出。其余见 STATUS 的 TSAN-001。
+  - 补丁 3、4、5、6、7、8、9 未向上游报告（补丁 6、7、8 是 SeedArc 自用的接口，不宜上报；3、4、5 用户 2026-12-21 决定先不报；9 待用户决定）。MSVC 下金样本不变（编码器字节不变）。
 - **构建集成**（`core/CMakeLists.txt`）：
   - `seedarc_7zip_c`：`sources.txt` 里的 C 文件，静态库；非 Windows 定义 `_REENTRANT`、`_FILE_OFFSET_BITS=64`、`_LARGEFILE_SOURCE`，GCC / Clang 下加 `-fno-strict-aliasing`；Windows 上定义 `UNICODE`、`_UNICODE`（7-Zip 是 UNICODE 程序，VS 生成器默认的 `_MBCS` 会让 `g_IsNT` 无法解析）。
   - `seedarc_7zip`：C++ 文件加 `core/foreign/sevenzip_guids.cpp`（在一个翻译单元里定义全部接口 GUID），C++17。
@@ -48,13 +53,15 @@
 
 ## 打过补丁的文件（SHA256）
 
-改过的 14 个文件：
+改过的 16 个文件：
 
 | 文件 | 上游 26.06 | 本目录（打过补丁） |
 | --- | --- | --- |
 | C/CpuArch.h（补丁 2、3） | `207f823fe5c7c0e3b13349f27f6e53946844da1dd4bcfa3abc72bd1357b833c5` | `dba1434726db29af881ec462b471ef78f9f46b9c808cddb1a04eab3f5566cba6` |
+| C/LzFind.c（补丁 9） | `546a2732ef38443ff308f52fb48f9d910886de2a5331622657894617f17efd35` | `77ce9a702258eab58a5283d9a41a5cafcc4825d2de72572d8fb6b329a4affec2` |
 | C/LzFindMt.c | `3dcf0383ad5d3d35a96f33d847348c7d76ddf3e03f66232be87183eddd809318` | `951b82b6dac87c6fdafcb899a77a75755e5d22b63e3d92dcf995fb66913fe44c` |
 | C/LzFindOpt.c | `1bc3b1d789e310e0f2e8436a112245808e28f05b8c4a8813919215e9c4552ae4` | `acf32a378336203c91dc2553a0cd25a2fb010c1c32f14b48b19c23f6f7e8e28a` |
+| C/LzmaEnc.c（补丁 9） | `ed1dd46205e3e55c39a2d3daaece5786492a11875150dc6df9dbf1101a244a50` | `03978e8cd4a7c79b2797bd018aeaedf2f18571469c32b9e36db745ae78d61404` |
 | C/ZstdDec.c（补丁 4） | `f9a05dd5762794ac6fce79595ce4ba7faec15e39220235ff832207b43f29e022` | `ec4e4f49d30ecefdf403a2e97e520bdcd2f4f525e762cf04b7370f124de8206a` |
 | CPP/7zip/Archive/Tar/TarHandler.cpp（补丁 8） | `3f619b6fd247633b4272d81affabda25b3c6839a43e87fea4c22df9c1e05ae73` | `d0e2ea1254e125b189713949d0a0ed5d8f071b5ee8dbcfd4494468f8f88ba734` |
 | CPP/7zip/Archive/Tar/TarOut.cpp（补丁 5） | `87bbf8968f5b501767ddfcc10cbcdc44f3265fad634e9f758e44a9c8de248d23` | `a651edb8436281e8550100e5a917e129094b241ac1725cef0043816ba7545f6f` |
