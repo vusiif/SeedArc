@@ -298,6 +298,7 @@ void remove_plan_tests();
 void remove_tests(const fs::path &work);
 // ADR-0030: format version 2.
 void format_2_tests(const fs::path &work);
+void move_2_tests(const fs::path &work);          // solid_move_2_tests.cpp
 void append_in_place_tests(const fs::path &work); // solid_append_in_place_tests.cpp
 void salvage_tests(const fs::path &work);         // solid_salvage_tests.cpp
 void many_files_tests(const fs::path &work);

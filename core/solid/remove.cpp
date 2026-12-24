@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// remove_from_archive and check_remove (ADR-0021): write a new format-v1 archive with selected
-// paths removed, processed per generation (copy untouched gens, stage-and-repack touched gens with
-// their own recipe and recorded modification times, drop emptied gens).
+// remove_from_archive and check_remove (ADR-0021): write a new archive of the same version with
+// selected paths removed, processed per generation (copy untouched gens, stage-and-repack touched
+// gens with their own recipe and recorded modification times, drop emptied gens).
 #include "solid/remove.hpp"
 
 #include "seedarc/checked_arithmetic.hpp"
 #include "seedarc/safe_output.hpp"
 #include "seedarc/solid_archive.hpp"
+#include "solid/addition_writer.hpp"
 #include "solid/container.hpp"
+#include "solid/container_v2.hpp"
 #include "solid/decode.hpp"
 #include "solid/encode.hpp"
 #include "solid/input_source.hpp"
@@ -43,8 +45,6 @@ std::uint64_t saturating_add(std::uint64_t a, std::uint64_t b) noexcept {
                ? std::numeric_limits<std::uint64_t>::max()
                : a + b;
 }
-
-constexpr const char *no_version_2 = "remove does not take format version 2 archives yet";
 
 Error out_of_memory() {
     return {ErrorCode::resource_limit, "out of memory planning archive removal"};
@@ -98,6 +98,57 @@ RemovePlan make_public_plan(const solid::RemovalSelection &sel, std::uint64_t ar
         plan.copied_frame_bytes = sel.copied_frame_bytes;
     }
     return plan;
+}
+
+// Version 2: which addition brings which empty directory once the paths `wanted` are gone. Each
+// keeps its own, less those removed; a directory only now empty goes to the last addition that had
+// something below it, where nothing recorded before it can contradict it.
+std::vector<std::vector<std::string>> plan_directories(const solid::Index &index,
+                                                       const solid::RemovalSelection &sel,
+                                                       const std::set<std::string_view> &wanted) {
+    const auto removed = [&](std::string_view path) {
+        for (auto end = path.size(); end != std::string_view::npos && end != 0;
+             end = path.rfind('/', end - 1)) {
+            if (wanted.contains(path.substr(0, end))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::vector<std::vector<std::string>> out(index.generations.size());
+    std::set<std::string_view> kept;
+    std::map<std::string_view, std::uint32_t> gone; // path -> its addition
+    for (std::uint32_t g = 0; g < index.generations.size(); ++g) {
+        for (const auto &d : index.additions[g].directories) {
+            if (removed(d)) {
+                gone.insert_or_assign(d, g);
+            } else {
+                kept.insert(d);
+                out[g].push_back(d);
+            }
+        }
+        for (auto i = index.generations[g].first_file; i < index.generations[g].end_file; ++i) {
+            if (sel.removed_files[i] != 0) {
+                gone.insert_or_assign(index.entries[i].path, g);
+            }
+        }
+    }
+    for (const auto &d : sel.new_directories) {
+        if (kept.contains(d)) {
+            continue;
+        }
+        const auto below = d + "/";
+        std::uint32_t last = 0;
+        for (auto it = gone.lower_bound(below); it != gone.end() && it->first.starts_with(below);
+             ++it) {
+            last = std::max(last, it->second);
+        }
+        out[last].push_back(d);
+    }
+    for (auto &list : out) {
+        std::ranges::sort(list);
+    }
+    return out;
 }
 
 } // namespace
@@ -202,8 +253,14 @@ solid::RemovalSelection solid::plan_removal(const Index &index,
     sel.new_directories = solid::empty_directories(std::move(candidates), kept_file_paths);
     sel.added_empty_directories = sel.new_directories.size() - kept_old_dirs;
 
-    // D4: format version 1 forbids an archive with neither files nor recorded empty directories.
-    if (sel.kept_files == 0 && sel.new_directories.empty()) {
+    const bool v2 = index.format == format_version_2;
+    if (v2) {
+        sel.addition_directories = plan_directories(index, sel, want_set);
+    }
+
+    // D4: format version 1 forbids an archive with neither files nor recorded empty directories;
+    // version 2 has empty archives (ADR-0030 section 5).
+    if (!v2 && sel.kept_files == 0 && sel.new_directories.empty()) {
         add_issue(sel.issues, ErrorCode::invalid_argument,
                   "removing those paths would leave an empty archive (format version 1 does not "
                   "allow empty archives); delete the archive file instead");
@@ -232,14 +289,31 @@ solid::RemovalSelection solid::plan_removal(const Index &index,
         } else {
             gp.action = RemoveAction::drop;
         }
+        if (v2 && gp.kept_files == 0) {
+            // Without files it stays for its empty directories, or when it had nothing before.
+            const auto &old_dirs = index.additions[g].directories;
+            if (!sel.addition_directories[g].empty()) {
+                gp.action = gp.removed_files == 0 ? RemoveAction::copy : RemoveAction::rebuild;
+            } else {
+                gp.action = gp.removed_files == 0 && old_dirs.empty() ? RemoveAction::copy
+                                                                      : RemoveAction::drop;
+            }
+        }
         sel.generations.push_back(std::move(gp));
+    }
+
+    // Version 2: nothing left at all is an empty archive, of generation 0 without files.
+    if (v2 && std::ranges::all_of(sel.generations, [](const RemoveGenerationPlan &gp) {
+            return gp.action == RemoveAction::drop;
+        })) {
+        sel.generations[0].action = RemoveAction::rebuild;
     }
 
     // Format v1 requires at least 1 generation; generation 0 may hold 0 files when recorded empty
     // directories remain. If every file across all generations was removed yet empty directories
     // remain, keep generation 0 as a 0-file generation (rebuild if it previously held files, copy
     // if it already held 0 files) and drop all later generations.
-    if (sel.kept_files == 0 && !sel.new_directories.empty() && !sel.generations.empty()) {
+    if (!v2 && sel.kept_files == 0 && !sel.new_directories.empty() && !sel.generations.empty()) {
         if (sel.generations[0].action == RemoveAction::drop) {
             sel.generations[0].action = RemoveAction::rebuild;
         }
@@ -284,10 +358,6 @@ RemovePlan check_remove(const std::filesystem::path &archive, std::span<const st
             return make_public_plan({}, 0, std::move(issues));
         }
         const auto archive_bytes = opened->size;
-        if (opened->index.format != solid::format_version) {
-            add_issue(issues, ErrorCode::unsupported_feature, no_version_2);
-            return make_public_plan({}, archive_bytes, std::move(issues));
-        }
         opened->stream.close();
         if (stop.stop_requested()) {
             add_issue(issues, ErrorCode::cancelled, cancelled_error().message);
@@ -333,9 +403,6 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             }
             return std::unexpected(opened.error());
         }
-        if (opened->index.format != solid::format_version) {
-            return std::unexpected(Error{ErrorCode::unsupported_feature, no_version_2});
-        }
         const auto &before = opened->index;
         const auto input_archive_bytes = opened->size;
         const auto sel = solid::plan_removal(before, paths);
@@ -369,11 +436,30 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             return std::unexpected(out.error());
         }
 
+        const bool v2 = before.format == solid::format_version_2;
         solid::Index new_index;
+        new_index.format = before.format;
         new_index.trailer_level = solid::trailer_level(before.generations[*last_surviving].recipe);
-        if (auto r = out->append(solid::header(new_index.trailer_level)); !r) {
+        if (auto r = out->append(v2 ? solid::header_v2() : solid::header(new_index.trailer_level));
+            !r) {
             return std::unexpected(r.error());
         }
+        solid::AdditionWriter writer{
+            {[&out] { return out->bytes_written(); },
+             [&out](std::span<const std::byte> bytes) { return out->append(bytes); }},
+            new_index};
+        // Version 2: a rebuilt generation's addition keeps its note and time.
+        const auto new_addition = [&](std::size_t g) -> std::expected<void, Error> {
+            if (auto r = writer.next(); !r) {
+                return r;
+            }
+            solid::Addition a;
+            a.directories = sel.addition_directories[g];
+            a.added_time = before.additions[g].added_time;
+            a.note = before.additions[g].note;
+            new_index.additions.push_back(std::move(a));
+            return {};
+        };
 
         const auto decode_threads =
             std::clamp<std::size_t>(options.jobs.value_or(std::min<unsigned>(
@@ -430,6 +516,24 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             const auto new_g_idx = *gp.new_generation;
             expected_recipes.push_back(old_g.recipe);
 
+            if (gp.action == RemoveAction::copy && v2) {
+                for (auto i = old_g.first_file; i < old_g.end_file; ++i) {
+                    expected_entries.push_back(&before.entries[i]);
+                }
+                if (any_rebuild) {
+                    progress.begin(ProgressPhase::decoding, gp.kept_bytes);
+                }
+                std::vector<solid::AdditionCopy> part;
+                part.push_back({static_cast<std::uint32_t>(g), sel.addition_directories[g]});
+                if (auto r = writer.copy(*opened, std::move(part), count_bytes, stop, decode_opts);
+                    !r) {
+                    return std::unexpected(r.error());
+                }
+                if (any_rebuild) {
+                    progress.end();
+                }
+                continue;
+            }
             if (gp.action == RemoveAction::copy) {
                 solid::Generation gen = old_g;
                 gen.record_offset = out->bytes_written();
@@ -506,18 +610,25 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
 
             // Rebuild generation (D1 / D5).
             if (gp.kept_files == 0) {
-                // All-files-removed empty-dir-only generation 0.
+                // All files removed: only empty directories, or (version 2) nothing.
+                if (v2) {
+                    if (auto r = new_addition(g); !r) {
+                        return std::unexpected(r.error());
+                    }
+                }
                 solid::Generation gen;
                 gen.recipe = old_g.recipe;
                 gen.grouping = solid::grouping_by_bytes(gen.recipe.plan, {});
                 gen.record_offset = out->bytes_written();
-                gen.first_file = 0;
-                gen.end_file = 0;
-                gen.first_frame = 0;
-                gen.end_frame = 0;
-                gen.body = solid::gen_body(gen.recipe, gen.grouping, gen.record_offset, 0, 0);
-                if (auto r = out->append(solid::gen_record(gen.body)); !r) {
-                    return std::unexpected(r.error());
+                gen.first_file = static_cast<std::uint32_t>(new_index.entries.size());
+                gen.end_file = gen.first_file;
+                gen.first_frame = static_cast<std::uint32_t>(new_index.frames.size());
+                gen.end_frame = gen.first_frame;
+                if (!v2) { // always generation 0
+                    gen.body = solid::gen_body(gen.recipe, gen.grouping, gen.record_offset, 0, 0);
+                    if (auto r = out->append(solid::gen_record(gen.body)); !r) {
+                        return std::unexpected(r.error());
+                    }
                 }
                 new_index.generations.push_back(std::move(gen));
                 continue;
@@ -588,6 +699,12 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                 gen_pack.jobs = options.jobs;
                 gen_pack.memory_budget = options.memory_budget;
                 gen_pack.memory_budget_percent = options.memory_budget_percent;
+                if (v2) {
+                    gen_pack.format = solid::format_version_2;
+                    gen_pack.front_tables = !before.additions[g].table_bytes.empty();
+                    gen_pack.added_time = before.additions[g].added_time;
+                    gen_pack.note = before.additions[g].note;
+                }
 
                 solid::TreeFiles source{listing->trees, files, listing->owner};
                 auto store_flags = solid::probe_if_needed(source, old_g.recipe, gen_pack, stop);
@@ -595,6 +712,11 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                     return std::unexpected(store_flags.error());
                 }
 
+                if (v2) {
+                    if (auto r = new_addition(g); !r) {
+                        return r;
+                    }
+                }
                 solid::Generation gen;
                 gen.recipe = old_g.recipe;
                 gen.grouping = solid::grouping_of(gen.recipe, files, *store_flags);
@@ -685,7 +807,8 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
         };
 
         const auto archive_bytes =
-            solid::finish_archive(*out, new_index, before_commit, progress, stop);
+            solid::finish_archive(*out, new_index, before_commit, progress, stop,
+                                  v2 ? writer.written() : solid::ReadAt{});
         if (!archive_bytes) {
             return std::unexpected(archive_bytes.error());
         }

@@ -520,7 +520,9 @@ consolidate_archive(const std::filesystem::path &archive, const std::filesystem:
 // Both move whole generations into a new archive without recompressing them: each generation's
 // frames decode with its own recipe alone (ADR-0020 item 1), so their stored bytes are copied as
 // they are, once each frame has decoded and its files have checked. The GEN records, the trailer
-// and the header are rewritten for the new places; the result is an ordinary version-1 archive.
+// and the header are rewritten for the new places; the result is an ordinary archive of the same
+// version. Inputs of version 1 and 2 cannot be joined. Version 2 (ADR-0030): notes, times and front
+// tables go along, and each generation keeps the empty directories it brought.
 
 // Where a generation of the new archive comes from.
 struct GenerationSource {
@@ -566,7 +568,8 @@ struct GenerationsCheck {
     std::uint64_t files = 0;
     std::uint64_t empty_directories = 0;
     std::uint64_t frames = 0;
-    // The new archive's size less its compressed trailer and footer (header, GEN records, frames).
+    // The new archive's size less its compressed trailer and footer (header, GEN records, frames);
+    // version 2: the header and the frames alone.
     std::uint64_t bytes_before_trailer = 0;
     [[nodiscard]] bool ok() const noexcept { return issues.empty(); }
 };
@@ -593,7 +596,8 @@ struct GenerationsCheck {
 // generation of `archives` (at least two), in the order given, renumbered from 0. A path held by
 // two inputs, or clashing in case or as file and directory, is refused (output_conflict) before
 // anything is written. Mapping revisions may differ between generations. An input without files
-// (empty directories only) may only come first. The empty directory lists are merged, less those
+// (empty directories only) may only come first; version 2: one that adds nothing may not come
+// later. The empty directory lists are merged, less those
 // that now hold a file. At most max_generations generations in all.
 [[nodiscard]] std::expected<SpliceSummary, Error>
 splice_archives(std::span<const std::filesystem::path> archives,
@@ -603,7 +607,8 @@ splice_archives(std::span<const std::filesystem::path> archives,
 // their original order (the order of `generations` does not matter), renumbered from 0. Only
 // their frames are read. Every generation chosen: the empty directory list stays as it is, so the
 // new archive has the same bytes. Some chosen: a recorded empty directory stays only when it is
-// not at the top level and its top-level directory holds a chosen file (ADR-0020 item 5).
+// not at the top level and its top-level directory holds a chosen file (ADR-0020 item 5); version
+// 2: each generation takes its own along, so choosing the first ones gives the archive as it was.
 [[nodiscard]] std::expected<SplitSummary, Error>
 split_archive(const std::filesystem::path &archive, std::span<const std::uint32_t> generations,
               const std::filesystem::path &output, const SplitOptions &options,
@@ -618,7 +623,8 @@ split_archive(const std::filesystem::path &archive, std::span<const std::uint32_
 // dropped and later generations shift down (unless no files remain anywhere and recorded empty
 // directories stay, in which case generation 0 stays with 0 files). Emptied parent directories are
 // recorded as leaf empty directories (D2); leaving neither files nor empty directories is refused
-// with invalid_argument (D4).
+// with invalid_argument (D4); version 2 writes an empty archive. Version 2 also keeps the notes,
+// times and front tables of rebuilt generations.
 
 enum class RemoveAction : std::uint8_t { copy, rebuild, drop };
 

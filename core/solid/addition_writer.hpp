@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// Writing a version 2 archive of several additions in one go (ADR-0030): additions of other
+// archives copied without recompressing (splice, split, remove), new ones in between (remove).
+// Internal to libseedarc and the fuzz target.
+
+#include "seedarc/error.hpp"
+#include "solid/container.hpp"
+#include "solid/container_v2.hpp"
+#include "solid/decode.hpp"
+#include "solid/pack.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <map>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+namespace seedarc::experimental::solid {
+// One addition of an archive to copy, and the empty directories it brings in the new one.
+struct AdditionCopy {
+    std::uint32_t generation = 0;
+    std::vector<std::string> directories;
+};
+
+class AdditionWriter {
+  public:
+    // `out` holds the header; `index` (version 2, no generation yet) describes what is written.
+    // Both must outlive this object.
+    AdditionWriter(ArchiveSink out, Index &index) : out_(std::move(out)), index_(index) {}
+
+    // Writes the end of the last addition of the index, if there is one: call before adding a
+    // generation to the index by other means. finish_archive writes the end of the last one.
+    [[nodiscard]] std::expected<void, Error> next();
+
+    // The additions `parts` (ascending) of `from`, one after the other: stored bytes as they are
+    // once each frame has decoded and its files have checked (each also goes to `each`), notes and
+    // times kept, front tables written again for the new places where there were some.
+    [[nodiscard]] std::expected<void, Error>
+    copy(ArchiveFile &from, std::vector<AdditionCopy> parts, const VisitFile &each,
+         const std::stop_token &stop, const DecodeOptions &options);
+
+    // Reads the ends written so far, for finish_archive.
+    [[nodiscard]] ReadAt written() const;
+
+  private:
+    [[nodiscard]] std::expected<void, Error> begin(const Index &from, AdditionCopy part);
+
+    ArchiveSink out_;
+    Index &index_;
+    std::map<std::uint64_t, std::vector<std::byte>> ends_; // by offset
+};
+} // namespace seedarc::experimental::solid

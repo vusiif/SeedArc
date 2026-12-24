@@ -450,8 +450,24 @@ elseif(CASE STREQUAL "format_2")
     expect_cli(0 "compressed" "" compress "${work}/in" -o "${work}/one.sarc" --tier fastest)
     expect_cli(5 "" "only archives of format version 2" append "${work}/one.sarc" "${work}/more"
         --in-place)
-    expect_cli(5 "" "remove does not take format version 2 archives yet" remove "${work}/b.sarc"
-        new.txt -o "${work}/c.sarc")
+    # remove, split and splice: taking the added generation away gives the first archive again.
+    expect_cli(0 "generation 1: drop" "" remove "${work}/b.sarc" new.txt -o "${work}/c.sarc")
+    expect_cli(0 "split: 1 generations" "" split "${work}/b.sarc" --generations 0
+        -o "${work}/s0.sarc")
+    expect_cli(0 "split: 1 generations" "" split "${work}/b.sarc" --generations 1
+        -o "${work}/s1.sarc")
+    expect_cli(0 "spliced: 2 generations, 7 files" "" splice "${work}/s0.sarc" "${work}/s1.sarc"
+        -o "${work}/s.sarc")
+    foreach(pair "a.sarc;c.sarc" "a.sarc;s0.sarc" "b.sarc;s.sarc")
+        list(POP_FRONT pair want got)
+        file(SHA256 "${work}/${want}" want_hash)
+        file(SHA256 "${work}/${got}" got_hash)
+        if(NOT want_hash STREQUAL got_hash)
+            message(FATAL_ERROR "${CASE}: ${got} is not ${want} byte for byte")
+        endif()
+    endforeach()
+    expect_cli(5 "" "format version 1 and 2 cannot be joined" splice "${work}/a.sarc"
+        "${work}/one.sarc" -o "${work}/x.sarc")
     # Salvage: an intact archive, then one with something behind its end, which no longer opens.
     expect_cli(0 "salvaged: 7 files" "" extract "${work}/b.sarc" -o "${work}/saved" --salvage)
     file(WRITE "${work}/junk.txt" "something else")

@@ -6,7 +6,9 @@
 
 #include "seedarc/checked_arithmetic.hpp"
 #include "seedarc/safe_output.hpp"
+#include "solid/addition_writer.hpp"
 #include "solid/container.hpp"
+#include "solid/container_v2.hpp"
 #include "solid/decode.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
@@ -163,18 +165,18 @@ bool open_inputs(Plan &p, std::span<const std::filesystem::path> archives, std::
             p.archives.emplace_back(); // keeps the inputs' numbering
             continue;
         }
-        if (a->index.format != solid::format_version) {
-            issue(p, ErrorCode::unsupported_feature,
-                  "archive " + std::to_string(i + 1) +
-                      ": splice and split do not take format version 2 archives yet",
-                  i);
-            all = false;
-            p.archives.emplace_back();
-            continue;
-        }
         p.input_bytes = saturating_add(p.input_bytes, a->size);
         a->stream.close();
         p.archives.push_back(std::move(*a));
+    }
+    for (std::uint32_t i = 1; all && i < p.archives.size(); ++i) {
+        if (p.archives[i].index.format != p.archives[0].index.format) {
+            issue(p, ErrorCode::unsupported_feature,
+                  "archives of format version 1 and 2 cannot be joined (archive " +
+                      std::to_string(i + 1) + " differs from the first)",
+                  i);
+            return false;
+        }
     }
     return all;
 }
@@ -192,12 +194,14 @@ void plan_splice(Plan &p, std::span<const std::filesystem::path> archives,
     if (!open_inputs(p, archives, stop)) {
         return;
     }
+    const bool v2 = p.archives.front().index.format == solid::format_version_2;
     std::uint64_t generations = 0;
     for (std::uint32_t i = 0; i < p.archives.size(); ++i) {
         const auto &m = p.archives[i].index;
-        // Generations after the first add at least one file; only generation 0 may have none. An
-        // input's later generations already add some (parse_index), so its generation 0 decides.
-        if (i > 0 && m.generations[0].end_file == m.generations[0].first_file) {
+        // Version 1: generations after the first add at least one file; only generation 0 may have
+        // none. An input's later generations already add some (parse_index), so its generation 0
+        // decides.
+        if (!v2 && i > 0 && m.generations[0].end_file == m.generations[0].first_file) {
             issue(p, ErrorCode::invalid_argument,
                   "archive " + std::to_string(i + 1) +
                       (m.entries.empty()
@@ -225,16 +229,28 @@ void plan_splice(Plan &p, std::span<const std::filesystem::path> archives,
         return;
     }
     // Empty directory lists merged; those that now hold something are dropped.
-    std::vector<std::string> candidates;
-    std::vector<std::string_view> files;
-    files.reserve(p.index.entries.size());
-    for (const auto &e : p.index.entries) {
-        files.emplace_back(e.path);
+    if (v2) {
+        for (const auto n : solid::settle_directories(p.index)) {
+            issue(p, ErrorCode::invalid_argument,
+                  "generation " + std::to_string(p.parts[n].generation) + " of archive " +
+                      std::to_string(p.parts[n].input + 1) +
+                      " would add nothing: it holds no files, and its empty directories are in "
+                      "the archives before it",
+                  p.parts[n].input);
+        }
+    } else {
+        std::vector<std::string> candidates;
+        std::vector<std::string_view> files;
+        files.reserve(p.index.entries.size());
+        for (const auto &e : p.index.entries) {
+            files.emplace_back(e.path);
+        }
+        for (const auto &a : p.archives) {
+            candidates.insert(candidates.end(), a.index.directories.begin(),
+                              a.index.directories.end());
+        }
+        p.index.directories = solid::empty_directories(std::move(candidates), files);
     }
-    for (const auto &a : p.archives) {
-        candidates.insert(candidates.end(), a.index.directories.begin(), a.index.directories.end());
-    }
-    p.index.directories = solid::empty_directories(std::move(candidates), files);
     if (p.index.entries.size() + p.index.directories.size() > max_archive_files) {
         issue(p, ErrorCode::resource_limit,
               "the new archive would have more than " + std::to_string(max_archive_files) +
@@ -303,10 +319,14 @@ void plan_split(Plan &p, const std::filesystem::path &archive,
         issue(p, r.error().code, r.error().message);
         return;
     }
-    p.index.directories = p.parts.size() == count
-                              ? src.directories
-                              : solid::split_directories(p.index, src.directories);
-    if (p.index.entries.empty() && p.index.directories.empty()) {
+    // Version 2 says which addition brought which empty directory, so each takes its own along.
+    const bool v2 = src.format == solid::format_version_2;
+    if (!v2) {
+        p.index.directories = p.parts.size() == count
+                                  ? src.directories
+                                  : solid::split_directories(p.index, src.directories);
+    }
+    if (!v2 && p.index.entries.empty() && p.index.directories.empty()) {
         issue(p, ErrorCode::invalid_argument,
               "the generations chosen hold no files and no empty directory would be kept");
     }
@@ -323,6 +343,62 @@ GenerationsCheck checked(Plan &p) {
     return std::move(p.check);
 }
 
+// The input again, alone; it must still be the archive that was planned. A change in a frame's
+// bytes that leaves the index alone fails the CRC checks while decoding.
+std::expected<solid::ArchiveFile, Error> reopen(const Plan &p, std::uint32_t input) {
+    auto reopened = solid::open_archive(p.paths[input]);
+    const auto name = "archive " + std::to_string(input + 1);
+    if (!reopened) {
+        return std::unexpected(
+            Error{reopened.error().code, name + ": " + reopened.error().message});
+    }
+    if (reopened->size != p.archives[input].size || reopened->index != p.archives[input].index) {
+        return std::unexpected(Error{ErrorCode::io_error, name + " changed after it was checked"});
+    }
+    return reopened;
+}
+
+// Version 2: every addition with its front tables and its own end, in order.
+std::expected<std::uint64_t, Error> write_additions(const Plan &p, SafeOutputFile &out,
+                                                    const solid::VisitFile &count,
+                                                    const solid::DecodeOptions &decode,
+                                                    solid::ProgressReporter &progress,
+                                                    const std::stop_token &stop) {
+    if (auto r = out.append(solid::header_v2()); !r) {
+        return std::unexpected(r.error());
+    }
+    solid::Index m;
+    m.format = solid::format_version_2;
+    solid::AdditionWriter writer{
+        {[&out] { return out.bytes_written(); },
+         [&out](std::span<const std::byte> bytes) { return out.append(bytes); }},
+        m};
+    std::size_t part = 0;
+    for (std::uint32_t input = 0; input < p.archives.size(); ++input) {
+        auto a = reopen(p, input);
+        if (!a) {
+            return std::unexpected(a.error());
+        }
+        std::vector<solid::AdditionCopy> parts;
+        for (; part < p.parts.size() && p.parts[part].input == input; ++part) {
+            parts.push_back({p.parts[part].generation, p.index.additions[part].directories});
+        }
+        if (auto r = writer.copy(*a, std::move(parts), count, stop, decode); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    progress.end();
+    m.directories = p.index.directories;
+    const auto as_planned = [&](const solid::Index &reread) -> std::expected<void, Error> {
+        if (reread.entries != p.index.entries || reread.facts != p.index.facts) {
+            return std::unexpected(
+                Error{ErrorCode::integrity_error, "the new archive differs from its inputs"});
+        }
+        return {};
+    };
+    return solid::finish_archive(out, m, as_planned, progress, stop, writer.written());
+}
+
 std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::path &output,
                                                const GenerationsOptions &options,
                                                std::stop_token stop) {
@@ -336,6 +412,31 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
         return std::unexpected(out.error());
     }
     auto &m = p.index;
+    const auto done = [&](std::uint64_t archive_bytes) {
+        report(p);
+        GenerationsSummary s;
+        s.generations = std::move(p.check.generations);
+        s.files = p.check.files;
+        s.empty_directories = p.check.empty_directories;
+        s.frames = p.check.frames;
+        s.archive_bytes = archive_bytes;
+        s.input_archive_bytes = p.input_bytes;
+        return s;
+    };
+    progress.begin(ProgressPhase::decoding, p.file_bytes);
+    const solid::VisitFile count = [&](const solid::Entry &, std::span<const std::byte> bytes,
+                                       solid::Piece) -> std::expected<void, Error> {
+        progress.add(bytes.size());
+        return {};
+    };
+    const auto decode = solid::decode_options(options.jobs, options.memory_budget);
+    if (m.format == solid::format_version_2) {
+        const auto archive_bytes = write_additions(p, *out, count, decode, progress, stop);
+        if (!archive_bytes) {
+            return std::unexpected(archive_bytes.error());
+        }
+        return done(*archive_bytes);
+    }
     if (auto r = out->append(solid::header(m.trailer_level)); !r) {
         return std::unexpected(r.error());
     }
@@ -354,27 +455,11 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
         }
         return {};
     };
-    progress.begin(ProgressPhase::decoding, p.file_bytes);
-    const solid::VisitFile count = [&](const solid::Entry &, std::span<const std::byte> bytes,
-                                       solid::Piece) -> std::expected<void, Error> {
-        progress.add(bytes.size());
-        return {};
-    };
-    const auto decode = solid::decode_options(options.jobs, options.memory_budget);
     std::size_t part = 0;
     for (std::uint32_t input = 0; input < p.archives.size(); ++input) {
-        // The input again, alone; it must still be the archive that was planned. A change in a
-        // frame's bytes that leaves the index alone fails the CRC checks while decoding.
-        auto reopened = solid::open_archive(p.paths[input]);
-        const auto name = "archive " + std::to_string(input + 1);
+        auto reopened = reopen(p, input);
         if (!reopened) {
-            return std::unexpected(
-                Error{reopened.error().code, name + ": " + reopened.error().message});
-        }
-        if (reopened->size != p.archives[input].size ||
-            reopened->index != p.archives[input].index) {
-            return std::unexpected(
-                Error{ErrorCode::io_error, name + " changed after it was checked"});
+            return std::unexpected(reopened.error());
         }
         auto &a = *reopened;
         // new_gen[g]: the new generation of this input's generation g (only chosen ones are read).
@@ -412,15 +497,7 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
     if (!archive_bytes) {
         return std::unexpected(archive_bytes.error());
     }
-    report(p);
-    GenerationsSummary s;
-    s.generations = std::move(p.check.generations);
-    s.files = p.check.files;
-    s.empty_directories = p.check.empty_directories;
-    s.frames = p.check.frames;
-    s.archive_bytes = *archive_bytes;
-    s.input_archive_bytes = p.input_bytes;
-    return s;
+    return done(*archive_bytes);
 }
 
 Error out_of_memory() {
@@ -428,6 +505,20 @@ Error out_of_memory() {
 }
 
 Error limit(std::string what) { return {ErrorCode::resource_limit, std::move(what)}; }
+
+// Version 2: the archive's empty directories, from what its additions list.
+std::vector<std::string> all_directories(const solid::Index &m) {
+    std::vector<std::string> candidates;
+    std::vector<std::string_view> files;
+    files.reserve(m.entries.size());
+    for (const auto &e : m.entries) {
+        files.emplace_back(e.path);
+    }
+    for (const auto &a : m.additions) {
+        candidates.insert(candidates.end(), a.directories.begin(), a.directories.end());
+    }
+    return solid::empty_directories(std::move(candidates), files);
+}
 } // namespace
 
 // Overwrites the first 16 bytes of a GEN body: its own offset, generation index, first file.
@@ -461,6 +552,8 @@ std::expected<solid::Index, Error> solid::moved_index(std::span<const Generation
         return std::unexpected(limit("too many frames for one archive"));
     }
     Index m;
+    m.format = parts[0].index->format;
+    const bool v2 = m.format == format_version_2;
     m.generations.reserve(parts.size());
     m.entries.reserve(static_cast<std::size_t>(entries));
     m.frames.reserve(static_cast<std::size_t>(frames));
@@ -474,8 +567,10 @@ std::expected<solid::Index, Error> solid::moved_index(std::span<const Generation
         gen.end_file = gen.first_file + (old.end_file - old.first_file);
         gen.first_frame = static_cast<std::uint32_t>(m.frames.size());
         gen.end_frame = gen.first_frame + (old.end_frame - old.first_frame);
-        patch_body(gen.body, at, n, gen.first_file);
-        auto data = checked_add(at, record_overhead + gen.body.size());
+        if (!v2) {
+            patch_body(gen.body, at, n, gen.first_file);
+        }
+        auto data = checked_add(at, v2 ? 0 : record_overhead + gen.body.size());
         if (!data) {
             return std::unexpected(data.error());
         }
@@ -484,9 +579,12 @@ std::expected<solid::Index, Error> solid::moved_index(std::span<const Generation
         std::uint64_t span = 0;
         for (auto f = old.first_frame; f < old.end_frame; ++f) {
             auto frame = src.frames[f];
-            frame.offset = *data + (frame.offset - old_start);
+            frame.offset = *data + (v2 ? span : frame.offset - old_start);
             frame.generation = n;
             span += frame.stored; // within the input's size
+            if (v2) {
+                m.facts.push_back(src.facts[f]);
+            }
             m.frames.push_back(frame);
         }
         for (auto i = old.first_file; i < old.end_file; ++i) {
@@ -500,10 +598,43 @@ std::expected<solid::Index, Error> solid::moved_index(std::span<const Generation
         }
         at = *next;
         m.generations.push_back(std::move(gen));
+        if (v2) {
+            m.additions.push_back(src.additions[parts[n].generation]);
+        }
     }
     m.trailer_offset = at;
     m.trailer_level = trailer_level(m.generations.back().recipe);
+    if (v2) {
+        m.directories = all_directories(m);
+    }
     return m;
+}
+
+std::vector<std::uint32_t> solid::settle_directories(Index &moved) {
+    std::set<std::string_view> files, directories; // views into `moved`
+    const auto below = [](const std::set<std::string_view> &all, const std::string &under) {
+        const auto it = all.lower_bound(under);
+        return it != all.end() && it->starts_with(under);
+    };
+    std::vector<std::uint32_t> nothing;
+    for (std::uint32_t n = 0; n < moved.generations.size(); ++n) {
+        const auto &gen = moved.generations[n];
+        for (auto i = gen.first_file; i < gen.end_file; ++i) {
+            files.insert(moved.entries[i].path);
+        }
+        auto &own = moved.additions[n].directories;
+        // Its own list has no directory above another. A file of the same name stays a clash.
+        std::erase_if(own, [&](const std::string &d) {
+            const auto under = d + "/";
+            return directories.contains(d) || below(directories, under) || below(files, under);
+        });
+        directories.insert(own.begin(), own.end());
+        if (n > 0 && gen.first_file == gen.end_file && own.empty()) {
+            nothing.push_back(n);
+        }
+    }
+    moved.directories = all_directories(moved);
+    return nothing;
 }
 
 std::vector<std::string> solid::split_directories(const Index &moved,

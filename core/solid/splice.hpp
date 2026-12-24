@@ -26,7 +26,15 @@ struct GenerationRef {
 // trailer_offset (where the trailer will start) and trailer_level (the last generation's
 // recipe's). Leaves the empty directories to the caller. Refuses (resource_limit) more files
 // than max_archive_files or more frames than a u32 counts; sums of offsets are checked.
+// Version 2 (all parts must be of one version): there are no bodies, facts and additions move
+// too, each with the empty directories it brought, and offsets count the frames only, since what
+// lies between them is made anew when written; `directories` is set.
 [[nodiscard]] std::expected<Index, Error> moved_index(std::span<const GenerationRef> parts);
+
+// Version 2, additions of several archives put together: takes from each addition the empty
+// directories that are recorded before it or have something below them by then, and sets
+// `directories`. Returns the additions after the first that are left with nothing at all.
+[[nodiscard]] std::vector<std::uint32_t> settle_directories(Index &moved);
 
 // ADR-0020 item 5, some generations of one archive chosen: of the `recorded` empty directories,
 // those not at the top level whose top-level directory holds a file of `moved`.

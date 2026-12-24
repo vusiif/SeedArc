@@ -21,6 +21,8 @@ struct RemovalSelection {
     std::vector<char> removed_files; // size == index.entries.size()
     std::vector<char> removed_dirs;  // size == index.directories.size()
     std::vector<std::string> new_directories;
+    // Version 2: per old generation, the empty directories its addition brings in the new archive.
+    std::vector<std::vector<std::string>> addition_directories;
     std::vector<RemoveGenerationPlan> generations;
     std::uint64_t removed_file_count = 0;
     std::uint64_t removed_bytes = 0;

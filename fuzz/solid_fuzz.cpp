@@ -2,6 +2,7 @@
 // Fuzz target: libseedarc's solid recipe archive reader (port plan P3; docs/core-port-plan.md §7).
 // The archive bytes go through the same index checks as describe / verify / extract, then every
 // frame is decoded and every file checked against its CRC32C, all in memory.
+#include "solid/addition_writer.hpp"
 #include "solid/decode.hpp"
 #include "solid/inspect.hpp"
 #include "solid/salvage.hpp"
@@ -75,6 +76,44 @@ void split_property(std::span<const std::byte> bytes, const solid::Index &m) {
             reread->index.entries == moved->entries && reread->index.frames == moved->frames &&
             reread->index.directories == moved->directories);
 }
+// The same for version 2: additions chosen by the input's bytes, written out in memory. The caller
+// has decoded every frame.
+void split_property_2(solid::ArchiveFile &archive, std::span<const std::byte> bytes) {
+    const auto &m = archive.index;
+    std::vector<solid::AdditionCopy> parts;
+    for (std::uint32_t g = 0; g < m.generations.size(); ++g) {
+        if ((std::to_integer<unsigned>(bytes[(g * 13 + 5) % bytes.size()]) & 1U) != 0) {
+            parts.push_back({g, m.additions[g].directories});
+        }
+    }
+    if (parts.empty()) {
+        parts.push_back({0, m.additions[0].directories});
+    }
+    const bool all = parts.size() == m.generations.size();
+    const auto head = solid::header_v2();
+    std::vector<std::byte> out(head.begin(), head.end());
+    solid::Index moved;
+    moved.format = solid::format_version_2;
+    solid::AdditionWriter writer{
+        {[&out] { return static_cast<std::uint64_t>(out.size()); },
+         [&out](std::span<const std::byte> more) -> std::expected<void, seedarc::Error> {
+             out.insert(out.end(), more.begin(), more.end());
+             return {};
+         }},
+        moved};
+    const auto copied =
+        writer.copy(archive, std::move(parts),
+                    [](const solid::Entry &, std::span<const std::byte>,
+                       const solid::Piece &) -> std::expected<void, seedarc::Error> { return {}; },
+                    {}, {});
+    require(copied.has_value() && writer.next().has_value());
+    const auto reread = solid::open_archive_bytes(out);
+    require(reread.has_value() && reread->index.entries == moved.entries &&
+            reread->index.frames == moved.frames && reread->index.additions == moved.additions);
+    require(!all || (reread->index.entries == m.entries && reread->index.facts == m.facts &&
+                     reread->index.additions.back().fingerprint == m.additions.back().fingerprint));
+}
+
 // ADR-0030 section 7: salvage on any bytes. What it plans must be readable, every file whole, and
 // the paths allowed. When the archive is intact (`good`), it finds the same files and nothing lost.
 void salvage_property(std::span<const std::byte> bytes, const solid::Index *good) {
@@ -239,6 +278,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
                const solid::Piece &) -> std::expected<void, seedarc::Error> { return {}; },
             {});
         salvage_property(bytes, whole ? &m : nullptr);
+        if (visited) {
+            split_property_2(*archive, bytes);
+        }
     }
 
     // A selection, as extract builds it: input bytes choose which paths to name, whole or cut to

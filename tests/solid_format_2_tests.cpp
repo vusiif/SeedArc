@@ -280,17 +280,12 @@ void addition_tests(const fs::path &work) {
         refused = refused && !solid::open_archive_bytes(std::span{b3}.first(n));
     }
     check(refused, "a torn append never opens");
-    // Rebuilt as one addition; removing and splicing wait for later steps.
+    // Rebuilt as one addition.
     const auto c = work / "v2-consolidated.sarc";
     check(consolidate_archive(p3, c, pack_options("", 1)).has_value(), "v2 consolidates");
     const auto d = describe_archive(c);
     check(d && d->format_version == 2 && d->generations.size() == 1 && d->files == 2,
           "consolidating keeps the version");
-    const std::vector<std::string> paths{"a"};
-    check_code(remove_from_archive(p3, paths, bad, RemoveOptions{}), ErrorCode::unsupported_feature,
-               "remove refuses version 2");
-    const std::vector<fs::path> pair{p1, p3};
-    check(!check_splice(pair, bad).ok(), "splice refuses version 2");
     // Version 2's options need version 2.
     auto wrong = pack_options(zstd_recipe, 1);
     wrong.front_tables = true;

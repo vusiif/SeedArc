@@ -83,6 +83,7 @@ set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
 add_executable(seedarc_solid_tests solid_tests.cpp solid_archive_tests.cpp solid_format_tests.cpp solid_filter_tests.cpp
                                    solid_store_tests.cpp solid_splice_tests.cpp solid_remove_tests.cpp solid_format_2_tests.cpp
                                    solid_append_in_place_tests.cpp solid_salvage_tests.cpp
+                                   solid_move_2_tests.cpp
                                    solid_test_support.hpp)
 target_link_libraries(seedarc_solid_tests PRIVATE SeedArc::core)
 target_include_directories(seedarc_solid_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
