@@ -1,7 +1,7 @@
 # 混用几种配方 r0（mixed-recipes-r0）
 
 - 日期：2026-12-25
-- 状态：**计划。没有测量，没有代码，没有改格式。** 用户 2026-12-25：“把混用配方的计划也写了吧”。
+- 状态：**第 1 步完成（2026-12-25），第 2 步待批准新公开数据与上传，尚未在印度运行正式测量，未改产品代码与格式。** 用户 2026-12-25 拍板实验口径（格式 `sarc2` + `--front-tables off`、256 MiB 帧 9e 用 `dict128MiB`、记录实际线程与内存降线程、增加 `encode_cpu_s` / `decode_cpu_s`）。
 - 任务：V2-F2，[v2 计划](../../docs/v2-plan.md)第 7 节的 F2，分支 `try/mixed-recipes`。
 - 第 6 节的问题还没有定；写的“建议”是 Agent 的，不是用户的决定。
 - 接手前先读 [HANDOFF-v2](../../HANDOFF-v2.md)，尤其是“两个试验分支”一节。
@@ -51,21 +51,22 @@
 
 拆出的几个包各有一份头和索引，会让混用的一方略微吃亏；索引字节单独列出，报告里两种算法都给。
 
-### 候选池
+### 候选池与运行口径（2026-12-25 锁定）
 
-- Zstandard：3、9、15、19
-- LZMA2（`-sdk`）：1、3、5、9e
-- 帧：32 MiB 都跑；256 MiB 只跑 9e 和 Zstandard 19
-- **PPMd**（用户 2026-12-25 同意加入）：只跑源码和文本、结构化数据、其他可压的三类。仓库自带的 7-Zip 源码里有（`third_party/7zip/C/Ppmd7*`），不用下载，产品没有用它压 `.sarc`
-  - 写一个小的研究工具，放 `research/tools/`，不接进产品。按与配方相同的 32 MiB 分帧，每帧单独压、单独解，核对逐字节相同
-  - 参数两组：阶 6 配 64 MiB 内存，阶 16 配 192 MiB 内存
-  - 它没有包的头和索引：同一类文件用 Zstandard 3 那个包的索引字节加上去，并在记录里注明是估计
+- **容器与格式**：全部 SeedArc 测量统一使用 `--format sarc2 --front-tables off`（不写帧前文件表，避免小文件类被附加表扭曲体积；`index_bytes = trailer_stored_bytes + 76`，即 32 B 头 + 内容索引与附加记录 + 44 B 尾）。
+- **线程与内存**：使用 `--jobs auto`，每次实录实际线程数 `jobs`、`jobs_limited_by`，并显式标记因内存预算导致线程减少的情形（`jobs_reduced_by_memory`）。
+- Zstandard：3、9、15、19（`frame-32MiB`），另测 19（`frame-256MiB`）
+- LZMA2（`-sdk`）：1、3、5、9e（`frame-32MiB`，9e 用预设字典 `lzma2-9e-sdk`），另测 9e（`frame-256MiB`，用 `lzma2-9e-dict128MiB-sdk`）
+- **PPMd**（用户 2026-12-25 同意加入）：按类只跑源码和文本、结构化数据、其他可压三类；整树 `all` 亦跑一组，以核验“单用 PPMd 能否直接胜出”。复用仓库自带 `third_party/7zip/C/Ppmd7*`，不接进产品
+  - 独立研究工具：[research/tools/ppmd7_probe.cpp](../tools/ppmd7_probe.cpp)（目标 `seedarc_ppmd7_probe`），按与产品相同的 32 MiB 分帧与整文件去重规则，每帧单独压、单独解，逐字节比对原文
+  - 参数两组：阶 6 配 64 MiB 内存（`ppmd7-o6-64MiB/frame-32MiB`），阶 16 配 192 MiB 内存（`ppmd7-o16-192MiB/frame-32MiB`）
+  - 它没有包的头和索引：同一类文件用 Zstandard 3 那个包的 `index_bytes` 加上去，并在记录里标明 `index_bytes_estimated: true`
   - 它解压和压缩差不多慢，报告里必须把解压时间一起列出
-- Zstandard 和 LZMA2 的配方全部带 `dedup`、`x86`，不带 `store`（已压缩的已经分出去了）
-- 再加五档原样，作对照
+- Zstandard 和 LZMA2 的候选配方全部带 `dedup`、`x86`，不带 `store`（已压缩的已经分出去了）；`compressed` 类固定用 `solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store` 直接存放，不参与算法竞争
+- 整树 `all` 另加现行五档原样（通过 `--tier` 调用），作对照
 - **不加**：重压 JPEG 和 ZIP 的方法由 F6 单独测，用同一记录格式，以后并进来算；Brotli、DEFLATE、LZ4 与现有两种同路，估计收益不大，先不测
 
-开跑前用 `describe` 核对每个配方文字都合法。
+开跑前已用 `describe` 核对全部 16 个配方 / 档位均合法且与规范文字一致（见第 8 节）。
 
 ### 数据
 
@@ -88,23 +89,28 @@
 
 上限要算两遍：带 PPMd 和不带 PPMd，分别报告。这样才知道收益来自混用，还是来自新算法。若单用 PPMd 就能赢，也要照实写出来。
 
+**双时间口径（用户 2026-12-25 决定）**：按类分开压时，每类收尾帧可能喂不满多线程，墙钟时间会让混用的一方吃亏。报告里同时给出**墙钟时间**和 **CPU 时间**两种曲线；判定仍以**实跑的墙钟时间**为准，若墙钟与 CPU 时间的结论相反，须明确写清并交由用户决定。
+
 固定规则必须用“留一棵树”的办法验：在其余的树上定规则，在留下的那棵上量，逐棵轮换。另外，最差的一棵不能比最好的单一配方差 1% 以上。
 
 ## 4. 记录格式（F5、F6、F7 共用）
 
-每次测量一行 JSON，写成 `.jsonl`。**只存原始数字，不存分数**：分数的权重还没有定，以后随时能从原始数字重算。
+每次测量一行 JSON，写成 `.jsonl`。**只存原始数字，不存分数**：分数的权重还没有定，以后随时能从原始数字重算。由于尚未写出正式数据，新增 CPU 时间与线程限制字段后 `schema` 仍为 `1`。
 
 | 字段 | 内容 |
 | --- | --- |
 | `schema` | 固定为 1 |
-| `run_id`、`tree`、`class` | 实验编号、哪棵树、哪一类；整棵树不拆时 `class` 为 `all` |
-| `files`、`input_bytes`、`list_sha256` | 文件数、总字节、文件清单的哈希 |
-| `method`、`method_version` | 规范的配方文字；不是配方的写方法和参数，例如 `ppmd7-o6-64MiB/frame-32MiB`，以后也可以是重压的方法。版本写程序的提交号 |
-| `archive_bytes`、`index_bytes` | 完整包的字节数；其中索引占多少 |
-| `encode_s`、`decode_s` | 每次重复各一个数，放在数组里，不只存平均 |
-| `encode_peak_mib`、`decode_peak_mib` | 峰值内存 |
-| `jobs`、`machine` | 线程数；机器的简称，不写地址和用户名 |
-| `ok` | 解出来是否逐字节相同 |
+| `run_id`、`tree`、`class` | 实验编号、哪棵树、哪一类；整棵树不拆时 `class` 为 `all`，第 3 步实跑组合为 `mixed_real` |
+| `files`、`input_bytes`、`list_sha256` | 文件数、总字节、规范排序文件清单的 SHA-256 |
+| `method`、`method_version` | 规范的配方文字；不是配方的写方法和参数，例如 `ppmd7-o6-64MiB/frame-32MiB`，以后也可以是重压的方法。版本写程序的提交号与二进制 SHA-256 前缀 |
+| `format`、`front_tables` | 容器格式（`sarc2` 或 `ppmd7-probe`）与是否启用帧前文件表（本实验固定 `false`） |
+| `archive_bytes`、`index_bytes`、`index_bytes_estimated` | 完整包的字节数；其中容器头/索引/尾占多少；PPMd7 按同类 Zstd-3 估算时 `index_bytes_estimated` 为 `true` |
+| `encode_s`、`decode_s` | 墙钟耗时，每次重复各一个数，放在数组里，不只存平均 |
+| `encode_cpu_s`、`decode_cpu_s` | 进程 CPU 时间（用户态 + 内核态），每次重复各一个数，放在数组里 |
+| `encode_peak_mib`、`decode_peak_mib` | 峰值内存（MiB） |
+| `jobs`、`jobs_requested`、`jobs_limited_by`、`jobs_reduced_by_memory` | 实际使用的编码线程数、请求的线程策略（`auto` 或数字）、受限原因（`cores`/`frames`/`memory`/`memory_over_budget`/`cap`/`explicit`）、是否因内存预算减少了线程（布尔） |
+| `machine` | 机器的简称（如 `vps-in1`），不写地址和用户名 |
+| `ok` | 解出来是否逐字节相同且重复运行归档字节一致 |
 
 要加字段就把 `schema` 加一，不改旧字段的意思。算分用[想法稿](seed-score-r0.md)里的公式，权重由用户定，报告里可以给几种权重下的名次，但不能替用户选。
 
@@ -144,3 +150,21 @@
 | 7 | 用新的留出数据验收，再合进 `v2` | 用户觉得值得 | **要** |
 
 第 4 步若停下，记录和数据照样留下，格式不动。
+
+## 8. 进度
+
+### 2026-12-25 — 第 1 步完成（仅本机冒烟 + 印度只读核查，未跑正式实验，未提交）
+
+- **已完成**：
+  1. 印度服务器只读核查：`vps-in1` 当前空闲（0 个运行中任务，剩余磁盘约 64.74 GiB，4 vCPU / 5.8 GiB 内存）；`dev040`（`dev-trees.tar.zst`、`dev-trees.tar.manifest.tsv`）完整在位，SHA-256 与历史记录完全一致，可直接构建 M1–M10；服务器上无其他公开语料，已整理 M11+ 缺失类别（数据库/表格、文档、已压缩混入）的公开数据下载提案，见实验记录待批准。
+  2. 独立 PPMd7 研究工具：[research/tools/ppmd7_probe.cpp](../tools/ppmd7_probe.cpp)（并登记到 [research/tools/CMakeLists.txt](../tools/CMakeLists.txt)，不改任何产品代码），复用了 `third_party/7zip/C/Ppmd7*.c`，实现与产品一致的 32 MiB 分帧与整文件去重、多线程编解码、自动内存限流报告及逐字节 `memcmp` 校验。本机 MSVC Release `/W4 /WX` 低优先级编译 0 警告，`clang-format --dry-run --Werror` 通过，往返、去重、分帧、改坏包拒绝与改原文拒绝自测全部通过。
+  3. 分类表、测量与分析脚本：
+     - [research/scripts/mixed_recipes_common.py](../scripts/mixed_recipes_common.py)（写死五类扩展名表与候选池）
+     - [research/scripts/mixed_recipes_measure.py](../scripts/mixed_recipes_measure.py)（支持 `--check-recipes`、`--smoke`、`--mode matrix`、`--mode verify-combos`，统一 `--format sarc2 --front-tables off`，记录 `encode_cpu_s`/`decode_cpu_s` 与线程/内存降线程字段）
+     - [research/scripts/mixed_recipes_analyze.py](../scripts/mixed_recipes_analyze.py)（离线枚举与精确 Pareto、墙钟/CPU 双曲线、原始求和/扣额外索引双口径、带/不带 PPMd 及单用 PPMd 检验、拆类惩罚、留一树交叉验证 LOOCV 与第 3 步组合导出）
+  4. 预登记实验记录：[20261225-mixed-recipes-neon-001/record.md](../experiments/20261225-mixed-recipes-neon-001/record.md)。
+- **实测命令与结果**：
+  - `mixed_recipes_measure.py --check-recipes`（主目录 `seedarc.exe`，SHA-256 `eff9570cb7fd…`）：全部 **16/16** 配方/档位在 `sarc2 --front-tables off` 下打包、`describe` 规范文本核对和 `verify` 通过。
+  - `mixed_recipes_measure.py --smoke`（3 棵合成 5 类树 × 2 重复）+ `mixed_recipes_analyze.py`：**111/111** 行全部 `ok=true`、字段齐全，8 组分析切片与 `verify-combos` 模式（2/2）端到端通过。
+- **未验证项**：尚未在 Linux GCC 14 下编译 `seedarc_ppmd7_probe`；尚未在印度服务器跑 M1–M10 或 M11+ 正式测量；未下载任何新数据，未上传，未提交。
+- **下一步**：等用户批准 M11+ 新公开数据清单（或先只用 M1–M10 开跑）以及印度服务器上传许可，再执行第 2 步。

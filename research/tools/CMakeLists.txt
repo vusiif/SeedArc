@@ -173,4 +173,8 @@ if(BUILD_TESTING)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/check_kind_scan.cmake")
     set_tests_properties(research.kind_scan PROPERTIES TIMEOUT 60)
 endif()
+# V2-F2 (mixed-recipes-r0): standalone PPMd7 32 MiB frame encoder/verifier (measurement only).
+add_executable(seedarc_ppmd7_probe ppmd7_probe.cpp)
+target_link_libraries(seedarc_ppmd7_probe PRIVATE seedarc_7zip_c Threads::Threads)
+seedarc_target_defaults(seedarc_ppmd7_probe)
 
