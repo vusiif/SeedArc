@@ -695,12 +695,15 @@ void append_tests(const fs::path &work) {
 
     // Undo needs the very state the append left.
     if (r && r->undo) {
-        // The files were written again above, so volume 1 is another file.
-        check_code(undo_append(first, *r->undo), ErrorCode::output_conflict,
-                   "volumes undo: another file");
+        // The files were written again above: volume 1 may have a new identity or, on Linux, the
+        // old one again.
         auto u = *r->undo;
         u.archive = *AppendFile::identity_of(first);
         auto other = u;
+        other.archive.file[0] ^= std::byte{1};
+        check_code(undo_append(first, other), ErrorCode::output_conflict,
+                   "volumes undo: another file");
+        other = u;
         other.new_fingerprint[0] ^= std::byte{1};
         check_code(undo_append(first, other), ErrorCode::output_conflict,
                    "volumes undo: other contents");
