@@ -46,7 +46,7 @@ seedarc extract out.sarc -o <新目录> [--max-output <字节>] [--no-recheck] [
 - `list` 只读索引，列出每个文件的大小、修改时间、所在的代和帧，以及单独取出它要解压多少字节。`extract` 后面给出路径时只取这些文件或目录。
 - 输出不覆盖已有文件或目录，失败不留半成品；空目录会记录，符号链接 / 重解析点拒绝。
 - 其他程序的归档（[ADR-0023](docs/decisions/0023-foreign-archive-formats.md)、[ADR-0024](docs/decisions/0024-rar-extraction-unrarun.md)）：`list` / `extract` 按内容识别 zip、7z、tar、gz、bz2、xz、zst 和 RAR 1.5–7，可以整包解压，也可以只解指定的路径，规则与 .sarc 相同（不覆盖、路径与资源上限）。`compress` 按输出名（`.zip`、`.7z`、`.tar.gz` / `.tgz` 等）或 `--format` 写这些格式，档位决定级别，权限记为 0644 / 0755；gz / bz2 / xz / zst 只放一个文件。RAR 永远只解压。图形界面也有同样的功能。`--format sarc` 可以让任何名字的输出都是 .sarc。
-- 加密只用于其他程序的格式，`.sarc` 不加密。zip 和 7z 可以用 `--encrypt` 加密（AES-256），7z 还可以用 `--encrypt-names` 连文件名一起加密；zip 的文件名和大小仍看得见。密码在终端里输入，不显示；`--password-stdin` 改从标准输入的第一行读。密码不能写在命令行参数里。
+- `.sarc` 只有实验的格式版本 2（`--format sarc2`）能加密：`--encrypt` 把内容、文件名和大小全部加密，`--pad on` 再把包的大小凑整，`encrypt` / `decrypt` 给现成的包加上或去掉加密。续写、整理、拼接、拆分、删除等命令也凭密码处理加密的包，结果仍然加密。加密的包同样可以分卷、带恢复数据；切分、合并和 `repair` 不需要密码，`extract --salvage` 需要。zip 和 7z 可以用 `--encrypt` 加密（AES-256），7z 还可以用 `--encrypt-names` 连文件名一起加密；zip 的文件名和大小仍看得见。密码在终端里输入，不显示；`--password-stdin` 改从标准输入的第一行读。密码不能写在命令行参数里。
 - 外来 zip 里没标明编码的文件名会自动猜；猜错时用 `--name-encoding` 指定 `utf-8`、`gbk`、`big5`、`shift_jis`、`euc-kr` 或 `cp437`。
 - 完整说明见 `seedarc --help`。
 

@@ -1,0 +1,21 @@
+step	seconds	peak_mib	output_bytes
+pack	2.19	408	536886531
+pack encrypted	4.53	429	537018023
+pack 5%	4.26	422	566746509
+pack encrypted 5%	6.26	428	566878247
+encrypt	4.00	262	537018023
+decrypt	3.89	261	536886531
+verify	0.81	211	0
+verify encrypted	1.98	261	0
+extract	2.37	262	0
+extract encrypted	3.08	262	0
+consolidate	5.92	416	536886531
+consolidate encrypted	9.23	426	537018023
+append in place	0.26	21	537935560
+append in place encrypted	1.84	265	538067600
+list a tiny one	0.00	21	0
+list a tiny encrypted one	0.80	262	0
+repair without the password	5.90	63	566878247
+repair with it	10.01	316	566878247
+salvage	6.48	261	0
+# decrypted, extracted, repaired and salvaged: the same bytes

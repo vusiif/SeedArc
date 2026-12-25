@@ -147,7 +147,10 @@ ctest --test-dir build/clang-debug --output-on-failure
 
 - **默认偏向 manifest mode**：工程中使用 `vcpkg.json` 和明确的 baseline / registry 策略；不要把“本机已经安装过包”当成依赖规范。
 - 在实际引入 Zstd / LZMA2 等库时核对 **vcpkg port 名称、CMake target、静态 / 动态链接、triplet、许可证及 Windows / MinGW 支持**；不能假设 MSVC 的二进制可供 GNU ABI 链接。
-- **当前配置（M3）**：所有 presets 继承隐藏的 `vcpkg-msvc`（`x64-windows-static-md`）或 `vcpkg-mingw`（`x64-mingw-static`），通过 `$env{VCPKG_ROOT}` 使用 vcpkg 工具链；配置前在终端设置 `$env:VCPKG_ROOT`（GNU presets 另需 `SEEDARC_UCRT64_ROOT`）。首次配置会下载并构建 zstd / liblzma，需要网络；已有构建目录改用工具链时须 `cmake --preset <name> --fresh`。MSVC ASan 测试运行时需把 VC Tools 的 `bin\Hostx64\x64` 加入 PATH，否则进程报 0xc0000135。
+- **当前配置（M3）**：所有 presets 继承隐藏的 `vcpkg-msvc`（`x64-windows-static-md`）或 `vcpkg-mingw`（`x64-mingw-static`），通过 `$env{VCPKG_ROOT}` 使用 vcpkg 工具链；配置前在终端设置 `$env:VCPKG_ROOT`（GNU presets 另需 `SEEDARC_UCRT64_ROOT`）。首次配置会下载并构建 zstd / liblzma / libsodium，需要网络；已有构建目录改用工具链时须 `cmake --preset <name> --fresh`。MSVC ASan 测试运行时需把 VC Tools 的 `bin\Hostx64\x64` 加入 PATH，否则进程报 0xc0000135。
+- **libsodium（ADR-0034，2026-12-25 起）**：port `libsodium` 1.0.22（ISC），CMake target `unofficial-sodium::sodium`。
+  - Windows：它的源码路径很深，仓库目录较长时，MSBuild 会超过 260 字符上限，报 `C1083` 找不到 `pwhash_scryptsalsa208sha256_nosse.c`。配置时加 `"-DVCPKG_INSTALL_OPTIONS=--x-buildtrees-root=<短目录>"` 即可；编好一次后走 vcpkg 的二进制缓存，不必再加。
+  - Linux：port 会重新生成 configure，机器上要有 `autoconf`、`automake`、`libtool`。
 - 工程 `CMakePresets.json` 应描述跨机器可用的目标，不要硬编码 `C:\Users\...`；机器专用 `VCPKG_ROOT`、MSYS2 安装位置等放到不入库的 `CMakeUserPresets.json` 或经核实的本地环境变量。
 - 若缺所需库 / SDK，先提交安装 / 集成方案。包的系统级安装或系统环境修改需授权；仓库内非破坏性配置按 `AGENTS.md` 权限模型执行。
 - 不要为了“能编译”而从未知来源复制 DLL、静态库或预编译包。第三方补丁需记录来源、许可证与兼容测试。
