@@ -2,22 +2,19 @@
 // Fuzz target: libseedarc's solid recipe archive reader (port plan P3; docs/core-port-plan.md §7).
 // The archive bytes go through the same index checks as describe / verify / extract, then every
 // frame is decoded and every file checked against its CRC32C, all in memory.
+#include "archive_properties.hpp"
 #include "solid/addition_writer.hpp"
 #include "solid/decode.hpp"
 #include "solid/inspect.hpp"
 #include "solid/pack.hpp"
 #include "solid/recovery.hpp"
-#include "solid/repair.hpp"
-#include "solid/salvage.hpp"
 #include "solid/splice.hpp"
 #include "solid/volumes.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <expected>
-#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -26,11 +23,8 @@
 using namespace seedarc::experimental;
 
 namespace {
-void require(bool condition) {
-    if (!condition) {
-        std::abort();
-    }
-}
+using fuzz::require;
+using fuzz::salvage_property;
 
 // Frames may declare up to 1 GiB (the reader's limit, allocated before decoding); the fuzzer
 // skips decoding such inputs so its memory limit measures leaks, not that design limit.
@@ -137,98 +131,20 @@ void split_property_2(solid::ArchiveFile &archive, std::span<const std::byte> by
     }
 }
 
-// ADR-0030 section 7: salvage on any bytes. What it plans must be readable, every file whole, and
-// the paths allowed. When the archive is intact (`good`), it finds the same files and nothing lost.
-void salvage_property(solid::ArchiveFile a, const solid::Index *good) {
-    constexpr std::uint64_t frame_limit = std::uint64_t{1} << 20;
-    const auto plan = solid::plan_salvage(a, {}, frame_limit);
-    if (!plan) {
-        require(good == nullptr || good->entries.empty());
-        return;
-    }
-    const auto &m = a.index;
-    require(solid::check_paths(m).has_value());
-    std::vector<char> frames(m.frames.size(), 0);
-    std::uint64_t expected = 0, seen = 0;
-    for (const auto &e : m.entries) {
-        require(e.frames >= 1 && e.frame < m.frames.size() &&
-                e.frames <= m.frames.size() - e.frame);
-        std::fill_n(frames.begin() + e.frame, e.frames, char{1});
-        expected += e.size;
-    }
-    const auto visited = solid::visit_files(
-        a,
-        [&](const solid::Entry &, std::span<const std::byte> piece,
-            const solid::Piece &) -> std::expected<void, seedarc::Error> {
-            seen += piece.size();
-            return {};
-        },
-        {}, {}, frames);
-    require(visited.has_value() && seen == expected);
-    if (good != nullptr && std::ranges::all_of(good->frames, [](const solid::Frame &f) {
-            return f.raw <= frame_limit;
-        })) {
-        require(plan->lost.empty() && plan->unexplained_bytes == 0 &&
-                m.entries.size() == good->entries.size() && m.directories == good->directories);
-    }
-}
-
-// ADR-0031: the input as volumes one after another, each as long as its head says. If they open,
-// their pieces are an archive with the same index; salvage takes them with any of them missing.
+// Volumes that open are an archive with the same index as their pieces; salvage takes them with any
+// of them missing, and so does repair.
 void volumes_property(std::span<const std::byte> bytes) {
-    std::vector<std::span<const std::byte>> volumes;
-    std::vector<std::byte> joined;
-    while (!bytes.empty() && volumes.size() < 16) {
-        const auto head = solid::read_volume_head(bytes);
-        const auto rest = bytes.size() - std::min(bytes.size(), solid::volume_head_bytes);
-        const auto size = !head || head->length > rest
-                              ? bytes.size()
-                              : solid::volume_head_bytes + static_cast<std::size_t>(head->length);
-        volumes.push_back(bytes.first(size));
-        if (size > solid::volume_head_bytes) {
-            const auto piece = bytes.first(size).subspan(solid::volume_head_bytes);
-            joined.insert(joined.end(), piece.begin(), piece.end());
-        }
-        bytes = bytes.subspan(size);
-    }
-    if (const auto a = solid::open_volume_bytes(volumes)) {
-        const auto whole = solid::open_archive_bytes(joined);
+    const auto in = fuzz::volumes_in(bytes);
+    if (const auto a = solid::open_volume_bytes(in.volumes)) {
+        const auto whole = solid::open_archive_bytes(in.joined);
         require(whole.has_value() && solid::same_contents(whole->index, a->index));
     }
-    if (auto a = solid::volume_bytes_without_index(volumes)) {
+    if (auto a = solid::volume_bytes_without_index(in.volumes)) {
         salvage_property(std::move(*a), nullptr);
     }
-}
-// ADR-0033: whatever a repair of any bytes gives, it can be read from end to end. A whole archive
-// (`good`) stays as it is, also after one byte of what its recovery data covers was changed.
-void repair_property(std::span<const std::byte> bytes, bool good, const solid::Index *index) {
-    constexpr std::uint64_t most = std::uint64_t{16} << 20;
-    const auto mend =
-        [&](std::span<const std::byte> from) -> std::optional<std::vector<std::byte>> {
-        auto in = solid::bytes_without_index(from);
-        auto m = solid::Mended::make(in, {}, {}, most);
-        if (!m || m->only_counted() || m->size() > most) {
-            return std::nullopt;
-        }
-        auto all = m->read(0, m->size());
-        require(all.has_value());
-        return std::move(*all);
-    };
-    const auto same = [&](const std::optional<std::vector<std::byte>> &got) {
-        return got && std::ranges::equal(*got, bytes);
-    };
-    const auto once = mend(bytes);
-    if (!good || index == nullptr || bytes.size() > most ||
-        std::ranges::any_of(index->additions,
-                            [](const solid::Addition &a) { return a.recovery_bytes == 0; })) {
-        return;
+    if (auto a = solid::volume_bytes_without_index(in.volumes)) {
+        (void)fuzz::mended(std::move(*a));
     }
-    require(same(once));
-    std::vector<std::byte> damaged(bytes.begin(), bytes.end());
-    const auto at =
-        (std::to_integer<std::size_t>(bytes[bytes.size() / 3]) * 65'537U + 11U) % damaged.size();
-    damaged[at] ^= std::byte{0x10};
-    require(same(mend(damaged)));
 }
 } // namespace
 
@@ -241,7 +157,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     auto archive = solid::open_archive_bytes(bytes);
     if (!archive) {
         salvage_property(solid::bytes_without_index(bytes), nullptr);
-        repair_property(bytes, false, nullptr);
+        (void)fuzz::mended(bytes);
         return 0;
     }
     // Properties of an accepted index: every frame lies inside its generation's data area and
@@ -364,7 +280,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
             {});
         salvage_property(solid::bytes_without_index(bytes), whole ? &m : nullptr);
         const bool recoverable = solid::check_recovery_data(*archive, {}).has_value();
-        repair_property(bytes, whole && recoverable, &m);
+        if (whole && recoverable && std::ranges::all_of(m.additions, [](const solid::Addition &a) {
+                return a.recovery_bytes != 0;
+            })) {
+            fuzz::repair_property(bytes);
+        } else {
+            (void)fuzz::mended(bytes);
+        }
         if (visited) {
             split_property_2(*archive, bytes);
         }

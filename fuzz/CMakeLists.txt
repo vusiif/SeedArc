@@ -47,7 +47,11 @@
 # zip-aes-ntfs-time-1601.zip (found by the fuzzer on 2026-12-19: a 1601 NTFS time overflowed the
 # FILETIME conversion),
 # and the fixtures of tests/foreign (make_fixtures.py, 7-Zip, WinRAR) are its seeds too.
-set(SEEDARC_FUZZ_TARGETS path solid frame x86 recipe foreign)
+# encrypted (ADR-0034, 2026-12-25): encrypted archives, volumes of them, and plain archives that the
+# target seals itself, damages as the input says, repairs and salvages; its password is "fuzz", and
+# inputs asking for more than the least Argon2id cost are skipped. corpus/encrypted was written by
+# "seedarc_solid_tests <dir> encryption_seeds".
+set(SEEDARC_FUZZ_TARGETS path solid frame x86 recipe foreign encrypted)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
