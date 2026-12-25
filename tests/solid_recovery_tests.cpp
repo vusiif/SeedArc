@@ -386,7 +386,7 @@ void file_tests(const fs::path &work, const Sample &s) {
     const auto could = check_repair(damaged);
     check(could && !could->intact() && could->damaged_bytes != 0 && could->written == 0,
           "repair: the check says it can (" + message(could) + ")");
-    const auto r = repair_archive(damaged, fixed, {4, {}});
+    const auto r = repair_archive(damaged, fixed, {4, {}, {}});
     check(r && r->written == 1 && read_all(fixed) == s.bytes,
           "repair: a file (" + message(r) + ")");
     check(read_all(damaged) == bytes, "repair: the damaged archive is not touched");

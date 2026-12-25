@@ -6,6 +6,7 @@
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
 #include "solid/decode.hpp"
+#include "solid/encryption.hpp"
 #include "solid/progress.hpp"
 #include "solid/recovery.hpp"
 
@@ -88,18 +89,24 @@ std::expected<Pick, Error> pick(const Index &index, std::span<const std::string>
 }
 } // namespace solid
 
-std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem::path &archive) {
-    auto a = solid::open_archive(archive);
-    if (!a) {
-        return std::unexpected(a.error());
+std::expected<ArchiveDescription, Error>
+describe_archive(const std::filesystem::path &archive, const std::optional<std::string> &password) {
+    auto opened = solid::open_with_password(archive, password);
+    if (!opened) {
+        return std::unexpected(opened.error());
     }
+    const auto *a = &opened->file;
     const auto &m = a->index;
     ArchiveDescription d;
-    d.archive_bytes = a->size;
+    d.archive_bytes = opened->file_bytes;
+    if (opened->locked) {
+        d.encrypted = true;
+        d.decrypted_bytes = a->size;
+    }
     d.unfinished_bytes = a->unfinished;
-    if (a->volumes) {
-        d.volumes = static_cast<std::uint32_t>(a->volumes->volumes().size());
-        d.volume_size = a->volumes->volume_bytes();
+    if (const auto &volumes = opened->volumes()) {
+        d.volumes = static_cast<std::uint32_t>(volumes->volumes().size());
+        d.volume_size = volumes->volume_bytes();
     }
     d.files = m.entries.size();
     d.empty_directories = m.directories.size();
@@ -133,7 +140,8 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
             gd.note = added.note;
             gd.recovery = {added.recovery.kind, added.recovery.value};
             gd.recovery_volume_size = added.recovery.volume_bytes;
-            gd.recovery_bytes = added.recovery_bytes;
+            gd.recovery_bytes = opened->recovery_bytes(g);
+            gd.padded = opened->locked && opened->locked->archive.segments()[g].padded;
         }
         d.generations.push_back(std::move(gd));
     }
@@ -162,11 +170,13 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
     return d;
 }
 
-std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive) {
-    auto a = solid::open_archive(archive);
-    if (!a) {
-        return std::unexpected(a.error());
+std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive,
+                                                  const std::optional<std::string> &password) {
+    const auto opened = solid::open_with_password(archive, password);
+    if (!opened) {
+        return std::unexpected(opened.error());
     }
+    const auto *a = &opened->file;
     auto listing = solid::listing_of(a->index);
     if (listing) {
         listing->unfinished_bytes = a->unfinished;
@@ -215,16 +225,17 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
 std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &archive,
                                                    const VerifyOptions &options,
                                                    std::stop_token stop) {
-    auto a = solid::open_archive(archive);
-    if (!a) {
-        return std::unexpected(a.error());
+    auto opened = solid::open_with_password(archive, options.password);
+    if (!opened) {
+        return std::unexpected(opened.error());
     }
+    auto *a = &opened->file;
     VerifySummary s;
-    if (a->volumes) { // first, since it says which files to fetch again
-        if (auto r = a->volumes->check_contents(stop); !r) {
+    if (auto &volumes = opened->volumes()) { // first, since it says which files to fetch again
+        if (auto r = volumes->check_contents(stop); !r) {
             return std::unexpected(r.error());
         }
-        s.volumes = static_cast<std::uint32_t>(a->volumes->volumes().size());
+        s.volumes = static_cast<std::uint32_t>(volumes->volumes().size());
     }
     s.frames = a->index.frames.size();
     s.unfinished_bytes = a->unfinished;
@@ -252,11 +263,18 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
         return std::unexpected(r.error());
     }
     progress.end();
-    if (auto ok = solid::check_recovery_data(*a, stop); !ok) {
+    if (opened->locked) { // what the plain archive does not hold
+        if (auto ok = opened->locked->archive.check_padding(stop); !ok) {
+            return std::unexpected(ok.error());
+        }
+    }
+    if (auto ok = opened->locked ? opened->locked->archive.check_recovery(stop)
+                                 : solid::check_recovery_data(*a, stop);
+        !ok) {
         return std::unexpected(ok.error());
     }
-    for (const auto &added : a->index.additions) {
-        s.recovery_bytes += added.recovery_bytes;
+    for (std::size_t g = 0; g < a->index.additions.size(); ++g) {
+        s.recovery_bytes += opened->recovery_bytes(g);
     }
     return s;
 }

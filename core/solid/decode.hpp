@@ -32,6 +32,8 @@ struct ArchiveFile {
     bool in_memory = false;
     std::optional<VolumeSet> volumes; // instead of the two (ADR-0031): the archive they hold
     ReadAt other;                     // instead of all three: whatever gives the bytes (repair)
+    // Of `other`: ranges that are missing and read as zeros, in order (salvage).
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> holes{};
     std::uint64_t size = 0;
     std::uint64_t unfinished = 0; // bytes behind `size` of an append in place that is not finished
     Index index;
@@ -41,9 +43,13 @@ struct ArchiveFile {
 [[nodiscard]] std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path);
 // Any volume of an archive in volumes stands for all of them.
 // The file alone, its index neither read nor needed (salvage). Volumes may be missing or damaged
-// then: what is not there reads as zeros.
+// then: what is not there reads as zeros. It may be encrypted.
 [[nodiscard]] std::expected<ArchiveFile, Error>
 open_without_index(const std::filesystem::path &path);
+// The same undamaged; `count` as for open_volumes.
+[[nodiscard]] std::expected<ArchiveFile, Error>
+open_outer(const std::filesystem::path &path, std::optional<std::uint32_t> count = std::nullopt);
+[[nodiscard]] std::expected<bool, Error> holds_encrypted(ArchiveFile &archive);
 [[nodiscard]] ArchiveFile bytes_without_index(std::span<const std::byte> bytes);
 // An archive of `size` bytes that `read` gives; one thread at a time calls it.
 [[nodiscard]] std::expected<ArchiveFile, Error> open_archive_read(ReadAt read, std::uint64_t size);
@@ -61,6 +67,15 @@ volume_bytes_without_index(std::span<const std::span<const std::byte>> volumes);
 [[nodiscard]] std::expected<ArchiveFile, Error>
 open_volumes(const std::filesystem::path &path, std::optional<std::uint32_t> count = std::nullopt);
 [[nodiscard]] ReadAt reader_of(ArchiveFile &archive);
+// For going through an archive `step` bytes at a time: `base`, or where the next block with
+// anything in it starts when the whole one at `base` lies in one of the `gaps` (ascending). A
+// volume's head can claim any place, so the gaps may be too large to go through.
+[[nodiscard]] std::uint64_t past_gap(std::span<const std::pair<std::uint64_t, std::uint64_t>> gaps,
+                                     std::uint64_t base, std::uint64_t step);
+// What there is of the range, which need not lie in the archive; zeros for what is missing or
+// cannot be read, sector by sector. Throws std::bad_alloc.
+[[nodiscard]] std::vector<std::byte> read_or_zeros(ArchiveFile &archive, std::uint64_t offset,
+                                                   std::uint64_t size);
 // How many of the `size` bytes at `offset` there are before the archive's end or a missing volume.
 [[nodiscard]] std::uint64_t bytes_there(const ArchiveFile &archive, std::uint64_t offset,
                                         std::uint64_t size);

@@ -25,6 +25,9 @@ std::expected<void, Error> AdditionWriter::begin(const Index &from, AdditionCopy
     if (auto r = next(stop); !r) {
         return r;
     }
+    if (out_.next_addition) {
+        out_.next_addition(part.padded, part.recovery);
+    }
     const auto &old = from.generations[part.generation];
     const auto &old_addition = from.additions[part.generation];
     auto gen = old; // recipe and grouping

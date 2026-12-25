@@ -11,6 +11,9 @@
 // Beside volumes (ADR-0031 section 6), <name>.seedarc-append, 80 bytes: the same with "SARCAPN2",
 // volume 1 as the file, and before the CRC32C the number of volumes before (4).
 //
+// Of an encrypted archive (ADR-0034) the fingerprint is head_digest() of the last segment head: the
+// content fingerprint would tell something about the contents.
+//
 // It is only meaningful on the machine that wrote it and is no part of the archive format.
 // Internal to libseedarc.
 
@@ -24,9 +27,12 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace seedarc::experimental::solid {
+class EncryptedArchive; // encryption.hpp
+
 struct AppendMarker {
     ObjectId archive;
     std::uint64_t size = 0;
@@ -50,4 +56,12 @@ read_volume_marker(const std::filesystem::path &volume);
 [[nodiscard]] std::expected<void, Error> remove_marker(const std::filesystem::path &path);
 // Whether an addition of `index` ends exactly where, and with the content that, the marker says.
 [[nodiscard]] bool marker_fits(const AppendMarker &marker, const Index &index);
+// The same for what the ends of an archive's additions are; `ends` as ends_of() gives them.
+struct AdditionEnd {
+    std::uint64_t at = 0;
+    codec::Sha256Digest fingerprint{};
+};
+[[nodiscard]] std::vector<AdditionEnd> ends_of(const Index &index);
+[[nodiscard]] std::vector<AdditionEnd> ends_of(const EncryptedArchive &archive);
+[[nodiscard]] bool marker_fits(const AppendMarker &marker, std::span<const AdditionEnd> ends);
 } // namespace seedarc::experimental::solid

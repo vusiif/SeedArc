@@ -82,7 +82,7 @@ set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
 # and generations, and the shared helpers header.
 add_executable(seedarc_solid_tests solid_tests.cpp solid_archive_tests.cpp solid_format_tests.cpp solid_filter_tests.cpp
                                    solid_store_tests.cpp solid_splice_tests.cpp solid_remove_tests.cpp solid_format_2_tests.cpp
-                                   solid_append_in_place_tests.cpp solid_salvage_tests.cpp solid_volume_tests.cpp solid_recovery_tests.cpp
+                                   solid_append_in_place_tests.cpp solid_salvage_tests.cpp solid_volume_tests.cpp solid_recovery_tests.cpp solid_encryption_tests.cpp solid_encryption_write_tests.cpp solid_encryption_outer_tests.cpp
                                    solid_move_2_tests.cpp
                                    solid_test_support.hpp)
 target_link_libraries(seedarc_solid_tests PRIVATE SeedArc::core)
@@ -116,6 +116,20 @@ set_tests_properties(solid.volumes PROPERTIES TIMEOUT 1800)
 add_test(NAME solid.recovery
          COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-recovery-$<CONFIG>" recovery)
 set_tests_properties(solid.recovery PROPERTIES TIMEOUT 1800)
+# Encrypted archives (ADR-0034), and a second reader of them with other cryptography, which skips
+# itself (77) where Python finds no OpenSSL with Argon2id.
+add_test(NAME solid.encryption
+         COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-encryption-$<CONFIG>" encryption)
+set_tests_properties(solid.encryption PROPERTIES TIMEOUT 1800)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME encryption.second_reader COMMAND "${Python3_EXECUTABLE}" -I -B
+        "${CMAKE_CURRENT_SOURCE_DIR}/encryption/read_encrypted.py" check "$<TARGET_FILE:seedarc_cli>"
+        "${CMAKE_CURRENT_BINARY_DIR}/encryption-work-$<CONFIG>")
+    set_tests_properties(encryption.second_reader PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+else()
+    add_test(NAME encryption.second_reader COMMAND "${CMAKE_COMMAND}" -E echo "skipped: no Python 3")
+    set_tests_properties(encryption.second_reader PROPERTIES DISABLED TRUE)
+endif()
 
 if(WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # File system tests: Windows (NT safe output) and Linux (ADR-0004) run the same test names.
@@ -143,7 +157,7 @@ endif()
 # The CLI on the solid recipe format (docs/core-port-plan.md P3): usage, round trips through every
 # tier, refusals; posix_refusals (links, shared output directories) on Linux only.
 set(cli_cases help short_help help_command version missing unknown extra search benchmark usage
-    missing_archive round_trip format_2 tiers old_tiers generations splice remove constraints times_frames
+    missing_archive round_trip format_2 encryption tiers old_tiers generations splice remove constraints times_frames
     foreign)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     list(APPEND cli_cases posix_refusals)

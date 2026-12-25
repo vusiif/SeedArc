@@ -59,10 +59,10 @@ class Mended {
 };
 
 // How the archive of `size` bytes was cut into volumes, of which `there` are left: a volume is full
-// unless an addition ends in it. Their numbers, starts and lengths; empty when nothing fits. Where
-// an addition's end lies in volumes that are all lost it cannot be known whether they were cut
-// there; every answer is an archive that reads the same.
+// unless an addition ends in it (`ends`, ascending: where they end). Their numbers, starts and
+// lengths; empty when nothing fits. Where an addition's end lies in volumes that are all lost it
+// cannot be known whether they were cut there; every answer is an archive that reads the same.
 [[nodiscard]] std::vector<VolumeHead> volume_cuts(std::span<const VolumeSet::Volume> there,
-                                                  std::span<const Addition> additions,
+                                                  std::span<const std::uint64_t> ends,
                                                   std::uint64_t size, std::uint64_t volume_bytes);
 } // namespace seedarc::experimental::solid

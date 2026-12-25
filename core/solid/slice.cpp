@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // slice_archive and join_archive (ADR-0031 section 8): an archive's bytes from one file into
-// volumes and back. Nothing is decoded or compressed; every hash on the way is checked.
-#include "codec/sha256.hpp"
+// volumes and back. Nothing is decoded or compressed; every hash on the way is checked. An
+// encrypted archive is copied as it is, without its password, so what checks it are its volumes and
+// its recovery data, if it has any.
 #include "seedarc/solid_archive.hpp"
+#include "solid/copy_archive.hpp"
 #include "solid/decode.hpp"
+#include "solid/encryption.hpp"
 #include "solid/progress.hpp"
 #include "solid/volumes.hpp"
 
@@ -13,52 +16,6 @@
 
 namespace seedarc::experimental {
 namespace {
-constexpr std::uint64_t chunk = std::uint64_t{1} << 20;
-
-// The whole archive, each frame against the SHA-256 the index has for it.
-std::expected<void, Error> copy_all(solid::ArchiveFile &from, solid::ArchiveOutput &to,
-                                    solid::ProgressReporter &progress,
-                                    const std::stop_token &stop) {
-    const auto read = solid::reader_of(from);
-    const auto copy = [&](std::uint64_t end,
-                          codec::Sha256Stream *hash) -> std::expected<void, Error> {
-        while (to.bytes_written() < end) {
-            if (stop.stop_requested()) {
-                return std::unexpected(Error{ErrorCode::cancelled, "copying cancelled"});
-            }
-            const auto at = to.bytes_written();
-            const auto bytes = read(at, std::min(end - at, chunk));
-            if (!bytes) {
-                return std::unexpected(bytes.error());
-            }
-            if (hash != nullptr) {
-                hash->update(*bytes);
-            }
-            if (auto r = to.append(*bytes); !r) {
-                return r;
-            }
-            progress.add(bytes->size(), 0);
-        }
-        return {};
-    };
-    const auto &m = from.index;
-    codec::Sha256Stream hash;
-    for (std::size_t f = 0; f < m.frames.size(); ++f) { // by offset
-        if (auto r = copy(m.frames[f].offset, nullptr); !r) {
-            return r;
-        }
-        if (auto r = copy(m.frames[f].offset + m.frames[f].stored, &hash); !r) {
-            return r;
-        }
-        if (hash.finish() != m.facts[f].sha256) {
-            return std::unexpected(
-                Error{ErrorCode::integrity_error,
-                      "frame " + std::to_string(f) + " of the archive is damaged"});
-        }
-    }
-    return copy(from.size, nullptr);
-}
-
 std::expected<VolumesSummary, Error> copy_archive(solid::ArchiveFile &from,
                                                   const std::filesystem::path &output,
                                                   std::optional<std::uint64_t> volume_size,
@@ -70,7 +27,10 @@ std::expected<VolumesSummary, Error> copy_archive(solid::ArchiveFile &from,
     }
     solid::ProgressReporter progress{on_progress};
     progress.begin(ProgressPhase::decoding, from.size);
-    if (auto r = copy_all(from, *out, progress, stop); !r) {
+    if (auto r = solid::copy_archive_bytes(
+            from, [&out](std::span<const std::byte> bytes) { return out->append(bytes); }, progress,
+            stop);
+        !r) {
         return std::unexpected(r.error());
     }
     progress.end();
@@ -81,6 +41,53 @@ std::expected<VolumesSummary, Error> copy_archive(solid::ArchiveFile &from,
     progress.end();
     return VolumesSummary{from.size, out->volumes()};
 }
+
+std::expected<VolumesSummary, Error> copy_sealed(solid::OpenedArchive::Locked &from,
+                                                 const std::filesystem::path &output,
+                                                 std::optional<std::uint64_t> volume_size,
+                                                 const ProgressCallback &on_progress,
+                                                 const std::stop_token &stop) {
+    if (auto r = from.archive.check_recovery(stop); !r) {
+        return std::unexpected(r.error());
+    }
+    auto out = solid::ArchiveOutput::begin(output, volume_size, solid::format_version_2);
+    if (!out) {
+        return std::unexpected(out.error());
+    }
+    solid::ProgressReporter progress{on_progress};
+    progress.begin(ProgressPhase::decoding, from.size);
+    const auto read = solid::reader_of(from.outer);
+    for (std::uint64_t at = 0; at < from.size;) {
+        if (stop.stop_requested()) {
+            return std::unexpected(Error{ErrorCode::cancelled, "copying cancelled"});
+        }
+        const auto bytes = read(at, std::min(from.size - at, std::uint64_t{1} << 20));
+        if (!bytes) {
+            return std::unexpected(bytes.error());
+        }
+        if (auto r = out->append(*bytes); !r) {
+            return std::unexpected(r.error());
+        }
+        at += bytes->size();
+        progress.add(bytes->size(), 0);
+    }
+    progress.end();
+    progress.begin(ProgressPhase::checking, from.size);
+    if (auto r = out->commit(from.archive.outline(), stop); !r) {
+        return std::unexpected(r.error());
+    }
+    progress.end();
+    return VolumesSummary{from.size, out->volumes()};
+}
+
+std::expected<VolumesSummary, Error> copy_any(solid::AnyArchive &from,
+                                              const std::filesystem::path &output,
+                                              std::optional<std::uint64_t> volume_size,
+                                              const ProgressCallback &on_progress,
+                                              const std::stop_token &stop) {
+    return from.locked ? copy_sealed(*from.locked, output, volume_size, on_progress, stop)
+                       : copy_archive(*from.plain, output, volume_size, on_progress, stop);
+}
 } // namespace
 
 std::expected<VolumesSummary, Error> slice_archive(const std::filesystem::path &archive,
@@ -88,17 +95,19 @@ std::expected<VolumesSummary, Error> slice_archive(const std::filesystem::path &
                                                    std::uint64_t volume_size,
                                                    const ProgressCallback &on_progress,
                                                    std::stop_token stop) {
-    auto a = solid::open_archive(archive);
+    auto a = solid::open_any(archive);
     if (!a) {
         return std::unexpected(a.error());
     }
-    auto s = copy_archive(*a, output, volume_size, on_progress, std::move(stop));
+    auto s = copy_any(*a, output, volume_size, on_progress, stop);
     if (s) {
-        s->recovery_too_small =
-            std::ranges::any_of(a->index.additions, [&](const solid::Addition &x) {
-                return x.recovery.kind == Recovery::Kind::volumes &&
-                       x.recovery.volume_bytes < volume_size;
-            });
+        const auto too_small = [&](const auto &x) {
+            return x.recovery.kind == Recovery::Kind::volumes &&
+                   x.recovery.volume_bytes < volume_size;
+        };
+        s->recovery_too_small = a->locked
+                                    ? std::ranges::any_of(a->locked->archive.segments(), too_small)
+                                    : std::ranges::any_of(a->plain->index.additions, too_small);
     }
     return s;
 }
@@ -107,17 +116,18 @@ std::expected<VolumesSummary, Error> join_archive(const std::filesystem::path &a
                                                   const std::filesystem::path &output,
                                                   const ProgressCallback &on_progress,
                                                   std::stop_token stop) {
-    auto a = solid::open_archive(archive);
+    auto a = solid::open_any(archive);
     if (!a) {
         return std::unexpected(a.error());
     }
-    if (!a->volumes) {
+    auto &volumes = a->locked ? a->locked->outer.volumes : a->plain->volumes;
+    if (!volumes) {
         return std::unexpected(
             Error{ErrorCode::invalid_argument, "the archive is in one file already"});
     }
-    if (auto r = a->volumes->check_contents(stop); !r) {
+    if (auto r = volumes->check_contents(stop); !r) {
         return std::unexpected(r.error());
     }
-    return copy_archive(*a, output, std::nullopt, on_progress, std::move(stop));
+    return copy_any(*a, output, std::nullopt, on_progress, stop);
 }
 } // namespace seedarc::experimental

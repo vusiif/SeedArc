@@ -25,12 +25,14 @@ struct AdditionCopy {
     std::vector<std::string> directories;
     bool content_only = false;  // without its note, time and front tables
     RecoverySetting recovery{}; // of the copy, whatever the addition had
+    bool padded = false;        // when the new archive is encrypted
 };
 
 class AdditionWriter {
   public:
-    // `out` holds the header; `index` (version 2, no generation yet) describes what is written.
-    // Both must outlive this object.
+    // `out` holds the header, which belongs to the first addition: what it is to be
+    // sealed with, `out` was told before the header. `index` (version 2, no generation yet)
+    // describes what is written. Both must outlive this object.
     AdditionWriter(ArchiveSink out, Index &index) : out_(std::move(out)), index_(index) {}
 
     // Writes the end of the last addition of the index, if there is one: call before adding a

@@ -57,6 +57,8 @@ using ReadAt = std::function<std::expected<std::vector<std::byte>, Error>(std::u
 
 // ---- writing --------------------------------------------------------------------------------
 [[nodiscard]] std::array<std::byte, header_bytes> header_v2();
+// The same around an encrypted archive (encryption.hpp): flag bit 2.
+[[nodiscard]] std::array<std::byte, header_bytes> header_v2_encrypted();
 // What the recipe says about a frame (sha256 left zero).
 [[nodiscard]] FrameFacts frame_facts(const RecipeFields &recipe, std::uint8_t group,
                                      std::uint64_t raw) noexcept;
@@ -98,6 +100,10 @@ front_table_record(std::uint64_t offset, std::uint32_t g, const Recipe &recipe,
 
 // ---- reading --------------------------------------------------------------------------------
 [[nodiscard]] bool is_version_2(std::span<const std::byte> header) noexcept;
+// Whether a header whose checksum fits says that the archive is encrypted.
+[[nodiscard]] bool is_encrypted(std::span<const std::byte> header) noexcept;
+// The refusal of whatever cannot read an encrypted archive.
+[[nodiscard]] Error encrypted_not_supported();
 // Every addition's records, each checked against itself, its neighbours, the fingerprints and the
 // rules version 1 has for entries, frames and paths. Front tables and frames are not read.
 [[nodiscard]] std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size);

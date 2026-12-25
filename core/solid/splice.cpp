@@ -11,6 +11,7 @@
 #include "solid/container.hpp"
 #include "solid/container_v2.hpp"
 #include "solid/decode.hpp"
+#include "solid/encryption.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
 #include "solid/recovery.hpp"
@@ -42,6 +43,17 @@ struct Plan {
     // The inputs' indexes, their files closed (see open_inputs); `paths` to open them again.
     std::vector<solid::ArchiveFile> archives;
     std::vector<std::filesystem::path> paths;
+    // ADR-0034: with one encrypted input the new archive is encrypted, at the highest cost of any.
+    // The caller's password, not a copy that would have to be wiped.
+    const std::optional<std::string> *password = nullptr;
+    bool encrypted = false;
+    solid::KeyCost cost{0, 0};
+    // reseal_archive: instead encrypted with this, or not at all when it is unset.
+    bool reseal = false;
+    std::optional<std::string_view> new_password;
+    solid::EncryptWith with;
+    [[nodiscard]] bool seals() const { return reseal ? new_password.has_value() : encrypted; }
+    std::vector<std::vector<char>> padded; // per input, one flag per addition; empty: none
     std::vector<Part> parts;
     solid::Index index; // the new archive's, trailer_offset set: where the trailer will start
     // Per input: one flag per frame, 1 for the frames copied (empty: all of them).
@@ -160,17 +172,44 @@ bool open_inputs(Plan &p, std::span<const std::filesystem::path> archives, std::
             issue(p, ErrorCode::cancelled, "cancelled");
             return false;
         }
-        auto a = solid::open_archive(archives[i]);
+        auto a = solid::open_with_password(archives[i], *p.password);
         if (!a) {
-            issue(p, a.error().code, "archive " + std::to_string(i + 1) + ": " + a.error().message,
+            const auto name = "archive " + std::to_string(i + 1) + ": ";
+            const bool wrong = a.error().message == wrong_password;
+            if (a.error().message == password_needed || (wrong && !p.encrypted)) {
+                // As from the other commands, so that the caller can ask for it.
+                issue(p, a.error().code, a.error().message, i);
+                return false;
+            }
+            issue(p, a.error().code,
+                  name + (wrong ? "its password is not that of the encrypted archives before it "
+                                  "(seedarc encrypt can change it)"
+                                : a.error().message),
                   i);
             all = false;
             p.archives.emplace_back(); // keeps the inputs' numbering
+            p.padded.emplace_back();
             continue;
         }
-        p.input_bytes = saturating_add(p.input_bytes, a->size);
-        a->stream.close();
-        p.archives.push_back(std::move(*a));
+        p.input_bytes = saturating_add(p.input_bytes, a->file_bytes);
+        auto &padded = p.padded.emplace_back();
+        if (a->locked) {
+            const auto &e = a->locked->archive;
+            p.encrypted = true;
+            p.cost.memory_kib = std::max(p.cost.memory_kib, e.cost().memory_kib);
+            p.cost.passes = std::max(p.cost.passes, e.cost().passes);
+            for (const auto &s : e.segments()) {
+                padded.push_back(s.padded ? 1 : 0);
+            }
+        }
+        a->file.stream.close();
+        a->file.other = {}; // the file an encrypted archive is read from
+        p.archives.push_back(std::move(a->file));
+    }
+    if (all && !p.encrypted && *p.password) {
+        issue(p, ErrorCode::invalid_argument,
+              solid::check_encryption_options(false, *p.password, {}).error().message);
+        return false;
     }
     for (std::uint32_t i = 1; all && i < p.archives.size(); ++i) {
         if (p.archives[i].index.format != p.archives[0].index.format) {
@@ -372,25 +411,37 @@ GenerationsCheck checked(Plan &p) {
 
 // The input again, alone; it must still be the archive that was planned. A change in a frame's
 // bytes that leaves the index alone fails the CRC checks while decoding.
-std::expected<solid::ArchiveFile, Error> reopen(const Plan &p, std::uint32_t input) {
-    auto reopened = solid::open_archive(p.paths[input]);
+std::expected<solid::OpenedArchive, Error> reopen(const Plan &p, std::uint32_t input) {
+    auto reopened = solid::open_with_password(p.paths[input], *p.password);
     const auto name = "archive " + std::to_string(input + 1);
     if (!reopened) {
         return std::unexpected(
             Error{reopened.error().code, name + ": " + reopened.error().message});
     }
-    if (reopened->size != p.archives[input].size || reopened->index != p.archives[input].index) {
+    if (reopened->file.size != p.archives[input].size ||
+        reopened->file.index != p.archives[input].index) {
         return std::unexpected(Error{ErrorCode::io_error, name + " changed after it was checked"});
     }
     return reopened;
 }
 
 // Version 2: every addition with its front tables and its own end, in order.
-std::expected<std::uint64_t, Error> write_additions(const Plan &p, solid::ArchiveOutput &out,
-                                                    const solid::VisitFile &count,
-                                                    const solid::DecodeOptions &decode,
-                                                    solid::ProgressReporter &progress,
-                                                    const std::stop_token &stop) {
+std::expected<std::uint64_t, Error>
+write_additions(const Plan &p, solid::ArchiveOutput &out, std::optional<bool> padding,
+                const solid::VisitFile &count, const solid::DecodeOptions &decode,
+                solid::ProgressReporter &progress, const std::stop_token &stop) {
+    const auto padded = [&](const Part &part) {
+        const auto &before = p.padded[part.input];
+        return padding.value_or(!before.empty() && before[part.generation] != 0);
+    };
+    if (p.seals()) {
+        if (auto r = out.encrypt(p.reseal ? *p.new_password : std::string_view{**p.password},
+                                 padded(p.parts.front()), p.index.additions.front().recovery,
+                                 p.reseal ? p.with : solid::EncryptWith{p.cost});
+            !r) {
+            return std::unexpected(r.error());
+        }
+    }
     if (auto r = out.append(solid::header_v2()); !r) {
         return std::unexpected(r.error());
     }
@@ -406,9 +457,10 @@ std::expected<std::uint64_t, Error> write_additions(const Plan &p, solid::Archiv
         std::vector<solid::AdditionCopy> parts;
         for (; part < p.parts.size() && p.parts[part].input == input; ++part) {
             parts.push_back({p.parts[part].generation, p.index.additions[part].directories,
-                             p.content_only, p.index.additions[part].recovery});
+                             p.content_only, p.index.additions[part].recovery,
+                             padded(p.parts[part])});
         }
-        if (auto r = writer.copy(*a, std::move(parts), count, stop, decode); !r) {
+        if (auto r = writer.copy(a->file, std::move(parts), count, stop, decode); !r) {
             return std::unexpected(r.error());
         }
     }
@@ -440,6 +492,12 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
     if (p.index.format != solid::format_version_2 && options.recovery) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "recovery data needs an archive of format version 2"});
+    }
+    if (!p.reseal) {
+        if (auto ok = solid::check_encryption_options(p.encrypted, *p.password, options.padding);
+            !ok) {
+            return std::unexpected(ok.error());
+        }
     }
     for (auto &a : p.index.additions) {
         const auto recovery =
@@ -476,7 +534,8 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
     auto decode = solid::decode_options(options.jobs, options.memory_budget);
     decode.progress = &progress;
     if (m.format == solid::format_version_2) {
-        const auto archive_bytes = write_additions(p, *out, count, decode, progress, stop);
+        const auto archive_bytes =
+            write_additions(p, *out, options.padding, count, decode, progress, stop);
         if (!archive_bytes) {
             return std::unexpected(archive_bytes.error());
         }
@@ -506,7 +565,7 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
         if (!reopened) {
             return std::unexpected(reopened.error());
         }
-        auto &a = *reopened;
+        auto &a = reopened->file;
         // new_gen[g]: the new generation of this input's generation g (only chosen ones are read).
         std::vector<std::uint32_t> new_gen(a.index.generations.size(), 0);
         for (; part < p.parts.size() && p.parts[part].input == input; ++part) {
@@ -660,6 +719,26 @@ std::expected<solid::Index, Error> solid::moved_index(std::span<const Generation
     return m;
 }
 
+std::expected<GenerationsSummary, Error>
+solid::reseal_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
+                      const std::optional<std::string> &password, const Resealing &to,
+                      const ProgressCallback &on_progress, std::stop_token stop) {
+    try {
+        experimental::Plan p; // not solid::Plan
+        p.password = &password;
+        p.reseal = true;
+        p.new_password = to.password;
+        p.with = to.with;
+        GenerationsOptions options;
+        options.padding = to.padding;
+        options.on_progress = on_progress;
+        plan_whole(p, archive, output, false, stop);
+        return write(p, output, options, std::move(stop));
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(out_of_memory());
+    }
+}
+
 std::vector<std::uint32_t> solid::settle_directories(Index &moved) {
     std::set<std::string_view> files, directories; // views into `moved`
     const auto below = [](const std::set<std::string_view> &all, const std::string &under) {
@@ -707,9 +786,11 @@ std::vector<std::string> solid::split_directories(const Index &moved,
 }
 
 GenerationsCheck check_splice(std::span<const std::filesystem::path> archives,
-                              const std::filesystem::path &output, std::stop_token stop) {
+                              const std::filesystem::path &output, std::stop_token stop,
+                              const std::optional<std::string> &password) {
     try {
         Plan p;
+        p.password = &password;
         plan_splice(p, archives, output, stop);
         return checked(p);
     } catch (const std::bad_alloc &) {
@@ -721,9 +802,11 @@ GenerationsCheck check_splice(std::span<const std::filesystem::path> archives,
 
 GenerationsCheck check_split(const std::filesystem::path &archive,
                              std::span<const std::uint32_t> generations,
-                             const std::filesystem::path &output, std::stop_token stop) {
+                             const std::filesystem::path &output, std::stop_token stop,
+                             const std::optional<std::string> &password) {
     try {
         Plan p;
+        p.password = &password;
         plan_split(p, archive, generations, output, stop);
         return checked(p);
     } catch (const std::bad_alloc &) {
@@ -739,6 +822,7 @@ std::expected<SpliceSummary, Error> splice_archives(std::span<const std::filesys
                                                     std::stop_token stop) {
     try {
         Plan p;
+        p.password = &options.password;
         plan_splice(p, archives, first_file(output, options), stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
@@ -753,6 +837,7 @@ std::expected<SplitSummary, Error> split_archive(const std::filesystem::path &ar
                                                  std::stop_token stop) {
     try {
         Plan p;
+        p.password = &options.password;
         plan_split(p, archive, generations, first_file(output, options), stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
@@ -761,9 +846,11 @@ std::expected<SplitSummary, Error> split_archive(const std::filesystem::path &ar
 }
 
 GenerationsCheck check_strip(const std::filesystem::path &archive,
-                             const std::filesystem::path &output, std::stop_token stop) {
+                             const std::filesystem::path &output, std::stop_token stop,
+                             const std::optional<std::string> &password) {
     try {
         Plan p;
+        p.password = &password;
         plan_whole(p, archive, output, true, stop);
         return checked(p);
     } catch (const std::bad_alloc &) {
@@ -779,6 +866,7 @@ std::expected<StripSummary, Error> strip_archive(const std::filesystem::path &ar
                                                  std::stop_token stop) {
     try {
         Plan p;
+        p.password = &options.password;
         plan_whole(p, archive, first_file(output, options), true, stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
@@ -787,9 +875,11 @@ std::expected<StripSummary, Error> strip_archive(const std::filesystem::path &ar
 }
 
 GenerationsCheck check_protect(const std::filesystem::path &archive,
-                               const std::filesystem::path &output, std::stop_token stop) {
+                               const std::filesystem::path &output, std::stop_token stop,
+                               const std::optional<std::string> &password) {
     try {
         Plan p;
+        p.password = &password;
         plan_whole(p, archive, output, false, stop);
         return checked(p);
     } catch (const std::bad_alloc &) {
@@ -809,6 +899,7 @@ std::expected<GenerationsSummary, Error> protect_archive(const std::filesystem::
     }
     try {
         Plan p;
+        p.password = &options.password;
         plan_whole(p, archive, first_file(output, options), false, stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {

@@ -49,14 +49,17 @@ constexpr std::string_view help =
     "  seedarc compress <input>... -o <archive> [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                   [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "  seedarc compress <input>... -o <archive> --format <format> [--tier <name>] [--jobs N|auto]\n"
-    "                   [--max-files N] [--encrypt [--encrypt-names] [--password-stdin]]\n"
+    "                   [--max-files N] [--encrypt [--encrypt-names] [--pad on|off]\n"
+    "                   [--password-stdin]]\n"
     "  seedarc append <archive> <input>... (-o <new-archive> | --in-place) [--into <folder>]\n"
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
+    "                 [--pad on|off] [--password-stdin]\n"
     "  seedarc recover <archive>\n"
     "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe "
     "<recipe>]\n"
     "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
+    "                      [--pad on|off] [--password-stdin]\n"
     "  seedarc splice <archive> <archive>... -o <new-archive> [--check] [--json]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc split <archive> --generations <i,j,...> -o <new-archive> [--check] [--json]\n"
@@ -66,18 +69,22 @@ constexpr std::string_view help =
     "  seedarc protect <archive> [--recovery <how much>] -o <new-archive> [--check] [--json]\n"
     "                  [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc repair <archive> (-o <new-archive or folder> | --check)\n"
-    "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "                 [--jobs N|auto] [--memory-budget <bytes>] [--password-stdin]\n"
     "  seedarc slice <archive> --volume-size <size> -o <name>.sarc\n"
     "  seedarc join <volume> -o <new-archive>\n"
+    "  seedarc encrypt <archive> -o <new-archive> [--pad on|off] [--password-stdin]\n"
+    "  seedarc decrypt <archive> -o <new-archive> [--password-stdin]\n"
     "  seedarc remove <archive> <path>... -o <new-archive> [--check] [--json]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
-    "  seedarc describe <archive>\n"
+    "  splice, split, strip, protect and remove also take [--pad on|off] [--password-stdin]\n"
+    "  seedarc describe <archive> [--password-stdin]\n"
     "  seedarc list <archive> [--name-encoding <encoding>] [--password-stdin]\n"
-    "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>] [--password-stdin]\n"
     "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [--no-recheck]\n"
     "                  [--jobs N|auto] [--memory-budget <bytes>] [--name-encoding <encoding>]\n"
     "                  [--password-stdin] [<path>...]\n"
     "  seedarc extract <archive> -o <new-directory> --salvage [--max-output <bytes>] [--jobs N]\n"
+    "                  [--password-stdin]\n"
     "  seedarc --help | --version\n"
     "Operands after -- are never taken as options (paths that begin with '-').\n"
     "\n"
@@ -110,10 +117,11 @@ constexpr std::string_view help =
     "named as for a SeedArc archive; files and directories are stored with their modification\n"
     "times and fixed permissions (0644, 0755), names in UTF-8. --tier picks the format's level\n"
     "(smallest .. fastest: 7-Zip levels 9 7 5 3 1, zstd 19 15 9 6 3); --jobs sets the encoder\n"
-    "threads (7z and xz bytes depend on it). RAR is never written. --encrypt (zip and 7z) asks\n"
-    "for a password twice on the terminal (or reads it with --password-stdin) and encrypts with\n"
-    "AES-256; a zip password must be printable ASCII (at most 99 characters), and zip leaves the\n"
-    "names and sizes readable. --encrypt-names (7z) encrypts the listing too.\n"
+    "threads (7z and xz bytes depend on it). RAR is never written. --encrypt (zip, 7z and\n"
+    "sarc2) asks for a password twice on the terminal (or reads it with --password-stdin); zip\n"
+    "and 7z are encrypted with AES-256; a zip password must be printable ASCII (at most 99 "
+    "characters), and zip leaves the\n"
+    "names and sizes readable. --encrypt-names (7z) encrypts the listing too; sarc2 always does.\n"
     "\n"
     "Tiers: smallest, smaller, medium (default), faster, fastest. A recipe is the canonical\n"
     "recipe text or its 0x Seed value; a tier only names a recipe, and the archive records the\n"
@@ -250,6 +258,24 @@ constexpr std::string_view help =
     "nothing; its exit code is 1 when it cannot. Without enough recovery data extract --salvage\n"
     "is what is left.\n"
     "\n"
+    "encrypt writes an archive of format version 2 again, encrypted with a password: contents,\n"
+    "names, sizes and notes; nothing is compressed again. An encrypted archive gets a new\n"
+    "password that way. decrypt writes the archive that was encrypted, byte for byte. A\n"
+    "forgotten password cannot be recovered by anyone, and a weak one can be guessed. The\n"
+    "archive's size stays visible; --pad on rounds it up (small ones to 64 KiB, larger ones by\n"
+    "at most 3.1%). With --password-stdin the first line is the password; when encrypt changes\n"
+    "it, the first line is the old one and the second the new one. compress --format sarc2\n"
+    "--encrypt [--pad on] writes such an archive at once. Every command that reads its contents\n"
+    "asks for the password. What append, consolidate, splice, split, strip, protect and remove\n"
+    "write from an encrypted archive is encrypted again with the same password, and padded as it\n"
+    "was unless --pad says otherwise (append: what is added); only decrypt writes a readable\n"
+    "archive. splice encrypts everything as soon as one of its archives is encrypted; those that\n"
+    "are must have the same password. Meanwhile no contents or names lie on the disk unencrypted.\n"
+    "recover, slice, join and repair need no password: volumes and recovery data lie around what\n"
+    "is encrypted. repair then checks only what the recovery data covers; with --password-stdin "
+    "it\n"
+    "checks the contents too. extract --salvage needs the password.\n"
+    "\n"
     "--front-tables on|off, for archives of format version 2 only: a copy of the file list before\n"
     "every frame, for salvaging a damaged archive; by default when the files added average at\n"
     "least 32 KiB.\n"
@@ -363,9 +389,15 @@ void print_recipe(const seedarc::experimental::PackSummary &packed, const PackCh
               << '\n';
 }
 
+void note_forgotten_password() {
+    std::cerr << "seedarc: note: without the password nobody can read this archive; it cannot be "
+                 "recovered\n";
+}
+
 // The password to encrypt with: the first line of standard input with --password-stdin, else
 // asked twice on the terminal (echo off), which must agree. Never from the arguments.
-std::expected<std::string, Error> new_password(bool from_stdin, std::stop_token stop) {
+std::expected<std::string, Error> new_password(std::string_view who, bool from_stdin,
+                                               std::stop_token stop) {
     if (from_stdin) {
         auto password = seedarc::cli::password_from_stdin();
         if (!password || password->empty()) {
@@ -380,8 +412,9 @@ std::expected<std::string, Error> new_password(bool from_stdin, std::stop_token 
     if (!seedarc::cli::stdin_is_terminal()) {
         return std::unexpected(
             Error{ErrorCode::invalid_argument,
-                  "--encrypt asks for the password on a terminal; --password-stdin reads it from "
-                  "standard input"});
+                  std::string{who} +
+                      " asks for the password on a terminal; --password-stdin reads it from "
+                      "standard input"});
     }
     for (int tries = 0; tries < 3; ++tries) {
         auto first = seedarc::cli::ask_password("new password: ", stop);
@@ -424,6 +457,10 @@ int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLaye
         return usage_error("--recovery applies only to SeedArc archives of format version 2 "
                            "(--format sarc2)");
     }
+    if (o.pad) {
+        return usage_error("--pad applies only to SeedArc archives of format version 2 "
+                           "(--format sarc2)");
+    }
     if (o.front_tables || o.small_blocks || o.note || o.added_time || o.allow_empty) {
         return usage_error("--block, --front-tables, --note, --added-time and --allow-empty apply "
                            "only to SeedArc archives of format version 2 (--format sarc2)");
@@ -453,7 +490,7 @@ int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLaye
         if (o.encrypt_names && !seven) {
             return usage_error("--encrypt-names applies only to 7z (zip cannot encrypt names)");
         }
-        auto password = new_password(o.password_stdin, stop);
+        auto password = new_password("--encrypt", o.password_stdin, stop);
         if (!password) {
             return report_error(password.error());
         }
@@ -530,9 +567,9 @@ int compress(const Operands &o, std::stop_token stop) {
     if (foreign) {
         return compress_foreign(o, *foreign, stop);
     }
-    if (o.encrypt || o.encrypt_names || o.password_stdin) {
-        return usage_error("--encrypt, --encrypt-names and --password-stdin apply only to zip "
-                           "and 7z output (SeedArc archives are not encrypted)");
+    if (o.encrypt && !version_2) {
+        return usage_error("--encrypt applies only to zip, 7z and SeedArc archives of format "
+                           "version 2 (--format sarc2)");
     }
     PackOptions options;
     PackChoice choice;
@@ -540,7 +577,18 @@ int compress(const Operands &o, std::stop_token stop) {
         return *bad;
     }
     options.format = version_2 ? 2 : 1;
+    if (o.encrypt) {
+        auto password = new_password("--encrypt", o.password_stdin, stop);
+        if (!password) {
+            return report_error(password.error());
+        }
+        options.password = std::move(*password);
+        options.padding = o.pad;
+    }
     const auto packed = pack_tree(std::span{o.positional}, *o.output, options, stop);
+    if (options.password) {
+        seedarc::cli::wipe(*options.password);
+    }
     if (!packed) {
         return report_error(packed.error());
     }
@@ -552,6 +600,11 @@ int compress(const Operands &o, std::stop_token stop) {
     print_recipe(*packed, choice, false);
     print_volumes(o, packed->volumes);
     note_long_frames(*packed);
+    if (o.encrypt) {
+        std::cout << "encrypted: contents, names and sizes"
+                  << (o.pad.value_or(false) ? ", padded" : "") << '\n';
+        note_forgotten_password();
+    }
     return std::cout ? 0 : 5;
 }
 
@@ -564,11 +617,14 @@ void note_unfinished(std::uint64_t bytes) {
     }
 }
 
-int salvage(const fs::path &archive, const fs::path &output,
-            const seedarc::experimental::ExtractOptions &options, std::stop_token stop) {
-    const auto r = seedarc::experimental::salvage_archive(archive, output, options, stop);
+// `r` of salvage_archive.
+int report_salvaged(const std::expected<seedarc::experimental::SalvageSummary, Error> &r,
+                    bool password_given) {
     if (!r) {
         return report_error(r.error());
+    }
+    if (password_given && !r->encrypted) {
+        std::cerr << "seedarc: note: what was saved was not encrypted; the password was not used\n";
     }
     const auto say_volumes = [](const std::vector<std::uint32_t> &numbers, std::string_view what) {
         for (const auto n : numbers) {
@@ -592,6 +648,98 @@ int salvage(const fs::path &archive, const fs::path &output,
               << " bytes, " << r->extracted.directories << " directories; " << r->lost.size()
               << " files known to be lost\n";
     return !std::cout ? 5 : r->complete() ? 0 : 1;
+}
+
+// Of a SeedArc archive or of another program's.
+bool password_missing(const seedarc::Error &e) {
+    return e.message == seedarc::password_needed ||
+           e.message == seedarc::experimental::foreign_password_needed;
+}
+bool password_error(const seedarc::Error &e) {
+    return password_missing(e) || e.message == seedarc::wrong_password;
+}
+
+// Runs `attempt` with the password, if any, while the archive needs one (ADR-0023 D5): with
+// --password-stdin once, with the first line of standard input; otherwise first without, then
+// asked on the terminal, up to three times. The password is wiped afterwards.
+template <class Attempt>
+auto with_password(bool from_stdin, std::stop_token stop, Attempt attempt)
+    -> decltype(attempt(std::optional<std::string>{})) {
+    using Result = decltype(attempt(std::optional<std::string>{}));
+    std::optional<std::string> password;
+    if (from_stdin) {
+        password = seedarc::cli::password_from_stdin();
+        if (!password) {
+            return Result{std::unexpected(
+                seedarc::Error{seedarc::ErrorCode::invalid_argument,
+                               "--password-stdin: standard input holds no password"})};
+        }
+    }
+    auto r = attempt(password);
+    const bool terminal = !from_stdin && seedarc::cli::stdin_is_terminal();
+    for (int asked = 0; terminal && asked < 3 && !r && password_error(r.error()); ++asked) {
+        if (password) {
+            seedarc::cli::wipe(*password);
+        }
+        if (r.error().message == seedarc::wrong_password) {
+            std::cerr << "seedarc: wrong password\n";
+        }
+        password = seedarc::cli::ask_password("password: ", stop);
+        if (!password) {
+            break;
+        }
+        r = attempt(password);
+    }
+    if (password) {
+        seedarc::cli::wipe(*password);
+    }
+    if (!r && !from_stdin && !terminal && password_missing(r.error())) {
+        auto e = r.error();
+        e.message += " (asked on a terminal; --password-stdin reads it from standard input)";
+        return Result{std::unexpected(std::move(e))};
+    }
+    return r;
+}
+
+// The same for a command that writes a new archive from encrypted ones or appends to one: `attempt`
+// runs with the password in `options`, and --pad too.
+template <class Options, class Attempt>
+auto with_password_in(Options &options, const Operands &o, std::stop_token stop, Attempt attempt) {
+    options.padding = o.pad;
+    return with_password(o.password_stdin, std::move(stop),
+                         [&](const std::optional<std::string> &password) {
+                             options.password = password;
+                             auto r = attempt();
+                             if (options.password) {
+                                 seedarc::cli::wipe(*options.password);
+                                 options.password.reset();
+                             }
+                             return r;
+                         });
+}
+
+// The same for a check that only reads; `check` takes the password. Without the right one what it
+// gives lists that alone.
+template <class Check>
+auto checked_with_password(const Operands &o, std::stop_token stop, Check check) {
+    using Result = decltype(check(std::optional<std::string>{}));
+    auto r = with_password(
+        o.password_stdin, std::move(stop),
+        [&](const std::optional<std::string> &password) -> std::expected<Result, seedarc::Error> {
+            auto c = check(password);
+            for (const auto &issue : c.issues) {
+                if (seedarc::Error e{issue.code, issue.message}; password_error(e)) {
+                    return std::unexpected(std::move(e));
+                }
+            }
+            return c;
+        });
+    if (r) {
+        return std::move(*r);
+    }
+    Result none;
+    none.issues.push_back({r.error().code, r.error().message, std::nullopt});
+    return none;
 }
 
 int recover(const fs::path &archive) {
@@ -633,8 +781,10 @@ int append(const Operands &o, std::stop_token stop) {
         }
     }
     const auto inputs = std::span{o.positional}.subspan(1);
-    const auto r = o.in_place ? append_in_place(o.positional.front(), inputs, options, stop)
-                              : append_tree(o.positional.front(), inputs, *o.output, options, stop);
+    const auto r = with_password_in(options, o, stop, [&] {
+        return o.in_place ? append_in_place(o.positional.front(), inputs, options, stop)
+                          : append_tree(o.positional.front(), inputs, *o.output, options, stop);
+    });
     if (!r) {
         return report_error(r.error());
     }
@@ -659,7 +809,9 @@ int consolidate(const Operands &o, std::stop_token stop) {
     if (const auto bad = pack_options(o, false, options, choice)) {
         return *bad;
     }
-    const auto r = consolidate_archive(o.positional.front(), *o.output, options, stop);
+    const auto r = with_password_in(options, o, stop, [&] {
+        return consolidate_archive(o.positional.front(), *o.output, options, stop);
+    });
     if (!r) {
         return report_error(r.error());
     }
@@ -693,8 +845,10 @@ std::optional<std::vector<std::string>> archive_paths(std::span<const fs::path> 
     return out;
 }
 
-int describe(const fs::path &archive) {
-    const auto d = seedarc::experimental::describe_archive(archive);
+int describe(const fs::path &archive, bool password_stdin, std::stop_token stop) {
+    const auto d = with_password(password_stdin, stop, [&](const auto &password) {
+        return seedarc::experimental::describe_archive(archive, password);
+    });
     if (!d) {
         return report_error(d.error());
     }
@@ -714,6 +868,9 @@ int describe(const fs::path &archive) {
         if (d->format_version == 2) {
             std::cout << ",\"content_fingerprint\":\"" << g.content_fingerprint
                       << "\",\"front_tables\":" << (g.front_tables ? "true" : "false");
+            if (d->encrypted) {
+                std::cout << ",\"padded\":" << (g.padded ? "true" : "false");
+            }
             if (g.added_time) {
                 std::cout << ",\"added_time\":" << *g.added_time;
             }
@@ -741,6 +898,9 @@ int describe(const fs::path &archive) {
               << ",\"trailer_raw_bytes\":" << d->trailer_raw_bytes;
     if (d->volumes != 0) {
         std::cout << ",\"volumes\":" << d->volumes << ",\"volume_size\":" << d->volume_size;
+    }
+    if (d->encrypted) {
+        std::cout << ",\"encrypted\":true,\"decrypted_bytes\":" << d->decrypted_bytes;
     }
     if (d->unfinished_bytes != 0) {
         std::cout << ",\"unfinished_append_bytes\":" << d->unfinished_bytes;
@@ -843,13 +1003,27 @@ int slice_or_join(const Operands &o, bool slice, std::stop_token stop) {
 int repair(const Operands &o, std::size_t threads, std::stop_token stop) {
     using namespace seedarc::experimental;
     const auto &archive = o.positional.front();
-    const RepairOptions options{threads, o.memory_budget};
-    const auto r = o.check_only ? check_repair(archive, options, stop)
-                                : repair_archive(archive, *o.output, options, stop);
+    RepairOptions options{threads, o.memory_budget, std::nullopt};
+    const auto r = with_password(o.password_stdin, stop, [&](const auto &password) {
+        options.password = password;
+        auto done = o.check_only ? check_repair(archive, options, stop)
+                                 : repair_archive(archive, *o.output, options, stop);
+        if (options.password) {
+            seedarc::cli::wipe(*options.password);
+        }
+        return done;
+    });
     if (!r) {
         return report_error(r.error());
     }
-    if (r->unprotected != 0) {
+    if (!r->contents_checked) {
+        std::cerr << "seedarc: note: the archive is encrypted; without its password only what the "
+                     "recovery data covers was checked (--password-stdin: the contents too)\n";
+    }
+    if (r->unprotected != 0 && !r->contents_checked) {
+        std::cerr << "seedarc: warning: " << r->unprotected
+                  << " generations have no recovery data; damage in them would not be noticed\n";
+    } else if (r->unprotected != 0) {
         std::cerr << "seedarc: note: " << r->unprotected
                   << " generations have no recovery data; they were checked and are whole\n";
     }
@@ -860,11 +1034,9 @@ int repair(const Operands &o, std::size_t threads, std::stop_token stop) {
                      "leaves them out\n";
     }
     if (r->intact()) {
-        std::cout << "nothing to repair: the archive is whole"
-                  << (o.check_only ? ""
-                                   : "; nothing "
-                                     "was written")
-                  << '\n';
+        const bool whole = r->contents_checked || r->unprotected == 0;
+        std::cout << "nothing to repair" << (whole ? ": the archive is whole" : " was found")
+                  << (o.check_only ? "" : "; nothing was written") << '\n';
         return std::cout ? 0 : 5;
     }
     std::cout << (o.check_only ? "can be repaired: " : "repaired: ") << r->damaged_bytes
@@ -885,27 +1057,43 @@ int repair(const Operands &o, std::size_t threads, std::stop_token stop) {
 int protect(const Operands &o, std::size_t threads, std::stop_token stop) {
     using namespace seedarc::experimental;
     if (o.check_only) {
-        return print_check(check_protect(o.positional.front(), first_output(o), stop), o.json);
+        return print_check(checked_with_password(o, stop,
+                                                 [&](const auto &password) {
+                                                     return check_protect(o.positional.front(),
+                                                                          first_output(o), stop,
+                                                                          password);
+                                                 }),
+                           o.json);
     }
     GenerationsOptions options;
     options.jobs = threads;
     options.memory_budget = o.memory_budget;
     options.volume_size = o.volume_size;
     options.recovery = o.recovery.value_or(Recovery{Recovery::Kind::percent, 5});
-    const auto r = protect_archive(o.positional.front(), *o.output, options, stop);
+    const auto r = with_password_in(options, o, stop, [&] {
+        return protect_archive(o.positional.front(), *o.output, options, stop);
+    });
     return r ? print_generations("protected", *r, o) : report_error(r.error());
 }
 
 int strip(const Operands &o, std::size_t threads, std::stop_token stop) {
     using namespace seedarc::experimental;
     if (o.check_only) {
-        return print_check(check_strip(o.positional.front(), first_output(o), stop), o.json);
+        return print_check(checked_with_password(o, stop,
+                                                 [&](const auto &password) {
+                                                     return check_strip(o.positional.front(),
+                                                                        first_output(o), stop,
+                                                                        password);
+                                                 }),
+                           o.json);
     }
     StripOptions options;
     options.jobs = threads;
     options.memory_budget = o.memory_budget;
     options.volume_size = o.volume_size;
-    const auto r = strip_archive(o.positional.front(), *o.output, options, stop);
+    const auto r = with_password_in(options, o, stop, [&] {
+        return strip_archive(o.positional.front(), *o.output, options, stop);
+    });
     return r ? print_generations("stripped", *r, o) : report_error(r.error());
 }
 
@@ -915,18 +1103,25 @@ int splice_or_split(const Operands &o, bool splice, std::size_t threads, std::st
         o.generations ? std::span<const std::uint32_t>{*o.generations}
                       : std::span<const std::uint32_t>{};
     if (o.check_only) {
-        return print_check(splice
-                               ? check_splice(o.positional, first_output(o), stop)
-                               : check_split(o.positional.front(), chosen, first_output(o), stop),
-                           o.json);
+        return print_check(
+            checked_with_password(o, stop,
+                                  [&](const auto &password) {
+                                      return splice ? check_splice(o.positional, first_output(o),
+                                                                   stop, password)
+                                                    : check_split(o.positional.front(), chosen,
+                                                                  first_output(o), stop, password);
+                                  }),
+            o.json);
     }
     GenerationsOptions options;
     options.jobs = threads;
     options.memory_budget = o.memory_budget;
     options.volume_size = o.volume_size;
     options.recovery = o.recovery;
-    const auto r = splice ? splice_archives(o.positional, *o.output, options, stop)
-                          : split_archive(o.positional.front(), chosen, *o.output, options, stop);
+    const auto r = with_password_in(options, o, stop, [&] {
+        return splice ? splice_archives(o.positional, *o.output, options, stop)
+                      : split_archive(o.positional.front(), chosen, *o.output, options, stop);
+    });
     if (!r) {
         return report_error(r.error());
     }
@@ -1018,15 +1213,22 @@ int remove_cmd(const Operands &o, std::stop_token stop) {
         return usage_error("a path to remove is not valid Unicode");
     }
     if (o.check_only) {
-        return print_remove_check(
-            check_remove(o.positional.front(), *chosen, first_output(o), stop), o.json);
+        return print_remove_check(checked_with_password(o, stop,
+                                                        [&](const auto &password) {
+                                                            return check_remove(
+                                                                o.positional.front(), *chosen,
+                                                                first_output(o), stop, password);
+                                                        }),
+                                  o.json);
     }
     RemoveOptions options;
     options.jobs = o.jobs;
     options.memory_budget = o.memory_budget;
     options.volume_size = o.volume_size;
     options.recovery = o.recovery;
-    const auto r = remove_from_archive(o.positional.front(), *chosen, *o.output, options, stop);
+    const auto r = with_password_in(options, o, stop, [&] {
+        return remove_from_archive(o.positional.front(), *chosen, *o.output, options, stop);
+    });
     if (!r) {
         return report_error(r.error());
     }
@@ -1078,8 +1280,10 @@ int report_unreadable(const fs::path &archive, const Error &error) {
     return code;
 }
 
-int list(const fs::path &archive) {
-    const auto l = seedarc::experimental::list_archive(archive);
+int list(const fs::path &archive, bool password_stdin, std::stop_token stop) {
+    const auto l = with_password(password_stdin, stop, [&](const auto &password) {
+        return seedarc::experimental::list_archive(archive, password);
+    });
     if (!l) {
         return report_unreadable(archive, l.error());
     }
@@ -1097,6 +1301,9 @@ int list(const fs::path &archive) {
     for (const auto &f : l->files) {
         if (!std::cout) {
             return 5; // a closed pipe (| head): stop, main reports it (review 2026-12-14 R24)
+        }
+        if (stop.stop_requested()) {
+            return report_error({ErrorCode::cancelled, "cancelled"});
         }
         std::cout << f.size << '\t' << utc_text(f.modified) << '\t' << f.generation << '\t'
                   << f.first_frame;
@@ -1158,52 +1365,60 @@ std::string legacy_names_note(const std::optional<seedarc::experimental::Foreign
            "\n";
 }
 
-bool password_error(const seedarc::Error &e) {
-    return e.message == seedarc::experimental::foreign_password_needed ||
-           e.message == seedarc::experimental::foreign_wrong_password;
+int encrypt(const Operands &o, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    const auto &archive = o.positional.front();
+    const auto encrypted = is_encrypted_archive(archive);
+    if (!encrypted) {
+        return report_error(encrypted.error());
+    }
+    EncryptOptions options;
+    options.padding = o.pad;
+    if (*encrypted) { // checked before the new one is asked for
+        const auto known = with_password(
+            o.password_stdin, stop,
+            [&](const std::optional<std::string> &password) -> std::expected<void, Error> {
+                auto r = check_archive_password(archive, password);
+                if (r) {
+                    options.password = password;
+                }
+                return r;
+            });
+        if (!known) {
+            return report_error(known.error());
+        }
+    }
+    auto password = new_password("encrypt", o.password_stdin, stop);
+    const auto r = password
+                       ? encrypt_archive(archive, *o.output, *password, options, stop)
+                       : std::expected<EncryptSummary, Error>{std::unexpected(password.error())};
+    if (password) {
+        wipe(*password);
+    }
+    if (options.password) {
+        wipe(*options.password);
+    }
+    if (!r) {
+        return report_error(r.error());
+    }
+    note_unfinished(r->unfinished_bytes);
+    std::cout << "encrypted: " << r->plain_bytes << " bytes, written: " << r->archive_bytes
+              << " bytes\n";
+    note_forgotten_password();
+    return std::cout ? 0 : 5;
 }
 
-// Runs `attempt` with the password, if any, while the archive needs one (ADR-0023 D5): with
-// --password-stdin once, with the first line of standard input; otherwise first without, then
-// asked on the terminal, up to three times. The password is wiped afterwards.
-template <class Attempt>
-auto with_password(bool from_stdin, std::stop_token stop, Attempt attempt)
-    -> decltype(attempt(std::optional<std::string>{})) {
-    using Result = decltype(attempt(std::optional<std::string>{}));
-    std::optional<std::string> password;
-    if (from_stdin) {
-        password = seedarc::cli::password_from_stdin();
-        if (!password) {
-            return Result{std::unexpected(
-                seedarc::Error{seedarc::ErrorCode::invalid_argument,
-                               "--password-stdin: standard input holds no password"})};
-        }
+int decrypt(const Operands &o, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    const auto r =
+        with_password(o.password_stdin, stop, [&](const std::optional<std::string> &password) {
+            return decrypt_archive(o.positional.front(), *o.output, password, {}, stop);
+        });
+    if (!r) {
+        return report_error(r.error());
     }
-    auto r = attempt(password);
-    const bool terminal = !from_stdin && seedarc::cli::stdin_is_terminal();
-    for (int asked = 0; terminal && asked < 3 && !r && password_error(r.error()); ++asked) {
-        if (password) {
-            seedarc::cli::wipe(*password);
-        }
-        if (r.error().message == seedarc::experimental::foreign_wrong_password) {
-            std::cerr << "seedarc: wrong password\n";
-        }
-        password = seedarc::cli::ask_password("password: ", stop);
-        if (!password) {
-            break;
-        }
-        r = attempt(password);
-    }
-    if (password) {
-        seedarc::cli::wipe(*password);
-    }
-    if (!r && !from_stdin && !terminal &&
-        r.error().message == seedarc::experimental::foreign_password_needed) {
-        auto e = r.error();
-        e.message += " (asked on a terminal; --password-stdin reads it from standard input)";
-        return Result{std::unexpected(std::move(e))};
-    }
-    return r;
+    std::cout << "decrypted: " << r->archive_bytes << " bytes\n";
+    return std::cout ? 0 : 5;
 }
 
 int foreign_list(const fs::path &archive, seedarc::experimental::ForeignNameEncoding encoding,
@@ -1342,7 +1557,10 @@ int run(const std::vector<Argument> &arguments) {
     const bool is_repair = is(command, "repair");
     const bool is_slice = is(command, "slice");
     const bool is_join = is(command, "join");
-    const bool copies = is_slice || is_join; // the same archive in other files
+    const bool is_encrypt = is(command, "encrypt");
+    const bool is_decrypt = is(command, "decrypt");
+    // The same archive in other files.
+    const bool copies = is_slice || is_join || is_encrypt || is_decrypt;
     // Whole generations, nothing recompressed.
     const bool moves = is_splice || is_split || is_strip || is_protect;
     if (!packs && !moves && !copies && !is_repair && !is_remove && !is_extract &&
@@ -1391,6 +1609,12 @@ int run(const std::vector<Argument> &arguments) {
     if (is_split != operands->generations.has_value()) {
         return usage_error(is_split ? std::string{"split requires --generations"}
                                     : std::string{"--generations applies only to split"});
+    }
+    // What reads an archive and writes one: encrypted when the old one is.
+    const bool rewrites = is_append || is_consolidate || moves || is_remove;
+    if (operands->pad && !is_encrypt && !rewrites && !(is_compress && operands->encrypt)) {
+        return usage_error("--pad applies only to encrypt, to compress --encrypt, and to append, "
+                           "consolidate, splice, split, strip, protect and remove");
     }
     if (is_slice && !operands->volume_size) {
         return usage_error("slice requires --volume-size");
@@ -1460,8 +1684,11 @@ int run(const std::vector<Argument> &arguments) {
     if (!is_extract && !is(command, "list") && operands->name_encoding) {
         return usage_error("--name-encoding applies only to list and extract");
     }
-    if (!is_extract && !is(command, "list") && !is_compress && operands->password_stdin) {
-        return usage_error("--password-stdin applies only to list, extract and compress");
+    const bool reads =
+        is_extract || is(command, "list") || is(command, "describe") || is(command, "verify");
+    if (!reads && !is_compress && !is_encrypt && !is_decrypt && !rewrites && !is_repair &&
+        operands->password_stdin) {
+        return usage_error("--password-stdin does not apply to " + printable(command));
     }
     if (!is_compress && (operands->encrypt || operands->encrypt_names)) {
         return usage_error("--encrypt and --encrypt-names apply only to compress");
@@ -1480,9 +1707,6 @@ int run(const std::vector<Argument> &arguments) {
     if (is(command, "recover")) {
         return recover(input);
     }
-    if (is(command, "describe")) {
-        return describe(input);
-    }
     // An archive of another program is recognised by its first bytes; a SeedArc archive is none
     // of those formats. A recognised but unreadable file reports its own error here.
     std::optional<ForeignLayers> foreign;
@@ -1493,8 +1717,11 @@ int run(const std::vector<Argument> &arguments) {
         }
         foreign = *d;
     }
-    if (operands->password_stdin && !foreign && !is_compress) {
-        return usage_error("--password-stdin applies only to archives of other programs");
+    // An error here is the command's own to report.
+    const bool encrypted = reads && !foreign && is_encrypted_archive(input).value_or(false);
+    // What a damaged archive was is found out while salvaging it.
+    if (operands->password_stdin && reads && !foreign && !encrypted && !operands->salvage) {
+        return usage_error("--password-stdin: not an encrypted SeedArc archive");
     }
     auto name_encoding = ForeignNameEncoding::automatic;
     if (operands->name_encoding) {
@@ -1509,8 +1736,13 @@ int run(const std::vector<Argument> &arguments) {
         }
         name_encoding = *parsed;
     }
-    if (is(command, "list") && !foreign) {
-        return list(input); // short, and Ctrl+C may simply end it
+    const auto show = [&](std::stop_token until) {
+        return is(command, "list") ? list(input, operands->password_stdin, until)
+                                   : describe(input, operands->password_stdin, until);
+    };
+    const bool shows = !foreign && (is(command, "list") || is(command, "describe"));
+    if (shows && !encrypted) {
+        return show({}); // short, and Ctrl+C may simply end it
     }
 #ifdef _WIN32
     const CancelOnConsoleEvent cancel_on_console_event;
@@ -1518,9 +1750,12 @@ int run(const std::vector<Argument> &arguments) {
     const CancelOnSignal cancel_on_signal;
 #endif
     const auto stop = cancellation().get_token();
+    // Cancelled like the others: ended in the middle of the password prompt, they would leave the
+    // terminal without its echo.
+    if (shows) {
+        return show(stop);
+    }
     if (is(command, "list")) {
-        // Cancelled like the others: ended in the middle of the password prompt, it would leave
-        // the terminal without its echo.
         return foreign_list(input, name_encoding, operands->password_stdin, stop);
     }
     if (is_compress) {
@@ -1531,6 +1766,12 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (is_consolidate) {
         return consolidate(*operands, stop);
+    }
+    if (is_encrypt) {
+        return encrypt(*operands, stop);
+    }
+    if (is_decrypt) {
+        return decrypt(*operands, stop);
     }
     if (copies) {
         return slice_or_join(*operands, is_slice, stop);
@@ -1576,9 +1817,26 @@ int run(const std::vector<Argument> &arguments) {
             }
         };
         if (operands->salvage) {
-            return salvage(input, *operands->output, options, stop);
+            return report_salvaged(with_password(operands->password_stdin, stop,
+                                                 [&](const auto &password) {
+                                                     options.password = password;
+                                                     auto done = salvage_archive(
+                                                         input, *operands->output, options, stop);
+                                                     if (options.password) {
+                                                         seedarc::cli::wipe(*options.password);
+                                                     }
+                                                     return done;
+                                                 }),
+                                   operands->password_stdin);
         }
-        const auto r = extract_archive(input, *operands->output, selected, options, stop);
+        const auto r = with_password(operands->password_stdin, stop, [&](const auto &password) {
+            options.password = password;
+            auto done = extract_archive(input, *operands->output, selected, options, stop);
+            if (options.password) {
+                seedarc::cli::wipe(*options.password);
+            }
+            return done;
+        });
         if (!r) {
             return report_unreadable(input, r.error());
         }
@@ -1590,7 +1848,14 @@ int run(const std::vector<Argument> &arguments) {
     seedarc::experimental::VerifyOptions verify;
     verify.jobs = threads;
     verify.memory_budget = operands->memory_budget;
-    const auto r = verify_archive(input, verify, stop);
+    const auto r = with_password(operands->password_stdin, stop, [&](const auto &password) {
+        verify.password = password;
+        auto done = verify_archive(input, verify, stop);
+        if (verify.password) {
+            seedarc::cli::wipe(*verify.password);
+        }
+        return done;
+    });
     if (!r) {
         return report_unreadable(input, r.error());
     }

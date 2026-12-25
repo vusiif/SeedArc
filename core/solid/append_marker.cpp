@@ -4,6 +4,7 @@
 #include "filesystem/append_file.hpp"
 #include "seedarc/crc32c.hpp"
 #include "solid/container_v2.hpp"
+#include "solid/encryption.hpp"
 #include "solid/pack.hpp"
 #include "solid/volumes.hpp"
 
@@ -134,8 +135,29 @@ std::expected<void, Error> remove_marker(const std::filesystem::path &path) {
 }
 
 bool marker_fits(const AppendMarker &marker, const Index &index) {
-    return std::ranges::any_of(index.additions, [&](const Addition &a) {
-        return addition_end(a) == marker.size && a.fingerprint == marker.fingerprint;
+    return marker_fits(marker, ends_of(index));
+}
+
+std::vector<AdditionEnd> ends_of(const Index &index) {
+    std::vector<AdditionEnd> ends;
+    ends.reserve(index.additions.size());
+    for (const auto &a : index.additions) {
+        ends.push_back({addition_end(a), a.fingerprint});
+    }
+    return ends;
+}
+
+std::vector<AdditionEnd> ends_of(const EncryptedArchive &archive) {
+    std::vector<AdditionEnd> ends;
+    for (const auto &s : archive.segments()) {
+        ends.push_back({s.end(), head_digest(s.head)});
+    }
+    return ends;
+}
+
+bool marker_fits(const AppendMarker &marker, std::span<const AdditionEnd> ends) {
+    return std::ranges::any_of(ends, [&](const AdditionEnd &e) {
+        return e.at == marker.size && e.fingerprint == marker.fingerprint;
     });
 }
 } // namespace seedarc::experimental::solid

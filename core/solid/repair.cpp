@@ -7,6 +7,7 @@
 #include "seedarc/crc32c.hpp"
 #include "seedarc/safe_output.hpp"
 #include "seedarc/solid_archive.hpp"
+#include "solid/encryption.hpp"
 #include "solid/pack.hpp"
 
 #include <algorithm>
@@ -27,38 +28,12 @@ namespace solid {
 namespace {
 using Bytes = std::vector<std::byte>;
 constexpr std::uint64_t piece = std::uint64_t{1} << 20;
-constexpr std::uint64_t sector = 4096;
 
 Error beyond(std::string what) {
     return {ErrorCode::integrity_error,
             std::move(what) + "; extract --salvage saves the files that are still whole"};
 }
 Error cancelled() { return {ErrorCode::cancelled, "repairing cancelled"}; }
-
-// What there is of the range; zeros for what is missing or cannot be read.
-Bytes there(ArchiveFile &in, std::uint64_t offset, std::uint64_t size) {
-    Bytes out(static_cast<std::size_t>(size));
-    if (offset >= in.size) {
-        return out;
-    }
-    const auto end = std::min(size, in.size - offset);
-    const auto read = reader_of(in);
-    const auto take = [&](std::uint64_t at, std::uint64_t n) {
-        const auto got = read(offset + at, n);
-        if (got) {
-            std::ranges::copy(*got, out.begin() + static_cast<std::ptrdiff_t>(at));
-        } else if (got.error().code == ErrorCode::resource_limit) {
-            throw std::bad_alloc{};
-        }
-        return got.has_value();
-    };
-    if (!take(0, end) && end > sector) { // a bad sector takes only itself along
-        for (std::uint64_t at = 0; at < end; at += sector) {
-            (void)take(at, std::min(sector, end - at));
-        }
-    }
-    return out;
-}
 
 struct Candidate {
     std::uint64_t at = 0;
@@ -73,13 +48,24 @@ std::optional<Candidate> candidate_at(std::span<const std::byte> bytes, std::uin
 // The tables an index that can still be read tells of.
 std::vector<Candidate> tables_by_index(ArchiveFile &in) {
     std::vector<Candidate> out;
+    const auto add = [&](const std::expected<RecoveryLayout, Error> &l) {
+        for (std::uint32_t copy = 0; l && copy < l->copies; ++copy) {
+            out.push_back({l->table_at(copy), l->copies, l->content_bytes()});
+        }
+    };
+    if (is_encrypted(read_or_zeros(in, 0, header_bytes))) {
+        const auto e = EncryptedArchive::open(reader_of(in), in.size);
+        for (std::size_t g = 0; e && g < e->segments().size(); ++g) {
+            if (e->segments()[g].recovery_bytes != 0) {
+                add(e->segments()[g].layout());
+            }
+        }
+        return out;
+    }
     const auto index = read_index_v2(reader_of(in), in.size);
     for (std::size_t g = 0; index && g < index->additions.size(); ++g) {
         if (index->additions[g].recovery_bytes != 0) {
-            const auto l = layout_of(*index, g);
-            for (std::uint32_t copy = 0; l && copy < l->copies; ++copy) {
-                out.push_back({l->table_at(copy), l->copies, l->content_bytes()});
-            }
+            add(layout_of(*index, g));
         }
     }
     return out;
@@ -89,11 +75,14 @@ std::vector<Candidate> tables_by_index(ArchiveFile &in) {
 std::expected<std::vector<Candidate>, Error> tables_by_search(ArchiveFile &in,
                                                               const std::stop_token &stop) {
     std::vector<Candidate> out;
+    const auto gaps = in.volumes ? in.volumes->gaps() : in.holes;
     for (std::uint64_t base = 0; base < in.size; base += piece) {
         if (stop.stop_requested()) {
             return std::unexpected(cancelled());
         }
-        const auto bytes = there(in, base, std::min(piece + table_head_bytes, in.size - base));
+        base = past_gap(gaps, base, piece);
+        const auto bytes =
+            read_or_zeros(in, base, std::min(piece + table_head_bytes, in.size - base));
         const std::string_view text{reinterpret_cast<const char *>(bytes.data()), bytes.size()};
         for (auto p = text.find("SARCRCV2"); p != std::string_view::npos && p < piece;
              p = text.find("SARCRCV2", p + 1)) {
@@ -127,7 +116,7 @@ std::optional<Segment> gather(ArchiveFile &in, const Candidate &c) {
         if (at + n + 4 > in.size) {
             return std::nullopt;
         }
-        auto bytes = there(in, at, n + 4);
+        auto bytes = read_or_zeros(in, at, n + 4);
         Reader check{bytes, static_cast<std::size_t>(n)};
         const auto crc = *check.get(4);
         bytes.resize(static_cast<std::size_t>(n));
@@ -204,7 +193,7 @@ std::expected<std::vector<char>, Error> bad_blocks(ArchiveFile &in, const Segmen
                l.block_at(i + n) == at + n * l.block) {
             ++n;
         }
-        const auto bytes = there(in, at, (n - 1) * l.block + l.bytes_of(i + n - 1));
+        const auto bytes = read_or_zeros(in, at, (n - 1) * l.block + l.bytes_of(i + n - 1));
         for (std::uint64_t k = 0; k < n; ++k, ++i) {
             const auto one =
                 std::span{bytes}.subspan(static_cast<std::size_t>(k * l.block), l.bytes_of(i));
@@ -293,7 +282,7 @@ std::expected<void, Error> rebuild(ArchiveFile &in, const Segment &s, std::vecto
             }
             const auto at = i * block;
             const auto run =
-                there(in, l.start + at, std::min<std::uint64_t>(n * block, l.length - at));
+                read_or_zeros(in, l.start + at, std::min<std::uint64_t>(n * block, l.length - at));
             for (auto c = from; c != to; ++c) {
                 const auto offset = (c->x - first) * block;
                 if (offset >= run.size() ||
@@ -316,7 +305,7 @@ std::expected<void, Error> rebuild(ArchiveFile &in, const Segment &s, std::vecto
                 return l.data_blocks() + std::uint64_t{row} * l.rows + c.x;
             };
             for (std::size_t r = 0; r < c.rows.size(); ++r) {
-                const auto parity = there(in, l.block_at(parity_block(c.rows[r])), block);
+                const auto parity = read_or_zeros(in, l.block_at(parity_block(c.rows[r])), block);
                 codec::gf_add_scaled(std::span{c.rest}.subspan(r * block, block), parity, 1);
             }
             const auto inverse = codec::cauchy_inverse(l.k, c.rows, c.lost);
@@ -355,7 +344,7 @@ std::expected<void, Error> rebuild(ArchiveFile &in, const Segment &s, std::vecto
 
 std::expected<Mended, Error> Mended::make(ArchiveFile &in, const Scratch &scratch,
                                           const std::stop_token &stop, std::uint64_t memory) {
-    if (check_header(there(in, 0, header_bytes))) {
+    if (check_header(read_or_zeros(in, 0, header_bytes))) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "an archive of format version 1 has no recovery data"});
     }
@@ -392,7 +381,7 @@ std::expected<Mended, Error> Mended::make(ArchiveFile &in, const Scratch &scratc
         total += static_cast<std::uint64_t>(std::ranges::count(*bad, char{1})) * s.l.block;
         const auto expect = [&](std::uint64_t at, Bytes bytes) {
             if (bytes_there(in, at, bytes.size()) != bytes.size() ||
-                there(in, at, bytes.size()) != bytes) {
+                read_or_zeros(in, at, bytes.size()) != bytes) {
                 total += bytes.size();
                 records.emplace_back(at, std::move(bytes));
             }
@@ -440,10 +429,16 @@ std::expected<Mended, Error> Mended::make(ArchiveFile &in, const Scratch &scratc
     // that can be read is left out: an unfinished append, or something else.
     out.size_ = std::max(end, in.size);
     if (in.size > end) {
-        const auto index = read_index_v2(
-            [&](std::uint64_t offset, std::uint64_t size) { return out.read(offset, size); },
-            in.size);
-        if (!index) {
+        const ReadAt read = [&](std::uint64_t offset, std::uint64_t size) {
+            return out.read(offset, size);
+        };
+        const auto head = out.read(0, header_bytes);
+        if (!head) {
+            return std::unexpected(head.error());
+        }
+        const bool whole = is_encrypted(*head) ? EncryptedArchive::open(read, in.size).has_value()
+                                               : read_index_v2(read, in.size).has_value();
+        if (!whole) {
             out.size_ = end;
             out.left_out_ = in.size - end;
         }
@@ -456,7 +451,7 @@ std::expected<std::vector<std::byte>, Error> Mended::read(std::uint64_t offset,
     if (offset > size_ || size > size_ - offset) {
         return std::unexpected(malformed("range outside the archive"));
     }
-    auto out = there(*in_, offset, size);
+    auto out = read_or_zeros(*in_, offset, size);
     // Patches do not overlap.
     auto p = std::ranges::upper_bound(patches_, offset, {}, &Patch::at);
     if (p != patches_.begin() && std::prev(p)->at + std::prev(p)->size > offset) {
@@ -476,14 +471,10 @@ std::expected<std::vector<std::byte>, Error> Mended::read(std::uint64_t offset,
 }
 
 std::vector<VolumeHead> volume_cuts(std::span<const VolumeSet::Volume> volumes,
-                                    std::span<const Addition> additions, std::uint64_t size,
+                                    std::span<const std::uint64_t> ends, std::uint64_t size,
                                     std::uint64_t volume_bytes) {
     const auto room = volume_bytes - volume_head_bytes;
     std::map<std::uint32_t, const VolumeHead *> known;
-    std::vector<std::uint64_t> ends;
-    for (const auto &a : additions) {
-        ends.push_back(addition_end(a));
-    }
     // An append in place starts a new volume, everything else does not: go by what is there.
     bool cut_first = true;
     for (const auto &v : volumes) {
@@ -571,8 +562,8 @@ struct Part {
 struct Repair {
     ArchiveFile in;
     std::optional<Mended> mended;
-    std::optional<ArchiveFile> whole; // read through `mended` and what is written of it
-    std::vector<Part> parts;          // what has to be written
+    ArchiveOutline outline;  // of the archive as mended
+    std::vector<Part> parts; // what has to be written
     RepairSummary summary;
 
     std::expected<std::vector<std::byte>, Error> read(std::uint64_t offset, std::uint64_t size) {
@@ -599,23 +590,79 @@ struct Repair {
         }
         return out;
     }
-    // Every index check, every file, and the recovery data.
-    std::expected<void, Error> check(const DecodeOptions &decode, const std::stop_token &stop) {
-        auto opened = open_archive_read(
-            [this](std::uint64_t offset, std::uint64_t size) { return read(offset, size); },
-            mended->size());
-        std::expected<void, Error> r;
-        if (!opened) {
-            r = std::unexpected(opened.error());
-        } else {
-            whole = std::move(*opened);
-            r = visit_archive(
-                *whole,
-                [](const Entry &, std::span<const std::byte>,
-                   const Piece &) -> std::expected<void, Error> { return {}; },
-                stop, {}, decode);
-            r = r ? check_recovery_data(*whole, stop) : r;
+    // Every file, after every index check.
+    static std::expected<void, Error> check_files(ArchiveFile &whole, const DecodeOptions &decode,
+                                                  const std::stop_token &stop) {
+        return visit_archive(
+            whole,
+            [](const Entry &, std::span<const std::byte>,
+               const Piece &) -> std::expected<void, Error> { return {}; },
+            stop, {}, decode);
+    }
+    std::expected<void, Error> check_plain(const ReadAt &from, const DecodeOptions &decode,
+                                           const std::stop_token &stop) {
+        auto whole = open_archive_read(from, mended->size());
+        if (!whole) {
+            return std::unexpected(whole.error());
         }
+        if (auto r = check_files(*whole, decode, stop); !r) {
+            return r;
+        }
+        if (auto r = check_recovery_data(*whole, stop); !r) {
+            return r;
+        }
+        auto its = outline_of(from, whole->index);
+        if (!its) {
+            return std::unexpected(its.error());
+        }
+        outline = std::move(*its);
+        summary.unprotected = static_cast<std::uint32_t>(std::ranges::count(
+            whole->index.additions, std::uint64_t{0}, &Addition::recovery_bytes));
+        return {};
+    }
+    // An encrypted archive: without its password the heads, lengths and recovery data only.
+    std::expected<void, Error> check_encrypted(const ReadAt &from,
+                                               const std::optional<std::string> &password,
+                                               const DecodeOptions &decode,
+                                               const std::stop_token &stop) {
+        const auto e = EncryptedArchive::open(from, mended->size());
+        if (!e) {
+            return std::unexpected(e.error());
+        }
+        if (auto r = e->check_recovery(stop); !r) {
+            return r;
+        }
+        outline = e->outline();
+        summary.unprotected = static_cast<std::uint32_t>(std::ranges::count(
+            e->segments(), std::uint64_t{0}, &EncryptedArchive::Segment::recovery_bytes));
+        summary.contents_checked = password.has_value();
+        if (!password) {
+            return {};
+        }
+        auto opened = open_sealed(from, mended->size(), *password);
+        if (!opened) {
+            return std::unexpected(opened.error());
+        }
+        if (auto r = check_files(opened->file, decode, stop); !r) {
+            return r;
+        }
+        return opened->locked->archive.check_padding(stop);
+    }
+    std::expected<void, Error> check(const std::optional<std::string> &password,
+                                     const DecodeOptions &decode, const std::stop_token &stop) {
+        const ReadAt from = [this](std::uint64_t offset, std::uint64_t size) {
+            return read(offset, size);
+        };
+        const auto head = read(0, header_bytes);
+        if (!head) {
+            return std::unexpected(head.error());
+        }
+        summary.encrypted = is_encrypted(*head);
+        if (auto r = check_encryption_options(summary.encrypted, password, {}); !r) {
+            return r;
+        }
+        auto r = summary.encrypted ? check_encrypted(from, password, decode, stop)
+                                   : check_plain(from, decode, stop);
         if (!r && (r.error().code == ErrorCode::integrity_error ||
                    r.error().code == ErrorCode::malformed_archive)) {
             return std::unexpected(beyond("what the recovery data does not cover is damaged too (" +
@@ -635,13 +682,14 @@ bool as_it_was(Repair &r, const VolumeHead &cut) {
         }
         const auto should = r.mended->read(from, to - from);
         return !should || bytes_there(r.in, from, to - from) != to - from ||
-               *should != there(r.in, from, to - from);
+               *should != read_or_zeros(r.in, from, to - from);
     });
 }
 
 std::expected<void, Error> prepare(Repair &r, const std::filesystem::path &archive,
-                                   const Scratch &scratch, const DecodeOptions &decode,
-                                   const std::stop_token &stop) {
+                                   const Scratch &scratch,
+                                   const std::optional<std::string> &password,
+                                   const DecodeOptions &decode, const std::stop_token &stop) {
     auto in = open_without_index(archive);
     if (!in) {
         return std::unexpected(in.error());
@@ -660,11 +708,8 @@ std::expected<void, Error> prepare(Repair &r, const std::filesystem::path &archi
     if (s.only_counted) {
         return {};
     }
-    if (auto ok = r.check(decode, stop); !ok) {
+    if (auto ok = r.check(password, decode, stop); !ok) {
         return ok;
-    }
-    for (const auto &a : r.whole->index.additions) {
-        s.unprotected += a.recovery_bytes == 0 ? 1U : 0U;
     }
     if (!r.in.volumes) {
         if (s.damaged_bytes != 0 || s.left_out_bytes != 0) {
@@ -675,7 +720,7 @@ std::expected<void, Error> prepare(Repair &r, const std::filesystem::path &archi
         return {};
     }
     const auto &set = *r.in.volumes;
-    if (auto ok = set.check_set(reader_of(*r.whole), r.whole->index); !ok) {
+    if (auto ok = set.check_set(r.outline); !ok) {
         return ok;
     }
     // A volume without a readable head may be of another length than it was.
@@ -683,10 +728,10 @@ std::expected<void, Error> prepare(Repair &r, const std::filesystem::path &archi
     std::ranges::copy_if(set.volumes(), std::back_inserter(sure), [&](const VolumeSet::Volume &v) {
         return !std::ranges::contains(set.holes().headless, v.head.number);
     });
-    const auto &additions = r.whole->index.additions;
-    auto cuts = volume_cuts(set.volumes(), additions, s.archive_bytes, set.volume_bytes());
+    const auto &ends = r.outline.ends;
+    auto cuts = volume_cuts(set.volumes(), ends, s.archive_bytes, set.volume_bytes());
     if (cuts.empty()) {
-        cuts = volume_cuts(sure, additions, s.archive_bytes, set.volume_bytes());
+        cuts = volume_cuts(sure, ends, s.archive_bytes, set.volume_bytes());
     }
     if (cuts.empty()) {
         return std::unexpected(beyond("the lost volumes' places cannot be told"));
@@ -708,8 +753,9 @@ std::expected<void, Error> prepare(Repair &r, const std::filesystem::path &archi
 }
 
 std::expected<void, Error> write(Repair &r, const SafeOutputDirectory &directory,
-                                 const std::string &basename, const DecodeOptions &decode,
-                                 const std::stop_token &stop) {
+                                 const std::string &basename,
+                                 const std::optional<std::string> &password,
+                                 const DecodeOptions &decode, const std::stop_token &stop) {
     const auto name = [&](const Part &p) {
         return p.head.number == 0 ? basename : r.in.volumes->names().of(p.head.number);
     };
@@ -772,7 +818,7 @@ std::expected<void, Error> write(Repair &r, const SafeOutputDirectory &directory
         p.file = std::move(*file);
     }
     // Once more, now from the files written.
-    if (auto ok = r.check(decode, stop); !ok) {
+    if (auto ok = r.check(password, decode, stop); !ok) {
         return ok;
     }
     std::vector<std::pair<std::string, ObjectId>> published;
@@ -814,8 +860,9 @@ std::expected<RepairSummary, Error> check_repair(const std::filesystem::path &ar
                                                  std::stop_token stop) {
     try {
         solid::Repair r;
-        if (auto ok = solid::prepare(
-                r, archive, {}, solid::decode_options(options.jobs, options.memory_budget), stop);
+        if (auto ok =
+                solid::prepare(r, archive, {}, options.password,
+                               solid::decode_options(options.jobs, options.memory_budget), stop);
             !ok) {
             return std::unexpected(ok.error());
         }
@@ -859,12 +906,14 @@ std::expected<RepairSummary, Error> repair_archive(const std::filesystem::path &
             const solid::Scratch scratch = [&] {
                 return directory->begin_file(solid::scratch_name);
             };
-            if (auto ok = solid::prepare(r, archive, scratch, decode, stop); !ok) {
+            if (auto ok = solid::prepare(r, archive, scratch, options.password, decode, stop);
+                !ok) {
                 return std::unexpected(ok.error());
             }
             if (!r.parts.empty()) {
                 const auto name = volumes ? std::string{} : solid::utf8(target.filename());
-                if (auto ok = solid::write(r, *directory, name, decode, stop); !ok) {
+                if (auto ok = solid::write(r, *directory, name, options.password, decode, stop);
+                    !ok) {
                     return std::unexpected(ok.error());
                 }
                 r.summary.written = static_cast<std::uint32_t>(r.parts.size());

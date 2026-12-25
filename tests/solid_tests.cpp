@@ -644,9 +644,15 @@ int main(int argc, char **argv) {
         const bool salvage = argc == 3 && std::string_view{argv[2]} == "salvage";
         const bool volumes = argc == 3 && std::string_view{argv[2]} == "volumes";
         const bool recovery = argc == 3 && std::string_view{argv[2]} == "recovery";
-        if (argc != 2 && !many && !in_place && !salvage && !volumes && !recovery) {
+        const bool encryption = argc == 3 && std::string_view{argv[2]} == "encryption";
+        const bool seeds = argc == 3 && std::string_view{argv[2]} == "encryption_seeds";
+        if (seeds) { // for fuzz/corpus/encrypted; not a test
+            write_encryption_seeds(fs::absolute(fs::path{argv[1]}));
+            return failures == 0 ? 0 : 1;
+        }
+        if (argc != 2 && !many && !in_place && !salvage && !volumes && !recovery && !encryption) {
             std::cerr << "usage: seedarc_solid_tests WORK_DIR "
-                         "[many|in_place|salvage|volumes|recovery]\n";
+                         "[many|in_place|salvage|volumes|recovery|encryption|encryption_seeds]\n";
             return 2;
         }
         const auto work =
@@ -664,6 +670,10 @@ int main(int argc, char **argv) {
                 volume_tests(work);
             } else if (recovery) {
                 recovery_tests(work);
+            } else if (encryption) {
+                encryption_tests(work);
+                encryption_write_tests(work);
+                encryption_outer_tests(work);
             } else {
                 archive_tests(work);
                 filter_tests(&work);

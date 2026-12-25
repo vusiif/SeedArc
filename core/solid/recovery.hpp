@@ -128,8 +128,22 @@ struct TableHead {
 [[nodiscard]] std::optional<RecoveryLayout> read_content_head(std::span<const std::byte> content,
                                                               std::uint32_t copies);
 
+// Writes the segment of `layout`, whose protected bytes `out` has written last; `footer` is what
+// will follow it.
+[[nodiscard]] std::expected<void, Error> write_recovery(const ArchiveSink &out,
+                                                        const RecoveryLayout &layout,
+                                                        std::span<const std::byte> footer,
+                                                        const std::stop_token &stop,
+                                                        std::uint64_t memory = recovery_memory);
+// The segment of `layout`: the tables against each other and the archive, every block against its
+// hash.
+[[nodiscard]] std::expected<void, Error>
+check_recovery(const ReadAt &read, const RecoveryLayout &layout, const std::stop_token &stop);
+
 // Everything of index's last addition behind its frames: records, recovery data if its setting says
-// so, footer. index.trailer_offset is set to where the archive ends now.
+// so, footer; then ArchiveSink::end_addition. index.trailer_offset is set to where the archive ends
+// now. In an archive that goes out encrypted the addition itself gets no recovery data: that comes
+// around what is sealed.
 [[nodiscard]] std::expected<void, Error> write_addition_end(const ArchiveSink &out, Index &index,
                                                             const std::stop_token &stop,
                                                             std::uint64_t memory = recovery_memory);

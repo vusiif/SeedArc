@@ -45,10 +45,11 @@ enum class ForeignFormat { seven_zip, zip, tar, gzip, bzip2, xz, zstd, rar };
 // archive is encrypted and no password was given, or the password given is wrong. A caller that
 // can ask (the GUI) compares Error::message with these; other invalid_argument errors are not
 // about passwords. A wrong ZipCrypto password may instead show as integrity_error (its check is
-// one byte).
+// one byte). The first differs from password_needed, so a front end that can pass a password only
+// for these archives does not ask for one it cannot use.
 inline constexpr std::string_view foreign_password_needed =
     "archive is encrypted: a password is needed";
-inline constexpr std::string_view foreign_wrong_password = "wrong password";
+inline constexpr std::string_view foreign_wrong_password = wrong_password;
 
 // "7z", "zip", "tar", "gzip", "bzip2", "xz", "zstd", "rar".
 [[nodiscard]] std::string_view foreign_format_name(ForeignFormat format) noexcept;

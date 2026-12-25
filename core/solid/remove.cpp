@@ -359,7 +359,8 @@ solid::RemovalSelection solid::plan_removal(const Index &index,
 }
 
 RemovePlan check_remove(const std::filesystem::path &archive, std::span<const std::string> paths,
-                        const std::filesystem::path &output, std::stop_token stop) {
+                        const std::filesystem::path &output, std::stop_token stop,
+                        const std::optional<std::string> &password) {
     try {
         std::vector<PlanIssue> issues;
         if (stop.stop_requested()) {
@@ -367,18 +368,22 @@ RemovePlan check_remove(const std::filesystem::path &archive, std::span<const st
             return make_public_plan({}, 0, std::move(issues));
         }
         check_output_path(issues, output);
-        auto opened = solid::open_archive(archive);
+        auto opened = solid::open_with_password(archive, password);
         if (!opened) {
             add_issue(issues, opened.error().code, opened.error().message);
             return make_public_plan({}, 0, std::move(issues));
         }
-        const auto archive_bytes = opened->size;
-        opened->stream.close();
+        const auto archive_bytes = opened->file_bytes;
+        opened->file.stream.close();
+        if (auto ok = solid::check_encryption_options(opened->locked != nullptr, password, {});
+            !ok) {
+            add_issue(issues, ok.error().code, ok.error().message);
+        }
         if (stop.stop_requested()) {
             add_issue(issues, ErrorCode::cancelled, cancelled_error().message);
             return make_public_plan({}, archive_bytes, std::move(issues));
         }
-        const auto sel = solid::plan_removal(opened->index, paths);
+        const auto sel = solid::plan_removal(opened->file.index, paths);
         for (const auto &i : sel.issues) {
             issues.push_back(i);
         }
@@ -412,15 +417,20 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
         std::vector<PlanIssue> issues;
         const auto first_file = options.volume_size ? volume_path(output, 1) : output;
         check_output_path(issues, first_file);
-        auto opened = solid::open_archive(archive);
-        if (!opened) {
+        auto source_archive = solid::open_with_password(archive, options.password);
+        if (!source_archive) {
             if (!issues.empty()) {
                 return std::unexpected(Error{issues.front().code, issues.front().message});
             }
-            return std::unexpected(opened.error());
+            return std::unexpected(source_archive.error());
         }
+        const bool encrypted = source_archive->locked != nullptr;
+        auto *opened = &source_archive->file;
         const auto &before = opened->index;
-        const auto input_archive_bytes = opened->size;
+        const auto input_archive_bytes = source_archive->file_bytes;
+        const auto padded = [&](std::size_t g) {
+            return options.padding.value_or(source_archive->padded(g));
+        };
         const auto sel = solid::plan_removal(before, paths);
         for (const auto &i : sel.issues) {
             issues.push_back(i);
@@ -456,6 +466,10 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             }
             recovery.push_back(*chosen);
         }
+        if (auto ok = solid::check_encryption_options(encrypted, options.password, options.padding);
+            !ok) {
+            return std::unexpected(ok.error());
+        }
         if (options.recovery && before.format != solid::format_version_2) {
             return std::unexpected(Error{ErrorCode::invalid_argument,
                                          "recovery data needs an archive of format version 2"});
@@ -463,6 +477,19 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
         auto out = solid::ArchiveOutput::begin(target, options.volume_size, before.format);
         if (!out) {
             return std::unexpected(out.error());
+        }
+
+        if (encrypted) {
+            const auto first = static_cast<std::size_t>(
+                std::ranges::find_if(
+                    sel.generations,
+                    [](const auto &gp) { return gp.action != RemoveAction::drop; }) -
+                sel.generations.begin());
+            if (auto r = out->encrypt(*options.password, padded(first), recovery[first],
+                                      {source_archive->locked->archive.cost()});
+                !r) {
+                return std::unexpected(r.error());
+            }
         }
 
         const bool v2 = before.format == solid::format_version_2;
@@ -479,6 +506,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             if (auto r = writer.next(stop); !r) {
                 return r;
             }
+            out->next_addition(padded(g), recovery[g]);
             solid::Addition a;
             a.directories = sel.addition_directories[g];
             a.added_time = before.additions[g].added_time;
@@ -555,7 +583,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                 }
                 std::vector<solid::AdditionCopy> part;
                 part.push_back({static_cast<std::uint32_t>(g), sel.addition_directories[g], false,
-                                recovery[g]});
+                                recovery[g], padded(g)});
                 if (auto r = writer.copy(*opened, std::move(part), count_bytes, stop, decode_opts);
                     !r) {
                     return std::unexpected(r.error());
@@ -683,42 +711,9 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                 }
             }
 
-            auto staging_dir = extraction::staging_for(target);
-            if (!staging_dir) {
-                return std::unexpected(staging_dir.error());
-            }
-            extraction::Staging staging{std::move(*staging_dir), stop, /*nested=*/true};
-
-            const auto rebuild_gen = [&]() -> std::expected<void, Error> {
-                ExtractOptions ext_opts;
-                ext_opts.decode_jobs = decode_threads;
-                ext_opts.write_jobs = decode_threads;
-                ext_opts.memory_budget = options.memory_budget;
-                ExtractSummary extracted;
-                if (auto r = extraction::stage(staging, *opened, gen_pick, ext_opts, extracted,
-                                               progress, gp.kept_bytes, stop);
-                    !r) {
-                    return r;
-                }
-                if (auto r = staging.check(decode_threads, nullptr, /*contents=*/true); !r) {
-                    return r;
-                }
-                const auto name = staging.staging_name();
-                if (!name) {
-                    return std::unexpected(
-                        Error{ErrorCode::integrity_error, "staging directory has no name"});
-                }
-                const auto tree = target.parent_path() /
-                                  std::filesystem::path{std::u8string{name->begin(), name->end()}} /
-                                  std::filesystem::path{extraction::Staging::nested_name};
-
-                progress.begin(ProgressPhase::preparing, 0);
-                auto listing = solid::list_input(std::span{&tree, 1}, &out->identity(),
-                                                 max_archive_files, stop);
-                if (!listing) {
-                    return std::unexpected(listing.error());
-                }
-                const auto &files = listing->files;
+            // The generation from its files, which `files` lists as they are in the archive.
+            const auto pack_gen = [&](const std::vector<internal::InputEntry> &files,
+                                      solid::PackSource &source) -> std::expected<void, Error> {
                 if (files.size() != gen_kept_count) {
                     return std::unexpected(Error{
                         ErrorCode::integrity_error,
@@ -737,7 +732,6 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                     gen_pack.note = before.additions[g].note;
                 }
 
-                solid::TreeFiles source{listing->trees, files, listing->owner};
                 auto store_flags = solid::probe_if_needed(source, old_g.recipe, gen_pack, stop);
                 if (!store_flags) {
                     return std::unexpected(store_flags.error());
@@ -779,6 +773,64 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                     return std::unexpected(jobs.error());
                 }
                 return {};
+            };
+
+            if (encrypted) { // no plain files on the disk (ADR-0034 section 10)
+                auto scratch = out->scratch();
+                if (!scratch) {
+                    return std::unexpected(scratch.error());
+                }
+                progress.begin(ProgressPhase::decoding, gp.kept_bytes, gp.kept_files);
+                auto files = solid::SealedFiles::copy(*opened, gen_pick.files, std::move(*scratch),
+                                                      decode_opts, &progress, stop);
+                if (!files) {
+                    return std::unexpected(files.error());
+                }
+                progress.end();
+                progress.begin(ProgressPhase::preparing, 0);
+                if (auto r = pack_gen(files->files(), *files); !r) {
+                    return std::unexpected(r.error());
+                }
+                continue;
+            }
+
+            auto staging_dir = extraction::staging_for(target);
+            if (!staging_dir) {
+                return std::unexpected(staging_dir.error());
+            }
+            extraction::Staging staging{std::move(*staging_dir), stop, /*nested=*/true};
+
+            const auto rebuild_gen = [&]() -> std::expected<void, Error> {
+                ExtractOptions ext_opts;
+                ext_opts.decode_jobs = decode_threads;
+                ext_opts.write_jobs = decode_threads;
+                ext_opts.memory_budget = options.memory_budget;
+                ExtractSummary extracted;
+                if (auto r = extraction::stage(staging, *opened, gen_pick, ext_opts, extracted,
+                                               progress, gp.kept_bytes, stop);
+                    !r) {
+                    return r;
+                }
+                if (auto r = staging.check(decode_threads, nullptr, /*contents=*/true); !r) {
+                    return r;
+                }
+                const auto name = staging.staging_name();
+                if (!name) {
+                    return std::unexpected(
+                        Error{ErrorCode::integrity_error, "staging directory has no name"});
+                }
+                const auto tree = target.parent_path() /
+                                  std::filesystem::path{std::u8string{name->begin(), name->end()}} /
+                                  std::filesystem::path{extraction::Staging::nested_name};
+
+                progress.begin(ProgressPhase::preparing, 0);
+                auto listing = solid::list_input(std::span{&tree, 1}, &out->identity(),
+                                                 max_archive_files, stop);
+                if (!listing) {
+                    return std::unexpected(listing.error());
+                }
+                solid::TreeFiles source{listing->trees, listing->files, listing->owner};
+                return pack_gen(listing->files, source);
             };
 
             auto rebuilt = rebuild_gen();

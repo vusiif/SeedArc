@@ -9,8 +9,10 @@
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
 #include "solid/container_v2.hpp"
+#include "solid/encryption.hpp"
 #include "solid/input_source.hpp"
 #include "solid/progress.hpp"
+#include "solid/sealed_files.hpp"
 #include "solid/volumes.hpp"
 
 #include <expected>
@@ -40,6 +42,10 @@ struct PackHooks {
     // not then match its Seed, so such an archive is a measurement, never a product output.
     std::uint64_t lzma2_block_bytes = 0;
     unsigned lzma2_block_threads = 1;
+    EncryptWith encrypt; // for PackOptions::password
+    // Instead of the inputs: these files, and the empty directories.
+    SealedFiles *files = nullptr;
+    std::vector<std::string> directories;
 };
 
 [[nodiscard]] std::expected<PackSummary, Error>
@@ -54,7 +60,7 @@ begin_output(const std::filesystem::path &output);
 // Trailer and footer after the last frame (index.trailer_offset is set here), the reader's own
 // checks over what was written, `before_commit`, then publication. Returns the archive's size.
 // Version 2: the last addition's end instead of the trailer; `old` reads the archive it was
-// appended to, whose bytes `out` starts with.
+// appended to, whose bytes `out` starts with; when that is encrypted, the encrypted one.
 [[nodiscard]] std::expected<std::uint64_t, Error>
 finish_archive(ArchiveOutput &out, Index &index,
                const std::function<std::expected<void, Error>(const Index &)> &before_commit,
@@ -69,7 +75,7 @@ empty_directories(std::vector<std::string> candidates, const std::vector<std::st
                                    const std::vector<internal::InputEntry> &files,
                                    std::span<const std::uint8_t> is_store = {});
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, Error>
-probe_if_needed(TreeFiles &source, const Recipe &recipe, const PackOptions &options,
+probe_if_needed(PackSource &source, const Recipe &recipe, const PackOptions &options,
                 std::stop_token stop);
 // Where a generation's bytes go: a new archive's temporary, or the end of an existing archive.
 struct ArchiveSink {
@@ -79,6 +85,11 @@ struct ArchiveSink {
     // memory (unset: everything stays in memory).
     ReadAt read;
     std::function<std::expected<SafeOutputFile, Error>()> scratch;
+    // For archives that go out encrypted (unset: nothing to do): the addition is complete; and
+    // whether the next one is padded and what recovery data it gets, before its first byte.
+    std::function<std::expected<void, Error>(const std::stop_token &)> end_addition{};
+    std::function<void(bool padded, const RecoverySetting &)> next_addition{};
+    bool sealed = false; // the archive goes out encrypted
 };
 [[nodiscard]] ArchiveSink sink_of(ArchiveOutput &out); // which must outlive it
 [[nodiscard]] std::expected<JobsReport, Error>
@@ -97,11 +108,13 @@ with_small_blocks(Recipe recipe, const PackOptions &options, std::uint32_t forma
 
 // Shared by append_tree and append_in_place, so both make the same bytes.
 // The checks that need only the archive and the options; the new generation's recipe.
+// `encrypted`: the archive appended to is.
 [[nodiscard]] std::expected<Recipe, Error> check_append(const Index &before,
-                                                        const PackOptions &options);
+                                                        const PackOptions &options, bool encrypted);
 struct Appended {
     JobsReport jobs;
     std::uint64_t archive_bytes = 0;
+    std::optional<std::uint64_t> recovery_bytes{}; // set when the index does not say: encrypted
 };
 using WriteAppended =
     std::function<std::expected<Appended, Error>(Index &index, const FileSource &source)>;

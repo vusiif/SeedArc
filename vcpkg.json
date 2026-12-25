@@ -11,6 +11,10 @@
     {
       "name": "liblzma",
       "version>=": "5.8.4"
+    },
+    {
+      "name": "libsodium",
+      "version>=": "1.0.22"
     }
   ],
   "overrides": [
@@ -21,6 +25,10 @@
     {
       "name": "liblzma",
       "version": "5.8.4"
+    },
+    {
+      "name": "libsodium",
+      "version": "1.0.22"
     }
   ]
 }

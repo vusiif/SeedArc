@@ -419,10 +419,41 @@ std::optional<RecoveryLayout> read_content_head(std::span<const std::byte> conte
 }
 
 // ---- writing and checking -------------------------------------------------------------------
+std::expected<void, Error> write_recovery(const ArchiveSink &out, const RecoveryLayout &l,
+                                          std::span<const std::byte> footer,
+                                          const std::stop_token &stop, std::uint64_t memory) {
+    try {
+        if (auto r = write_segment(out, l, footer, memory, stop); !r) {
+            return r;
+        }
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(out_of_memory());
+    }
+    if (out.bytes_written() != l.footer_at()) {
+        return std::unexpected(Error{ErrorCode::integrity_error, "recovery data out of step"});
+    }
+    return {};
+}
+
+std::expected<void, Error> check_recovery(const ReadAt &read, const RecoveryLayout &l,
+                                          const std::stop_token &stop) {
+    try {
+        return check_segment(read, l, stop);
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(out_of_memory());
+    }
+}
+
 std::expected<void, Error> write_addition_end(const ArchiveSink &out, Index &index,
                                               const std::stop_token &stop, std::uint64_t memory) {
     index.trailer_offset = out.bytes_written();
+    auto &addition = index.additions.back();
+    const auto setting = addition.recovery;
+    if (out.sealed) {
+        addition.recovery = {};
+    }
     const auto tail = addition_tail(index);
+    addition.recovery = setting;
     if (!tail) {
         return std::unexpected(tail.error());
     }
@@ -430,23 +461,17 @@ std::expected<void, Error> write_addition_end(const ArchiveSink &out, Index &ind
     if (auto r = out.append(std::span{*tail}.first(tail->size() - footer.size())); !r) {
         return r;
     }
-    if (index.additions.back().recovery_bytes != 0) {
+    if (addition.recovery_bytes != 0) {
         const auto l = layout_of(index, index.additions.size() - 1);
         if (!l) {
             return std::unexpected(l.error());
         }
-        try {
-            if (auto r = write_segment(out, *l, footer, memory, stop); !r) {
-                return r;
-            }
-        } catch (const std::bad_alloc &) {
-            return std::unexpected(out_of_memory());
-        }
-        if (out.bytes_written() != l->footer_at()) {
-            return std::unexpected(Error{ErrorCode::integrity_error, "recovery data out of step"});
+        if (auto r = write_recovery(out, *l, footer, stop, memory); !r) {
+            return r;
         }
     }
-    return out.append(footer);
+    auto r = out.append(footer);
+    return r && out.end_addition ? out.end_addition(stop) : r;
 }
 
 std::expected<void, Error> check_recovery_data(ArchiveFile &archive, const std::stop_token &stop) {
@@ -459,12 +484,8 @@ std::expected<void, Error> check_recovery_data(ArchiveFile &archive, const std::
         if (!l) {
             return std::unexpected(l.error());
         }
-        try {
-            if (auto r = check_segment(reader_of(archive), *l, stop); !r) {
-                return r;
-            }
-        } catch (const std::bad_alloc &) {
-            return std::unexpected(out_of_memory());
+        if (auto r = check_recovery(reader_of(archive), *l, stop); !r) {
+            return r;
         }
     }
     return {};

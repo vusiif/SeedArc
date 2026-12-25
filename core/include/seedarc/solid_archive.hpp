@@ -234,6 +234,13 @@ struct PackOptions {
     std::optional<Recovery> recovery;
     // pack_tree: an input without files or directories gives an empty archive, not an error.
     bool allow_empty = false;
+    // pack_tree, format version 2: the archive encrypted with this password (ADR-0034), otherwise
+    // the same. append_tree, append_in_place and consolidate_archive: the password of an encrypted
+    // archive, which stays encrypted with it; refused (invalid_argument) for others.
+    std::optional<std::string> password;
+    // As EncryptOptions::padding, of what is added now. Unset: as the archive's last addition has
+    // it, none for a new archive.
+    std::optional<bool> padding;
 };
 
 struct JobsReport {
@@ -308,6 +315,7 @@ struct GenerationDescription {
     Recovery recovery;
     std::uint64_t recovery_volume_size = 0;
     std::uint64_t recovery_bytes = 0;
+    bool padded = false; // in an encrypted archive: its size rounded up
 };
 
 struct ArchiveDescription {
@@ -337,11 +345,17 @@ struct ArchiveDescription {
     // Bytes behind the archive that an append in place left unfinished, or is writing right now:
     // the archive is read as it was before that append (recover_append cuts them off).
     std::uint64_t unfinished_bytes = 0;
+    // Encrypted (ADR-0034): archive_bytes is the file's size, decrypted_bytes that of the archive
+    // without encryption, which the rest describes.
+    bool encrypted = false;
+    std::uint64_t decrypted_bytes = 0;
 };
 // Reads only the header, the generation record and the index; every index check applies, the
-// frames are not decoded.
+// frames are not decoded. Here and below `password` is for an encrypted archive (without it, or
+// with a wrong one: invalid_argument, password_needed or wrong_password); others ignore it.
 [[nodiscard]] std::expected<ArchiveDescription, Error>
-describe_archive(const std::filesystem::path &archive);
+describe_archive(const std::filesystem::path &archive,
+                 const std::optional<std::string> &password = std::nullopt);
 
 struct ListedFile {
     std::string path; // archive path, '/' separated, as extract takes it
@@ -362,7 +376,8 @@ struct ArchiveListing {
 // The archive's files and recorded empty directories. Like describe_archive it reads only the
 // header, the generation records and the index (every index check applies); no frame is decoded.
 [[nodiscard]] std::expected<ArchiveListing, Error>
-list_archive(const std::filesystem::path &archive);
+list_archive(const std::filesystem::path &archive,
+             const std::optional<std::string> &password = std::nullopt);
 
 struct VerifySummary {
     std::uint64_t files = 0;
@@ -384,6 +399,7 @@ struct VerifyOptions {
     std::optional<std::uint64_t> memory_budget;
     // Optional; see ProgressCallback (phase decoding, total = the archive's expanded bytes).
     ProgressCallback on_progress;
+    std::optional<std::string> password; // as for describe_archive
 };
 [[nodiscard]] std::expected<VerifySummary, Error>
 verify_archive(const std::filesystem::path &archive, const VerifyOptions &options,
@@ -454,6 +470,7 @@ struct ExtractOptions {
     // Optional; see ProgressCallback (phases decoding then checking, total = the bytes on_plan
     // gives).
     ProgressCallback on_progress;
+    std::optional<std::string> password; // as for describe_archive
 };
 [[nodiscard]] std::expected<ExtractSummary, Error>
 extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,
@@ -468,6 +485,8 @@ extract_archive(const std::filesystem::path &archive, const std::filesystem::pat
 // paths that cannot stand side by side, are left out, all of them. The files come from whatever
 // records were found, so where they come from is not guaranteed: a stored file can hold bytes made
 // to look like a record, which counts only where the archive is damaged around it.
+// An encrypted archive needs its password (ExtractOptions::password); of it only blocks whose
+// authentication code fits are used.
 struct LostFile {
     std::string path; // archive text: remove control characters before showing it
     std::string reason;
@@ -476,13 +495,15 @@ struct SalvageSummary {
     ExtractSummary extracted;
     std::vector<LostFile> lost; // known by name and not written, by path
     // Bytes of the archive that no intact record accounts for: files whose names are lost, or only
-    // damaged records. 0 and no lost files: everything was saved.
+    // damaged records; of an encrypted archive also what is missing at its end. 0 and no lost
+    // files: everything was saved.
     std::uint64_t unexplained_bytes = 0;
     // Of an archive in volumes, by number: not there, and there but too damaged to tell where it
     // belongs or of another archive. end_missing: there were more volumes behind the last one.
     std::vector<std::uint32_t> missing_volumes;
     std::vector<std::uint32_t> unusable_volumes;
     bool end_missing = false;
+    bool encrypted = false; // false: a password, if one was given, was not used
     [[nodiscard]] bool complete() const noexcept {
         return lost.empty() && unexplained_bytes == 0 && missing_volumes.empty() &&
                unusable_volumes.empty() && !end_missing;
@@ -539,13 +560,14 @@ append_tree(const std::filesystem::path &archive, std::span<const std::filesyste
 
 // Format version 2 only (ADR-0030 section 6): the same generation written at the end of `archive`
 // itself, giving the bytes append_tree would. The one operation that changes an existing file: no
-// byte already there is written to, the file only grows. The old frames are not decoded. While it
-// runs a marker "<archive>.seedarc-append" lies beside the archive, and readers see the archive as
-// it was. Any failure or cancellation cuts the file back to its old size; if even that fails, or
-// the process dies, the marker stays, the archive still reads as before, and recover_append
-// finishes the job. The archive itself is left out when the inputs hold it.
-// Refused with unsupported_feature: version 1 archives, read-only files, links, files with several
-// names, drives without what this needs (append_tree works for those). io_error: in use by another
+// byte already there is written to, the file only grows (an encrypted archive: what is added gets a
+// key of its own, so the bytes are never those of append_tree). The old frames are not decoded.
+// While it runs a marker "<archive>.seedarc-append" lies beside the archive, and readers see the
+// archive as it was. Any failure or cancellation cuts the file back to its old size; if even that
+// fails, or the process dies, the marker stays, the archive still reads as before, and
+// recover_append finishes the job. The archive itself is left out when the inputs hold it. Refused
+// with unsupported_feature: version 1 archives, read-only files, links, files with several names,
+// drives without what this needs (append_tree works for those). io_error: in use by another
 // program. On Linux the lock only keeps out programs that ask for it.
 // Of an archive in volumes (`archive` is any of them; all must be there) no volume is changed: new
 // ones of the same size are written behind them, and taking them back removes them. The marker is
@@ -564,7 +586,7 @@ struct RecoverSummary {
 };
 // Clears up after an interrupted append_in_place: removes what that append had written, but only
 // if the marker names this very file and the archive before it is intact. Otherwise it changes
-// nothing and fails.
+// nothing and fails. An encrypted archive needs no password for this, nor for undo_append.
 [[nodiscard]] std::expected<RecoverSummary, Error>
 recover_append(const std::filesystem::path &archive);
 
@@ -589,7 +611,8 @@ struct ConsolidateSummary {
 // modification time, and the result must hold exactly the files, sizes, checksums, times and
 // empty directories of the archive before it is published. The bytes equal pack_tree of the
 // same tree with the same recipe. Needs free space for the whole extracted tree next to
-// `output`; the staging directory is removed afterwards, by identity.
+// `output`; the staging directory is removed afterwards, by identity. The files of an encrypted
+// archive never lie there as they are: they go into one temporary file, sealed with a random key.
 [[nodiscard]] std::expected<ConsolidateSummary, Error>
 consolidate_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
                     const PackOptions &options, std::stop_token stop = {});
@@ -618,6 +641,10 @@ struct GenerationsOptions {
     std::optional<std::uint64_t> volume_size; // as PackOptions
     // Of every generation of the new archive. Unset: as each had (strip: always none).
     std::optional<Recovery> recovery;
+    // ADR-0034: the password of the encrypted archives among the inputs, the same for all; the new
+    // archive is encrypted with it as soon as one of them is. Refused when none is.
+    std::optional<std::string> password;
+    std::optional<bool> padding; // of every generation; unset: as each had
 };
 using SpliceOptions = GenerationsOptions;
 using SplitOptions = GenerationsOptions;
@@ -653,7 +680,7 @@ struct GenerationsCheck {
     std::uint64_t empty_directories = 0;
     std::uint64_t frames = 0;
     // The new archive's size less its compressed trailer and footer (header, GEN records, frames);
-    // version 2: the header and the frames alone.
+    // version 2: the header and the frames alone, without what encryption adds.
     std::uint64_t bytes_before_trailer = 0;
     [[nodiscard]] bool ok() const noexcept { return issues.empty(); }
 };
@@ -668,13 +695,15 @@ struct GenerationsCheck {
 // I/O, memory or cancellation.
 [[nodiscard]] GenerationsCheck check_splice(std::span<const std::filesystem::path> archives,
                                             const std::filesystem::path &output,
-                                            std::stop_token stop = {});
+                                            std::stop_token stop = {},
+                                            const std::optional<std::string> &password = {});
 // The same for split: also the generation list (not empty, no repeats, every index in range) and
 // a result with neither files nor empty directories.
 [[nodiscard]] GenerationsCheck check_split(const std::filesystem::path &archive,
                                            std::span<const std::uint32_t> generations,
                                            const std::filesystem::path &output,
-                                           std::stop_token stop = {});
+                                           std::stop_token stop = {},
+                                           const std::optional<std::string> &password = {});
 
 // Writes a new archive `output` (never replaced; the inputs are never changed) holding every
 // generation of `archives` (at least two), in the order given, renumbered from 0. A path held by
@@ -709,7 +738,8 @@ split_archive(const std::filesystem::path &archive, std::span<const std::uint32_
 // As check_split.
 [[nodiscard]] GenerationsCheck check_strip(const std::filesystem::path &archive,
                                            const std::filesystem::path &output,
-                                           std::stop_token stop = {});
+                                           std::stop_token stop = {},
+                                           const std::optional<std::string> &password = {});
 
 // ADR-0033: the same archive (format version 2) with the recovery data options.recovery asks for,
 // or with Kind::none without any. The compressed bytes and fingerprints stay as they are.
@@ -719,7 +749,8 @@ protect_archive(const std::filesystem::path &archive, const std::filesystem::pat
 // As check_split.
 [[nodiscard]] GenerationsCheck check_protect(const std::filesystem::path &archive,
                                              const std::filesystem::path &output,
-                                             std::stop_token stop = {});
+                                             std::stop_token stop = {},
+                                             const std::optional<std::string> &password = {});
 
 // ADR-0033 section 7: puts a damaged archive back together from its recovery data. The archive is
 // only read. For an archive in volumes (`archive` is any one left) `output` is a folder, made when
@@ -733,6 +764,9 @@ protect_archive(const std::filesystem::path &archive, const std::filesystem::pat
 struct RepairOptions {
     std::size_t jobs = 1; // as VerifyOptions
     std::optional<std::uint64_t> memory_budget;
+    // Repairing an encrypted archive needs no password; with it the contents are checked too.
+    // Refused (invalid_argument) for an archive that is not encrypted.
+    std::optional<std::string> password;
 };
 struct RepairSummary {
     std::uint64_t archive_bytes = 0;    // of the whole archive
@@ -744,6 +778,10 @@ struct RepairSummary {
     // check_repair only: too much is damaged to try it without a file. There is enough recovery
     // data; `unprotected` and `volumes` are not filled in.
     bool only_counted = false;
+    bool encrypted = false;
+    // False for an encrypted archive without its password: only what the recovery data covers is
+    // known to be right, by its hashes; damage in a generation without any would go unnoticed.
+    bool contents_checked = true;
     [[nodiscard]] bool intact() const noexcept {
         return damaged_bytes == 0 && left_out_bytes == 0 && volumes.empty();
     }
@@ -778,7 +816,8 @@ struct VolumesSummary {
 // ADR-0031: the archive's bytes in volumes of at most `volume_size` bytes, or the bytes in any
 // archive's volumes in one file. Nothing is compressed again. slice_archive also takes an archive
 // in volumes, for another size. Frames, and for join_archive the volumes, are checked against
-// their SHA-256; a failure leaves no output.
+// their SHA-256; a failure leaves no output. An encrypted archive is copied without its password:
+// checked are its heads, its recovery data if it has any, and for join_archive the volumes.
 [[nodiscard]] std::expected<VolumesSummary, Error>
 slice_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
               std::uint64_t volume_size, const ProgressCallback &on_progress = {},
@@ -786,6 +825,45 @@ slice_archive(const std::filesystem::path &archive, const std::filesystem::path 
 [[nodiscard]] std::expected<VolumesSummary, Error>
 join_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
              const ProgressCallback &on_progress = {}, std::stop_token stop = {});
+
+// ADR-0034: an archive of format version 2 encrypted with a password, all of it: contents, names,
+// sizes, notes. EXPERIMENTAL like the version. A forgotten password cannot be recovered, and a weak
+// one can be guessed. What writes a new archive from an encrypted one writes it encrypted, with the
+// same password and a new salt; only decrypt_archive does not. Volumes and recovery data lie around
+// what is encrypted: slice_archive, join_archive and repair_archive need no password. A password is
+// UTF-8 of 1 to 1024 bytes, taken as it is and never stored or logged; a missing or wrong one is an
+// invalid_argument error with the message password_needed or wrong_password (error.hpp).
+struct EncryptOptions {
+    // The archive's present password, when it is encrypted already: it gets the new one.
+    std::optional<std::string> password;
+    // Hide the exact size of every addition: up to 64 KiB, then at most 3.1% more. Unset: as the
+    // archive has it, without padding when it is not encrypted.
+    std::optional<bool> padding;
+    ProgressCallback on_progress; // phases encoding (the archive's bytes) and checking
+};
+struct EncryptSummary {
+    std::uint64_t archive_bytes = 0;    // of the archive written
+    std::uint64_t plain_bytes = 0;      // of the archive without encryption
+    std::uint64_t unfinished_bytes = 0; // as ArchiveDescription; left out
+};
+[[nodiscard]] std::expected<bool, Error> is_encrypted_archive(const std::filesystem::path &archive);
+// Opens the archive with it and reads the index; nothing else. Success when it is not encrypted.
+[[nodiscard]] std::expected<void, Error>
+check_archive_password(const std::filesystem::path &archive,
+                       const std::optional<std::string> &password);
+// Writes the archive again as one file, encrypted. Nothing is compressed again; every frame is
+// checked against its SHA-256 and the result opened with the password before it gets its name.
+// Recovery data is made anew, of the encrypted bytes, with the same settings.
+[[nodiscard]] std::expected<EncryptSummary, Error>
+encrypt_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
+                std::string_view new_password, const EncryptOptions &options = {},
+                std::stop_token stop = {});
+// Writes the archive that was encrypted, byte for byte (one with recovery data: as this version
+// writes it).
+[[nodiscard]] std::expected<EncryptSummary, Error>
+decrypt_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
+                const std::optional<std::string> &password,
+                const ProgressCallback &on_progress = {}, std::stop_token stop = {});
 
 enum class RemoveAction : std::uint8_t { copy, rebuild, drop };
 
@@ -799,6 +877,8 @@ struct RemoveOptions {
     ProgressCallback on_progress;
     std::optional<std::uint64_t> volume_size; // as PackOptions
     std::optional<Recovery> recovery;         // as GenerationsOptions
+    std::optional<std::string> password;      // the same
+    std::optional<bool> padding;              // the same
 };
 
 struct RemoveGenerationPlan {
@@ -853,7 +933,8 @@ struct RemoveSummary {
 [[nodiscard]] RemovePlan check_remove(const std::filesystem::path &archive,
                                       std::span<const std::string> paths,
                                       const std::filesystem::path &output,
-                                      std::stop_token stop = {});
+                                      std::stop_token stop = {},
+                                      const std::optional<std::string> &password = {});
 
 [[nodiscard]] std::expected<RemoveSummary, Error>
 remove_from_archive(const std::filesystem::path &archive, std::span<const std::string> paths,

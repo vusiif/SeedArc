@@ -32,12 +32,22 @@ inline Error input_changed(const std::string &path) {
     return {ErrorCode::io_error, "input changed while packing: " + path};
 }
 
+// What a generation is packed from, and which of its files are stored as they are.
+class PackSource : public solid::FileSource {
+  public:
+    // ADR-0022 (revision 6): probes every non-empty file once with `rules`, returning 1 for files
+    // routed to store_group (payload == compressed && !limited) and 0 otherwise.
+    [[nodiscard]] virtual std::expected<std::vector<std::uint8_t>, Error>
+    probe_store(const kind::Ruleset &rules, unsigned threads, std::uint64_t cache_budget_bytes,
+                std::stop_token stop) = 0;
+};
+
 // The listed files, each read through the input tree it was listed from (each open re-checks the
 // enumerated identity, size and last-write time; each complete read confirms the file did not
 // change). Every read borrows a directory cache of that tree (P5), so the threads reading
 // consecutive files of one directory do not reopen its path; there are never more caches than
 // concurrent reads (two for a comparison).
-class TreeFiles final : public solid::FileSource {
+class TreeFiles final : public PackSource {
   public:
     // Throws std::bad_alloc only for the per-tree cache lists (one entry per input).
     TreeFiles(std::span<const InputTree> trees, const std::vector<InputEntry> &files,
@@ -46,14 +56,12 @@ class TreeFiles final : public solid::FileSource {
 
     std::uint64_t size(std::size_t i) const override { return files_[i].size; }
 
-    // ADR-0022 (revision 6): probes every non-empty file once with `rules` using the same
-    // DirectoryCache and identity checks, returning 1 for files routed to store_group
-    // (payload == compressed && !limited) and 0 otherwise. Small files (<= head + tail, 128 KiB)
+    // Uses the same DirectoryCache and identity checks. Small files (<= head + tail, 128 KiB)
     // are read in full once so their CRC32C and bounded byte cache avoid reopening them during
     // layout and encoding.
     [[nodiscard]] std::expected<std::vector<std::uint8_t>, Error>
     probe_store(const kind::Ruleset &rules, unsigned threads, std::uint64_t cache_budget_bytes,
-                std::stop_token stop);
+                std::stop_token stop) override;
 
     std::expected<std::uint32_t, Error> crc(std::size_t i) const override {
         if (!cached_crc_.empty() && cached_crc_[i]) {

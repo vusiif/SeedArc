@@ -83,7 +83,8 @@ ArchiveFile in_volumes(VolumeSet volumes) {
     return a;
 }
 
-std::expected<ArchiveFile, Error> open_bare(const std::filesystem::path &path, bool damaged) {
+std::expected<ArchiveFile, Error> open_bare(const std::filesystem::path &path, bool damaged,
+                                            std::optional<std::uint32_t> count = std::nullopt) {
     ArchiveFile a;
     a.stream.open(path, std::ios::binary);
     if (!a.stream) {
@@ -102,7 +103,7 @@ std::expected<ArchiveFile, Error> open_bare(const std::filesystem::path &path, b
     if (!VolumeSet::applies(path, *head)) {
         return a;
     }
-    auto volumes = damaged ? VolumeSet::open_damaged(path) : VolumeSet::open(path);
+    auto volumes = damaged ? VolumeSet::open_damaged(path) : VolumeSet::open(path, count);
     if (!volumes) {
         return std::unexpected(volumes.error());
     }
@@ -129,6 +130,19 @@ std::expected<ArchiveFile, Error> open_file(const std::filesystem::path &path,
 
 std::expected<ArchiveFile, Error> open_without_index(const std::filesystem::path &path) {
     return open_bare(path, true);
+}
+
+std::expected<ArchiveFile, Error> open_outer(const std::filesystem::path &path,
+                                             std::optional<std::uint32_t> count) {
+    return open_bare(path, false, count);
+}
+
+std::expected<bool, Error> holds_encrypted(ArchiveFile &a) {
+    const auto head = read_at(a, 0, std::min<std::uint64_t>(a.size, header_bytes));
+    if (!head) {
+        return std::unexpected(head.error());
+    }
+    return is_encrypted(*head);
 }
 
 std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path) {
@@ -193,10 +207,50 @@ ReadAt reader_of(ArchiveFile &archive) {
     };
 }
 
+std::uint64_t past_gap(std::span<const std::pair<std::uint64_t, std::uint64_t>> gaps,
+                       std::uint64_t base, std::uint64_t step) {
+    const auto gap =
+        std::ranges::upper_bound(gaps, base, {}, &std::pair<std::uint64_t, std::uint64_t>::first);
+    return gap != gaps.begin() && std::prev(gap)->second > base + step
+               ? std::prev(gap)->second / step * step
+               : base;
+}
+
+std::vector<std::byte> read_or_zeros(ArchiveFile &in, std::uint64_t offset, std::uint64_t size) {
+    constexpr std::uint64_t sector = 4096;
+    std::vector<std::byte> out(static_cast<std::size_t>(size));
+    if (offset >= in.size) {
+        return out;
+    }
+    const auto end = std::min(size, in.size - offset);
+    const auto take = [&](std::uint64_t at, std::uint64_t n) {
+        const auto got = read_at(in, offset + at, n);
+        if (got) {
+            std::ranges::copy(*got, out.begin() + static_cast<std::ptrdiff_t>(at));
+        } else if (got.error().code == ErrorCode::resource_limit) {
+            throw std::bad_alloc{};
+        }
+        return got.has_value();
+    };
+    if (!take(0, end) && end > sector) { // a bad sector takes only itself along
+        for (std::uint64_t at = 0; at < end; at += sector) {
+            (void)take(at, std::min(sector, end - at));
+        }
+    }
+    return out;
+}
+
 std::uint64_t bytes_there(const ArchiveFile &a, std::uint64_t offset, std::uint64_t size) {
-    return offset >= a.size ? 0
-           : a.volumes      ? a.volumes->bytes_there(offset, size)
-                            : std::min(size, a.size - offset);
+    if (offset >= a.size) {
+        return 0;
+    }
+    if (a.volumes) {
+        return a.volumes->bytes_there(offset, size);
+    }
+    const auto end = offset + std::min(size, a.size - offset);
+    const auto hole =
+        std::ranges::upper_bound(a.holes, offset, {}, [](const auto &h) { return h.second; });
+    return (hole == a.holes.end() ? end : std::clamp(hole->first, offset, end)) - offset;
 }
 
 ArchiveFile bytes_without_index(std::span<const std::byte> bytes) {
@@ -253,7 +307,11 @@ std::expected<ArchiveFile, Error> read_index(ArchiveFile a) {
             }
             a.index = std::move(*index);
             if (a.volumes) {
-                if (auto ok = a.volumes->check(reader_of(a), a.index); !ok) {
+                const auto outline = outline_of(reader_of(a), a.index);
+                if (!outline) {
+                    return std::unexpected(outline.error());
+                }
+                if (auto ok = a.volumes->check(*outline); !ok) {
                     return std::unexpected(ok.error());
                 }
             }

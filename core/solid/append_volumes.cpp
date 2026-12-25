@@ -7,6 +7,7 @@
 #include "filesystem/append_file.hpp"
 #include "solid/append_marker.hpp"
 #include "solid/decode.hpp"
+#include "solid/encryption.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
 #include "solid/volumes.hpp"
@@ -27,19 +28,39 @@ std::expected<AppendFile, Error> lock(const std::filesystem::path &archive) {
     return AppendFile::open(volume_path(archive, 1));
 }
 
+// An archive as far as can be said without a password.
+struct Contents {
+    AnyArchive archive;
+    std::uint64_t size = 0;
+    std::vector<AdditionEnd> ends;
+    [[nodiscard]] const VolumeSet &volumes() const {
+        return archive.locked ? *archive.locked->outer.volumes : *archive.plain->volumes;
+    }
+};
+std::expected<Contents, Error> contents(const std::filesystem::path &archive,
+                                        std::optional<std::uint32_t> count = std::nullopt) {
+    auto a = open_any_volumes(archive, count);
+    if (!a) {
+        return std::unexpected(a.error());
+    }
+    const auto size = a->locked ? a->locked->size : a->plain->size;
+    auto ends = a->locked ? ends_of(a->locked->archive) : ends_of(a->plain->index);
+    return Contents{std::move(*a), size, std::move(ends)};
+}
+
 struct State {
     std::filesystem::path marker_file;
     std::optional<AppendMarker> marker;
-    std::expected<ArchiveFile, Error> now; // with every volume there is
+    std::expected<Contents, Error> now; // with every volume there is
 };
 std::expected<State, Error> look(const std::filesystem::path &archive, const ObjectId &first) {
     auto marker = read_volume_marker(archive);
     if (!marker) {
         return std::unexpected(marker.error());
     }
-    State s{volume_marker_path(archive), *marker, open_volumes(archive)};
+    State s{volume_marker_path(archive), *marker, contents(archive)};
     if (s.marker &&
-        (s.marker->archive != first || (s.now && !marker_fits(*s.marker, s.now->index)))) {
+        (s.marker->archive != first || (s.now && !marker_fits(*s.marker, s.now->ends)))) {
         return std::unexpected(conflict("the append marker beside the volumes (their name with "
                                         ".seedarc-append) belongs to another archive; nothing was "
                                         "changed"));
@@ -48,11 +69,10 @@ std::expected<State, Error> look(const std::filesystem::path &archive, const Obj
 }
 
 // The archive before the append the marker tells of.
-std::expected<ArchiveFile, Error> before_append(const std::filesystem::path &archive,
-                                                const AppendMarker &marker) {
-    auto a = open_volumes(archive, marker.volumes);
-    if (a &&
-        (a->size != marker.size || a->index.additions.back().fingerprint != marker.fingerprint)) {
+std::expected<Contents, Error> before_append(const std::filesystem::path &archive,
+                                             const AppendMarker &marker) {
+    auto a = contents(archive, marker.volumes);
+    if (a && (a->size != marker.size || a->ends.back().fingerprint != marker.fingerprint)) {
         return std::unexpected(Error{ErrorCode::integrity_error,
                                      "the archive before the append is not the one the marker "
                                      "names; nothing was changed"});
@@ -82,24 +102,32 @@ std::expected<AppendSummary, Error> append_volumes(const std::filesystem::path &
                                   "written"}
                           : state->now.error());
     }
+    // Before anything is changed, a marker included.
+    const auto old_end = state->now->ends.back();
+    auto opened = open_any_with(std::move(state->now->archive), given.password);
+    if (!opened) {
+        return std::unexpected(opened.error());
+    }
     if (state->marker) { // that append was complete, or had not named a volume yet
         if (auto r = remove_marker(state->marker_file); !r) {
             return std::unexpected(r.error());
         }
     }
-    auto &old = *state->now;
+    const auto &before = opened->file.index;
+    const auto &volumes = *opened->volumes();
     auto options = given;
-    options.volume_size = old.volumes->volume_bytes();
+    const codec::WipeAtEnd wipe{options.password};
+    options.volume_size = volumes.volume_bytes();
     if (given.volume_size && given.volume_size != options.volume_size) {
         return std::unexpected(Error{ErrorCode::invalid_argument,
                                      "an append in place keeps the archive's volume size"});
     }
-    const auto recipe = check_append(old.index, options);
+    const auto recipe = check_append(before, options, opened->locked != nullptr);
     if (!recipe) {
         return std::unexpected(recipe.error());
     }
     std::vector<ObjectId> skip;
-    for (const auto &v : old.volumes->volumes()) {
+    for (const auto &v : volumes.volumes()) {
         const auto id = AppendFile::identity_of(v.path);
         if (!id) {
             return std::unexpected(id.error());
@@ -108,42 +136,59 @@ std::expected<AppendSummary, Error> append_volumes(const std::filesystem::path &
     }
     AppendUndo undo;
     undo.archive = locked->identity();
-    undo.old_bytes = old.size;
-    undo.old_fingerprint = old.index.additions.back().fingerprint;
-    undo.old_volumes = static_cast<std::uint32_t>(old.volumes->volumes().size());
+    undo.old_bytes = opened->file_bytes;
+    undo.old_fingerprint = old_end.fingerprint;
+    undo.old_volumes = static_cast<std::uint32_t>(volumes.volumes().size());
     const AppendMarker marker{undo.archive, undo.old_bytes, undo.old_fingerprint, undo.old_volumes};
     std::uint32_t written = 0, spanned = 0;
     std::string leftover;
     auto summary = append_with(
-        old.index, old.size, *recipe, inputs, options, skip, stop,
+        before, opened->file_bytes, *recipe, inputs, options, skip, stop,
         [&](Index &index, const FileSource &source) -> std::expected<Appended, Error> {
             if (auto r = write_marker(state->marker_file, marker); !r) {
                 return std::unexpected(r.error());
             }
             std::optional<ArchiveOutput> out;
             const auto write = [&]() -> std::expected<Appended, Error> {
-                auto begun = ArchiveOutput::continue_after(*old.volumes);
+                auto begun = ArchiveOutput::continue_after(volumes);
                 if (!begun) {
                     return std::unexpected(begun.error());
                 }
                 out = std::move(*begun);
+                if (opened->locked) {
+                    const auto padded =
+                        options.padding.value_or(opened->padded(before.additions.size() - 1));
+                    if (auto r = out->encrypt_more(opened->locked->archive, *options.password,
+                                                   padded, index.additions.back().recovery);
+                        !r) {
+                        return std::unexpected(r.error());
+                    }
+                }
                 auto jobs = write_generation(*out, index, source, options, progress, stop);
                 if (!jobs) {
                     return std::unexpected(jobs.error());
                 }
-                const auto bytes = finish_archive(*out, index, {}, progress, stop, reader_of(old));
+                const auto bytes = finish_archive(
+                    *out, index, {}, progress, stop,
+                    reader_of(opened->locked ? opened->locked->outer : opened->file));
                 if (!bytes) {
                     return std::unexpected(bytes.error());
                 }
-                const auto reread = open_volumes(archive);
+                const auto reread = contents(archive);
                 if (!reread) {
                     return std::unexpected(reread.error());
                 }
-                if (!same_contents(reread->index, index)) {
+                // What is sealed was read back before the volumes got their names.
+                if (reread->size != *bytes || reread->ends.size() != index.additions.size() ||
+                    (reread->archive.plain &&
+                     !same_contents(reread->archive.plain->index, index))) {
                     return std::unexpected(
                         Error{ErrorCode::integrity_error, "written index differs"});
                 }
-                return Appended{std::move(*jobs), *bytes};
+                undo.new_fingerprint = reread->ends.back().fingerprint;
+                return Appended{std::move(*jobs), *bytes,
+                                opened->locked ? std::optional{out->recovery_bytes()}
+                                               : std::nullopt};
             };
             auto r = write();
             const auto undone = r || !out ? std::expected<void, Error>{} : out->remove_published();
@@ -158,7 +203,6 @@ std::expected<AppendSummary, Error> append_volumes(const std::filesystem::path &
                 written = out->volumes();
                 spanned = out->most_volumes(index);
                 undo.new_bytes = r->archive_bytes;
-                undo.new_fingerprint = index.additions.back().fingerprint;
             }
             if (!cleared) {
                 const auto why =
@@ -208,7 +252,7 @@ std::expected<RecoverSummary, Error> recover_volumes(const std::filesystem::path
         if (!before) {
             return std::unexpected(before.error());
         }
-        const auto removed = before->volumes->remove_newer();
+        const auto removed = before->volumes().remove_newer();
         if (!removed) {
             return std::unexpected(removed.error());
         }
@@ -238,13 +282,13 @@ std::expected<void, Error> undo_volumes(const std::filesystem::path &archive,
     }
     const auto &now = state->now;
     if (locked->identity() != undo.archive || undo.old_volumes == 0 || !now ||
-        now->size != undo.new_bytes || now->volumes->volumes().size() <= undo.old_volumes ||
-        now->index.additions.back().fingerprint != undo.new_fingerprint) {
+        now->size != undo.new_bytes || now->volumes().volumes().size() <= undo.old_volumes ||
+        now->ends.back().fingerprint != undo.new_fingerprint) {
         return changed();
     }
     const AppendMarker marker{undo.archive, undo.old_bytes, undo.old_fingerprint, undo.old_volumes};
     const auto before = before_append(archive, marker);
-    if (!before || before->index.additions.size() + 1 != now->index.additions.size()) {
+    if (!before || before->ends.size() + 1 != now->ends.size()) {
         return changed();
     }
     // Interrupted from here on, recover_volumes finishes it.
@@ -256,7 +300,7 @@ std::expected<void, Error> undo_volumes(const std::filesystem::path &archive,
     if (auto r = write_marker(state->marker_file, marker); !r) {
         return r;
     }
-    if (const auto r = before->volumes->remove_newer(); !r) {
+    if (const auto r = before->volumes().remove_newer(); !r) {
         return std::unexpected(Error{r.error().code, r.error().message +
                                                          "; recovering the archive (seedarc "
                                                          "recover) finishes it"});

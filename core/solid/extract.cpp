@@ -7,6 +7,7 @@
 // its frame is decoded (the handles of the current directory chain stay open and are reopened by
 // recorded identity when the chain changes). Before publication the staged tree is checked again
 // as a whole; on failure everything this run created is removed by identity, newest first.
+#include "codec/crypto.hpp"
 #include "filesystem/safe_output_internal.hpp"
 #include "seedarc/safe_output.hpp"
 #include "seedarc/solid_archive.hpp"
@@ -184,10 +185,11 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     if (ec || !target.has_filename() || !target.has_parent_path()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid output directory"});
     }
-    auto a = solid::open_archive(archive);
-    if (!a) {
-        return std::unexpected(a.error());
+    auto opened = solid::open_with_password(archive, options.password);
+    if (!opened) {
+        return std::unexpected(opened.error());
     }
+    auto *a = &opened->file;
     const auto picked = solid::pick(a->index, paths); // before anything is created
     if (!picked) {
         return std::unexpected(picked.error());
@@ -215,7 +217,7 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
         return std::unexpected(cancelled());
     }
     if (options.on_plan) {
-        options.on_plan(output, a->size);
+        options.on_plan(output, opened->file_bytes);
     }
     // A front end refuses the plan by requesting a stop from on_plan (GUI-001), or the user
     // cancelled meanwhile: return before the staging directory exists, so nothing is created.
@@ -247,16 +249,23 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
         return std::unexpected(
             Error{ErrorCode::invalid_argument, "consolidating keeps every path as it is"});
     }
-    auto a = solid::open_archive(archive);
-    if (!a) {
-        return std::unexpected(a.error());
+    auto opened = solid::open_with_password(archive, options.password);
+    if (!opened) {
+        return std::unexpected(opened.error());
     }
+    auto *a = &opened->file;
     const auto &before = a->index;
+    if (auto ok = solid::check_encryption_options(opened->locked != nullptr, options.password,
+                                                  options.padding);
+        !ok) {
+        return std::unexpected(ok.error());
+    }
     ConsolidateSummary s;
     s.generations_before = static_cast<std::uint32_t>(before.generations.size());
-    s.archive_bytes_before = a->size;
+    s.archive_bytes_before = opened->file_bytes;
     s.recipe_from_last = options.recipe.empty();
     PackOptions pack = options;
+    const codec::WipeAtEnd wipe{pack.password};
     // The times come from the index (hooks.adjust below), not from the extracted files.
     pack.time_resolution_ns = exact_time_resolution_ns;
     pack.format = before.format;
@@ -321,6 +330,36 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
         }
         return {};
     };
+
+    if (opened->locked) { // no plain files on the disk (ADR-0034 section 10)
+        pack.padding = options.padding.value_or(opened->padded(before.additions.size() - 1));
+        hooks.encrypt.cost = opened->locked->archive.cost();
+        hooks.directories = before.directories;
+        auto scratch = solid::begin_output(target); // also: nothing there yet
+        if (!scratch) {
+            return std::unexpected(scratch.error());
+        }
+        try {
+            const std::vector<char> all(before.entries.size(), 1);
+            auto files = solid::SealedFiles::copy(
+                *a, all, std::move(*scratch),
+                solid::decode_options(options.jobs.value_or(1), options.memory_budget), nullptr,
+                stop);
+            if (!files) {
+                return std::unexpected(files.error());
+            }
+            hooks.files = &*files;
+            auto packed = solid::pack_tree_with({}, target, pack, hooks, stop);
+            if (!packed) {
+                return std::unexpected(packed.error());
+            }
+            s.packed = std::move(*packed);
+            return s;
+        } catch (const std::bad_alloc &) {
+            return std::unexpected(
+                Error{ErrorCode::resource_limit, "out of memory consolidating the archive"});
+        }
+    }
 
     auto staging_dir = staging_for(target);
     if (!staging_dir) {

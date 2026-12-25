@@ -5,6 +5,7 @@
 #include "filesystem/unicode_profile.hpp"
 #include "seedarc/archive_path.hpp"
 #include "solid/container_v2.hpp"
+#include "solid/encrypted_salvage.hpp"
 #include "solid/inspect.hpp"
 #include "solid/progress.hpp"
 #include "solid/staging.hpp"
@@ -41,7 +42,7 @@ class Scanner {
   public:
     Scanner(ArchiveFile &archive, const std::stop_token &stop)
         : archive_(archive), read_(reader_of(archive)), size_(archive.size), stop_(stop),
-          gaps_(archive.volumes ? archive.volumes->gaps() : std::vector<Range>{}),
+          gaps_(archive.volumes ? archive.volumes->gaps() : archive.holes),
           // Every head that looks right makes its whole record be read; in a file made for it that
           // could be the same bytes over and over.
           wasted_left_(std::min(there(), std::uint64_t{1} << 58) * 16 + 64 * scan_block) {}
@@ -73,11 +74,8 @@ class Scanner {
             if (stop_.stop_requested()) {
                 return std::unexpected(Error{ErrorCode::cancelled, "salvaging cancelled"});
             }
-            if (const auto gap = std::ranges::upper_bound(gaps_, base, {}, &Range::first);
-                gap != gaps_.begin() && std::prev(gap)->second > base + scan_block) {
-                base = std::prev(gap)->second / scan_block * scan_block; // nothing up to there
-                from = std::max(from, base);
-            }
+            base = past_gap(gaps_, base, scan_block);
+            from = std::max(from, base);
             load(base);
             const std::string_view text{reinterpret_cast<const char *>(block_.data()),
                                         block_.size()};
@@ -778,7 +776,32 @@ std::expected<SalvageSummary, Error> salvage_archive(const std::filesystem::path
     }
     solid::ProgressReporter progress{options.on_progress};
     progress.begin(ProgressPhase::preparing, 0);
+    const auto encrypted = solid::was_encrypted(*a, stop);
+    if (!encrypted) {
+        return std::unexpected(encrypted.error());
+    }
+    std::optional<solid::Remains> remains;
+    const auto unlock = [&]() -> std::expected<void, Error> {
+        auto r = solid::open_remains(std::move(*a), options.password, stop);
+        if (!r) {
+            return std::unexpected(r.error());
+        }
+        remains = std::move(*r);
+        *a = std::move(remains->plain);
+        return {};
+    };
+    if (*encrypted == solid::Encrypted::yes) {
+        if (auto r = unlock(); !r) {
+            return std::unexpected(r.error());
+        }
+    }
     auto plan = solid::plan_salvage(*a, stop);
+    if (!plan && *encrypted == solid::Encrypted::perhaps) { // nothing plain in it
+        if (auto r = unlock(); !r) {
+            return std::unexpected(r.error());
+        }
+        plan = solid::plan_salvage(*a, stop);
+    }
     if (!plan) {
         return std::unexpected(plan.error());
     }
@@ -814,14 +837,19 @@ std::expected<SalvageSummary, Error> salvage_archive(const std::filesystem::path
         return std::unexpected(extraction::cancelled());
     }
     SalvageSummary s;
-    if (a->volumes) {
-        const auto &holes = a->volumes->holes();
+    s.encrypted = remains.has_value();
+    if (const auto &volumes = remains ? remains->outer->volumes : a->volumes) {
+        const auto &holes = volumes->holes();
         s.missing_volumes = holes.missing;
         s.unusable_volumes = holes.unusable;
         s.end_missing = holes.end_missing;
     }
     s.lost = std::move(plan->lost);
     s.unexplained_bytes = plan->unexplained_bytes;
+    if (remains && remains->lost_bytes > 0) {
+        s.unexplained_bytes += std::min(
+            remains->lost_bytes, std::numeric_limits<std::uint64_t>::max() - s.unexplained_bytes);
+    }
     if (auto r = extraction::extract_picked(target, *a, *picked, options, s.extracted, progress,
                                             output, stop);
         !r) {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "solid/volumes.hpp"
+#include "solid/encryption.hpp"
 
 #include "filesystem/append_file.hpp"
 #include "seedarc/crc32c.hpp"
@@ -204,11 +205,22 @@ std::expected<VolumeHead, Error> read_volume_head(std::span<const std::byte> byt
     return h;
 }
 
-codec::Sha256Digest volume_set_id(std::uint64_t volume_bytes,
-                                  std::span<const std::byte> first_additional) {
+codec::Sha256Digest volume_set_id(std::uint64_t volume_bytes, std::span<const std::byte> identity) {
     std::vector<std::byte> size;
     put(size, volume_bytes, 8);
-    return codec::sha256({std::as_bytes(std::span{set_tag}), size, first_additional});
+    return codec::sha256({std::as_bytes(std::span{set_tag}), size, identity});
+}
+
+std::expected<ArchiveOutline, Error> outline_of(const ReadAt &read, const Index &index) {
+    auto first = additional_record(read, index.additions.front());
+    if (!first) {
+        return std::unexpected(first.error());
+    }
+    ArchiveOutline out{std::move(*first), {}};
+    for (const auto &a : index.additions) {
+        out.ends.push_back(addition_end(a));
+    }
+    return out;
 }
 
 std::uint64_t addition_end(const Addition &a) noexcept {
@@ -546,25 +558,20 @@ std::expected<void, Error> VolumeSet::read(std::uint64_t offset, std::span<std::
     return {};
 }
 
-std::expected<void, Error> VolumeSet::check_set(const ReadAt &read, const Index &index) const {
-    const auto first = additional_record(read, index.additions.front());
-    if (!first) {
-        return std::unexpected(first.error());
-    }
-    if (volume_set_id(volume_bytes_, *first) != volumes_.front().head.set) {
+std::expected<void, Error> VolumeSet::check_set(const ArchiveOutline &outline) const {
+    if (volume_set_id(volume_bytes_, outline.identity) != volumes_.front().head.set) {
         return std::unexpected(bad_volume("the volumes do not belong to the archive in them"));
     }
     return {};
 }
 
-std::expected<void, Error> VolumeSet::check(const ReadAt &read, const Index &index) const {
-    if (auto r = check_set(read, index); !r) {
+std::expected<void, Error> VolumeSet::check(const ArchiveOutline &outline) const {
+    if (auto r = check_set(outline); !r) {
         return r;
     }
     for (const auto &v : volumes_) {
         const auto end = v.head.start + v.head.length;
-        if (v.head.ends_addition !=
-            std::ranges::binary_search(index.additions, end, {}, addition_end)) {
+        if (v.head.ends_addition != std::ranges::binary_search(outline.ends, end)) {
             return std::unexpected(
                 bad_volume(label(v.head.number) + " is cut elsewhere than its head says"));
         }
@@ -784,7 +791,166 @@ std::expected<void, Error> ArchiveOutput::next_volume() {
     return {};
 }
 
+// ADR-0034. The encryptor hands over sealed bytes here, not to the files, so that nothing it holds
+// points to an object that moves.
+struct ArchiveOutput::Sealing {
+    std::shared_ptr<std::vector<std::byte>> sealed;
+    Encryptor encryptor;
+    std::string_view password;
+    bool padded = false;
+    RecoverySetting recovery;
+    bool in_addition = false;
+    std::uint64_t plain = 0;
+    ArchiveOutline outline; // of what is encrypted
+    std::uint64_t recovery_bytes = 0;
+    // Where the additions written here start: in the plain archive, and their heads.
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> starts;
+};
+
+std::expected<void, Error> ArchiveOutput::encrypt(std::string_view password, bool padded,
+                                                  const RecoverySetting &recovery,
+                                                  const EncryptWith &with) {
+    if (written_ != 0 || sealing_) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "encrypting too late"});
+    }
+    const auto sealed = std::make_shared<std::vector<std::byte>>();
+    auto encryptor = Encryptor::make(
+        [sealed](std::span<const std::byte> bytes) -> std::expected<void, Error> {
+            sealed->insert(sealed->end(), bytes.begin(), bytes.end());
+            return {};
+        },
+        password, with.cost, with.random);
+    if (!encryptor) {
+        return std::unexpected(encryptor.error());
+    }
+    sealing_ = std::make_shared<Sealing>(sealed, std::move(*encryptor), password, padded, recovery);
+    return put_out_sealed();
+}
+
+std::expected<void, Error> ArchiveOutput::encrypt_more(const EncryptedArchive &before,
+                                                       std::string_view password, bool padded,
+                                                       const RecoverySetting &recovery) {
+    const auto sealed = std::make_shared<std::vector<std::byte>>();
+    auto encryptor = before.continue_with(
+        [sealed](std::span<const std::byte> bytes) -> std::expected<void, Error> {
+            sealed->insert(sealed->end(), bytes.begin(), bytes.end());
+            return {};
+        },
+        codec::random_bytes);
+    if (!encryptor) {
+        return std::unexpected(encryptor.error());
+    }
+    sealing_ = std::make_shared<Sealing>(sealed, std::move(*encryptor), password, padded, recovery);
+    sealing_->plain = before.size();
+    sealing_->outline = before.outline();
+    return {};
+}
+
+std::uint64_t ArchiveOutput::bytes_written() const noexcept {
+    return sealing_ ? sealing_->plain : written_;
+}
+
+std::expected<void, Error> ArchiveOutput::put_out_sealed() {
+    auto r = put_out(*sealing_->sealed);
+    sealing_->sealed->clear();
+    return r;
+}
+
 std::expected<void, Error> ArchiveOutput::append(std::span<const std::byte> bytes) {
+    if (!sealing_) {
+        return put_out(bytes);
+    }
+    auto &s = *sealing_;
+    if (!s.in_addition && !bytes.empty()) {
+        if (auto r = s.encryptor.begin_addition(s.padded, s.recovery); !r) {
+            return r;
+        }
+        s.in_addition = true;
+        s.starts.emplace_back(s.plain, written_);
+    }
+    while (!bytes.empty()) { // in pieces, since a frame can be large
+        const auto part = bytes.first(std::min(bytes.size(), std::size_t{1} << 20));
+        if (auto r = s.encryptor.append(part); !r) {
+            return r;
+        }
+        if (auto r = put_out_sealed(); !r) {
+            return r;
+        }
+        s.plain += part.size();
+        bytes = bytes.subspan(part.size());
+    }
+    return {};
+}
+
+void ArchiveOutput::next_addition(bool padded, const RecoverySetting &recovery) noexcept {
+    if (sealing_) {
+        sealing_->padded = padded;
+        sealing_->recovery = recovery;
+    }
+}
+
+std::uint64_t ArchiveOutput::recovery_bytes() const noexcept {
+    return sealing_ ? sealing_->recovery_bytes : 0;
+}
+
+std::expected<void, Error> ArchiveOutput::end_addition(const std::stop_token &stop) {
+    if (!sealing_) {
+        return {};
+    }
+    auto &s = *sealing_;
+    // Recovery data is made from what was sealed and goes past the encryptor.
+    const auto before_mark = [&](const Encryptor::OuterEnd &end) -> std::expected<void, Error> {
+        s.recovery_bytes = end.recovery ? end.recovery->segment_bytes() : 0;
+        if (auto r = put_out_sealed(); !r || !end.recovery) {
+            return r;
+        }
+        const ArchiveSink raw{
+            [this] { return written_; },
+            [this](std::span<const std::byte> bytes) { return put_out(bytes); },
+            [this](std::uint64_t offset, std::uint64_t size) { return read_out(offset, size); },
+            [this] { return scratch(); }};
+        return write_recovery(raw, *end.recovery, end.mark, stop);
+    };
+    if (auto r = s.encryptor.end_addition(before_mark); !r) {
+        return r;
+    }
+    s.in_addition = false;
+    if (auto r = put_out_sealed(); !r) {
+        return r;
+    }
+    if (s.outline.identity.empty()) {
+        s.outline.identity = s.encryptor.copy_of_head();
+    }
+    s.outline.ends.push_back(written_);
+    return {};
+}
+
+std::expected<OpenedArchive, Error> ArchiveOutput::reopen(const ReadAt &old) {
+    if (!sealing_ || sealing_->in_addition) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "no finished encrypted archive to open"});
+    }
+    return open_sealed(
+        [this, old](std::uint64_t offset,
+                    std::uint64_t size) -> std::expected<std::vector<std::byte>, Error> {
+            if (offset >= start() || !old) {
+                return read_out(offset, size);
+            }
+            const auto before = std::min(size, start() - offset);
+            auto bytes = old(offset, before);
+            if (bytes && before < size) {
+                const auto more = read_out(start(), size - before);
+                if (!more) {
+                    return more;
+                }
+                bytes->insert(bytes->end(), more->begin(), more->end());
+            }
+            return bytes;
+        },
+        written_, sealing_->password);
+}
+
+std::expected<void, Error> ArchiveOutput::put_out(std::span<const std::byte> bytes) {
     if (!volume_bytes_) {
         auto r = files_.front().append(bytes);
         written_ += r ? bytes.size() : 0;
@@ -812,6 +978,15 @@ std::expected<void, Error> ArchiveOutput::append(std::span<const std::byte> byte
 
 std::expected<std::vector<std::byte>, Error> ArchiveOutput::read(std::uint64_t offset,
                                                                  std::uint64_t size) {
+    if (sealing_) {
+        return std::unexpected(Error{ErrorCode::unsupported_feature,
+                                     "what is written encrypted is read with reopen()"});
+    }
+    return read_out(offset, size);
+}
+
+std::expected<std::vector<std::byte>, Error> ArchiveOutput::read_out(std::uint64_t offset,
+                                                                     std::uint64_t size) {
     if (offset < start() || offset > written_ || size > written_ - offset) {
         return std::unexpected(Error{ErrorCode::integrity_error, "read outside what was written"});
     }
@@ -840,12 +1015,24 @@ std::expected<std::vector<std::byte>, Error> ArchiveOutput::read(std::uint64_t o
 
 std::expected<void, Error> ArchiveOutput::commit(const Index &index, const ReadAt &read,
                                                  std::stop_token stop) {
+    if (sealing_) {
+        return commit(sealing_->outline, std::move(stop));
+    }
+    if (!volume_bytes_) {
+        return files_.front().commit(written_, std::move(stop));
+    }
+    const auto outline = outline_of(read, index);
+    return outline ? commit(*outline, std::move(stop)) : std::unexpected(outline.error());
+}
+
+std::expected<void, Error> ArchiveOutput::commit(const ArchiveOutline &outline,
+                                                 std::stop_token stop) {
     if (!volume_bytes_) {
         return files_.front().commit(written_, std::move(stop));
     }
     auto r = [&]() -> std::expected<void, Error> {
         try {
-            return commit_volumes(index, read, stop);
+            return commit_volumes(outline, stop);
         } catch (const std::bad_alloc &) {
             return std::unexpected(Error{ErrorCode::resource_limit, "out of memory"});
         }
@@ -859,20 +1046,15 @@ std::expected<void, Error> ArchiveOutput::commit(const Index &index, const ReadA
     return r;
 }
 
-std::expected<void, Error> ArchiveOutput::commit_volumes(const Index &index, const ReadAt &read,
+std::expected<void, Error> ArchiveOutput::commit_volumes(const ArchiveOutline &outline,
                                                          const std::stop_token &stop) {
-    const auto first = additional_record(read, index.additions.front());
-    if (!first) {
-        return std::unexpected(first.error());
-    }
-    const auto set = volume_set_id(*volume_bytes_, *first);
+    const auto set = volume_set_id(*volume_bytes_, outline.identity);
     heads_.back().sha256 = hash_.finish();
     published_.reserve(files_.size());
     for (auto i = files_.size(); i-- > 0;) {
         auto &head = heads_[i];
         head.set = set;
-        head.ends_addition =
-            std::ranges::binary_search(index.additions, head.start + head.length, {}, addition_end);
+        head.ends_addition = std::ranges::binary_search(outline.ends, head.start + head.length);
         const auto bytes = volume_head(head);
         if (const auto valid = read_volume_head(bytes); !valid) {
             return std::unexpected(
@@ -896,10 +1078,27 @@ std::uint32_t ArchiveOutput::most_volumes(const Index &index) const noexcept {
     if (volume_bytes_) {
         const auto room = *volume_bytes_ - volume_head_bytes;
         const auto start = heads_.front().start;
+        const auto count = [&](std::uint64_t from, std::uint64_t end) {
+            if (from >= start) {
+                most = std::max(most, (end - 1 - start) / room - (from - start) / room + 1);
+            }
+        };
         for (const auto &f : index.frames) {
-            if (f.offset >= start) {
-                const auto from = f.offset - start;
-                most = std::max(most, (from + f.stored - 1) / room - from / room + 1);
+            if (!sealing_) {
+                count(f.offset, f.offset + f.stored);
+                continue;
+            }
+            // Its sealed blocks, all of which it takes to read it.
+            const auto &starts = sealing_->starts;
+            const auto s = std::ranges::upper_bound(
+                starts, f.offset, {}, &std::pair<std::uint64_t, std::uint64_t>::first);
+            if (s != starts.begin()) {
+                const auto from = f.offset - std::prev(s)->first;
+                const auto blocks = std::prev(s)->second + segment_head_bytes;
+                constexpr std::uint64_t stored = sealed_block + codec::seal_bytes;
+                count(blocks + from / sealed_block * stored,
+                      std::min(written_,
+                               blocks + ((from + f.stored - 1) / sealed_block + 1) * stored));
             }
         }
     }

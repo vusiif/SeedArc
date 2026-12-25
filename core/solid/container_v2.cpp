@@ -27,6 +27,7 @@ constexpr Tag index_tag{'S', 'A', 'R', 'C', 'I', 'D', 'X', '2'};
 constexpr Tag aux_tag{'S', 'A', 'R', 'C', 'A', 'U', 'X', '2'};
 constexpr Tag print_tag{'S', 'A', 'R', 'C', 'F', 'P', '0', '2'};
 constexpr std::uint32_t flag_experimental = 1;
+constexpr std::uint32_t flag_encrypted = 4; // 2: a volume (volumes.cpp)
 constexpr std::uint32_t aux_has_tables = 1;
 constexpr std::uint16_t item_added_time = 1;
 constexpr std::uint16_t item_note = 2;
@@ -53,6 +54,19 @@ bool has_tag(View bytes, const Tag &tag) {
     return bytes.size() >= tag.size() && std::memcmp(bytes.data(), tag.data(), tag.size()) == 0;
 }
 void add(Bytes &out, View more) { out.insert(out.end(), more.begin(), more.end()); }
+
+std::array<std::byte, header_bytes> header_with(std::uint32_t flags) {
+    Bytes out;
+    add(out, as_bytes(header_magic));
+    put(out, format_version_2, 4);
+    put(out, flags, 4);
+    put(out, 0, 8);
+    put(out, 0, 4);
+    put(out, crc32c(out), 4);
+    std::array<std::byte, header_bytes> fixed{};
+    std::ranges::copy(out, fixed.begin());
+    return fixed;
+}
 
 template <class Items, class Get>
 void put_column(Bytes &out, const Items &items, int width, Get get) {
@@ -676,23 +690,31 @@ bool valid_note(std::string_view note) {
     return note.size() <= max_note_bytes && internal::unicode::decode_utf8(note).has_value();
 }
 
-std::array<std::byte, header_bytes> header_v2() {
-    Bytes out;
-    add(out, as_bytes(header_magic));
-    put(out, format_version_2, 4);
-    put(out, flag_experimental, 4);
-    put(out, 0, 8);
-    put(out, 0, 4);
-    put(out, crc32c(out), 4);
-    std::array<std::byte, header_bytes> fixed{};
-    std::ranges::copy(out, fixed.begin());
-    return fixed;
+std::array<std::byte, header_bytes> header_v2() { return header_with(flag_experimental); }
+std::array<std::byte, header_bytes> header_v2_encrypted() {
+    return header_with(flag_experimental | flag_encrypted);
 }
 
 bool is_version_2(std::span<const std::byte> header) noexcept {
     Reader r{header, header_magic.size()};
     return header.size() >= header_bytes && has_tag(header, header_magic) &&
            r.get(4) == format_version_2;
+}
+
+bool is_encrypted(std::span<const std::byte> header) noexcept {
+    if (!is_version_2(header)) {
+        return false;
+    }
+    Reader r{header, 12};
+    const auto flags = *r.get(4);
+    r.at = 28;
+    return (flags & flag_encrypted) != 0 && *r.get(4) == crc32c(header.first(28));
+}
+
+Error encrypted_not_supported() {
+    return {ErrorCode::unsupported_feature,
+            "the archive is encrypted, and this cannot be done with such an archive yet (seedarc "
+            "decrypt writes it without encryption)"};
 }
 
 FrameFacts frame_facts(const RecipeFields &recipe, std::uint8_t group, std::uint64_t raw) noexcept {
@@ -792,6 +814,9 @@ std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size
     }
     if (!is_version_2(*head)) {
         return std::unexpected(malformed("not a format version 2 archive"));
+    }
+    if (is_encrypted(*head)) {
+        return std::unexpected(encrypted_not_supported());
     }
     if (!std::ranges::equal(*head, header_v2())) {
         // One answer for other flags and for damage: version 1's frozen bad samples hold a header

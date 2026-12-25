@@ -20,9 +20,11 @@
 
 namespace seedarc::cli {
 namespace {
-constexpr std::size_t reserve = 256; // fewer reallocations, so fewer stale copies in freed memory
+constexpr std::size_t reserve =
+    256; // also keeps it out of the string object itself, which a move would copy
 
 template <class C> void wipe_chars(std::basic_string<C> &s) noexcept {
+    s.resize(s.capacity()); // what is behind its end too; allocates nothing
     volatile C *p = s.data();
     for (std::size_t i = 0; i < s.size(); ++i) {
         p[i] = C{};
@@ -78,6 +80,7 @@ std::optional<std::string> ask_password(std::string_view prompt, std::stop_token
                 WideCharToMultiByte(CP_UTF8, 0, line.data(), static_cast<int>(line.size()), nullptr,
                                     0, nullptr, nullptr);
             if (n > 0) {
+                out->reserve(reserve);
                 out->resize(static_cast<std::size_t>(n));
                 WideCharToMultiByte(CP_UTF8, 0, line.data(), static_cast<int>(line.size()),
                                     out->data(), n, nullptr, nullptr);

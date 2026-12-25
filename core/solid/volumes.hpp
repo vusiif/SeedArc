@@ -9,7 +9,8 @@
 //             flags (4; bit 0: the piece ends where an addition ends) | start (8) and length (8) of
 //             the piece in the archive | volume size (8), the limit given when packing, head
 //             included | SHA-256 of the piece (32) | 12 zero bytes | CRC32C of bytes 32 to 139 (4)
-//   set       SHA-256("SARCVS02" | volume size (8) | the raw additional record of addition 0)
+//   set       SHA-256("SARCVS02" | volume size (8) | the raw additional record of addition 0; of an
+//             encrypted archive its key parameters and the head of addition 0)
 //
 // Volumes lie in one directory as <name>.partNNN.sarc. Every volume is full except the last one of
 // an addition. Internal to libseedarc.
@@ -26,6 +27,7 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stop_token>
@@ -53,7 +55,15 @@ struct VolumeHead {
 // Everything a head can say about itself.
 [[nodiscard]] std::expected<VolumeHead, Error> read_volume_head(std::span<const std::byte> bytes);
 [[nodiscard]] codec::Sha256Digest volume_set_id(std::uint64_t volume_bytes,
-                                                std::span<const std::byte> first_additional);
+                                                std::span<const std::byte> identity);
+// What volumes have to know of the archive in them.
+struct ArchiveOutline {
+    std::vector<std::byte> identity; // for volume_set_id()
+    std::vector<std::uint64_t> ends; // of its additions, ascending
+};
+// Of one that is not encrypted.
+[[nodiscard]] std::expected<ArchiveOutline, Error> outline_of(const ReadAt &read,
+                                                              const Index &index);
 // Where the additions of an archive end.
 [[nodiscard]] std::uint64_t addition_end(const Addition &a) noexcept;
 
@@ -110,11 +120,10 @@ class VolumeSet {
     [[nodiscard]] const VolumeName &names() const noexcept { return names_; }
     // Fills `to` from `offset` of the archive, all of it within size(). One thread at a time.
     [[nodiscard]] std::expected<void, Error> read(std::uint64_t offset, std::span<std::byte> to);
-    // The volumes against the index read from them: the set, and which end an addition.
-    [[nodiscard]] std::expected<void, Error> check(const ReadAt &read, const Index &index) const;
-    // Only the set, for volumes with holes: `read` reads the archive as it should be.
-    [[nodiscard]] std::expected<void, Error> check_set(const ReadAt &read,
-                                                       const Index &index) const;
+    // The volumes against the archive read from them: the set, and which end an addition.
+    [[nodiscard]] std::expected<void, Error> check(const ArchiveOutline &outline) const;
+    // Only the set, for volumes with holes: of the archive as it should be.
+    [[nodiscard]] std::expected<void, Error> check_set(const ArchiveOutline &outline) const;
     // Every volume's piece against its SHA-256: an error that names all that do not match.
     [[nodiscard]] std::expected<void, Error> check_contents(const std::stop_token &stop);
 
@@ -137,6 +146,10 @@ class VolumeSet {
     std::optional<std::size_t> open_;
 };
 
+struct EncryptWith;     // encryption.hpp
+struct OpenedArchive;   // encryption.hpp
+class EncryptedArchive; // encryption.hpp
+
 // The name a scratch file would have if it were ever published.
 inline constexpr std::string_view scratch_name = ".seedarc-scratch";
 
@@ -155,8 +168,32 @@ class ArchiveOutput {
 
     // The first temporary, for leaving it out when it lies inside the input.
     [[nodiscard]] const ObjectId &identity() const noexcept { return files_.front().identity(); }
+    // From here on the archive goes out encrypted (ADR-0034), before its first byte; append() and
+    // bytes_written() still go by the plain archive. `password` must outlive this object. What was
+    // written is read with reopen(), not read(). The first addition is sealed with `padded` and
+    // gets recovery data as `recovery` says.
+    [[nodiscard]] std::expected<void, Error> encrypt(std::string_view password, bool padded,
+                                                     const RecoverySetting &recovery,
+                                                     const EncryptWith &with);
+    // The same after continue_after(), for another addition to `before`, unlocked.
+    [[nodiscard]] std::expected<void, Error> encrypt_more(const EncryptedArchive &before,
+                                                          std::string_view password, bool padded,
+                                                          const RecoverySetting &recovery);
+    [[nodiscard]] bool encrypted() const noexcept { return sealing_ != nullptr; }
+    // How the next addition is sealed (default: as the one before).
+    void next_addition(bool padded, const RecoverySetting &recovery) noexcept;
+    // Ends the addition whose bytes were appended; the next append() begins another. Nothing to do
+    // when the archive is not encrypted.
+    [[nodiscard]] std::expected<void, Error> end_addition(const std::stop_token &stop = {});
+    // What was written, opened with the password as any reader does. Not after this moves. `old`
+    // reads the encrypted archive this was continued from.
+    [[nodiscard]] std::expected<OpenedArchive, Error> reopen(const ReadAt &old = {});
+    // Recovery data of the last addition of an encrypted archive.
+    [[nodiscard]] std::uint64_t recovery_bytes() const noexcept;
     // The archive's size so far.
-    [[nodiscard]] std::uint64_t bytes_written() const noexcept { return written_; }
+    [[nodiscard]] std::uint64_t bytes_written() const noexcept;
+    // The same with what encryption adds.
+    [[nodiscard]] std::uint64_t file_bytes() const noexcept { return written_; }
     // How many volumes this wrote; 0 for a single file.
     [[nodiscard]] std::uint32_t volumes() const noexcept {
         return volume_bytes_ ? static_cast<std::uint32_t>(files_.size()) : 0;
@@ -166,7 +203,7 @@ class ArchiveOutput {
     [[nodiscard]] std::uint64_t start() const noexcept {
         return heads_.empty() ? 0 : heads_.front().start;
     }
-    // Bytes of the archive written here, before commit().
+    // Bytes of the archive written here, before commit(); not of an encrypted one.
     [[nodiscard]] std::expected<std::vector<std::byte>, Error> read(std::uint64_t offset,
                                                                     std::uint64_t size);
     // A temporary beside the archive that must not be committed.
@@ -177,6 +214,9 @@ class ArchiveOutput {
     // name first, so an interruption never leaves what looks like a whole archive.
     [[nodiscard]] std::expected<void, Error> commit(const Index &index, const ReadAt &read,
                                                     std::stop_token stop);
+    // The same for bytes copied from an archive with this outline.
+    [[nodiscard]] std::expected<void, Error> commit(const ArchiveOutline &outline,
+                                                    std::stop_token stop);
     // The most volumes one of the frames written lies in.
     [[nodiscard]] std::uint32_t most_volumes(const Index &index) const noexcept;
     // Removes what commit() published, as long as they are the same files. After a failure it can
@@ -186,8 +226,13 @@ class ArchiveOutput {
   private:
     ArchiveOutput(SafeOutputDirectory directory, std::string basename)
         : directory_(std::move(directory)), basename_(std::move(basename)) {}
+    struct Sealing;
+    [[nodiscard]] std::expected<void, Error> put_out(std::span<const std::byte> bytes);
+    [[nodiscard]] std::expected<void, Error> put_out_sealed();
+    [[nodiscard]] std::expected<std::vector<std::byte>, Error> read_out(std::uint64_t offset,
+                                                                        std::uint64_t size);
     [[nodiscard]] std::expected<void, Error> next_volume();
-    [[nodiscard]] std::expected<void, Error> commit_volumes(const Index &index, const ReadAt &read,
+    [[nodiscard]] std::expected<void, Error> commit_volumes(const ArchiveOutline &outline,
                                                             const std::stop_token &stop);
 
     SafeOutputDirectory directory_;
@@ -198,6 +243,7 @@ class ArchiveOutput {
     std::vector<VolumeHead> heads_; // one per file; the last one's length is still growing
     codec::Sha256Stream hash_;      // of the last file's piece
     std::uint64_t written_ = 0;
+    std::shared_ptr<Sealing> sealing_; // only here; shared for the sake of the incomplete type
     std::vector<std::pair<std::string, ObjectId>> published_;
 };
 } // namespace seedarc::experimental::solid

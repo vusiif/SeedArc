@@ -2,6 +2,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 namespace seedarc {
 enum class ErrorCode {
@@ -23,4 +24,10 @@ struct Error {
     ErrorCode code;
     std::string message;
 };
+
+// The messages of the two invalid_argument errors that mean "ask the user for a password" of a
+// SeedArc archive (ADR-0034); foreign_archive.hpp has those of other archives.
+inline constexpr std::string_view password_needed =
+    "the archive is encrypted: a password is needed";
+inline constexpr std::string_view wrong_password = "wrong password";
 } // namespace seedarc

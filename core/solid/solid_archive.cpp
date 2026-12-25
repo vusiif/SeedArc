@@ -99,6 +99,17 @@ std::expected<void, Error> check_format_options(const PackOptions &options, std:
         return refuse("the note must be UTF-8 of at most " + std::to_string(solid::max_note_bytes) +
                       " bytes");
     }
+    if (options.padding && !options.password) {
+        return refuse("padding belongs to encryption: it needs a password");
+    }
+    if (options.password) {
+        if (format != solid::format_version_2) {
+            return refuse("encryption needs format version 2");
+        }
+        if (auto r = solid::check_password_length(*options.password); !r) {
+            return r;
+        }
+    }
     return {};
 }
 
@@ -289,7 +300,12 @@ solid::ArchiveSink solid::sink_of(ArchiveOutput &out) {
     return {[&out] { return out.bytes_written(); },
             [&out](std::span<const std::byte> bytes) { return out.append(bytes); },
             [&out](std::uint64_t offset, std::uint64_t size) { return out.read(offset, size); },
-            [&out] { return out.scratch(); }};
+            [&out] { return out.scratch(); },
+            [&out](const std::stop_token &stop) { return out.end_addition(stop); },
+            [&out](bool padded, const RecoverySetting &recovery) {
+                out.next_addition(padded, recovery);
+            },
+            out.encrypted()};
 }
 
 bool solid::same_contents(const Index &a, const Index &b) {
@@ -304,7 +320,7 @@ std::expected<std::uint64_t, Error> publish(solid::ArchiveOutput &out, const sol
                                             const solid::ReadAt &read,
                                             solid::ProgressReporter &progress,
                                             std::stop_token stop) {
-    const auto archive_bytes = out.bytes_written();
+    const auto archive_bytes = out.file_bytes();
     progress.begin(ProgressPhase::checking, archive_bytes);
     if (auto r = out.commit(index, read, std::move(stop)); !r) {
         return std::unexpected(r.error());
@@ -322,10 +338,21 @@ std::expected<std::uint64_t, Error> finish_version_2(
         if (auto r = solid::write_addition_end(solid::sink_of(out), index, stop); !r) {
             return std::unexpected(r.error());
         }
-        const solid::ReadAt read = [&](std::uint64_t offset, std::uint64_t size) {
-            return offset < out.start() ? old(offset, size) : out.read(offset, size);
-        };
-        const auto reread = solid::read_index_v2(read, out.bytes_written());
+        std::optional<solid::OpenedArchive> sealed;
+        if (out.encrypted()) {
+            auto opened = out.reopen(old);
+            if (!opened) {
+                return std::unexpected(opened.error());
+            }
+            sealed.emplace(std::move(*opened));
+        }
+        const solid::ReadAt read =
+            sealed ? solid::reader_of(sealed->file)
+                   : [&](std::uint64_t offset, std::uint64_t size) {
+                         return offset < out.start() ? old(offset, size) : out.read(offset, size);
+                     };
+        const auto reread = sealed ? std::expected<solid::Index, Error>{sealed->file.index}
+                                   : solid::read_index_v2(read, out.bytes_written());
         if (!reread) {
             return std::unexpected(reread.error());
         }
@@ -520,7 +547,7 @@ solid::Grouping solid::grouping_of(const solid::Recipe &recipe,
     return solid::grouping_by_bytes(recipe.plan, key_bytes);
 }
 
-std::expected<std::vector<std::uint8_t>, Error> solid::probe_if_needed(TreeFiles &source,
+std::expected<std::vector<std::uint8_t>, Error> solid::probe_if_needed(PackSource &source,
                                                                        const solid::Recipe &recipe,
                                                                        const PackOptions &options,
                                                                        std::stop_token stop) {
@@ -589,9 +616,15 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     if (!recovery) {
         return std::unexpected(recovery.error());
     }
-    auto listing = list_input(inputs, &out->identity(), options.max_files, stop);
+    auto listing = hooks.files != nullptr
+                       ? std::expected<Listing, Error>{std::in_place}
+                       : list_input(inputs, &out->identity(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
+    }
+    if (hooks.files != nullptr) {
+        listing->files = hooks.files->files();
+        listing->directories = hooks.directories;
     }
     std::vector<InputEntry> moved;
     if (!options.into.empty()) {
@@ -631,7 +664,8 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
                                          "the inputs' paths clash: " + ok.error().message});
         }
     }
-    TreeFiles source{listing->trees, listing->files, listing->owner};
+    TreeFiles listed{listing->trees, listing->files, listing->owner};
+    PackSource &source = hooks.files != nullptr ? static_cast<PackSource &>(*hooks.files) : listed;
     auto store_flags = probe_if_needed(source, *recipe, options, stop);
     if (!store_flags) {
         return std::unexpected(store_flags.error());
@@ -646,6 +680,13 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     }
     if (hooks.adjust) {
         if (auto r = hooks.adjust(index); !r) {
+            return std::unexpected(r.error());
+        }
+    }
+    if (options.password) {
+        if (auto r = out->encrypt(*options.password, options.padding.value_or(false), *recovery,
+                                  hooks.encrypt);
+            !r) {
             return std::unexpected(r.error());
         }
     }
@@ -667,6 +708,9 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     }
     auto summary = summarize(index, index.generations.back(), options.recipe, *input_bytes,
                              *archive_bytes, std::move(*jobs));
+    if (out->encrypted()) {
+        summary.recovery_bytes = out->recovery_bytes();
+    }
     summary.volumes = out->volumes();
     summary.max_frame_volumes = out->most_volumes(index);
     return summary;
@@ -686,11 +730,13 @@ std::expected<PackSummary, Error> pack_tree(const std::filesystem::path &input,
 }
 
 namespace {
-// append_tree's writing: the old archive's bytes, then the new generation and the end.
+// append_tree's writing: the old archive's bytes, then the new generation and the end. Encrypted,
+// every addition gets a segment of its own again.
 std::expected<solid::Appended, Error>
-copy_and_append(solid::ArchiveFile &old, solid::ArchiveOutput &out, solid::Index &index,
+copy_and_append(solid::OpenedArchive &opened, solid::ArchiveOutput &out, solid::Index &index,
                 const solid::FileSource &source, const PackOptions &options,
                 solid::ProgressReporter &progress, std::stop_token stop) {
+    auto &old = opened.file;
     const auto &before = old.index;
     const bool v2 = before.format == solid::format_version_2;
     // header | the old GEN records and frames, copied once each frame decodes and its files check
@@ -702,15 +748,28 @@ copy_and_append(solid::ArchiveFile &old, solid::ArchiveOutput &out, solid::Index
             return std::unexpected(r.error());
         }
     }
+    std::size_t addition = 0; // of version 2, being copied
     const auto copy_up_to = [&](std::uint64_t end) -> std::expected<void, Error> {
         while (out.bytes_written() < end) {
             const auto at = out.bytes_written();
-            const auto bytes = read_old(at, std::min(end - at, std::uint64_t{1} << 20));
+            const auto addition_ends = solid::addition_end(before.additions[addition]);
+            const auto bytes =
+                read_old(at, std::min({end - at, addition_ends - at, std::uint64_t{1} << 20}));
             if (!bytes) {
                 return std::unexpected(bytes.error());
             }
             if (auto r = out.append(*bytes); !r) {
                 return r;
+            }
+            if (out.bytes_written() == addition_ends) { // never within or behind a frame
+                if (auto r = out.end_addition(stop); !r) {
+                    return r;
+                }
+                ++addition;
+                out.next_addition(addition < before.additions.size()
+                                      ? opened.padded(addition)
+                                      : options.padding.value_or(opened.padded(addition - 1)),
+                                  index.additions[addition].recovery);
             }
         }
         return {};
@@ -762,7 +821,8 @@ copy_and_append(solid::ArchiveFile &old, solid::ArchiveOutput &out, solid::Index
     if (!archive_bytes) {
         return std::unexpected(archive_bytes.error());
     }
-    return solid::Appended{std::move(*jobs), *archive_bytes};
+    return solid::Appended{std::move(*jobs), *archive_bytes,
+                           out.encrypted() ? std::optional{out.recovery_bytes()} : std::nullopt};
 }
 } // namespace
 
@@ -779,22 +839,32 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
                                                 const PackOptions &options, std::stop_token stop) {
     solid::ProgressReporter progress{options.on_progress};
     progress.begin(ProgressPhase::preparing, 0); // the old frames' copy included
-    auto old = solid::open_archive(archive);     // every index check
+    auto old = solid::open_with_password(archive, options.password); // every index check
     if (!old) {
         return std::unexpected(old.error());
     }
-    const auto recipe = solid::check_append(old->index, options);
+    const auto &before = old->file.index;
+    const auto recipe = solid::check_append(before, options, old->locked != nullptr);
     if (!recipe) {
         return std::unexpected(recipe.error());
     }
-    auto out = solid::ArchiveOutput::begin(output, options.volume_size, old->index.format);
+    auto out = solid::ArchiveOutput::begin(output, options.volume_size, before.format);
     if (!out) {
         return std::unexpected(out.error());
     }
     std::uint32_t spanned = 0;
     auto summary = solid::append_with(
-        old->index, old->size, *recipe, inputs, options, std::span{&out->identity(), 1}, stop,
-        [&](solid::Index &index, const solid::FileSource &source) {
+        before, old->file_bytes, *recipe, inputs, options, std::span{&out->identity(), 1}, stop,
+        [&](solid::Index &index,
+            const solid::FileSource &source) -> std::expected<solid::Appended, Error> {
+            if (old->locked) {
+                if (auto r = out->encrypt(*options.password, old->padded(0),
+                                          before.additions.front().recovery,
+                                          {old->locked->archive.cost()});
+                    !r) {
+                    return std::unexpected(r.error());
+                }
+            }
             auto r = copy_and_append(*old, *out, index, source, options, progress, stop);
             spanned = out->most_volumes(index);
             return r;
@@ -806,8 +876,8 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
     return summary;
 }
 
-std::expected<solid::Recipe, Error> solid::check_append(const Index &before,
-                                                        const PackOptions &options) {
+std::expected<solid::Recipe, Error>
+solid::check_append(const Index &before, const PackOptions &options, bool encrypted) {
     if (before.generations.size() >= solid::max_generations) {
         return std::unexpected(Error{ErrorCode::resource_limit,
                                      "the archive already has " +
@@ -826,6 +896,9 @@ std::expected<solid::Recipe, Error> solid::check_append(const Index &before,
         return std::unexpected(ok.error());
     }
     if (auto ok = check_into(options.into); !ok) {
+        return std::unexpected(ok.error());
+    }
+    if (auto ok = check_encryption_options(encrypted, options.password, options.padding); !ok) {
         return std::unexpected(ok.error());
     }
     if (auto ok = check_format_options(options, before.format); !ok) {
@@ -965,6 +1038,7 @@ solid::append_with(const Index &before, std::uint64_t old_bytes, const Recipe &r
     s.recipe_from_last = from_last && recipe == last_gen.recipe;
     s.added = summarize(index, index.generations.back(), options.recipe, *input_bytes,
                         written->archive_bytes, std::move(written->jobs));
+    s.added.recovery_bytes = written->recovery_bytes.value_or(s.added.recovery_bytes);
     s.old_archive_bytes = old_bytes;
     return s;
 }

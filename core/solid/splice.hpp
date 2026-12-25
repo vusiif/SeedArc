@@ -41,6 +41,19 @@ struct GenerationRef {
 [[nodiscard]] std::vector<std::string> split_directories(const Index &moved,
                                                          std::span<const std::string> recorded);
 
+// Every addition of an archive of version 2 as it is, its recovery data included, encrypted with
+// another password or not at all: for encrypt_archive and decrypt_archive, since recovery data
+// lies inside an archive that is not encrypted and outside what is sealed.
+struct Resealing {
+    std::optional<std::string_view> password; // unset: not encrypted
+    std::optional<bool> padding;              // unset: as each addition has it
+    EncryptWith with;
+};
+[[nodiscard]] std::expected<GenerationsSummary, Error>
+reseal_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
+               const std::optional<std::string> &password, const Resealing &to,
+               const ProgressCallback &on_progress, std::stop_token stop);
+
 // Overwrites the first 16 bytes of a GEN body: its own offset, generation index and first file.
 void patch_body(std::vector<std::byte> &body, std::uint64_t offset, std::uint32_t generation,
                 std::uint32_t first_file);

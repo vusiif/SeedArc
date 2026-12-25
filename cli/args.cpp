@@ -200,6 +200,16 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.front_tables = is(*v, "on");
+        } else if (is(a, "--pad")) {
+            const auto *v = value(i, operands.pad.has_value(), "--pad");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            if (!is(*v, "on") && !is(*v, "off")) {
+                error = "--pad takes on or off";
+                return std::nullopt;
+            }
+            operands.pad = is(*v, "on");
         } else if (is(a, "--block")) {
             const auto *v = value(i, operands.small_blocks.has_value(), "--block");
             if (v == nullptr) {

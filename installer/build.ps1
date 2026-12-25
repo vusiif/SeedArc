@@ -62,6 +62,7 @@ $licenses = [ordered]@{
     'Unicode-3.0.txt'          = "$root/third_party/unicode-ucd/17.0.0/license.txt"
     'zstd.txt'                 = "$ports/zstd/copyright"
     'liblzma.txt'              = "$ports/liblzma/copyright"
+    'libsodium.txt'            = "$ports/libsodium/copyright"
 }
 foreach ($entry in $licenses.GetEnumerator()) { Copy-Item $entry.Value "$stage/licenses/$($entry.Key)" }
 

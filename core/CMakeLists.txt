@@ -21,9 +21,9 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/seedarc/kind_rules_
 add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp crc32c.cpp
     filesystem/archive_path.cpp filesystem/unicode_profile.cpp
     filesystem/safe_output.cpp filesystem/append_file.cpp filesystem/input_tree.cpp codec/codec.cpp codec/solid.cpp
-    codec/lzma_sdk.cpp codec/x86_filter.cpp codec/sha256.cpp codec/reed_solomon.cpp
+    codec/lzma_sdk.cpp codec/x86_filter.cpp codec/sha256.cpp codec/reed_solomon.cpp codec/crypto.cpp
     # Solid recipe archives (docs/core-port-plan.md P2).
-    solid/recipe.cpp solid/tiers.cpp solid/constraints.cpp solid/container.cpp solid/container_v2.cpp solid/volumes.cpp solid/recovery.cpp solid/repair.cpp solid/slice.cpp solid/append_volumes.cpp solid/append_marker.cpp solid/append_in_place.cpp solid/salvage.cpp solid/addition_writer.cpp solid/layout.cpp solid/encode.cpp
+    solid/recipe.cpp solid/tiers.cpp solid/constraints.cpp solid/container.cpp solid/container_v2.cpp solid/volumes.cpp solid/recovery.cpp solid/repair.cpp solid/copy_archive.cpp solid/slice.cpp solid/encryption.cpp solid/encrypted_salvage.cpp solid/sealed_files.cpp solid/append_volumes.cpp solid/append_marker.cpp solid/append_in_place.cpp solid/salvage.cpp solid/addition_writer.cpp solid/layout.cpp solid/encode.cpp
     solid/decode.cpp solid/solid_archive.cpp solid/extract.cpp solid/input_source.cpp solid/inspect.cpp solid/splice.cpp solid/remove.cpp
     # File facts from the pinned KindProbe ruleset (third_party/kindprobe): read-only matcher.
     kind/json_reader.cpp kind/kind_probe.cpp kind/builtin_rules.cpp)
@@ -55,6 +55,9 @@ endif()
 find_package(zstd CONFIG REQUIRED)
 find_package(liblzma CONFIG REQUIRED)
 target_link_libraries(libseedarc PRIVATE zstd::libzstd liblzma::liblzma)
+# ADR-0034: the encryption of archives; only codec/crypto.cpp includes its header.
+find_package(unofficial-sodium CONFIG REQUIRED)
+target_link_libraries(libseedarc PRIVATE unofficial-sodium::sodium)
 
 # 7-Zip / LZMA SDK 26.06 subset (third_party/7zip, with the SeedArc patches listed in its
 # UPSTREAM.md). Two users share one copy of the C code, because the same C functions linked
