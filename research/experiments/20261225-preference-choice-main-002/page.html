@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>打包偏好 24 题</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f8;--card:#fff;--ink:#1b2126;--soft:#5b6670;--line:#d5dbe0;--mark:#0b6e63}
+@media (prefers-color-scheme:dark){:root{--bg:#14181b;--card:#1e2428;--ink:#e8ecef;--soft:#9ba7b0;--line:#353e45;--mark:#5cc7b8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 18px 48px}
+h1{font-size:22px;margin:0 0 6px}
+p{margin:0 0 12px;color:var(--soft)}
+progress{width:100%;height:6px;accent-color:var(--mark)}
+.ask{font-size:19px;color:var(--ink);margin:18px 0 14px}
+.options{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 16px;cursor:pointer}
+button:hover{border-color:var(--mark)}
+button:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+button.on{border-color:var(--mark);box-shadow:inset 0 0 0 1px var(--mark)}
+.option{text-align:left;padding:16px 18px}
+.option b{display:block;margin-bottom:8px;color:var(--mark)}
+.option span{display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums}
+.option i{font-style:normal;color:var(--soft)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+textarea{width:100%;height:110px;font:14px/1.5 Consolas,monospace;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<h1>打包偏好 24 题</h1>
+<p id="case" style="color:var(--ink);border-left:4px solid var(--mark);padding-left:12px"></p>
+<progress id="bar" max="24" value="0" aria-label="进度"></progress>
+<section id="quiz">
+<p class="ask" id="ask"></p>
+<div class="options" id="options"></div>
+<div class="row"><button id="same">都差不多（0）</button><button id="back">上一题</button></div>
+<p style="margin-top:14px">也可以按键盘的 1、2、3，或 0。答案只存在本机的这个页面里，关掉再开可以接着做。</p>
+</section>
+<section id="end" hidden>
+<p class="ask">做完了。请把下面这段发给我：</p>
+<textarea id="out" readonly aria-label="答案"></textarea>
+<div class="row"><button id="copy">复制</button><button id="again">回到最后一题</button></div>
+</section>
+</main>
+<script>
+const Q=[{"n":10000000000,"o":[[2150000000.0,57,8],[1580000000.0,1200,32],[1930000000.0,230,37]],"s":false},{"n":60000000000,"o":[[13400000000.0,1860,75],[12700000000.0,6840,270]],"s":false},{"n":100000000,"o":[[23500000.0,42,1],[26400000.0,5,1],[23900000.0,13,1]],"s":false},{"n":60000000000,"o":[[9150000000.0,17400,255],[11700000000.0,500,70],[10700000000.0,8160,90]],"s":false},{"n":1000000000,"o":[[182000000.0,28,1],[195000000.0,8,1],[157000000.0,170,4]],"s":false},{"n":100000000,"o":[[44000000.0,2,1],[41500000.0,10,1]],"s":false},{"n":60000000000,"o":[[25100000000.0,275,70],[23100000000.0,7740,240]],"s":false},{"n":1000000000,"o":[[193000000.0,23,4],[219000000.0,3,1]],"s":false},{"n":10000000000,"o":[[1000000000.0,85,8],[1140000000.0,38,8],[971000000.0,345,23]],"s":false},{"n":100000000,"o":[[10800000.0,1,1],[9610000.0,3,1]],"s":false},{"n":100000000,"o":[[36200000.0,1,1],[32900000.0,12,1],[31300000.0,28,1]],"s":false},{"n":1000000000,"o":[[270000000.0,6,1],[238000000.0,25,4],[232000000.0,80,1]],"s":false},{"n":1000000000,"o":[[349000000.0,22,1],[385000000.0,4,1]],"s":false},{"n":10000000000,"o":[[2700000000.0,57,9],[2480000000.0,200,10]],"s":false},{"n":10000000000,"o":[[2090000000.0,44,9],[1860000000.0,240,35]],"s":false},{"n":60000000000,"o":[[10800000000.0,27240,660],[11400000000.0,7500,235],[14000000000.0,1560,260]],"s":false},{"n":60000000000,"o":[[22300000000.0,23100,375],[23300000000.0,6000,140]],"s":true},{"n":1000000000,"o":[[346000000.0,6,1],[329000000.0,58,3]],"s":true},{"n":100000000,"o":[[79400000.0,1,1],[78100000.0,26,1]],"s":true},{"n":60000000000,"o":[[23100000000.0,270,65],[21600000000.0,3900,225],[19300000000.0,9480,185]],"s":true},{"n":10000000000,"o":[[8050000000.0,1200,25],[7960000000.0,2640,56]],"s":true},{"n":100000000,"o":[[11600000.0,7,1],[10000000.0,17,1],[13100000.0,2,1]],"s":true},{"n":1000000000,"o":[[158000000.0,195,3],[185000000.0,95,3],[195000000.0,24,4]],"s":true},{"n":10000000000,"o":[[2680000000.0,5400,100],[2990000000.0,1020,29],[3260000000.0,180,23]],"s":true}],KEY="seedarc-preference-2",$=id=>document.getElementById(id);
+let A=[];
+try{A=JSON.parse(localStorage.getItem(KEY))||[]}catch{}
+if(!Array.isArray(A)||A.length>Q.length)A=[];
+let at=A.length;
+const size=b=>b>=1e9?+(b/1e9).toPrecision(3)+" GB":+(b/1e6).toPrecision(3)+" MB";
+const time=s=>{if(s<60)return s+" 秒";const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;
+return(h?h+" 小时 ":"")+(m?m+" 分 ":"")+(r?r+" 秒":"")};
+function show(){
+  $("bar").max=Q.length;$("bar").value=at;
+  const done=at>=Q.length;$("quiz").hidden=done;$("end").hidden=!done;
+  if(done){$("out").value="偏好答案 v2: "+A.join("");return}
+  $("case").textContent=Q[at].s?"第二段：这次您在乎体积，比如要长期存着、地方又紧。压缩时照样在旁边等。凭直觉选。":"第一段：平常打包，自己留着，压缩时在旁边等它完，以后大概会解压一次。凭直觉选，没有对错。";
+  $("ask").textContent=`第 ${at+1} 题：文件夹原来 ${size(Q[at].n)}，您要哪个？`;
+  $("options").replaceChildren(...Q[at].o.map((o,i)=>{
+    const b=document.createElement("button");b.className="option"+(A[at]===i+1?" on":"");
+    const t=document.createElement("b");t.textContent="选 "+(i+1);b.append(t);
+    for(const[k,v]of[["包的大小",size(o[0])],["压缩要等",time(o[1])],["解压要等",time(o[2])]]){
+      const s=document.createElement("span"),l=document.createElement("i");l.textContent=k;s.append(l,v);b.append(s)}
+    b.onclick=()=>pick(i+1);return b}));
+  $("same").className=A[at]===0?"on":"";$("back").disabled=at===0;
+}
+function pick(v){if(at>=Q.length||v>Q[at].o.length)return;A[at]=v;at++;
+  try{localStorage.setItem(KEY,JSON.stringify(A))}catch{}show()}
+$("same").onclick=()=>pick(0);
+$("back").onclick=$("again").onclick=()=>{if(at){at--;show()}};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("out").value)}catch{$("out").select();document.execCommand("copy")}$("copy").textContent="已复制"};
+addEventListener("keydown",e=>{if(!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^[0-3]$/.test(e.key))pick(+e.key)});
+show();
+</script>
+</body></html>

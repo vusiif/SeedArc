@@ -1,0 +1,26 @@
+{"situation": "everyday", "questions": 16, "same": 3, "limit": 5, "fastest": 8, "smallest": 3}
+{"situation": "size", "questions": 8, "same": 0, "limit": 2, "fastest": 2, "smallest": 5}
+{"position": 1, "scale": "10 GB", "answer": 1, "is": ["fastest"], "options": [[2150000000.0, 57, 8], [1930000000.0, 230, 37], [1580000000.0, 1200, 32]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 2, "scale": "60 GB", "answer": 1, "is": ["fastest"], "options": [[13400000000.0, 1860, 75], [12700000000.0, 6840, 270]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 3, "scale": "100 MB", "answer": 3, "is": ["limit"], "options": [[26400000.0, 5, 1], [23900000.0, 13, 1], [23500000.0, 42, 1]], "saved_pct": 9.5, "extra_wait_s": 8}
+{"position": 4, "scale": "60 GB", "answer": 2, "is": ["fastest"], "options": [[11700000000.0, 500, 70], [10700000000.0, 8160, 90], [9150000000.0, 17400, 255]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 5, "scale": "1 GB", "answer": 0, "is": ["same"], "options": [[195000000.0, 8, 1], [182000000.0, 28, 1], [157000000.0, 170, 4]], "saved_pct": null, "extra_wait_s": null}
+{"position": 6, "scale": "100 MB", "answer": 2, "is": ["limit", "smallest"], "options": [[44000000.0, 2, 1], [41500000.0, 10, 1]], "saved_pct": 5.7, "extra_wait_s": 8}
+{"position": 7, "scale": "60 GB", "answer": 1, "is": ["fastest"], "options": [[25100000000.0, 275, 70], [23100000000.0, 7740, 240]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 8, "scale": "1 GB", "answer": 2, "is": ["fastest"], "options": [[219000000.0, 3, 1], [193000000.0, 23, 4]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 9, "scale": "10 GB", "answer": 1, "is": ["limit"], "options": [[1140000000.0, 38, 8], [1000000000.0, 85, 8], [971000000.0, 345, 23]], "saved_pct": 12.3, "extra_wait_s": 47}
+{"position": 10, "scale": "100 MB", "answer": 2, "is": ["limit", "smallest"], "options": [[10800000.0, 1, 1], [9610000.0, 3, 1]], "saved_pct": 11.0, "extra_wait_s": 2}
+{"position": 11, "scale": "100 MB", "answer": 0, "is": ["same"], "options": [[36200000.0, 1, 1], [32900000.0, 12, 1], [31300000.0, 28, 1]], "saved_pct": null, "extra_wait_s": null}
+{"position": 12, "scale": "1 GB", "answer": 0, "is": ["same"], "options": [[270000000.0, 6, 1], [238000000.0, 25, 4], [232000000.0, 80, 1]], "saved_pct": null, "extra_wait_s": null}
+{"position": 13, "scale": "1 GB", "answer": 1, "is": ["limit", "smallest"], "options": [[385000000.0, 4, 1], [349000000.0, 22, 1]], "saved_pct": 9.4, "extra_wait_s": 18}
+{"position": 14, "scale": "10 GB", "answer": 1, "is": ["fastest"], "options": [[2700000000.0, 57, 9], [2480000000.0, 200, 10]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 15, "scale": "10 GB", "answer": 1, "is": ["fastest"], "options": [[2090000000.0, 44, 9], [1860000000.0, 240, 35]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 16, "scale": "60 GB", "answer": 3, "is": ["fastest"], "options": [[14000000000.0, 1560, 260], [11400000000.0, 7500, 235], [10800000000.0, 27240, 660]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 17, "scale": "60 GB", "answer": 2, "is": ["limit", "fastest"], "options": [[23300000000.0, 6000, 140], [22300000000.0, 23100, 375]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 18, "scale": "1 GB", "answer": 2, "is": ["smallest"], "options": [[346000000.0, 6, 1], [329000000.0, 58, 3]], "saved_pct": 4.9, "extra_wait_s": 52}
+{"position": 19, "scale": "100 MB", "answer": 2, "is": ["smallest"], "options": [[79400000.0, 1, 1], [78100000.0, 26, 1]], "saved_pct": 1.6, "extra_wait_s": 25}
+{"position": 20, "scale": "60 GB", "answer": 3, "is": ["smallest"], "options": [[23100000000.0, 270, 65], [21600000000.0, 3900, 225], [19300000000.0, 9480, 185]], "saved_pct": 16.5, "extra_wait_s": 9210}
+{"position": 21, "scale": "10 GB", "answer": 1, "is": ["limit", "fastest"], "options": [[8050000000.0, 1200, 25], [7960000000.0, 2640, 56]], "saved_pct": 0.0, "extra_wait_s": 0}
+{"position": 22, "scale": "100 MB", "answer": 2, "is": ["smallest"], "options": [[13100000.0, 2, 1], [11600000.0, 7, 1], [10000000.0, 17, 1]], "saved_pct": 23.7, "extra_wait_s": 15}
+{"position": 23, "scale": "1 GB", "answer": 1, "is": ["smallest"], "options": [[195000000.0, 24, 4], [185000000.0, 95, 3], [158000000.0, 195, 3]], "saved_pct": 19.0, "extra_wait_s": 171}
+{"position": 24, "scale": "10 GB", "answer": 2, "is": [], "options": [[3260000000.0, 180, 23], [2990000000.0, 1020, 29], [2680000000.0, 5400, 100]], "saved_pct": 8.3, "extra_wait_s": 840}

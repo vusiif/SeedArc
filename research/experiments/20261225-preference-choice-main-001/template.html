@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>打包偏好 40 题</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f7f8;--card:#fff;--ink:#1b2126;--soft:#5b6670;--line:#d5dbe0;--mark:#0b6e63}
+@media (prefers-color-scheme:dark){:root{--bg:#14181b;--card:#1e2428;--ink:#e8ecef;--soft:#9ba7b0;--line:#353e45;--mark:#5cc7b8}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+main{max-width:860px;margin:0 auto;padding:28px 18px 48px}
+h1{font-size:22px;margin:0 0 6px}
+p{margin:0 0 12px;color:var(--soft)}
+progress{width:100%;height:6px;accent-color:var(--mark)}
+.ask{font-size:19px;color:var(--ink);margin:18px 0 14px}
+.options{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 16px;cursor:pointer}
+button:hover{border-color:var(--mark)}
+button:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+button.on{border-color:var(--mark);box-shadow:inset 0 0 0 1px var(--mark)}
+.option{text-align:left;padding:16px 18px}
+.option b{display:block;margin-bottom:8px;color:var(--mark)}
+.option span{display:flex;justify-content:space-between;gap:12px;font-variant-numeric:tabular-nums}
+.option i{font-style:normal;color:var(--soft)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+textarea{width:100%;height:110px;font:14px/1.5 Consolas,monospace;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<h1>打包偏好 40 题</h1>
+<p>设想您平常把一个文件夹打包，自己留着：压缩时在旁边等它完，以后大概会解压一次。凭直觉选，没有对错。</p>
+<progress id="bar" max="40" value="0" aria-label="进度"></progress>
+<section id="quiz">
+<p class="ask" id="ask"></p>
+<div class="options" id="options"></div>
+<div class="row"><button id="same">都差不多（0）</button><button id="back">上一题</button></div>
+<p style="margin-top:14px">也可以按键盘的 1、2、3，或 0。答案只存在本机的这个页面里，关掉再开可以接着做。</p>
+</section>
+<section id="end" hidden>
+<p class="ask">做完了。请把下面这段发给我：</p>
+<textarea id="out" readonly aria-label="答案"></textarea>
+<div class="row"><button id="copy">复制</button><button id="again">回到最后一题</button></div>
+</section>
+</main>
+<script>
+const Q=/*QUESTIONS*/[],KEY="seedarc-preference-1",$=id=>document.getElementById(id);
+let A=[];
+try{A=JSON.parse(localStorage.getItem(KEY))||[]}catch{}
+if(!Array.isArray(A)||A.length>Q.length)A=[];
+let at=A.length;
+const size=b=>b>=1e9?+(b/1e9).toPrecision(3)+" GB":+(b/1e6).toPrecision(3)+" MB";
+const time=s=>{if(s<60)return s+" 秒";const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=s%60;
+return(h?h+" 小时 ":"")+(m?m+" 分 ":"")+(r?r+" 秒":"")};
+function show(){
+  $("bar").max=Q.length;$("bar").value=at;
+  const done=at>=Q.length;$("quiz").hidden=done;$("end").hidden=!done;
+  if(done){$("out").value="偏好答案 v1: "+A.join("");return}
+  $("ask").textContent=`第 ${at+1} 题：文件夹原来 ${size(Q[at].n)}，您要哪个？`;
+  $("options").replaceChildren(...Q[at].o.map((o,i)=>{
+    const b=document.createElement("button");b.className="option"+(A[at]===i+1?" on":"");
+    const t=document.createElement("b");t.textContent="选 "+(i+1);b.append(t);
+    for(const[k,v]of[["包的大小",size(o[0])],["压缩要等",time(o[1])],["解压要等",time(o[2])]]){
+      const s=document.createElement("span"),l=document.createElement("i");l.textContent=k;s.append(l,v);b.append(s)}
+    b.onclick=()=>pick(i+1);return b}));
+  $("same").className=A[at]===0?"on":"";$("back").disabled=at===0;
+}
+function pick(v){if(at>=Q.length||v>Q[at].o.length)return;A[at]=v;at++;
+  try{localStorage.setItem(KEY,JSON.stringify(A))}catch{}show()}
+$("same").onclick=()=>pick(0);
+$("back").onclick=$("again").onclick=()=>{if(at){at--;show()}};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("out").value)}catch{$("out").select();document.execCommand("copy")}$("copy").textContent="已复制"};
+addEventListener("keydown",e=>{if(!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^[0-3]$/.test(e.key))pick(+e.key)});
+show();
+</script>
+</body></html>
