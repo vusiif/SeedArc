@@ -643,8 +643,10 @@ int main(int argc, char **argv) {
         const bool in_place = argc == 3 && std::string_view{argv[2]} == "in_place";
         const bool salvage = argc == 3 && std::string_view{argv[2]} == "salvage";
         const bool volumes = argc == 3 && std::string_view{argv[2]} == "volumes";
-        if (argc != 2 && !many && !in_place && !salvage && !volumes) {
-            std::cerr << "usage: seedarc_solid_tests WORK_DIR [many|in_place|salvage|volumes]\n";
+        const bool recovery = argc == 3 && std::string_view{argv[2]} == "recovery";
+        if (argc != 2 && !many && !in_place && !salvage && !volumes && !recovery) {
+            std::cerr << "usage: seedarc_solid_tests WORK_DIR "
+                         "[many|in_place|salvage|volumes|recovery]\n";
             return 2;
         }
         const auto work =
@@ -660,6 +662,8 @@ int main(int argc, char **argv) {
                 salvage_tests(work);
             } else if (volumes) {
                 volume_tests(work);
+            } else if (recovery) {
+                recovery_tests(work);
             } else {
                 archive_tests(work);
                 filter_tests(&work);

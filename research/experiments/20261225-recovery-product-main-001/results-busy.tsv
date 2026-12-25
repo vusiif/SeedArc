@@ -1,0 +1,13 @@
+step	seconds	peak_mib	output_bytes
+pack	3.04	425	1073772777
+pack 5%	5.37	426	1133492523
+protect off	4.21	328	1073772777
+protect 5%	6.20	328	1133492523
+protect 10%	8.60	328	1187369939
+protect 100%	54.60	328	2153814531
+verify plain	3.30	239	0
+verify 5%	7.98	214	0
+repair --check, 53747771 bytes damaged	24.64	308	0
+repair	93.59	315	1133492523
+repair volume 5 of 12	12.56	335	0
+# any one of 12 volumes lost: the same bytes

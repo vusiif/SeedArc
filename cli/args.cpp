@@ -119,6 +119,22 @@ std::optional<std::uint64_t> parse_size(const Argument &text) {
     return *n << shift;
 }
 
+std::optional<seedarc::experimental::Recovery> parse_recovery(const Argument &text) {
+    using seedarc::experimental::Recovery;
+    if (is(text, "off")) {
+        return Recovery{};
+    }
+    if (text.size() < 2 || (text.back() != '%' && text.back() != 'v')) {
+        return std::nullopt;
+    }
+    const auto n = parse_unsigned(text.substr(0, text.size() - 1));
+    if (!n || *n < 1 || *n > 100) {
+        return std::nullopt;
+    }
+    return Recovery{text.back() == '%' ? Recovery::Kind::percent : Recovery::Kind::volumes,
+                    static_cast<std::uint16_t>(*n)};
+}
+
 // "0,2,5": generation numbers, comma separated, each at most a u32.
 std::optional<std::vector<std::uint32_t>> parse_generations(const Argument &text) {
     std::vector<std::uint32_t> out;
@@ -211,6 +227,29 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 error = "--volume-size takes a number of bytes, or one with K, M, G or T, of at "
                         "least 64K";
                 return std::nullopt;
+            }
+        } else if (is(a, "--recovery")) {
+            if (operands.recovery) {
+                error = "--recovery is given twice";
+                return std::nullopt;
+            }
+            // Its value may be left out; what cannot be one is the next argument.
+            operands.recovery =
+                seedarc::experimental::Recovery{seedarc::experimental::Recovery::Kind::percent, 5};
+            if (i + 1 < arguments.size()) {
+                const auto &next = arguments[i + 1];
+                const auto digits = next.find_first_not_of(
+                    Argument{'0', '1', '2', '3', '4', '5', '6', '7', '8', '9'});
+                if (const auto given = parse_recovery(next)) {
+                    operands.recovery = given;
+                    ++i;
+                } else if (!next.empty() && (digits == Argument::npos ||
+                                             (digits + 1 == next.size() &&
+                                              (next.back() == '%' || next.back() == 'v')))) {
+                    error = "--recovery takes 1% to 100%, 1v to 100v (that many lost volumes) or "
+                            "off";
+                    return std::nullopt;
+                }
             }
         } else if (is(a, "--note")) {
             const auto *v = value(i, operands.note.has_value(), "--note");

@@ -5,6 +5,7 @@
 #include "filesystem/unicode_profile.hpp"
 #include "seedarc/crc32c.hpp"
 #include "seedarc/solid_archive.hpp"
+#include "solid/recovery.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -29,6 +30,8 @@ constexpr std::uint32_t flag_experimental = 1;
 constexpr std::uint32_t aux_has_tables = 1;
 constexpr std::uint16_t item_added_time = 1;
 constexpr std::uint16_t item_note = 2;
+constexpr std::uint16_t item_recovery = 3;
+constexpr std::uint64_t feature_recovery = 1;
 constexpr std::size_t record_head = 24;   // tag, offset, raw length, stored length
 constexpr std::size_t entry_columns = 40; // bytes per file besides its path's own
 constexpr std::size_t frame_columns = 55; // bytes per frame
@@ -463,7 +466,8 @@ Bytes additional(const Index &m, std::size_t g) {
         put(out, b.aux_offset, 8);
         put(out, b.aux_bytes, 4);
     }
-    put(out, (a.added_time ? 1 : 0) + (a.note.empty() ? 0 : 1), 2);
+    const bool protects = a.recovery.kind != Recovery::Kind::none;
+    put(out, (a.added_time ? 1 : 0) + (a.note.empty() ? 0 : 1) + (protects ? 1 : 0), 2);
     if (a.added_time) {
         Bytes time;
         put(time, static_cast<std::uint64_t>(*a.added_time), 8);
@@ -471,6 +475,14 @@ Bytes additional(const Index &m, std::size_t g) {
     }
     if (!a.note.empty()) {
         put_item(out, item_note, std::as_bytes(std::span{a.note}));
+    }
+    if (protects) {
+        Bytes setting;
+        put(setting, static_cast<std::uint8_t>(a.recovery.kind), 1);
+        put(setting, 0, 1);
+        put(setting, a.recovery.value, 2);
+        put(setting, a.recovery.volume_bytes, 8);
+        put_item(out, item_recovery, setting);
     }
     return out;
 }
@@ -542,6 +554,17 @@ std::expected<Aux, Error> read_additional(View raw) {
             if (a.note.empty() || !valid_note(a.note)) {
                 return bad();
             }
+        } else if (*type == item_recovery) {
+            Reader s{data, 0};
+            const auto kind = s.get(1), zero = s.get(1), value = s.get(2), volume = s.get(8);
+            if (!volume || data.size() != 12 || *kind == 0) {
+                return bad();
+            }
+            if (*kind > static_cast<std::uint8_t>(Recovery::Kind::volumes) || *zero != 0) {
+                return std::unexpected(unsupported("unknown kind of recovery data"));
+            }
+            a.recovery = {static_cast<Recovery::Kind>(*kind), static_cast<std::uint16_t>(*value),
+                          *volume};
         } else {
             return std::unexpected(unsupported("unknown item in an additional record"));
         }
@@ -550,20 +573,24 @@ std::expected<Aux, Error> read_additional(View raw) {
 }
 
 // ---- the footer ----------------------------------------------------------------------------
-Bytes footer(std::uint64_t at, std::uint64_t aux_offset, std::uint32_t aux_bytes) {
+Bytes footer(std::uint64_t at, std::uint64_t aux_offset, std::uint32_t aux_bytes, bool recovery) {
     Bytes out;
     put(out, at, 8);
     put(out, aux_offset, 8);
     put(out, aux_bytes, 4);
     put(out, flag_experimental, 4);
-    put(out, 0, 8); // features: none defined yet
+    put(out, recovery ? feature_recovery : 0, 8);
     put(out, crc32c(out), 4);
     add(out, as_bytes(footer_magic));
     return out;
 }
 
-// Where the footer at `at` says the additional record is; it ends where the footer starts.
-std::expected<Place, Error> read_footer(View bytes, std::uint64_t at) {
+// Where the footer at `at` says the additional record is. It ends where the footer starts, or where
+// recovery data does.
+struct FooterPlace : Place {
+    bool recovery = false;
+};
+std::expected<FooterPlace, Error> read_footer(View bytes, std::uint64_t at) {
     if (bytes.size() != footer_v2_bytes ||
         !has_tag(bytes.last(footer_magic.size()), footer_magic)) {
         return std::unexpected(malformed("bad footer magic"));
@@ -574,15 +601,17 @@ std::expected<Place, Error> read_footer(View bytes, std::uint64_t at) {
     if (r.get(4) != crc32c(bytes.first(32))) {
         return std::unexpected(corrupt("footer checksum mismatch"));
     }
-    if (*flags != flag_experimental || *features != 0) {
+    if (*flags != flag_experimental || (*features & ~feature_recovery) != 0) {
         return std::unexpected(unsupported("the archive uses features this version does not know"));
     }
-    if (*own != at || *aux < header_bytes || *aux > at || at - *aux != *size) {
+    if (*own != at || *aux < header_bytes || *aux > at || at - *aux < *size ||
+        (*features == 0 && at - *aux != *size)) {
         return std::unexpected(malformed("bad footer"));
     }
-    Place out;
+    FooterPlace out;
     out.aux_offset = *aux;
     out.aux_bytes = static_cast<std::uint32_t>(*size);
+    out.recovery = *features != 0;
     return out;
 }
 
@@ -737,8 +766,19 @@ std::expected<std::vector<std::byte>, Error> addition_tail(Index &m) {
         return std::unexpected(aux.error());
     }
     a.aux_bytes = static_cast<std::uint32_t>(aux->size());
+    a.recovery_bytes = 0;
+    if (a.recovery.kind != Recovery::Kind::none) {
+        const auto l = layout_of(m, g);
+        if (!l) {
+            return std::unexpected(l.error());
+        }
+        a.recovery_bytes = l->segment_bytes();
+    }
+    const bool recovery =
+        std::ranges::any_of(m.additions, [](const Addition &x) { return x.recovery_bytes != 0; });
     add(*out, *aux);
-    add(*out, footer(a.aux_offset + a.aux_bytes, a.aux_offset, a.aux_bytes));
+    add(*out,
+        footer(a.aux_offset + a.aux_bytes + a.recovery_bytes, a.aux_offset, a.aux_bytes, recovery));
     return out;
 }
 
@@ -795,6 +835,7 @@ std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size
     last_place->index_offset = last_place->aux_offset - last_place->index_bytes;
     auto places = last->before;
     places.push_back(*last_place);
+    bool recovery = false; // in an addition so far
 
     std::uint64_t start = header_bytes;
     codec::Sha256Digest print{};
@@ -804,16 +845,35 @@ std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size
         const auto follows = [&](std::uint64_t at, std::uint64_t n) { return n <= last_at - at; };
         if (p.index_offset < start || p.index_offset > last_at ||
             !follows(p.index_offset, p.index_bytes) ||
-            p.aux_offset != p.index_offset + p.index_bytes || !follows(p.aux_offset, p.aux_bytes) ||
-            (!is_last && !follows(p.aux_offset + p.aux_bytes, footer_v2_bytes))) {
+            p.aux_offset != p.index_offset + p.index_bytes || !follows(p.aux_offset, p.aux_bytes)) {
             return std::unexpected(malformed("bad place of an addition"));
         }
         auto aux = is_last ? std::move(last) : read_aux(p);
         if (!aux) {
             return std::unexpected(aux.error());
         }
-        const auto footer_at = p.aux_offset + p.aux_bytes;
-        if (!is_last) {
+        auto footer_at = p.aux_offset + p.aux_bytes;
+        if (aux->addition.recovery.kind != Recovery::Kind::none) {
+            const auto from = g == 0 ? 0 : start;
+            const auto l = recovery_layout(aux->addition.recovery, from, footer_at - from);
+            if (!l) {
+                return std::unexpected(l.error());
+            }
+            aux->addition.recovery_bytes = l->segment_bytes();
+            if (!follows(footer_at, aux->addition.recovery_bytes)) {
+                return std::unexpected(malformed("bad place of an addition"));
+            }
+            footer_at += aux->addition.recovery_bytes;
+            recovery = true;
+        }
+        if (is_last) {
+            if (footer_at != last_at || last_place->recovery != recovery) {
+                return std::unexpected(malformed("bad footer"));
+            }
+        } else {
+            if (!follows(footer_at, footer_v2_bytes)) {
+                return std::unexpected(malformed("bad place of an addition"));
+            }
             const auto bytes = read_bounded(read, footer_at, footer_v2_bytes);
             if (!bytes) {
                 return std::unexpected(bytes.error());
@@ -822,7 +882,7 @@ std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size
             if (!there) {
                 return std::unexpected(there.error());
             }
-            if (there->aux_offset != p.aux_offset) {
+            if (there->aux_offset != p.aux_offset || there->recovery != recovery) {
                 return std::unexpected(malformed("bad footer"));
             }
         }
@@ -1092,6 +1152,17 @@ std::expected<Index, Error> read_lone_addition(std::span<const std::byte> record
         }
         start = aux->start;
         frames = aux->frames;
+        auto &a = aux->addition;
+        a.aux_offset = offset + record.size();
+        a.aux_bytes = static_cast<std::uint32_t>(aux_record.size());
+        if (const auto from = aux->number == 0 ? 0 : start;
+            a.recovery.kind != Recovery::Kind::none) {
+            const auto l = recovery_layout(a.recovery, from, a.aux_offset + a.aux_bytes - from);
+            if (!l) {
+                return std::unexpected(l.error());
+            }
+            a.recovery_bytes = l->segment_bytes();
+        }
         m.additions.push_back(std::move(aux->addition));
     } else {
         m.additions.emplace_back();

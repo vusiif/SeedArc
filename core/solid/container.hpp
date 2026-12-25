@@ -44,6 +44,7 @@
 
 #include "codec/sha256.hpp"
 #include "seedarc/error.hpp"
+#include "seedarc/solid_archive.hpp"
 #include "solid/recipe.hpp"
 
 #include <array>
@@ -152,6 +153,13 @@ struct FrameFacts {
 };
 // Version 2 only: what an addition (a generation) has besides Generation. It starts at the
 // generation's record_offset.
+// ADR-0033, as recorded; volume_bytes only for Kind::volumes.
+struct RecoverySetting {
+    Recovery::Kind kind = Recovery::Kind::none;
+    std::uint16_t value = 0;
+    std::uint64_t volume_bytes = 0;
+    bool operator==(const RecoverySetting &) const = default;
+};
 struct Addition {
     std::vector<std::string> directories; // the empty directories it brought, byte order
     std::uint64_t index_offset = 0;       // its content index record
@@ -162,6 +170,8 @@ struct Addition {
     std::vector<std::uint32_t> table_bytes; // per frame its front table's record; empty: none
     std::optional<std::int64_t> added_time; // nanoseconds since 1970-01-01 UTC
     std::string note;                       // empty: none
+    RecoverySetting recovery;
+    std::uint64_t recovery_bytes = 0; // between the additional record and the footer
     bool operator==(const Addition &) const = default;
 };
 struct Index {

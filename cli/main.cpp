@@ -63,6 +63,10 @@ constexpr std::string_view help =
     "                [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc strip <archive> -o <new-archive> [--check] [--json]\n"
     "                [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  seedarc protect <archive> [--recovery <how much>] -o <new-archive> [--check] [--json]\n"
+    "                  [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  seedarc repair <archive> (-o <new-archive or folder> | --check)\n"
+    "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc slice <archive> --volume-size <size> -o <name>.sarc\n"
     "  seedarc join <volume> -o <new-archive>\n"
     "  seedarc remove <archive> <path>... -o <new-archive> [--check] [--json]\n"
@@ -225,11 +229,26 @@ constexpr std::string_view help =
     "several files (volumes) of at most that size: photos.part001.sarc, photos.part002.sarc and\n"
     "so on for -o photos.sarc, at most 999. The size is in bytes, or with K, M, G or T (100M is\n"
     "100 x 1024 x 1024 bytes), at least 64K; a FAT32 disk takes files of at most 4095M.\n"
-    "compress, append, consolidate, splice, split, strip and remove take it. Every command that\n"
+    "compress, append, consolidate, splice, split, strip, protect and remove take it. Every "
+    "command that\n"
     "reads an archive takes any one of its volumes and finds the others beside it; all of them\n"
     "are needed. slice puts an archive there is into volumes and join puts volumes into one\n"
     "file again: the same bytes as if packed that way, with nothing compressed again. verify\n"
     "names the volumes that are damaged. Front tables are on by default in volumes.\n"
+    "\n"
+    "--recovery [<how much>], for archives of format version 2 only, adds recovery data, with\n"
+    "which repair rebuilds damaged parts: 5% (the default) to 100% of what is protected, or 2v\n"
+    "and the like, with --volume-size: any 2 volumes may be lost, whatever the size. A small\n"
+    "archive takes more than its percentage, and 2v always takes at least about 2 volumes. off\n"
+    "(the default) adds none. append, consolidate, splice, split and remove keep what each part\n"
+    "had; strip drops it. protect writes an archive again with recovery data and otherwise the\n"
+    "same, nothing compressed again; --recovery off takes it out. verify checks it too.\n"
+    "repair reads a damaged archive and writes a new file, checked like any archive before it\n"
+    "gets its name; the damaged one is never changed. For an archive in volumes give any one\n"
+    "that is left and a folder: only the missing and damaged volumes are written there, to be put\n"
+    "beside the others. --check says what is damaged and whether it can be repaired, and writes\n"
+    "nothing; its exit code is 1 when it cannot. Without enough recovery data extract --salvage\n"
+    "is what is left.\n"
     "\n"
     "--front-tables on|off, for archives of format version 2 only: a copy of the file list before\n"
     "every frame, for salvaging a damaged archive; by default when the files added average at\n"
@@ -297,6 +316,7 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
     options.jobs = o.jobs;
     options.memory_budget = o.memory_budget;
     options.volume_size = o.volume_size;
+    options.recovery = o.recovery;
     if (o.constraints.max_pack_memory) { // also the workers' budget (never changes the bytes)
         options.memory_budget = std::min(o.memory_budget.value_or(*o.constraints.max_pack_memory),
                                          *o.constraints.max_pack_memory);
@@ -329,6 +349,9 @@ void print_recipe(const seedarc::experimental::PackSummary &packed, const PackCh
     }
     if (packed.front_table_bytes != 0) {
         std::cout << "\nfront tables: " << packed.front_table_bytes << " bytes";
+    }
+    if (packed.recovery_bytes != 0) {
+        std::cout << "\nrecovery data: " << packed.recovery_bytes << " bytes";
     }
     std::cout << "\nseed: 0x" << std::hex << packed.recipe_seed;
     if (packed.given_seed && *packed.given_seed != packed.recipe_seed) {
@@ -395,6 +418,10 @@ int compress_foreign(const Operands &o, const seedarc::experimental::ForeignLaye
     using namespace seedarc::experimental;
     if (o.volume_size) {
         return usage_error("--volume-size applies only to SeedArc archives of format version 2 "
+                           "(--format sarc2)");
+    }
+    if (o.recovery) {
+        return usage_error("--recovery applies only to SeedArc archives of format version 2 "
                            "(--format sarc2)");
     }
     if (o.front_tables || o.small_blocks || o.note || o.added_time || o.allow_empty) {
@@ -690,6 +717,15 @@ int describe(const fs::path &archive) {
             if (g.added_time) {
                 std::cout << ",\"added_time\":" << *g.added_time;
             }
+            if (g.recovery_bytes != 0) {
+                using Kind = seedarc::experimental::Recovery::Kind;
+                std::cout << ",\"recovery\":\"" << g.recovery.value
+                          << (g.recovery.kind == Kind::volumes ? "v" : "%")
+                          << "\",\"recovery_bytes\":" << g.recovery_bytes;
+                if (g.recovery.kind == Kind::volumes) {
+                    std::cout << ",\"recovery_volume_size\":" << g.recovery_volume_size;
+                }
+            }
             if (!g.note.empty()) {
                 std::cout << ",\"note\":" << json_string(g.note);
             }
@@ -796,7 +832,68 @@ int slice_or_join(const Operands &o, bool slice, std::stop_token stop) {
     }
     std::cout << (slice ? "sliced: " : "joined: ") << r->archive_bytes << " bytes\n";
     print_volumes(o, r->volumes);
+    if (r->recovery_too_small) {
+        std::cerr << "seedarc: warning: the recovery data was made for smaller volumes; losing as "
+                     "many of these may be more than it can repair (seedarc protect with "
+                     "--volume-size and --recovery makes it anew)\n";
+    }
     return std::cout ? 0 : 5;
+}
+
+int repair(const Operands &o, std::size_t threads, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    const auto &archive = o.positional.front();
+    const RepairOptions options{threads, o.memory_budget};
+    const auto r = o.check_only ? check_repair(archive, options, stop)
+                                : repair_archive(archive, *o.output, options, stop);
+    if (!r) {
+        return report_error(r.error());
+    }
+    if (r->unprotected != 0) {
+        std::cerr << "seedarc: note: " << r->unprotected
+                  << " generations have no recovery data; they were checked and are whole\n";
+    }
+    if (r->left_out_bytes != 0) {
+        std::cerr << "seedarc: warning: " << r->left_out_bytes
+                  << " bytes at the end belong to no generation that can be read (an unfinished "
+                     "append, or a damaged generation without recovery data); a repaired archive "
+                     "leaves them out\n";
+    }
+    if (r->intact()) {
+        std::cout << "nothing to repair: the archive is whole"
+                  << (o.check_only ? ""
+                                   : "; nothing "
+                                     "was written")
+                  << '\n';
+        return std::cout ? 0 : 5;
+    }
+    std::cout << (o.check_only ? "can be repaired: " : "repaired: ") << r->damaged_bytes
+              << " damaged or missing bytes of " << r->archive_bytes << '\n';
+    if (r->only_counted) {
+        std::cout << "there is enough recovery data; rebuilding was not tried\n";
+    }
+    if (!r->volumes.empty()) {
+        std::cout << (o.check_only ? "volumes to replace:" : "volumes written:");
+        for (const auto n : r->volumes) {
+            std::cout << ' ' << n;
+        }
+        std::cout << (o.check_only ? "\n" : "; put them beside the others\n");
+    }
+    return std::cout ? 0 : 5;
+}
+
+int protect(const Operands &o, std::size_t threads, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    if (o.check_only) {
+        return print_check(check_protect(o.positional.front(), first_output(o), stop), o.json);
+    }
+    GenerationsOptions options;
+    options.jobs = threads;
+    options.memory_budget = o.memory_budget;
+    options.volume_size = o.volume_size;
+    options.recovery = o.recovery.value_or(Recovery{Recovery::Kind::percent, 5});
+    const auto r = protect_archive(o.positional.front(), *o.output, options, stop);
+    return r ? print_generations("protected", *r, o) : report_error(r.error());
 }
 
 int strip(const Operands &o, std::size_t threads, std::stop_token stop) {
@@ -827,6 +924,7 @@ int splice_or_split(const Operands &o, bool splice, std::size_t threads, std::st
     options.jobs = threads;
     options.memory_budget = o.memory_budget;
     options.volume_size = o.volume_size;
+    options.recovery = o.recovery;
     const auto r = splice ? splice_archives(o.positional, *o.output, options, stop)
                           : split_archive(o.positional.front(), chosen, *o.output, options, stop);
     if (!r) {
@@ -927,6 +1025,7 @@ int remove_cmd(const Operands &o, std::stop_token stop) {
     options.jobs = o.jobs;
     options.memory_budget = o.memory_budget;
     options.volume_size = o.volume_size;
+    options.recovery = o.recovery;
     const auto r = remove_from_archive(o.positional.front(), *chosen, *o.output, options, stop);
     if (!r) {
         return report_error(r.error());
@@ -968,10 +1067,21 @@ int remove_cmd(const Operands &o, std::stop_token stop) {
     return std::cout ? 0 : 5;
 }
 
+// An error of a command that only reads, with a word about repair when that could help.
+int report_unreadable(const fs::path &archive, const Error &error) {
+    const auto code = report_error(error);
+    if ((error.code == ErrorCode::integrity_error || error.code == ErrorCode::malformed_archive) &&
+        seedarc::experimental::may_be_repairable(archive)) {
+        std::cerr << "seedarc: if the archive has recovery data, repair can restore it; repair "
+                     "--check tells\n";
+    }
+    return code;
+}
+
 int list(const fs::path &archive) {
     const auto l = seedarc::experimental::list_archive(archive);
     if (!l) {
-        return report_error(l.error());
+        return report_unreadable(archive, l.error());
     }
     note_unfinished(l->unfinished_bytes);
     std::uint64_t bytes = 0;
@@ -1228,12 +1338,16 @@ int run(const std::vector<Argument> &arguments) {
     const bool is_remove = is(command, "remove");
     const bool packs = is_compress || is_append || is_consolidate;
     const bool is_strip = is(command, "strip");
+    const bool is_protect = is(command, "protect");
+    const bool is_repair = is(command, "repair");
     const bool is_slice = is(command, "slice");
     const bool is_join = is(command, "join");
-    const bool copies = is_slice || is_join;              // the same archive in other files
-    const bool moves = is_splice || is_split || is_strip; // whole generations, nothing recompressed
-    if (!packs && !moves && !copies && !is_remove && !is_extract && !is(command, "verify") &&
-        !is(command, "describe") && !is(command, "list") && !is(command, "recover")) {
+    const bool copies = is_slice || is_join; // the same archive in other files
+    // Whole generations, nothing recompressed.
+    const bool moves = is_splice || is_split || is_strip || is_protect;
+    if (!packs && !moves && !copies && !is_repair && !is_remove && !is_extract &&
+        !is(command, "verify") && !is(command, "describe") && !is(command, "list") &&
+        !is(command, "recover")) {
         return usage_error("unknown command or option: " + printable(command));
     }
     std::string problem;
@@ -1260,10 +1374,19 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error("give either -o or --in-place, not both");
     }
     if (!operands->in_place &&
-        (packs || moves || copies || is_remove || is_extract) != operands->output.has_value()) {
-        return usage_error(packs || moves || copies || is_remove || is_extract
-                               ? printable(command) + " requires -o <path>"
+        (packs || moves || copies || is_remove || is_extract ||
+         (is_repair && !operands->check_only)) != operands->output.has_value()) {
+        return usage_error(packs || moves || copies || is_remove || is_extract || is_repair
+                               ? printable(command) + " requires -o <path>" +
+                                     (is_repair ? " or, without it, --check" : "")
                                : printable(command) + " does not take -o");
+    }
+    if (operands->recovery && !packs && !moves && !is_remove) {
+        return usage_error("--recovery applies only to compress, append, consolidate, splice, "
+                           "split, protect and remove");
+    }
+    if (is_strip && operands->recovery) {
+        return usage_error("strip leaves only the content; it takes no --recovery");
     }
     if (is_split != operands->generations.has_value()) {
         return usage_error(is_split ? std::string{"split requires --generations"}
@@ -1274,7 +1397,7 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (!packs && !moves && !is_remove && !is_slice && operands->volume_size) {
         return usage_error("--volume-size applies only to compress, append, consolidate, splice, "
-                           "split, strip, remove and slice");
+                           "split, strip, protect, remove and slice");
     }
     if (operands->in_place && operands->volume_size) {
         return usage_error("append --in-place keeps the archive's volume size");
@@ -1285,10 +1408,14 @@ int run(const std::vector<Argument> &arguments) {
     if (!is_append && operands->into) {
         return usage_error("--into applies only to append");
     }
-    if (!moves && !is_remove && (operands->check_only || operands->json)) {
-        return usage_error("--check and --json apply only to splice, split, strip and remove");
+    if (is_repair && operands->json) {
+        return usage_error("repair prints no --json");
     }
-    const bool decodes = is_extract || is(command, "verify") || moves || is_remove;
+    if (!moves && !is_remove && !is_repair && (operands->check_only || operands->json)) {
+        return usage_error("--check and --json apply only to splice, split, strip, protect and "
+                           "remove, and --check to repair");
+    }
+    const bool decodes = is_extract || is(command, "verify") || moves || is_remove || is_repair;
     if (!packs && (operands->tier || operands->recipe || operands->max_files ||
                    operands->constraints.any() || operands->exact_times)) {
         return usage_error("--tier, --recipe, --max-files, --exact-times and the constraints "
@@ -1304,7 +1431,7 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (!packs && !decodes && (operands->jobs_given || operands->memory_budget)) {
         return usage_error("--jobs and --memory-budget apply to compress, append, consolidate, "
-                           "splice, split, strip, remove, extract and verify");
+                           "splice, split, strip, protect, remove, repair, extract and verify");
     }
     // DES-003: threads to decode (and for extract, to write and check) with. Not given or auto:
     // the processor's threads, at most 8 (P5, 2026-12-12: the smallest count within 10% of the
@@ -1408,6 +1535,12 @@ int run(const std::vector<Argument> &arguments) {
     if (copies) {
         return slice_or_join(*operands, is_slice, stop);
     }
+    if (is_repair) {
+        return repair(*operands, threads, stop);
+    }
+    if (is_protect) {
+        return protect(*operands, threads, stop);
+    }
     if (is_strip) {
         return strip(*operands, threads, stop);
     }
@@ -1447,7 +1580,7 @@ int run(const std::vector<Argument> &arguments) {
         }
         const auto r = extract_archive(input, *operands->output, selected, options, stop);
         if (!r) {
-            return report_error(r.error());
+            return report_unreadable(input, r.error());
         }
         note_unfinished(r->unfinished_bytes);
         std::cout << "extracted: " << r->files << " files, " << r->bytes << " bytes, "
@@ -1459,13 +1592,16 @@ int run(const std::vector<Argument> &arguments) {
     verify.memory_budget = operands->memory_budget;
     const auto r = verify_archive(input, verify, stop);
     if (!r) {
-        return report_error(r.error());
+        return report_unreadable(input, r.error());
     }
     note_unfinished(r->unfinished_bytes);
     std::cout << "verified: " << r->files << " files, " << r->bytes << " bytes, " << r->frames
               << " frames";
     if (r->volumes != 0) {
         std::cout << ", " << r->volumes << " volumes";
+    }
+    if (r->recovery_bytes != 0) {
+        std::cout << ", " << r->recovery_bytes << " bytes of recovery data";
     }
     std::cout << '\n';
     return std::cout ? 0 : 5;

@@ -37,7 +37,8 @@ struct Operands {
     std::optional<std::int64_t> added_time;   // as note: nanoseconds since 1970-01-01 UTC
     bool allow_empty = false;                 // compress only; format version 2
     std::optional<std::uint64_t> volume_size; // whatever writes an archive; format version 2
-    std::optional<Argument> name_encoding;    // list and extract of archives of other programs
+    std::optional<seedarc::experimental::Recovery> recovery; // as volume_size
+    std::optional<Argument> name_encoding; // list and extract of archives of other programs
     bool jobs_given = false;
     std::optional<unsigned> jobs; // given but unset: auto
     std::optional<std::uint64_t> memory_budget;
@@ -50,7 +51,7 @@ struct Operands {
     bool encrypt_names = false;  // compress into 7z, with --encrypt
     std::optional<std::uint64_t> max_output;               // extract only
     std::optional<std::vector<std::uint32_t>> generations; // split only
-    bool check_only = false;                               // splice, split and remove
+    bool check_only = false;                               // splice, split, remove, repair
     bool json = false;                                     // splice, split and remove
     seedarc::experimental::Constraints constraints;
 };
@@ -60,6 +61,8 @@ struct Operands {
 std::optional<std::int64_t> parse_utc(const Argument &text);
 // Bytes: "65536", or with K, M, G or T (times 1024 each).
 std::optional<std::uint64_t> parse_size(const Argument &text);
+// "5%", "2v" or "off".
+std::optional<seedarc::experimental::Recovery> parse_recovery(const Argument &text);
 // "0,2,5": generation numbers, comma separated, each at most a u32.
 std::optional<std::vector<std::uint32_t>> parse_generations(const Argument &text);
 // The options and operands after the command (arguments[2] on); `error` says why on nullopt.

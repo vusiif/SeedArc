@@ -17,6 +17,7 @@
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
 #include "solid/recipe.hpp"
+#include "solid/recovery.hpp"
 #include "solid/splice.hpp"
 #include "solid/staging.hpp"
 
@@ -446,6 +447,19 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                                          "removing those paths would leave an empty archive"});
         }
 
+        std::vector<solid::RecoverySetting> recovery;
+        for (const auto &a : before.additions) {
+            const auto chosen =
+                solid::choose_recovery(options.recovery, a.recovery, options.volume_size);
+            if (!chosen) {
+                return std::unexpected(chosen.error());
+            }
+            recovery.push_back(*chosen);
+        }
+        if (options.recovery && before.format != solid::format_version_2) {
+            return std::unexpected(Error{ErrorCode::invalid_argument,
+                                         "recovery data needs an archive of format version 2"});
+        }
         auto out = solid::ArchiveOutput::begin(target, options.volume_size, before.format);
         if (!out) {
             return std::unexpected(out.error());
@@ -459,19 +473,17 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             !r) {
             return std::unexpected(r.error());
         }
-        solid::AdditionWriter writer{
-            {[&out] { return out->bytes_written(); },
-             [&out](std::span<const std::byte> bytes) { return out->append(bytes); }},
-            new_index};
+        solid::AdditionWriter writer{solid::sink_of(*out), new_index};
         // Version 2: a rebuilt generation's addition keeps its note and time.
         const auto new_addition = [&](std::size_t g) -> std::expected<void, Error> {
-            if (auto r = writer.next(); !r) {
+            if (auto r = writer.next(stop); !r) {
                 return r;
             }
             solid::Addition a;
             a.directories = sel.addition_directories[g];
             a.added_time = before.additions[g].added_time;
             a.note = before.additions[g].note;
+            a.recovery = recovery[g];
             new_index.additions.push_back(std::move(a));
             return {};
         };
@@ -542,7 +554,8 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                     progress.begin(ProgressPhase::decoding, gp.kept_bytes, gp.kept_files);
                 }
                 std::vector<solid::AdditionCopy> part;
-                part.push_back({static_cast<std::uint32_t>(g), sel.addition_directories[g]});
+                part.push_back({static_cast<std::uint32_t>(g), sel.addition_directories[g], false,
+                                recovery[g]});
                 if (auto r = writer.copy(*opened, std::move(part), count_bytes, stop, decode_opts);
                     !r) {
                     return std::unexpected(r.error());
@@ -825,8 +838,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
         };
 
         const auto archive_bytes =
-            solid::finish_archive(*out, new_index, before_commit, progress, stop,
-                                  v2 ? writer.written() : solid::ReadAt{});
+            solid::finish_archive(*out, new_index, before_commit, progress, stop);
         if (!archive_bytes) {
             return std::unexpected(archive_bytes.error());
         }

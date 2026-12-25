@@ -6,6 +6,8 @@
 #include "solid/decode.hpp"
 #include "solid/inspect.hpp"
 #include "solid/pack.hpp"
+#include "solid/recovery.hpp"
+#include "solid/repair.hpp"
 #include "solid/salvage.hpp"
 #include "solid/splice.hpp"
 #include "solid/volumes.hpp"
@@ -15,6 +17,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -96,6 +99,9 @@ void split_property_2(solid::ArchiveFile &archive, std::span<const std::byte> by
     const bool bare = (std::to_integer<unsigned>(bytes[bytes.size() / 2]) & 1U) != 0;
     for (auto &p : parts) {
         p.content_only = bare;
+        if (!bare) {
+            p.recovery = m.additions[p.generation].recovery;
+        }
     }
     const auto head = solid::header_v2();
     std::vector<std::byte> out(head.begin(), head.end());
@@ -106,7 +112,14 @@ void split_property_2(solid::ArchiveFile &archive, std::span<const std::byte> by
          [&out](std::span<const std::byte> more) -> std::expected<void, seedarc::Error> {
              out.insert(out.end(), more.begin(), more.end());
              return {};
-         }},
+         },
+         [&out](std::uint64_t at,
+                std::uint64_t size) -> std::expected<std::vector<std::byte>, seedarc::Error> {
+             const auto part = std::span{out}.subspan(static_cast<std::size_t>(at),
+                                                      static_cast<std::size_t>(size));
+             return std::vector<std::byte>(part.begin(), part.end());
+         },
+         {}},
         moved};
     const auto copied =
         writer.copy(archive, std::move(parts),
@@ -186,6 +199,37 @@ void volumes_property(std::span<const std::byte> bytes) {
         salvage_property(std::move(*a), nullptr);
     }
 }
+// ADR-0033: whatever a repair of any bytes gives, it can be read from end to end. A whole archive
+// (`good`) stays as it is, also after one byte of what its recovery data covers was changed.
+void repair_property(std::span<const std::byte> bytes, bool good, const solid::Index *index) {
+    constexpr std::uint64_t most = std::uint64_t{16} << 20;
+    const auto mend =
+        [&](std::span<const std::byte> from) -> std::optional<std::vector<std::byte>> {
+        auto in = solid::bytes_without_index(from);
+        auto m = solid::Mended::make(in, {}, {}, most);
+        if (!m || m->only_counted() || m->size() > most) {
+            return std::nullopt;
+        }
+        auto all = m->read(0, m->size());
+        require(all.has_value());
+        return std::move(*all);
+    };
+    const auto same = [&](const std::optional<std::vector<std::byte>> &got) {
+        return got && std::ranges::equal(*got, bytes);
+    };
+    const auto once = mend(bytes);
+    if (!good || index == nullptr || bytes.size() > most ||
+        std::ranges::any_of(index->additions,
+                            [](const solid::Addition &a) { return a.recovery_bytes == 0; })) {
+        return;
+    }
+    require(same(once));
+    std::vector<std::byte> damaged(bytes.begin(), bytes.end());
+    const auto at =
+        (std::to_integer<std::size_t>(bytes[bytes.size() / 3]) * 65'537U + 11U) % damaged.size();
+    damaged[at] ^= std::byte{0x10};
+    require(same(mend(damaged)));
+}
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size) {
@@ -197,6 +241,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     auto archive = solid::open_archive_bytes(bytes);
     if (!archive) {
         salvage_property(solid::bytes_without_index(bytes), nullptr);
+        repair_property(bytes, false, nullptr);
         return 0;
     }
     // Properties of an accepted index: every frame lies inside its generation's data area and
@@ -318,6 +363,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
                const solid::Piece &) -> std::expected<void, seedarc::Error> { return {}; },
             {});
         salvage_property(solid::bytes_without_index(bytes), whole ? &m : nullptr);
+        const bool recoverable = solid::check_recovery_data(*archive, {}).has_value();
+        repair_property(bytes, whole && recoverable, &m);
         if (visited) {
             split_property_2(*archive, bytes);
         }

@@ -92,7 +92,15 @@ std::expected<VolumesSummary, Error> slice_archive(const std::filesystem::path &
     if (!a) {
         return std::unexpected(a.error());
     }
-    return copy_archive(*a, output, volume_size, on_progress, std::move(stop));
+    auto s = copy_archive(*a, output, volume_size, on_progress, std::move(stop));
+    if (s) {
+        s->recovery_too_small =
+            std::ranges::any_of(a->index.additions, [&](const solid::Addition &x) {
+                return x.recovery.kind == Recovery::Kind::volumes &&
+                       x.recovery.volume_bytes < volume_size;
+            });
+    }
+    return s;
 }
 
 std::expected<VolumesSummary, Error> join_archive(const std::filesystem::path &archive,

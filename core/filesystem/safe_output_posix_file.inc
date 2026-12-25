@@ -20,6 +20,28 @@ std::expected<void, Error> SafeOutputFile::append(std::span<const std::byte> byt
     return impl_->write_all(bytes, impl_->written, true, true);
 }
 
+std::expected<void, Error> SafeOutputFile::read(std::uint64_t offset, std::span<std::byte> to) {
+    if (!impl_ || impl_->finished) {
+        return std::unexpected(closed_session());
+    }
+    if (offset > impl_->written || to.size() > impl_->written - offset) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "read outside the output"});
+    }
+    while (!to.empty()) {
+        const auto got =
+            ::pread(impl_->file.get(), to.data(), to.size(), static_cast<off_t>(offset));
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            return impl_->fail(posix_error("read temporary file"));
+        }
+        offset += static_cast<std::uint64_t>(got);
+        to = to.subspan(static_cast<std::size_t>(got));
+    }
+    return {};
+}
+
 std::expected<void, Error> SafeOutputFile::reserve_prefix(std::size_t size) {
     if (!impl_ || impl_->finished) {
         return std::unexpected(closed_session());

@@ -2,6 +2,7 @@
 #include "solid/addition_writer.hpp"
 
 #include "seedarc/crc32c.hpp"
+#include "solid/recovery.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -13,41 +14,15 @@ namespace {
 Error out_of_step() { return {ErrorCode::integrity_error, "copy out of step"}; }
 } // namespace
 
-std::expected<void, Error> AdditionWriter::next() {
-    if (index_.generations.empty()) {
-        return {};
-    }
-    index_.trailer_offset = out_.bytes_written();
-    auto tail = addition_tail(index_);
-    if (!tail) {
-        return std::unexpected(tail.error());
-    }
-    if (auto r = out_.append(*tail); !r) {
-        return r;
-    }
-    ends_.emplace(index_.trailer_offset, std::move(*tail));
-    return {};
-}
-
-ReadAt AdditionWriter::written() const {
-    return [this](std::uint64_t offset,
-                  std::uint64_t size) -> std::expected<std::vector<std::byte>, Error> {
-        auto it = ends_.upper_bound(offset);
-        if (it != ends_.begin()) {
-            const auto &[start, bytes] = *--it;
-            const auto at = offset - start;
-            if (at <= bytes.size() && size <= bytes.size() - at) {
-                const auto from = bytes.begin() + static_cast<std::ptrdiff_t>(at);
-                return std::vector<std::byte>(from, from + static_cast<std::ptrdiff_t>(size));
-            }
-        }
-        return std::unexpected(Error{ErrorCode::integrity_error, "written index does not check"});
-    };
+std::expected<void, Error> AdditionWriter::next(const std::stop_token &stop) {
+    return index_.generations.empty() ? std::expected<void, Error>{}
+                                      : write_addition_end(out_, index_, stop);
 }
 
 // The addition in the index, its frames without their offsets.
-std::expected<void, Error> AdditionWriter::begin(const Index &from, AdditionCopy part) {
-    if (auto r = next(); !r) {
+std::expected<void, Error> AdditionWriter::begin(const Index &from, AdditionCopy part,
+                                                 const std::stop_token &stop) {
+    if (auto r = next(stop); !r) {
         return r;
     }
     const auto &old = from.generations[part.generation];
@@ -73,6 +48,7 @@ std::expected<void, Error> AdditionWriter::begin(const Index &from, AdditionCopy
     }
     Addition addition;
     addition.directories = std::move(part.directories);
+    addition.recovery = part.recovery;
     if (!part.content_only) {
         addition.added_time = old_addition.added_time;
         addition.note = old_addition.note;
@@ -110,7 +86,7 @@ std::expected<void, Error> AdditionWriter::copy(ArchiveFile &from, std::vector<A
     std::optional<FrameFiles> files;
     const auto start_next = [&]() -> std::expected<void, Error> {
         files.reset(); // points into the index's entries
-        if (auto r = begin(m, std::move(parts[started])); !r) {
+        if (auto r = begin(m, std::move(parts[started]), stop); !r) {
             return r;
         }
         ++started;

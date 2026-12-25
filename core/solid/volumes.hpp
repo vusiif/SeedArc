@@ -112,6 +112,9 @@ class VolumeSet {
     [[nodiscard]] std::expected<void, Error> read(std::uint64_t offset, std::span<std::byte> to);
     // The volumes against the index read from them: the set, and which end an addition.
     [[nodiscard]] std::expected<void, Error> check(const ReadAt &read, const Index &index) const;
+    // Only the set, for volumes with holes: `read` reads the archive as it should be.
+    [[nodiscard]] std::expected<void, Error> check_set(const ReadAt &read,
+                                                       const Index &index) const;
     // Every volume's piece against its SHA-256: an error that names all that do not match.
     [[nodiscard]] std::expected<void, Error> check_contents(const std::stop_token &stop);
 
@@ -133,6 +136,9 @@ class VolumeSet {
     std::ifstream stream_; // of volumes_[*open_]: one file at a time, since 999 may be too many
     std::optional<std::size_t> open_;
 };
+
+// The name a scratch file would have if it were ever published.
+inline constexpr std::string_view scratch_name = ".seedarc-scratch";
 
 // Where a new archive goes: one file, or volumes. Everything lies in exclusive temporaries until
 // commit(), which never replaces anything; without it nothing is left.
@@ -156,6 +162,17 @@ class ArchiveOutput {
         return volume_bytes_ ? static_cast<std::uint32_t>(files_.size()) : 0;
     }
     [[nodiscard]] std::expected<void, Error> append(std::span<const std::byte> bytes);
+    // Where this started in the archive: not 0 after continue_after().
+    [[nodiscard]] std::uint64_t start() const noexcept {
+        return heads_.empty() ? 0 : heads_.front().start;
+    }
+    // Bytes of the archive written here, before commit().
+    [[nodiscard]] std::expected<std::vector<std::byte>, Error> read(std::uint64_t offset,
+                                                                    std::uint64_t size);
+    // A temporary beside the archive that must not be committed.
+    [[nodiscard]] std::expected<SafeOutputFile, Error> scratch() const {
+        return directory_.begin_file(scratch_name);
+    }
     // Publishes the archive `index` describes; `read` reads its records. The last volume gets its
     // name first, so an interruption never leaves what looks like a whole archive.
     [[nodiscard]] std::expected<void, Error> commit(const Index &index, const ReadAt &read,

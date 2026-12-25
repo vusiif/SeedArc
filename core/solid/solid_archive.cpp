@@ -17,6 +17,7 @@
 #include "solid/layout.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
+#include "solid/recovery.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -88,10 +89,11 @@ std::expected<void, Error> check_format_options(const PackOptions &options, std:
     if (format != solid::format_version && format != solid::format_version_2) {
         return refuse("the format version must be 1 or 2");
     }
-    if (format == solid::format_version && (options.front_tables || options.added_time ||
-                                            !options.note.empty() || options.allow_empty)) {
-        return refuse("front tables, an added time, a note and empty archives need format "
-                      "version 2");
+    if (format == solid::format_version &&
+        (options.front_tables || options.added_time || !options.note.empty() ||
+         options.allow_empty || options.recovery)) {
+        return refuse("front tables, an added time, a note, recovery data and empty archives need "
+                      "format version 2");
     }
     if (!solid::valid_note(options.note)) {
         return refuse("the note must be UTF-8 of at most " + std::to_string(solid::max_note_bytes) +
@@ -279,9 +281,15 @@ std::expected<JobsReport, Error>
 solid::write_generation(ArchiveOutput &out, solid::Index &index, const solid::FileSource &source,
                         const PackOptions &options, solid::ProgressReporter &progress,
                         std::stop_token stop, const solid::PackHooks *research) {
-    const ArchiveSink sink{[&out] { return out.bytes_written(); },
-                           [&out](std::span<const std::byte> bytes) { return out.append(bytes); }};
-    return write_generation(sink, index, source, options, progress, std::move(stop), research);
+    return write_generation(sink_of(out), index, source, options, progress, std::move(stop),
+                            research);
+}
+
+solid::ArchiveSink solid::sink_of(ArchiveOutput &out) {
+    return {[&out] { return out.bytes_written(); },
+            [&out](std::span<const std::byte> bytes) { return out.append(bytes); },
+            [&out](std::uint64_t offset, std::uint64_t size) { return out.read(offset, size); },
+            [&out] { return out.scratch(); }};
 }
 
 bool solid::same_contents(const Index &a, const Index &b) {
@@ -311,33 +319,11 @@ std::expected<std::uint64_t, Error> finish_version_2(
     const std::function<std::expected<void, Error>(const solid::Index &)> &before_commit,
     solid::ProgressReporter &progress, std::stop_token stop, const solid::ReadAt &old) {
     try {
-        index.trailer_offset = out.bytes_written();
-        const auto tail = solid::addition_tail(index);
-        if (!tail) {
-            return std::unexpected(tail.error());
-        }
-        if (auto r = out.append(*tail); !r) {
+        if (auto r = solid::write_addition_end(solid::sink_of(out), index, stop); !r) {
             return std::unexpected(r.error());
         }
-        // The reader asks for the header, the new records and those of the archive before.
-        const solid::ReadAt read =
-            [&](std::uint64_t offset,
-                std::uint64_t size) -> std::expected<std::vector<std::byte>, Error> {
-            const auto head = solid::header_v2();
-            if (offset == 0 && size == head.size()) {
-                return std::vector<std::byte>(head.begin(), head.end());
-            }
-            if (offset < index.trailer_offset && old) {
-                return old(offset, size);
-            }
-            if (offset < index.trailer_offset || offset - index.trailer_offset > tail->size() ||
-                size > tail->size() - (offset - index.trailer_offset)) {
-                return std::unexpected(
-                    Error{ErrorCode::integrity_error, "written index does not check"});
-            }
-            const auto from =
-                tail->begin() + static_cast<std::ptrdiff_t>(offset - index.trailer_offset);
-            return std::vector<std::byte>(from, from + static_cast<std::ptrdiff_t>(size));
+        const solid::ReadAt read = [&](std::uint64_t offset, std::uint64_t size) {
+            return offset < out.start() ? old(offset, size) : out.read(offset, size);
         };
         const auto reread = solid::read_index_v2(read, out.bytes_written());
         if (!reread) {
@@ -430,6 +416,9 @@ PackSummary summarize(const solid::Index &index, const solid::Generation &gen,
                       std::string_view given, std::uint64_t input_bytes,
                       std::uint64_t archive_bytes, JobsReport jobs) {
     PackSummary s;
+    if (!index.additions.empty()) {
+        s.recovery_bytes = index.additions.back().recovery_bytes;
+    }
     s.recipe = solid::recipe_text(gen.recipe);
     s.recipe_seed = solid::encode_seed(gen.recipe);
     s.given_seed = solid::parse_seed_text(given);
@@ -596,6 +585,10 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     if (auto ok = check_format_options(options, options.format); !ok) {
         return std::unexpected(ok.error());
     }
+    const auto recovery = choose_recovery(options.recovery, hooks.recovery, options.volume_size);
+    if (!recovery) {
+        return std::unexpected(recovery.error());
+    }
     auto listing = list_input(inputs, &out->identity(), options.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
@@ -628,7 +621,9 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     }
     index.directories = std::move(directories);
     if (index.format == format_version_2) {
-        index.additions.emplace_back().directories = index.directories;
+        auto &addition = index.additions.emplace_back();
+        addition.directories = index.directories;
+        addition.recovery = *recovery;
     }
     if (listing->named || !options.into.empty()) {
         if (auto ok = check_paths(index); !ok) {
@@ -897,7 +892,13 @@ solid::append_with(const Index &before, std::uint64_t old_bytes, const Recipe &r
         index.directories = solid::empty_directories(std::move(candidates), paths);
     }
     if (v2) { // the addition lists the empty directories it brings
+        const auto recovery = choose_recovery(options.recovery, before.additions.back().recovery,
+                                              options.volume_size);
+        if (!recovery) {
+            return std::unexpected(recovery.error());
+        }
         solid::Addition addition;
+        addition.recovery = *recovery;
         std::ranges::set_difference(index.directories, before.directories,
                                     std::back_inserter(addition.directories));
         if (files.empty() && addition.directories.empty()) {

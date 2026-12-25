@@ -12,6 +12,7 @@
 #include "solid/decode.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
+#include "solid/recovery.hpp"
 
 #include <new>
 #include <string>
@@ -120,14 +121,19 @@ class Transaction {
     bool active_ = false;
 };
 
-std::expected<solid::Appended, Error> write_at_end(AppendFile &file, Index &index,
-                                                   const solid::FileSource &source,
-                                                   const PackOptions &options,
-                                                   solid::ProgressReporter &progress,
-                                                   const std::stop_token &stop) {
+std::expected<solid::Appended, Error>
+write_at_end(AppendFile &file, const std::filesystem::path &path, Index &index,
+             const solid::FileSource &source, const PackOptions &options,
+             solid::ProgressReporter &progress, const std::stop_token &stop) {
     const solid::ArchiveSink sink{
         [&file] { return file.size(); },
-        [&file](std::span<const std::byte> bytes) { return file.append(bytes); }};
+        [&file](std::span<const std::byte> bytes) { return file.append(bytes); },
+        [&file](std::uint64_t offset, std::uint64_t size) { return file.read(offset, size); },
+        [&path]() -> std::expected<SafeOutputFile, Error> {
+            const auto directory = SafeOutputDirectory::open_existing(path.parent_path());
+            return directory ? directory->begin_file(solid::scratch_name)
+                             : std::unexpected(directory.error());
+        }};
     auto jobs = solid::write_generation(sink, index, source, options, progress, stop);
     if (!jobs) {
         return std::unexpected(jobs.error());
@@ -136,12 +142,7 @@ std::expected<solid::Appended, Error> write_at_end(AppendFile &file, Index &inde
         return std::unexpected(r.error());
     }
     progress.begin(ProgressPhase::checking, file.size());
-    index.trailer_offset = file.size();
-    const auto tail = solid::addition_tail(index);
-    if (!tail) {
-        return std::unexpected(tail.error());
-    }
-    if (auto r = file.append(*tail); !r) {
+    if (auto r = solid::write_addition_end(sink, index, stop); !r) {
         return std::unexpected(r.error());
     }
     if (auto r = file.flush(); !r) {
@@ -230,7 +231,7 @@ std::expected<AppendSummary, Error> append_in_place(const std::filesystem::path 
             if (auto r = transaction.begin(); !r) {
                 return std::unexpected(r.error());
             }
-            auto written = write_at_end(*file, index, source, options, progress, stop);
+            auto written = write_at_end(*file, *path, index, source, options, progress, stop);
             if (!written) {
                 return transaction.undo(written.error());
             }

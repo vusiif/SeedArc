@@ -137,6 +137,9 @@ class SafeOutputFile {
 
     [[nodiscard]] std::expected<void, Error> append(std::span<const std::byte> bytes);
 
+    // Fills `to` with bytes written so far, a prefix as it stands. Not after commit().
+    [[nodiscard]] std::expected<void, Error> read(std::uint64_t offset, std::span<std::byte> to);
+
     // For formats whose header depends on what follows. reserve_prefix() must come before any
     // append() and writes `size` (at most 4096) zero bytes; write_prefix() later replaces exactly
     // those bytes. The prefix is excluded from checksum() and compared byte for byte at commit.

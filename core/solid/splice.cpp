@@ -13,6 +13,7 @@
 #include "solid/decode.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
+#include "solid/recovery.hpp"
 #include "solid/splice.hpp"
 
 #include <algorithm>
@@ -338,10 +339,10 @@ void plan_split(Plan &p, const std::filesystem::path &archive,
     }
 }
 
-// Every generation of a version 2 archive, only its content.
-void plan_strip(Plan &p, const std::filesystem::path &archive, const std::filesystem::path &output,
-                std::stop_token stop) {
-    p.content_only = true;
+// Every generation of a version 2 archive as it is, or only its content.
+void plan_whole(Plan &p, const std::filesystem::path &archive, const std::filesystem::path &output,
+                bool content_only, std::stop_token stop) {
+    p.content_only = content_only;
     check_output(p, output);
     if (!open_inputs(p, std::span{&archive, 1}, stop)) {
         return;
@@ -349,7 +350,9 @@ void plan_strip(Plan &p, const std::filesystem::path &archive, const std::filesy
     const auto &src = p.archives.front().index;
     if (src.format != solid::format_version_2) {
         issue(p, ErrorCode::invalid_argument,
-              "an archive of format version 1 has nothing to strip: it is all content");
+              content_only
+                  ? "an archive of format version 1 has nothing to strip: it is all content"
+                  : "recovery data needs an archive of format version 2");
         return;
     }
     for (std::uint32_t g = 0; g < src.generations.size(); ++g) {
@@ -393,10 +396,7 @@ std::expected<std::uint64_t, Error> write_additions(const Plan &p, solid::Archiv
     }
     solid::Index m;
     m.format = solid::format_version_2;
-    solid::AdditionWriter writer{
-        {[&out] { return out.bytes_written(); },
-         [&out](std::span<const std::byte> bytes) { return out.append(bytes); }},
-        m};
+    solid::AdditionWriter writer{solid::sink_of(out), m};
     std::size_t part = 0;
     for (std::uint32_t input = 0; input < p.archives.size(); ++input) {
         auto a = reopen(p, input);
@@ -405,8 +405,8 @@ std::expected<std::uint64_t, Error> write_additions(const Plan &p, solid::Archiv
         }
         std::vector<solid::AdditionCopy> parts;
         for (; part < p.parts.size() && p.parts[part].input == input; ++part) {
-            parts.push_back(
-                {p.parts[part].generation, p.index.additions[part].directories, p.content_only});
+            parts.push_back({p.parts[part].generation, p.index.additions[part].directories,
+                             p.content_only, p.index.additions[part].recovery});
         }
         if (auto r = writer.copy(*a, std::move(parts), count, stop, decode); !r) {
             return std::unexpected(r.error());
@@ -427,7 +427,7 @@ std::expected<std::uint64_t, Error> write_additions(const Plan &p, solid::Archiv
         }
         return {};
     };
-    return solid::finish_archive(out, m, as_planned, progress, stop, writer.written());
+    return solid::finish_archive(out, m, as_planned, progress, stop);
 }
 
 std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::path &output,
@@ -436,6 +436,18 @@ std::expected<GenerationsSummary, Error> write(Plan &p, const std::filesystem::p
     if (!p.check.issues.empty()) {
         const auto &first = p.check.issues.front();
         return std::unexpected(Error{first.code, first.message});
+    }
+    if (p.index.format != solid::format_version_2 && options.recovery) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "recovery data needs an archive of format version 2"});
+    }
+    for (auto &a : p.index.additions) {
+        const auto recovery =
+            solid::choose_recovery(options.recovery, a.recovery, options.volume_size);
+        if (!recovery) {
+            return std::unexpected(recovery.error());
+        }
+        a.recovery = p.content_only ? solid::RecoverySetting{} : *recovery;
     }
     solid::ProgressReporter progress{options.on_progress};
     auto out = solid::ArchiveOutput::begin(output, options.volume_size, p.index.format);
@@ -752,7 +764,7 @@ GenerationsCheck check_strip(const std::filesystem::path &archive,
                              const std::filesystem::path &output, std::stop_token stop) {
     try {
         Plan p;
-        plan_strip(p, archive, output, stop);
+        plan_whole(p, archive, output, true, stop);
         return checked(p);
     } catch (const std::bad_alloc &) {
         GenerationsCheck c;
@@ -767,7 +779,37 @@ std::expected<StripSummary, Error> strip_archive(const std::filesystem::path &ar
                                                  std::stop_token stop) {
     try {
         Plan p;
-        plan_strip(p, archive, first_file(output, options), stop);
+        plan_whole(p, archive, first_file(output, options), true, stop);
+        return write(p, output, options, stop);
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(out_of_memory());
+    }
+}
+
+GenerationsCheck check_protect(const std::filesystem::path &archive,
+                               const std::filesystem::path &output, std::stop_token stop) {
+    try {
+        Plan p;
+        plan_whole(p, archive, output, false, stop);
+        return checked(p);
+    } catch (const std::bad_alloc &) {
+        GenerationsCheck c;
+        c.issues.push_back({ErrorCode::resource_limit, out_of_memory().message, std::nullopt});
+        return c;
+    }
+}
+
+std::expected<GenerationsSummary, Error> protect_archive(const std::filesystem::path &archive,
+                                                         const std::filesystem::path &output,
+                                                         const GenerationsOptions &options,
+                                                         std::stop_token stop) {
+    if (!options.recovery) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "protecting an archive needs a recovery setting"});
+    }
+    try {
+        Plan p;
+        plan_whole(p, archive, first_file(output, options), false, stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
         return std::unexpected(out_of_memory());

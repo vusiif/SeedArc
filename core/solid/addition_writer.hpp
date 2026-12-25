@@ -14,7 +14,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <map>
 #include <stop_token>
 #include <string>
 #include <vector>
@@ -24,7 +23,8 @@ namespace seedarc::experimental::solid {
 struct AdditionCopy {
     std::uint32_t generation = 0;
     std::vector<std::string> directories;
-    bool content_only = false; // without its note, time and front tables
+    bool content_only = false;  // without its note, time and front tables
+    RecoverySetting recovery{}; // of the copy, whatever the addition had
 };
 
 class AdditionWriter {
@@ -35,7 +35,7 @@ class AdditionWriter {
 
     // Writes the end of the last addition of the index, if there is one: call before adding a
     // generation to the index by other means. finish_archive writes the end of the last one.
-    [[nodiscard]] std::expected<void, Error> next();
+    [[nodiscard]] std::expected<void, Error> next(const std::stop_token &stop = {});
 
     // The additions `parts` (ascending) of `from`, one after the other: stored bytes as they are
     // once each frame has decoded and its files have checked (each also goes to `each`), notes and
@@ -45,14 +45,11 @@ class AdditionWriter {
     copy(ArchiveFile &from, std::vector<AdditionCopy> parts, const VisitFile &each,
          const std::stop_token &stop, const DecodeOptions &options);
 
-    // Reads the ends written so far, for finish_archive.
-    [[nodiscard]] ReadAt written() const;
-
   private:
-    [[nodiscard]] std::expected<void, Error> begin(const Index &from, AdditionCopy part);
+    [[nodiscard]] std::expected<void, Error> begin(const Index &from, AdditionCopy part,
+                                                   const std::stop_token &stop);
 
     ArchiveSink out_;
     Index &index_;
-    std::map<std::uint64_t, std::vector<std::byte>> ends_; // by offset
 };
 } // namespace seedarc::experimental::solid

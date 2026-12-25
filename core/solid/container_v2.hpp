@@ -6,15 +6,16 @@
 // Seed; only the container around them is new:
 //
 //   header (32) | addition 0 | addition 1 | ...
-//   addition  ([front table record] frame)* | content index record | additional record | footer
-//   (44)
+//   addition  ([front table record] frame)* | content index record | additional record |
+//             [recovery data, solid/recovery.hpp] | footer (44)
 //
 //   header    "SEEDARC1", then u32 LE: format version 2, flags (bit 0: experimental), three
 //             zeros, CRC32C of the 28 bytes before
 //   record    tag (8) | its own offset (8) | raw length (4) | stored length (4) | one Zstandard
 //             frame | CRC32C of everything before (4). Tags "SARCFTB2", "SARCIDX2", "SARCAUX2".
 //   footer    its own offset (8) | the additional record's offset (8) and size (4) | flags (4) |
-//             features (8) | CRC32C of the 32 bytes before (4) | "SARCEND2"
+//             features (8; bit 0: recovery data in this addition or one before) | CRC32C of the
+//             32 bytes before (4) | "SARCEND2"
 //
 // The content index holds only what belongs to its own addition, and no archive offsets. The
 // fingerprints chain over the raw content indexes:
@@ -84,8 +85,9 @@ front_table_record(std::uint64_t offset, std::uint32_t g, const Recipe &recipe,
                    std::uint32_t piece_crc);
 
 // The end of the last generation of `index`: content index, additional record and footer, from
-// index.trailer_offset on. Everything else of the generation and its Addition must be set; this
-// fills in the addition's places and fingerprint.
+// index.trailer_offset on; recovery data, if the setting asks for it, belongs before the footer
+// (write_addition_end, recovery.hpp). Everything else of the generation and its Addition must be
+// set; this fills in the addition's places and fingerprint.
 [[nodiscard]] std::expected<std::vector<std::byte>, Error> addition_tail(Index &index);
 
 // Whether the content indexes stay within what a reader takes, with `new_frames` frames in the last

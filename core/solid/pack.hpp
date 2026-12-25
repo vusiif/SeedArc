@@ -34,6 +34,8 @@ struct PackHooks {
     std::function<std::expected<void, Error>(Index &)> adjust;
     // On the index read back from the written bytes, before the archive is published.
     std::function<std::expected<void, Error>(const Index &)> before_commit;
+    // What the archive had before, for PackOptions::recovery left unset.
+    RecoverySetting recovery;
     // Research only (block-split-r0, solid/encode.hpp EncodeOptions): the archive's frames do
     // not then match its Seed, so such an archive is a measurement, never a product output.
     std::uint64_t lzma2_block_bytes = 0;
@@ -73,7 +75,12 @@ probe_if_needed(TreeFiles &source, const Recipe &recipe, const PackOptions &opti
 struct ArchiveSink {
     std::function<std::uint64_t()> bytes_written; // the archive's size so far
     std::function<std::expected<void, Error>(std::span<const std::byte>)> append;
+    // For recovery data: bytes of the addition being written, and a file for what does not fit in
+    // memory (unset: everything stays in memory).
+    ReadAt read;
+    std::function<std::expected<SafeOutputFile, Error>()> scratch;
 };
+[[nodiscard]] ArchiveSink sink_of(ArchiveOutput &out); // which must outlive it
 [[nodiscard]] std::expected<JobsReport, Error>
 write_generation(const ArchiveSink &out, Index &index, const FileSource &source,
                  const PackOptions &options, ProgressReporter &progress, std::stop_token stop,

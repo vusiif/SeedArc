@@ -1,0 +1,23 @@
+repaired exactly: 18000 of 18000; one too many refused: 2000
+percent k m way encode_MBps repair_worst_MBps
+1 252 3 scalar 660 0
+1 252 3 ssse3 2120 3215
+1 252 3 avx2 4134 2758
+3 247 8 scalar 208 0
+3 247 8 ssse3 1465 886
+3 247 8 avx2 2677 1896
+5 243 13 scalar 110 0
+5 243 13 ssse3 1033 970
+5 243 13 avx2 1504 1257
+10 232 24 scalar 34 0
+10 232 24 ssse3 251 126
+10 232 24 avx2 251 44
+20 213 43 scalar 3 0
+20 213 43 ssse3 24 9
+20 213 43 avx2 38 7
+50 170 85 scalar 4 0
+50 170 85 ssse3 182 38
+50 170 85 avx2 318 20
+100 128 128 scalar 2 0
+100 128 128 ssse3 62 75
+100 128 128 avx2 237 127

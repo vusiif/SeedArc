@@ -4,6 +4,7 @@
 // container on 2026-12-02; docs/core-port-plan.md 9.1.)
 #include "codec/codec.hpp"
 #include "codec/lzma_sdk.hpp"
+#include "codec/reed_solomon.hpp"
 #include "codec/solid.hpp"
 
 #include <algorithm>
@@ -449,12 +450,97 @@ void solid_frame_tests() {
     check(sdk_memory && *sdk_memory > text.size(), "SDK encoder memory estimate");
 }
 
+// Reed-Solomon (ADR-0033): both ways of adding agree; for every k and m the most lost shards come
+// back.
+void reed_solomon_tests() {
+    std::uint32_t state = 1;
+    const auto next = [&state](std::uint32_t n) {
+        state = state * 1664525U + 1013904223U;
+        return (state >> 8) % n;
+    };
+    // The field: against multiplication bit by bit.
+    bool field = true;
+    for (unsigned a = 0; a < 256; ++a) {
+        for (unsigned b = 0; b < 256; ++b) {
+            unsigned product = 0, x = a;
+            for (unsigned y = b; y != 0; y >>= 1) {
+                product ^= (y & 1) != 0 ? x : 0;
+                x = (x << 1) ^ ((x & 0x80) != 0 ? 0x11dU : 0U);
+            }
+            field = field && codec::gf_multiply(static_cast<std::uint8_t>(a),
+                                                static_cast<std::uint8_t>(b)) == product;
+        }
+    }
+    check(field, "GF(256) products");
+    std::vector<std::byte> in(200), fast(200), slow(200);
+    for (auto &b : in) {
+        b = static_cast<std::byte>(next(256));
+    }
+    bool alike = true;
+    for (unsigned factor = 0; factor < 256; ++factor) {
+        for (const std::size_t size : {0U, 1U, 15U, 16U, 17U, 31U, 64U, 199U}) {
+            for (std::size_t at = 0; at < 2; ++at) {
+                fast = slow = in;
+                const auto from = std::span{in}.subspan(at, std::min(size, in.size() - at));
+                const auto f = static_cast<std::uint8_t>(factor);
+                codec::gf_add_scaled(std::span{fast}.first(from.size()), from, f);
+                codec::gf_add_scaled(std::span{slow}.first(from.size()), from, f,
+                                     codec::GfWay::table);
+                alike = alike && fast == slow;
+            }
+        }
+    }
+    check(alike, "GF(256): the processor's way and the table agree");
+    // x are one byte of every data shard: the matrix is the same for each byte.
+    bool back = true;
+    for (unsigned k = 1; k < 256; ++k) {
+        for (unsigned m = 1; k + m <= 256; m += k < 20 || m < 5 || k + m > 250 ? 1 : 1 + next(23)) {
+            const auto n = std::min({k, m, 24U}); // the inverse of all sizes, long ones rarely
+            const auto lost_count = next(40) == 0 ? std::min(k, m) : n;
+            std::vector<std::uint16_t> data(k), parity(m);
+            for (unsigned i = 0; i < k; ++i) {
+                data[i] = static_cast<std::uint16_t>(i);
+            }
+            for (unsigned i = 0; i < m; ++i) {
+                parity[i] = static_cast<std::uint16_t>(i);
+            }
+            for (unsigned i = 0; i < lost_count; ++i) {
+                std::swap(data[i], data[i + next(k - i)]);
+                std::swap(parity[i], parity[i + next(m - i)]);
+            }
+            data.resize(lost_count);
+            parity.resize(lost_count);
+            std::vector<std::uint8_t> x(lost_count), rest(lost_count);
+            for (unsigned i = 0; i < lost_count; ++i) {
+                x[i] = static_cast<std::uint8_t>(next(256));
+            }
+            for (unsigned r = 0; r < lost_count; ++r) {
+                for (unsigned i = 0; i < lost_count; ++i) {
+                    rest[r] ^= codec::gf_multiply(codec::cauchy(k, parity[r], data[i]), x[i]);
+                }
+            }
+            const auto inverse = codec::cauchy_inverse(k, parity, data);
+            for (unsigned i = 0; inverse && i < lost_count; ++i) {
+                std::uint8_t got = 0;
+                for (unsigned r = 0; r < lost_count; ++r) {
+                    got ^= codec::gf_multiply((*inverse)[i * lost_count + r], rest[r]);
+                }
+                back = back && got == x[i];
+            }
+            back = back && inverse.has_value();
+        }
+    }
+    check(back, "Reed-Solomon: what is lost comes back for every k and m");
+    const std::vector<std::uint16_t> one{0}, two{0, 1};
+    check(!codec::cauchy_inverse(4, one, two), "Reed-Solomon: lists of two sizes");
+}
 } // namespace
 
 int main() {
     try {
         codec_boundary_tests();
         solid_frame_tests();
+        reed_solomon_tests();
     } catch (const std::exception &error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         ++failures;

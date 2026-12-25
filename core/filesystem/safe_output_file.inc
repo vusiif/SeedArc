@@ -39,6 +39,37 @@ std::expected<void, Error> SafeOutputFile::append(std::span<const std::byte> byt
 #endif
 }
 
+std::expected<void, Error> SafeOutputFile::read(std::uint64_t offset, std::span<std::byte> to) {
+#ifdef _WIN32
+    if (!impl_ || impl_->finished) {
+        return std::unexpected(closed_session());
+    }
+    if (offset > impl_->written || to.size() > impl_->written - offset) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "read outside the output"});
+    }
+    if (to.empty()) {
+        return {};
+    }
+    if (auto moved = impl_->seek(static_cast<LONGLONG>(offset), FILE_BEGIN); !moved) {
+        return moved;
+    }
+    while (!to.empty()) {
+        DWORD done = 0;
+        const auto count = static_cast<DWORD>((std::min)(to.size(), std::size_t{1} << 20));
+        if (!ReadFile(impl_->file.get(), to.data(), count, &done, nullptr) || done == 0 ||
+            done > count) {
+            return impl_->fail(win_error("read temporary file"));
+        }
+        to = to.subspan(done);
+    }
+    return impl_->seek(0, FILE_END);
+#else
+    (void)offset;
+    (void)to;
+    return std::unexpected(unsupported());
+#endif
+}
+
 std::expected<void, Error> SafeOutputFile::reserve_prefix(std::size_t size) {
 #ifdef _WIN32
     if (!impl_ || impl_->finished) {

@@ -32,6 +32,9 @@ std::expected<std::vector<std::byte>, Error> read_at(ArchiveFile &a, std::uint64
         return std::unexpected(malformed("range outside the archive"));
     }
     try {
+        if (a.other) {
+            return a.other(offset, size);
+        }
         std::vector<std::byte> bytes(static_cast<std::size_t>(size));
         if (a.in_memory) {
             std::ranges::copy(a.memory.subspan(static_cast<std::size_t>(offset), bytes.size()),
@@ -206,6 +209,13 @@ ArchiveFile bytes_without_index(std::span<const std::byte> bytes) {
 
 std::expected<ArchiveFile, Error> open_archive_bytes(std::span<const std::byte> bytes) {
     return read_index(bytes_without_index(bytes));
+}
+
+std::expected<ArchiveFile, Error> open_archive_read(ReadAt read, std::uint64_t size) {
+    ArchiveFile a;
+    a.other = std::move(read);
+    a.size = size;
+    return read_index(std::move(a));
 }
 
 std::expected<ArchiveFile, Error>

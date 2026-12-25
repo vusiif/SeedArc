@@ -21,9 +21,9 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/seedarc/kind_rules_
 add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp crc32c.cpp
     filesystem/archive_path.cpp filesystem/unicode_profile.cpp
     filesystem/safe_output.cpp filesystem/append_file.cpp filesystem/input_tree.cpp codec/codec.cpp codec/solid.cpp
-    codec/lzma_sdk.cpp codec/x86_filter.cpp codec/sha256.cpp
+    codec/lzma_sdk.cpp codec/x86_filter.cpp codec/sha256.cpp codec/reed_solomon.cpp
     # Solid recipe archives (docs/core-port-plan.md P2).
-    solid/recipe.cpp solid/tiers.cpp solid/constraints.cpp solid/container.cpp solid/container_v2.cpp solid/volumes.cpp solid/slice.cpp solid/append_volumes.cpp solid/append_marker.cpp solid/append_in_place.cpp solid/salvage.cpp solid/addition_writer.cpp solid/layout.cpp solid/encode.cpp
+    solid/recipe.cpp solid/tiers.cpp solid/constraints.cpp solid/container.cpp solid/container_v2.cpp solid/volumes.cpp solid/recovery.cpp solid/repair.cpp solid/slice.cpp solid/append_volumes.cpp solid/append_marker.cpp solid/append_in_place.cpp solid/salvage.cpp solid/addition_writer.cpp solid/layout.cpp solid/encode.cpp
     solid/decode.cpp solid/solid_archive.cpp solid/extract.cpp solid/input_source.cpp solid/inspect.cpp solid/splice.cpp solid/remove.cpp
     # File facts from the pinned KindProbe ruleset (third_party/kindprobe): read-only matcher.
     kind/json_reader.cpp kind/kind_probe.cpp kind/builtin_rules.cpp)

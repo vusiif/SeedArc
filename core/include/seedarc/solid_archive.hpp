@@ -172,6 +172,16 @@ inline constexpr std::uint64_t min_volume_bytes = 65536;
 [[nodiscard]] std::filesystem::path volume_path(const std::filesystem::path &output,
                                                 std::uint32_t number);
 
+// ADR-0033: recovery data in the archive, from which repair_archive puts back what was damaged or
+// lost, as long as that is no more than it can. `percent`: of the archive's size. `volumes`: any
+// `value` volumes may be lost.
+struct Recovery {
+    enum class Kind : std::uint8_t { none, percent, volumes };
+    Kind kind = Kind::none;
+    std::uint16_t value = 0; // 1 to 100
+    bool operator==(const Recovery &) const = default;
+};
+
 struct PackOptions {
     // Canonical recipe text or a "0x" Seed value. append_tree and consolidate_archive also take
     // it empty: the archive's last generation's recipe.
@@ -218,6 +228,10 @@ struct PackOptions {
     // <output without .sarc>.part001.sarc and so on, at most max_volumes. Put together they hold
     // exactly the bytes of the archive in one file. Front tables are then the default.
     std::optional<std::uint64_t> volume_size;
+    // Recovery data of what is added now; never changes the files' compressed bytes or a
+    // fingerprint. Unset: none for a new archive, else as the archive's last addition has.
+    // Kind::volumes needs an archive in volumes, and at least that many volumes' worth of space.
+    std::optional<Recovery> recovery;
     // pack_tree: an input without files or directories gives an empty archive, not an error.
     bool allow_empty = false;
 };
@@ -248,6 +262,7 @@ struct PackSummary {
     std::uint64_t frames = 0;
     std::uint64_t max_frame_raw_bytes = 0;
     std::uint64_t front_table_bytes = 0; // of archive_bytes; 0: without front tables
+    std::uint64_t recovery_bytes = 0;    // of archive_bytes, of what was added; 0: none
     std::uint32_t volumes = 0;           // files written; 0: one that is no volume
     // The most volumes one frame lies in: losing any of them loses files of all of it.
     std::uint32_t max_frame_volumes = 0;
@@ -288,6 +303,11 @@ struct GenerationDescription {
     bool front_tables = false;
     std::optional<std::int64_t> added_time;
     std::string note;
+    // Its recovery data (ADR-0033): what was asked for, the size of volumes that goes by, and how
+    // many of the archive's bytes it is.
+    Recovery recovery;
+    std::uint64_t recovery_volume_size = 0;
+    std::uint64_t recovery_bytes = 0;
 };
 
 struct ArchiveDescription {
@@ -350,6 +370,7 @@ struct VerifySummary {
     std::uint64_t frames = 0;
     std::uint64_t unfinished_bytes = 0; // as ArchiveDescription; not checked
     std::uint32_t volumes = 0;          // each checked against its own SHA-256 too
+    std::uint64_t recovery_bytes = 0;   // recovery data, checked too
 };
 // Every index check, then every frame decoded and every file checked against its CRC32C. Needs
 // no source directory.
@@ -595,6 +616,8 @@ struct GenerationsOptions {
     // checking).
     ProgressCallback on_progress;
     std::optional<std::uint64_t> volume_size; // as PackOptions
+    // Of every generation of the new archive. Unset: as each had (strip: always none).
+    std::optional<Recovery> recovery;
 };
 using SpliceOptions = GenerationsOptions;
 using SplitOptions = GenerationsOptions;
@@ -688,6 +711,51 @@ split_archive(const std::filesystem::path &archive, std::span<const std::uint32_
                                            const std::filesystem::path &output,
                                            std::stop_token stop = {});
 
+// ADR-0033: the same archive (format version 2) with the recovery data options.recovery asks for,
+// or with Kind::none without any. The compressed bytes and fingerprints stay as they are.
+[[nodiscard]] std::expected<GenerationsSummary, Error>
+protect_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
+                const GenerationsOptions &options, std::stop_token stop = {});
+// As check_split.
+[[nodiscard]] GenerationsCheck check_protect(const std::filesystem::path &archive,
+                                             const std::filesystem::path &output,
+                                             std::stop_token stop = {});
+
+// ADR-0033 section 7: puts a damaged archive back together from its recovery data. The archive is
+// only read. For an archive in volumes (`archive` is any one left) `output` is a folder, made when
+// it is not there, that gets the missing and the damaged volumes under their names; otherwise it is
+// the new archive. Everything written has been decoded and checked like any other archive before it
+// gets its name; an archive that needs no repair writes nothing. Fails when there is too little
+// recovery data or none.
+// Whether `path` looks like something that can have recovery data: an archive of format version 2
+// or one of its volumes.
+[[nodiscard]] bool may_be_repairable(const std::filesystem::path &path);
+struct RepairOptions {
+    std::size_t jobs = 1; // as VerifyOptions
+    std::optional<std::uint64_t> memory_budget;
+};
+struct RepairSummary {
+    std::uint64_t archive_bytes = 0;    // of the whole archive
+    std::uint64_t damaged_bytes = 0;    // in blocks that were damaged or missing
+    std::uint64_t left_out_bytes = 0;   // at the end, of no generation that can be read
+    std::uint32_t unprotected = 0;      // generations without recovery data (checked all the same)
+    std::vector<std::uint32_t> volumes; // to be replaced
+    std::uint32_t written = 0;          // files
+    // check_repair only: too much is damaged to try it without a file. There is enough recovery
+    // data; `unprotected` and `volumes` are not filled in.
+    bool only_counted = false;
+    [[nodiscard]] bool intact() const noexcept {
+        return damaged_bytes == 0 && left_out_bytes == 0 && volumes.empty();
+    }
+};
+[[nodiscard]] std::expected<RepairSummary, Error>
+repair_archive(const std::filesystem::path &archive, const std::filesystem::path &output,
+               const RepairOptions &options = {}, std::stop_token stop = {});
+// Whether that would work, and what it would do; writes nothing.
+[[nodiscard]] std::expected<RepairSummary, Error> check_repair(const std::filesystem::path &archive,
+                                                               const RepairOptions &options = {},
+                                                               std::stop_token stop = {});
+
 // ---- remove files from an archive (ADR-0021) --------------------------------------------------
 // Writes a new archive `output` (never replaced; `archive` is never changed) holding the archive
 // minus the selected paths, processed per generation (D1): untouched generations have their stored
@@ -703,6 +771,9 @@ split_archive(const std::filesystem::path &archive, std::span<const std::uint32_
 struct VolumesSummary {
     std::uint64_t archive_bytes = 0; // without the volumes' heads
     std::uint32_t volumes = 0;       // written; 0: one file
+    // The archive has recovery data for the loss of volumes smaller than these: losing as many of
+    // these may be more than it can repair.
+    bool recovery_too_small = false;
 };
 // ADR-0031: the archive's bytes in volumes of at most `volume_size` bytes, or the bytes in any
 // archive's volumes in one file. Nothing is compressed again. slice_archive also takes an archive
@@ -727,6 +798,7 @@ struct RemoveOptions {
     std::uint32_t memory_budget_percent = 50;
     ProgressCallback on_progress;
     std::optional<std::uint64_t> volume_size; // as PackOptions
+    std::optional<Recovery> recovery;         // as GenerationsOptions
 };
 
 struct RemoveGenerationPlan {

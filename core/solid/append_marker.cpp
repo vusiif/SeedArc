@@ -135,8 +135,7 @@ std::expected<void, Error> remove_marker(const std::filesystem::path &path) {
 
 bool marker_fits(const AppendMarker &marker, const Index &index) {
     return std::ranges::any_of(index.additions, [&](const Addition &a) {
-        return a.aux_offset + a.aux_bytes + footer_v2_bytes == marker.size &&
-               a.fingerprint == marker.fingerprint;
+        return addition_end(a) == marker.size && a.fingerprint == marker.fingerprint;
     });
 }
 } // namespace seedarc::experimental::solid

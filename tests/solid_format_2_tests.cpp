@@ -525,7 +525,7 @@ void damage_tests(const fs::path &work) {
         replace_le(b, at + 32, crc32c(std::span{b}.subspan(at, 32)), 4);
         return b;
     };
-    check_code(verify_bytes(with_footer(24, 1, 8)), ErrorCode::unsupported_feature,
+    check_code(verify_bytes(with_footer(24, 2, 8)), ErrorCode::unsupported_feature,
                "an unknown feature is refused");
     check_code(verify_bytes(with_footer(20, 3, 4)), ErrorCode::unsupported_feature,
                "an unknown flag is refused");

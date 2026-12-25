@@ -31,6 +31,7 @@ struct ArchiveFile {
     std::span<const std::byte> memory;
     bool in_memory = false;
     std::optional<VolumeSet> volumes; // instead of the two (ADR-0031): the archive they hold
+    ReadAt other;                     // instead of all three: whatever gives the bytes (repair)
     std::uint64_t size = 0;
     std::uint64_t unfinished = 0; // bytes behind `size` of an append in place that is not finished
     Index index;
@@ -44,6 +45,8 @@ struct ArchiveFile {
 [[nodiscard]] std::expected<ArchiveFile, Error>
 open_without_index(const std::filesystem::path &path);
 [[nodiscard]] ArchiveFile bytes_without_index(std::span<const std::byte> bytes);
+// An archive of `size` bytes that `read` gives; one thread at a time calls it.
+[[nodiscard]] std::expected<ArchiveFile, Error> open_archive_read(ReadAt read, std::uint64_t size);
 [[nodiscard]] std::expected<ArchiveFile, Error>
 open_archive_bytes(std::span<const std::byte> bytes);
 [[nodiscard]] std::expected<ArchiveFile, Error>

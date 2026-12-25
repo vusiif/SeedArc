@@ -90,8 +90,9 @@ std::expected<void, Error> read_file(std::ifstream &in, std::uint64_t offset,
     return {};
 }
 
-// The head and the size of the file it is in, which must agree.
-std::expected<VolumeHead, Error> head_of_file(std::ifstream &in, std::uint64_t &size) {
+// The head and the size of the file it is in, which must agree; `cut` gets a head that does not.
+std::expected<VolumeHead, Error> head_of_file(std::ifstream &in, std::uint64_t &size,
+                                              VolumeHead *cut = nullptr) {
     in.seekg(0, std::ios::end);
     const auto end = static_cast<std::streamoff>(in.tellg());
     if (!in || end < 0) {
@@ -107,6 +108,9 @@ std::expected<VolumeHead, Error> head_of_file(std::ifstream &in, std::uint64_t &
     }
     auto head = read_volume_head(bytes);
     if (head && head->length != size - volume_head_bytes) {
+        if (cut != nullptr) {
+            *cut = *head;
+        }
         return std::unexpected(bad_volume("not as long as its head says"));
     }
     return head;
@@ -208,7 +212,7 @@ codec::Sha256Digest volume_set_id(std::uint64_t volume_bytes,
 }
 
 std::uint64_t addition_end(const Addition &a) noexcept {
-    return a.aux_offset + a.aux_bytes + footer_v2_bytes;
+    return a.aux_offset + a.aux_bytes + a.recovery_bytes + footer_v2_bytes;
 }
 
 std::string VolumeName::of(std::uint32_t n) const {
@@ -390,19 +394,26 @@ std::expected<VolumeSet, Error> VolumeSet::open_damaged(const std::filesystem::p
     }
     VolumeSet s;
     s.names_ = *names;
-    std::vector<std::pair<std::uint32_t, std::uint64_t>> headless; // number, length
+    // Number, length, and where a head that does not fit the file says it starts.
+    struct Headless {
+        std::uint32_t number;
+        std::uint64_t length;
+        VolumeHead head;
+    };
+    std::vector<Headless> headless;
     std::vector<Volume> good;
     for (const auto n : *found) {
         const auto file = beside(path, names->of(n));
         std::ifstream in(file, std::ios::binary);
         std::uint64_t size = 0;
-        const auto head = in ? head_of_file(in, size)
+        VolumeHead cut;
+        const auto head = in ? head_of_file(in, size, &cut)
                              : std::expected<VolumeHead, Error>{
                                    std::unexpected(Error{ErrorCode::io_error, "cannot open"})};
         if (head && head->number == n) {
             good.push_back({*head, file, {}});
         } else if (!head && size > volume_head_bytes) {
-            headless.emplace_back(n, size - volume_head_bytes);
+            headless.push_back({n, size - volume_head_bytes, cut});
         } else {
             s.holes_.unusable.push_back(n);
         }
@@ -425,19 +436,30 @@ std::expected<VolumeSet, Error> VolumeSet::open_damaged(const std::filesystem::p
         }
     }
     const auto room = like.volume_bytes - volume_head_bytes;
-    for (const auto &[n, length] : headless) {
+    for (const auto &[n, there, head] : headless) {
+        const bool known =
+            head.number == n && head.set == like.set && head.volume_bytes == like.volume_bytes;
+        const auto length = known ? std::min(there, head.length) : there;
         const auto next = std::ranges::upper_bound(s.volumes_, n, {},
                                                    [](const Volume &v) { return v.head.number; });
         std::optional<std::uint64_t> start;
-        if (n == 1) {
+        if (known) {
+            start = head.start;
+        } else if (n == 1) {
             start = 0;
         } else if (next != s.volumes_.begin() && std::prev(next)->head.number == n - 1) {
             start = std::prev(next)->head.start + std::prev(next)->head.length;
         } else if (next != s.volumes_.end() && next->head.number == n + 1 &&
                    next->head.start >= length) {
             start = next->head.start - length;
+        } else if (next != s.volumes_.begin() && !std::prev(next)->head.ends_addition) {
+            // Most likely of the same addition, whose volumes are full.
+            const auto &before = std::prev(next)->head;
+            start = before.start + before.length + std::uint64_t{n - before.number - 1} * room;
         }
         if (!start || length > room ||
+            (next != s.volumes_.begin() &&
+             *start < std::prev(next)->head.start + std::prev(next)->head.length) ||
             (next != s.volumes_.end() && *start + length > next->head.start)) {
             s.holes_.unusable.push_back(n);
             continue;
@@ -477,7 +499,7 @@ std::expected<void, Error> VolumeSet::select(std::size_t i) {
     std::uint64_t size = 0;
     const auto head = head_of_file(stream_, size);
     const bool headless = std::ranges::contains(holes_.headless, v.head.number);
-    if (headless ? size != v.head.length + volume_head_bytes : !head || *head != v.head) {
+    if (headless ? size < v.head.length + volume_head_bytes : !head || *head != v.head) {
         return std::unexpected(
             Error{ErrorCode::io_error, label(v.head.number) + " changed while it was being read"});
     }
@@ -524,13 +546,20 @@ std::expected<void, Error> VolumeSet::read(std::uint64_t offset, std::span<std::
     return {};
 }
 
-std::expected<void, Error> VolumeSet::check(const ReadAt &read, const Index &index) const {
+std::expected<void, Error> VolumeSet::check_set(const ReadAt &read, const Index &index) const {
     const auto first = additional_record(read, index.additions.front());
     if (!first) {
         return std::unexpected(first.error());
     }
     if (volume_set_id(volume_bytes_, *first) != volumes_.front().head.set) {
         return std::unexpected(bad_volume("the volumes do not belong to the archive in them"));
+    }
+    return {};
+}
+
+std::expected<void, Error> VolumeSet::check(const ReadAt &read, const Index &index) const {
+    if (auto r = check_set(read, index); !r) {
+        return r;
     }
     for (const auto &v : volumes_) {
         const auto end = v.head.start + v.head.length;
@@ -779,6 +808,34 @@ std::expected<void, Error> ArchiveOutput::append(std::span<const std::byte> byte
         bytes = bytes.subspan(part.size());
     }
     return {};
+}
+
+std::expected<std::vector<std::byte>, Error> ArchiveOutput::read(std::uint64_t offset,
+                                                                 std::uint64_t size) {
+    if (offset < start() || offset > written_ || size > written_ - offset) {
+        return std::unexpected(Error{ErrorCode::integrity_error, "read outside what was written"});
+    }
+    std::vector<std::byte> bytes(static_cast<std::size_t>(size));
+    if (!volume_bytes_) {
+        if (auto r = files_.front().read(offset, bytes); !r) {
+            return std::unexpected(r.error());
+        }
+        return bytes;
+    }
+    const auto room = *volume_bytes_ - volume_head_bytes; // every volume but the last is full
+    for (std::span rest{bytes}; !rest.empty();) {
+        const auto from = offset - start();
+        const auto part = rest.first(
+            static_cast<std::size_t>(std::min<std::uint64_t>(rest.size(), room - from % room)));
+        if (auto r = files_[static_cast<std::size_t>(from / room)].read(
+                volume_head_bytes + from % room, part);
+            !r) {
+            return std::unexpected(r.error());
+        }
+        offset += part.size();
+        rest = rest.subspan(part.size());
+    }
+    return bytes;
 }
 
 std::expected<void, Error> ArchiveOutput::commit(const Index &index, const ReadAt &read,

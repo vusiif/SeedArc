@@ -7,6 +7,7 @@
 #include "solid/container.hpp"
 #include "solid/decode.hpp"
 #include "solid/progress.hpp"
+#include "solid/recovery.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -130,6 +131,9 @@ std::expected<ArchiveDescription, Error> describe_archive(const std::filesystem:
             gd.front_tables = !added.table_bytes.empty();
             gd.added_time = added.added_time;
             gd.note = added.note;
+            gd.recovery = {added.recovery.kind, added.recovery.value};
+            gd.recovery_volume_size = added.recovery.volume_bytes;
+            gd.recovery_bytes = added.recovery_bytes;
         }
         d.generations.push_back(std::move(gd));
     }
@@ -248,6 +252,12 @@ std::expected<VerifySummary, Error> verify_archive(const std::filesystem::path &
         return std::unexpected(r.error());
     }
     progress.end();
+    if (auto ok = solid::check_recovery_data(*a, stop); !ok) {
+        return std::unexpected(ok.error());
+    }
+    for (const auto &added : a->index.additions) {
+        s.recovery_bytes += added.recovery_bytes;
+    }
     return s;
 }
 } // namespace seedarc::experimental

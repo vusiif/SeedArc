@@ -289,6 +289,9 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
                                          std::string{what}});
     };
     solid::PackHooks hooks;
+    if (!before.additions.empty()) {
+        hooks.recovery = before.additions.back().recovery;
+    }
     // The extracted files carry the recorded times only as precisely as this file system keeps
     // them: the index's own values go into the new archive.
     hooks.adjust = [&](solid::Index &index) -> std::expected<void, Error> {

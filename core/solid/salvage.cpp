@@ -675,6 +675,11 @@ std::expected<SalvagePlan, Error> plan(ArchiveFile &archive, const std::stop_tok
     for (auto &a : additions) {
         if (a.placed) {
             found->explained.emplace_back(a.content.generations[0].record_offset, a.offset);
+            const auto &there = a.content.additions[0];
+            const auto end = there.aux_offset + there.aux_bytes;
+            if (end < archive.size) { // recovery data and the footer
+                found->explained.emplace_back(end, std::min(addition_end(there), archive.size));
+            }
         } else {
             place_backwards(a, found->tables, nowhere, found->explained);
         }
