@@ -1,0 +1,1162 @@
+[
+ {
+  "tree": "rustup-245MiB",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    1970000000.0,
+    1020,
+    33
+   ],
+   [
+    2830000000.0,
+    33,
+    10
+   ]
+  ],
+  "information": 0.585,
+  "same_as": null,
+  "held_out": false,
+  "id": 1,
+  "position": 1
+ },
+ {
+  "tree": "zh-0",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    2420000000.0,
+    110,
+    16
+   ],
+   [
+    2660000000.0,
+    65,
+    16
+   ],
+   [
+    1930000000.0,
+    2400,
+    40
+   ]
+  ],
+  "information": 0.648,
+  "same_as": null,
+  "held_out": false,
+  "id": 2,
+  "position": 2
+ },
+ {
+  "tree": "zh-30",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    26100000000.0,
+    16260,
+    335
+   ],
+   [
+    27200000000.0,
+    7980,
+    130
+   ],
+   [
+    28100000000.0,
+    7560,
+    355
+   ]
+  ],
+  "information": 0.512,
+  "same_as": null,
+  "held_out": false,
+  "id": 3,
+  "position": 3
+ },
+ {
+  "tree": "mix-small-64MiB",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/zstd-17/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    20700000000.0,
+    10500,
+    105
+   ],
+   [
+    20800000000.0,
+    9960,
+    305
+   ]
+  ],
+  "information": 0.41,
+  "held_out": true,
+  "same_as": null,
+  "id": 4,
+  "position": 4
+ },
+ {
+  "tree": "cargo-256MiB",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    114000000.0,
+    4,
+    1
+   ],
+   [
+    68900000.0,
+    470,
+    5
+   ]
+  ],
+  "information": 0.638,
+  "same_as": null,
+  "held_out": false,
+  "id": 5,
+  "position": 5
+ },
+ {
+  "tree": "bin50-src50",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    1500000000.0,
+    1260,
+    33
+   ],
+   [
+    2090000000.0,
+    44,
+    9
+   ],
+   [
+    1790000000.0,
+    210,
+    9
+   ]
+  ],
+  "information": 0.756,
+  "held_out": true,
+  "same_as": null,
+  "id": 6,
+  "position": 6
+ },
+ {
+  "tree": "bin50-src50",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    144000000.0,
+    405,
+    9
+   ],
+   [
+    209000000.0,
+    4,
+    1
+   ],
+   [
+    168000000.0,
+    56,
+    3
+   ]
+  ],
+  "information": 0.806,
+  "same_as": null,
+  "held_out": false,
+  "id": 7,
+  "position": 7
+ },
+ {
+  "tree": "src-0",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    1040000000.0,
+    1320,
+    23
+   ],
+   [
+    1480000000.0,
+    55,
+    13
+   ]
+  ],
+  "information": 0.563,
+  "held_out": true,
+  "same_as": null,
+  "id": 8,
+  "position": 8
+ },
+ {
+  "tree": "bin-0",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    2150000000.0,
+    57,
+    8
+   ],
+   [
+    1570000000.0,
+    840,
+    33
+   ]
+  ],
+  "information": 0.58,
+  "same_as": null,
+  "held_out": false,
+  "id": 9,
+  "position": 9
+ },
+ {
+  "tree": "src-0",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    9770000.0,
+    52,
+    1
+   ],
+   [
+    13200000.0,
+    2,
+    1
+   ],
+   [
+    11600000.0,
+    7,
+    1
+   ]
+  ],
+  "information": 0.502,
+  "held_out": true,
+  "same_as": null,
+  "id": 10,
+  "position": 10
+ },
+ {
+  "tree": "bin50-zh50",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    13400000000.0,
+    1860,
+    75
+   ],
+   [
+    14000000000.0,
+    1560,
+    260
+   ]
+  ],
+  "information": 0.402,
+  "same_as": null,
+  "held_out": false,
+  "id": 11,
+  "position": 11
+ },
+ {
+  "tree": "rustup-245MiB",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/lzma2-3-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    172000000.0,
+    435,
+    10
+   ],
+   [
+    227000000.0,
+    54,
+    3
+   ],
+   [
+    263000000.0,
+    10,
+    1
+   ]
+  ],
+  "information": 0.813,
+  "held_out": true,
+  "same_as": null,
+  "id": 12,
+  "position": 12
+ },
+ {
+  "tree": "mix-small-32MiB",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    20400000000.0,
+    9480,
+    170
+   ],
+   [
+    20700000000.0,
+    7080,
+    575
+   ]
+  ],
+  "information": 0.39,
+  "same_as": null,
+  "held_out": false,
+  "id": 13,
+  "position": 13
+ },
+ {
+  "tree": "bin-0",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    219000000.0,
+    3,
+    1
+   ],
+   [
+    148000000.0,
+    350,
+    9
+   ]
+  ],
+  "information": 0.626,
+  "held_out": true,
+  "same_as": null,
+  "id": 14,
+  "position": 14
+ },
+ {
+  "tree": "zh-30",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    28100000000.0,
+    7560,
+    355
+   ],
+   [
+    27200000000.0,
+    7980,
+    130
+   ],
+   [
+    26400000000.0,
+    11340,
+    360
+   ]
+  ],
+  "information": 0.521,
+  "held_out": true,
+  "same_as": null,
+  "id": 15,
+  "position": 15
+ },
+ {
+  "tree": "zh-0",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    24300000.0,
+    3,
+    1
+   ],
+   [
+    23000000.0,
+    21,
+    1
+   ],
+   [
+    18900000.0,
+    70,
+    1
+   ]
+  ],
+  "information": 0.511,
+  "same_as": null,
+  "held_out": false,
+  "id": 16,
+  "position": 16
+ },
+ {
+  "tree": "wiki-pure",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    32600000.0,
+    2,
+    1
+   ],
+   [
+    26300000.0,
+    65,
+    1
+   ]
+  ],
+  "information": 0.498,
+  "same_as": null,
+  "held_out": false,
+  "id": 17,
+  "position": 17
+ },
+ {
+  "tree": "src-0",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    148000000.0,
+    5,
+    1
+   ],
+   [
+    97700000.0,
+    520,
+    7
+   ]
+  ],
+  "information": 0.631,
+  "same_as": null,
+  "held_out": false,
+  "id": 18,
+  "position": 18
+ },
+ {
+  "tree": "bin60-src20-hard20",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/zstd-17/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    20700000000.0,
+    5220,
+    65
+   ],
+   [
+    19300000000.0,
+    18420,
+    505
+   ],
+   [
+    21400000000.0,
+    4320,
+    205
+   ]
+  ],
+  "information": 0.492,
+  "same_as": null,
+  "held_out": false,
+  "id": 19,
+  "position": 19
+ },
+ {
+  "tree": "silesia-pure",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    15300000.0,
+    55,
+    1
+   ],
+   [
+    19100000.0,
+    4,
+    1
+   ],
+   [
+    21300000.0,
+    1,
+    1
+   ]
+  ],
+  "information": 0.504,
+  "same_as": null,
+  "held_out": false,
+  "id": 20,
+  "position": 20
+ },
+ {
+  "tree": "silesia-pure",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-3-sdk/g1-r0/frame-16MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    9440000000.0,
+    10020,
+    215
+   ],
+   [
+    10800000000.0,
+    5400,
+    290
+   ]
+  ],
+  "information": 0.405,
+  "same_as": null,
+  "held_out": false,
+  "id": 21,
+  "position": 21
+ },
+ {
+  "tree": "src50-zh50",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    15400000.0,
+    53,
+    1
+   ],
+   [
+    19500000.0,
+    2,
+    1
+   ],
+   [
+    17900000.0,
+    10,
+    1
+   ]
+  ],
+  "information": 0.513,
+  "same_as": null,
+  "held_out": false,
+  "id": 22,
+  "position": 22
+ },
+ {
+  "tree": "cargo-256MiB",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    79600000.0,
+    110,
+    2
+   ],
+   [
+    108000000.0,
+    15,
+    2
+   ],
+   [
+    68900000.0,
+    470,
+    5
+   ]
+  ],
+  "information": 0.827,
+  "same_as": null,
+  "held_out": false,
+  "id": 23,
+  "position": 23
+ },
+ {
+  "tree": "bin50-zh50",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    180000000.0,
+    455,
+    11
+   ],
+   [
+    257000000.0,
+    5,
+    1
+   ]
+  ],
+  "information": 0.619,
+  "same_as": null,
+  "held_out": false,
+  "id": 24,
+  "position": 24
+ },
+ {
+  "tree": "rustup-245MiB",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    263000000.0,
+    10,
+    1
+   ],
+   [
+    207000000.0,
+    115,
+    3
+   ],
+   [
+    172000000.0,
+    435,
+    10
+   ]
+  ],
+  "information": 0.823,
+  "same_as": null,
+  "held_out": false,
+  "id": 25,
+  "position": 25
+ },
+ {
+  "tree": "bin-0",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    1570000000.0,
+    840,
+    33
+   ],
+   [
+    1920000000.0,
+    415,
+    10
+   ]
+  ],
+  "information": 0.553,
+  "same_as": null,
+  "held_out": false,
+  "id": 26,
+  "position": 26
+ },
+ {
+  "tree": "zh-0",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    18900000.0,
+    70,
+    1
+   ],
+   [
+    24300000.0,
+    3,
+    1
+   ]
+  ],
+  "information": 0.492,
+  "held_out": true,
+  "same_as": null,
+  "id": 27,
+  "position": 27
+ },
+ {
+  "tree": "rustup-245MiB",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    2830000000.0,
+    33,
+    10
+   ],
+   [
+    1970000000.0,
+    1020,
+    33
+   ]
+  ],
+  "information": 0.585,
+  "same_as": 1,
+  "held_out": false,
+  "id": 1,
+  "position": 28
+ },
+ {
+  "tree": "cargo-256MiB",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    79800000.0,
+    150,
+    2
+   ],
+   [
+    68900000.0,
+    470,
+    5
+   ],
+   [
+    108000000.0,
+    14,
+    2
+   ]
+  ],
+  "information": 0.828,
+  "same_as": null,
+  "held_out": false,
+  "id": 28,
+  "position": 29
+ },
+ {
+  "tree": "silesia-pure",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    9150000000.0,
+    17400,
+    255
+   ],
+   [
+    12800000000.0,
+    290,
+    75
+   ],
+   [
+    11700000000.0,
+    500,
+    70
+   ]
+  ],
+  "information": 0.572,
+  "same_as": null,
+  "held_out": false,
+  "id": 29,
+  "position": 30
+ },
+ {
+  "tree": "src50-zh50",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    1590000000.0,
+    1740,
+    42
+   ],
+   [
+    2170000000.0,
+    55,
+    12
+   ],
+   [
+    1830000000.0,
+    310,
+    12
+   ]
+  ],
+  "information": 0.709,
+  "same_as": null,
+  "held_out": false,
+  "id": 30,
+  "position": 31
+ },
+ {
+  "tree": "cargo-256MiB",
+  "scale": "1 GB",
+  "input_bytes": 1000000000,
+  "recipes": [
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    68900000.0,
+    470,
+    5
+   ],
+   [
+    114000000.0,
+    4,
+    1
+   ]
+  ],
+  "information": 0.638,
+  "same_as": 5,
+  "held_out": false,
+  "id": 5,
+  "position": 32
+ },
+ {
+  "tree": "wiki-pure",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/lzma2-3-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    31400000.0,
+    23,
+    1
+   ],
+   [
+    25500000.0,
+    120,
+    2
+   ]
+  ],
+  "information": 0.523,
+  "same_as": null,
+  "held_out": false,
+  "id": 31,
+  "position": 33
+ },
+ {
+  "tree": "bin30-src30-zh20-hard20",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    20800000000.0,
+    3540,
+    70
+   ],
+   [
+    21600000000.0,
+    3000,
+    180
+   ],
+   [
+    19800000000.0,
+    6840,
+    205
+   ]
+  ],
+  "information": 0.511,
+  "same_as": null,
+  "held_out": false,
+  "id": 32,
+  "position": 34
+ },
+ {
+  "tree": "src50-zh50",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    19500000.0,
+    1,
+    1
+   ],
+   [
+    18400000.0,
+    11,
+    1
+   ],
+   [
+    15400000.0,
+    53,
+    1
+   ]
+  ],
+  "information": 0.501,
+  "held_out": true,
+  "same_as": null,
+  "id": 33,
+  "position": 35
+ },
+ {
+  "tree": "bin50-zh50",
+  "scale": "60 GB",
+  "input_bytes": 60000000000,
+  "recipes": [
+   "solid/lzma2-1-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    14000000000.0,
+    1560,
+    260
+   ],
+   [
+    13400000000.0,
+    1860,
+    75
+   ]
+  ],
+  "information": 0.402,
+  "same_as": 11,
+  "held_out": false,
+  "id": 11,
+  "position": 36
+ },
+ {
+  "tree": "bin50-zh50",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    2330000000.0,
+    290,
+    42
+   ],
+   [
+    2570000000.0,
+    45,
+    12
+   ],
+   [
+    1870000000.0,
+    1680,
+    40
+   ]
+  ],
+  "information": 0.613,
+  "same_as": null,
+  "held_out": false,
+  "id": 34,
+  "position": 37
+ },
+ {
+  "tree": "bin50-src50",
+  "scale": "10 GB",
+  "input_bytes": 10000000000,
+  "recipes": [
+   "solid/lzma2-9e-sdk/g1-r0/frame-16MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    1500000000.0,
+    1440,
+    28
+   ],
+   [
+    2090000000.0,
+    44,
+    9
+   ],
+   [
+    1830000000.0,
+    120,
+    9
+   ]
+  ],
+  "information": 0.752,
+  "same_as": null,
+  "held_out": false,
+  "id": 35,
+  "position": 38
+ },
+ {
+  "tree": "wiki-pure",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+   "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    25500000.0,
+    120,
+    2
+   ],
+   [
+    35400000.0,
+    1,
+    1
+   ]
+  ],
+  "information": 0.557,
+  "same_as": null,
+  "held_out": false,
+  "id": 36,
+  "position": 39
+ },
+ {
+  "tree": "wiki-pure",
+  "scale": "100 MB",
+  "input_bytes": 100000000,
+  "recipes": [
+   "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86",
+   "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86"
+  ],
+  "options": [
+   [
+    26300000.0,
+    65,
+    1
+   ],
+   [
+    32600000.0,
+    2,
+    1
+   ]
+  ],
+  "information": 0.498,
+  "same_as": 17,
+  "held_out": false,
+  "id": 17,
+  "position": 40
+ }
+]
