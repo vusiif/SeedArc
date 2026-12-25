@@ -1,0 +1,22 @@
+OpenSSL 3.5.7 9 Jun 2026 (Library: OpenSSL 3.5.7 9 Jun 2026)
+== round 1
+ChaCha20-Poly1305  3769647.36k
+AES-256-GCM   12493531.06k
+argon2id m=65536KiB t=3 p=4 190 ms
+argon2id m=65536KiB t=3 p=1 185 ms
+argon2id m=262144KiB t=3 p=1 603 ms
+argon2id m=1048576KiB t=3 p=1 2380 ms
+== round 2
+ChaCha20-Poly1305  3752601.52k
+AES-256-GCM   12457377.79k
+argon2id m=65536KiB t=3 p=4 205 ms
+argon2id m=65536KiB t=3 p=1 203 ms
+argon2id m=262144KiB t=3 p=1 573 ms
+argon2id m=1048576KiB t=3 p=1 2250 ms
+== round 3
+ChaCha20-Poly1305  3752689.66k
+AES-256-GCM   12554043.39k
+argon2id m=65536KiB t=3 p=4 188 ms
+argon2id m=65536KiB t=3 p=1 190 ms
+argon2id m=262144KiB t=3 p=1 552 ms
+argon2id m=1048576KiB t=3 p=1 2138 ms
