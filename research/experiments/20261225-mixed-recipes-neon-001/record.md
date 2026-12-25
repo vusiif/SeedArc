@@ -1,9 +1,9 @@
 # 20261225-mixed-recipes-neon-001：按文件类型混用配方（含 PPMd7）的理论上限与固定规则评估
 
-- 状态：**计划（第 1 步已完成并本机冒烟通过；第 2 步待用户批准 M11+ 公开数据清单与服务器上传，尚未运行正式测量）**
+- 状态：**运行中（第 2 步印度独占任务 `20261225T121807Z-1c06c837` 正在执行，2026-12-25 12:18:51 UTC 启动）**
 - 负责人：V2-F2 Agent（Gemini Neon）；关联 STATUS 任务：`V2-F2`；分支：`try/mixed-recipes`
 - 计划来源：[mixed-recipes-r0.md](../../ideas/mixed-recipes-r0.md)
-- 起止时间（含时区）：尚未在印度运行正式测量（第 1 步本机校验与冒烟于 `2026-12-25 19:45 +08:00` 完成）。
+- 起止时间（含时区）：第 1 步本机冒烟 `2026-12-25 19:45 +08:00` 完成（本地提交 `7becfda`）；第 2 步印度任务 `2026-12-25 12:18:51 UTC` 启动，运行中。
 
 ## 1. 问题、假设与相关工作
 
@@ -86,7 +86,10 @@
   - `research/scripts/mixed_recipes_analyze.py`: `1c9d228adcd5ec03115bf4addc40254ea9205bad557d646cc15cd22e49ca39ab`
   - 本机冒烟用 `seedarc.exe`（来自主目录 `v2` 构建，产品源码同 `b29bbf7`）: `eff9570cb7fdd78c1fdd3b16c476a9c12d079907f7e620fc7954d68de542c1f7`
   - 本机冒烟用 `seedarc_ppmd7_probe.exe`（本工作区 `build/ppmd7-local/`，MSVC Release `/W4 /WX`）: `00ba6b52b27cb21eb467c1dcfa1f0abfb1a463d6cbe6ce0df8dc2e11079cb575`
-- 印度服务器 GCC 14 构建二进制哈希：待第 2 步运行后回填。
+- 印度服务器 GCC 14 Release 构建（任务 `20261225T121807Z-1c06c837`，基线提交 `7becfda`，`source.zip` 3,375,501 B SHA-256 `2e204b3b8ffd5bec…`，总上传 5,742,944 B 用时 22.821 s）：
+  - `seedarc`（GCC 14.2.0 Release + libsodium 1.0.22，1 条构建警告）：`8e6cb1824455f1b98ffb8f7c7057bf2d96a0bef4a2f52c40349788ba759248c4`
+  - `seedarc_ppmd7_probe`（GCC 14.2.0 Release `-Wall -Wextra -Wpedantic -Werror`，0 警告）：`ff17b3cf63a86d8c525cf61350201ef38e669e04e180b8488e1eb2b75cc983a9`
+  - 本机回执：`.in-tasks/20261225T121807Z-1c06c837.json`（不入库）。
 
 ### 3.2 印度服务器只读现状核查（2026-12-25）
 - 主机简称：`vps-in1`（4 vCPU，5.8 GiB RAM，1.9 GiB Swap，空闲磁盘 64.74 GiB）。
@@ -140,7 +143,9 @@ python research/scripts/mixed_recipes_analyze.py `
   - `seedarc_ppmd7_probe.exe`：MSVC Release `/W4 /WX` 0 警告编译通过；`clang-format --dry-run --Werror` 通过；自测覆盖 `order=6/64M` 与 `order=16/192M`、32/1 MiB 分帧、整文件去重别名、单字节损坏拒绝及原文篡改拒绝，全部通过。
   - `--check-recipes`：**16/16** 全部通过（均确认为 `format_version=2`、`front_tables=false`、规范配方文本完全一致、`verify` 退出 0）。
   - `--smoke`：**3 棵树 / 111 行** 全部 `ok=true`（0 失败），经脚本自动核对全部 26 项必填/新增字段（含 `encode_cpu_s`、`decode_cpu_s`、`jobs`、`jobs_limited_by`、`jobs_reduced_by_memory`、`index_bytes`、`encode_peak_mib`、`decode_peak_mib`）无缺失；`mixed_recipes_analyze.py` 全部 8 组切片（`wall`/`cpu` × `raw_sum`/`adjusted_index` × `no_ppmd`/`with_ppmd`）与 `verify-combos` 实跑模式（2/2）均通过。
-- **第 2 步印度正式测量**：**尚未运行**（等待用户批准 M11+ 公开数据清单及服务器上传）。
+- **第 2 步印度正式测量（运行中）**：
+  - 任务 ID：`20261225T121807Z-1c06c837`（`vps-in1`，独占模式，时限 24 h，磁盘预算 6 GiB，已用工作目录 1.1 GiB）。
+  - 已核实进展（2026-12-25 12:24 UTC）：libsodium 1.0.22、`seedarc`、`seedarc_ppmd7_probe`（0 警告）均编译成功；全部 16/16 配方在 Linux 下通过 `describe` + `verify`；`dev040` 与批准的 P1–P3（Python 3.15 官方 HTML + EPUB 文档、OWID Energy CSV + JSON + SQLite、GeoNames `cities500` TSV + SQLite）已准备完毕并建成全部 14 棵树（M1–M14）；已进入 `npm`（第 1/14 棵树），已产出 15 行 `raw.jsonl`，0 失败。待运行完成后征得下载许可取回分析。
 
 ## 6. 分析与结论
 

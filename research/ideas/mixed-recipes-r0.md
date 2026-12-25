@@ -1,7 +1,7 @@
 # 混用几种配方 r0（mixed-recipes-r0）
 
 - 日期：2026-12-25
-- 状态：**第 1 步完成（2026-12-25），第 2 步待批准新公开数据与上传，尚未在印度运行正式测量，未改产品代码与格式。** 用户 2026-12-25 拍板实验口径（格式 `sarc2` + `--front-tables off`、256 MiB 帧 9e 用 `dict128MiB`、记录实际线程与内存降线程、增加 `encode_cpu_s` / `decode_cpu_s`）。
+- 状态：**第 2 步运行中（2026-12-25，印度独占任务 `20261225T121807Z-1c06c837`），未改产品代码与格式。** 第 1 步已本地提交（`7becfda`）；用户 2026-12-25 批准 P1–P3 数据下载与印度上传开跑。
 - 任务：V2-F2，[v2 计划](../../docs/v2-plan.md)第 7 节的 F2，分支 `try/mixed-recipes`。
 - 第 6 节的问题还没有定；写的“建议”是 Agent 的，不是用户的决定。
 - 接手前先读 [HANDOFF-v2](../../HANDOFF-v2.md)，尤其是“两个试验分支”一节。
@@ -168,3 +168,12 @@
   - `mixed_recipes_measure.py --smoke`（3 棵合成 5 类树 × 2 重复）+ `mixed_recipes_analyze.py`：**111/111** 行全部 `ok=true`、字段齐全，8 组分析切片与 `verify-combos` 模式（2/2）端到端通过。
 - **未验证项**：尚未在 Linux GCC 14 下编译 `seedarc_ppmd7_probe`；尚未在印度服务器跑 M1–M10 或 M11+ 正式测量；未下载任何新数据，未上传，未提交。
 - **下一步**：等用户批准 M11+ 新公开数据清单（或先只用 M1–M10 开跑）以及印度服务器上传许可，再执行第 2 步。
+
+### 2026-12-25 — 第 2 步启动（印度独占任务运行中）
+
+- **已做**：
+  - 本地提交第 1 步成果至 `try/mixed-recipes`（`7becfda`，未推送）。
+  - 经用户批准打包精简源码 + libsodium 1.0.22 + 脚本（总计 5.48 MiB，上传耗时 22.821 s，已登记 `research/local/transfer-log.jsonl`），于 2026-12-25 12:18:51 UTC 在 `vps-in1` 启动独占任务 `20261225T121807Z-1c06c837`（24 h / 6 GiB 磁盘，本机回执 `.in-tasks/20261225T121807Z-1c06c837.json`）。
+  - 已核实：GCC 14.2.0 Release 构建 `seedarc`（SHA-256 `8e6cb1824455…`，1 条警告）与 `seedarc_ppmd7_probe`（SHA-256 `ff17b3cf63a8…`，`-Wall -Wextra -Wpedantic -Werror` 0 警告）通过；Linux 侧 16/16 配方校验通过；`dev040` 与批准的 P1–P3 全部就位，14 棵树（M1–M14）建成，工作目录仅占 1.1 GiB；已开始测量（`npm` 进行中，0 失败）。
+- **未验证项**：M1–M14 全量测量尚未结束，第 3 步实跑组合验证尚未开始。
+- **下一步**：等待 `20261225T121807Z-1c06c837` 跑完，征得下载同意后 `fetch` 取回 `raw.jsonl`、`summary.json`、`combos_spec.json` 与 `datasets_manifest.json`，再推进第 3 步实跑校验与第 4 步报告。
