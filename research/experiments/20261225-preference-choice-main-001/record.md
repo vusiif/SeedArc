@@ -102,7 +102,7 @@ python -X utf8 preference_explore.py questions.json answers.txt > explore.jsonl
 python -X utf8 preference_limit.py questions.json answers.txt > limit.jsonl
 ```
 
-脚本 SHA-256 开头：[preference_questions.py](../../scripts/preference_questions.py) `0e397c568edc9017`，[preference_fit.py](../../scripts/preference_fit.py) `7a685cf5a3fb2046`，[preference_explore.py](../../scripts/preference_explore.py) `d301b142ecd71c61`，[preference_limit.py](../../scripts/preference_limit.py) `c3d24254d81f87db`。只用 numpy；原打算用 scipy，本机没有，换成自己写的 Nelder-Mead。仓库 `fe7021d`，脚本当时未提交。
+脚本 SHA-256 开头：[preference_questions.py](../../scripts/preference_questions.py) `e294a026f89df1b5`，[preference_fit.py](../../scripts/preference_fit.py) `d1de2fba0b439900`，[preference_explore.py](../../scripts/preference_explore.py) `71d907a409efb06c`，[preference_limit.py](../../scripts/preference_limit.py) `375e6588c887ab47`。只用 numpy；原打算用 scipy，本机没有，换成自己写的 Nelder-Mead。仓库 `fe7021d`，脚本当时未提交。
 
 ## 下一步
 

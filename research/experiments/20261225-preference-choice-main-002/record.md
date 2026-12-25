@@ -32,7 +32,7 @@
 python -X utf8 preference_questions_2.py <路线 A 的 raw.jsonl> <第一组 questions.json> <第一组 template.html> <本目录>
 ```
 
-[preference_questions_2.py](../../scripts/preference_questions_2.py) SHA-256 开头 `66b099a5419e819d`，固定种子。
+[preference_questions_2.py](../../scripts/preference_questions_2.py) SHA-256 开头 `2065813a34890bca`，固定种子。
 
 ## 限制
 
