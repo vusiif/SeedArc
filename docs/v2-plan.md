@@ -239,6 +239,7 @@
 **F5 `roll` 种子。** 按用户的权重试几个种子，留下最合意的。想法和旧数据的结果见[想法稿](../research/ideas/seed-score-r0.md)。
 
 - 2026-12-25 改向：平时不问权重，让双轴的默认位置跟着用户的习惯走，五个档位不动，见 [default-offset-r0](../research/ideas/default-offset-r0.md)。`roll` 仍留给愿意多试几次的人。
+- 默认位置先按文件构成来摆。分大类的工具由 KindProbe 扩展，任务书见 [kindprobe-requirements-r1](../research/ideas/kindprobe-requirements-r1.md)；打包用的 `seedarc-r2` 规则不变。
 
 - 仍待用户定的 S2、S3 没有变，不能因为列在这里就当作已定。
 - 候选标准：试 3 次以内，落在全部候选最好的 1% 以内的情形超过八成，用没参与调参的数据来验。
