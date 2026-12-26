@@ -182,6 +182,9 @@ struct Recovery {
     bool operator==(const Recovery &) const = default;
 };
 
+// ADR-0035: retention mode for consolidate_archive on a history archive.
+enum class HistoryKeep : std::uint8_t { none, latest, last_n };
+
 struct PackOptions {
     // Canonical recipe text or a "0x" Seed value. append_tree and consolidate_archive also take
     // it empty: the archive's last generation's recipe.
@@ -241,6 +244,12 @@ struct PackOptions {
     // As EncryptOptions::padding, of what is added now. Unset: as the archive's last addition has
     // it, none for a new archive.
     std::optional<bool> padding;
+    // History archives (ADR-0035): consolidate_archive requires explicit HistoryKeep::latest or
+    // HistoryKeep::last_n on a history archive. `drop_history` (with latest) outputs a plain v2
+    // archive without feature_history.
+    HistoryKeep history_keep = HistoryKeep::none;
+    std::uint32_t history_keep_last = 0;
+    bool drop_history = false;
 };
 
 struct JobsReport {
@@ -316,6 +325,10 @@ struct GenerationDescription {
     std::uint64_t recovery_volume_size = 0;
     std::uint64_t recovery_bytes = 0;
     bool padded = false; // in an encrypted archive: its size rounded up
+    // History archives (ADR-0035): per-snapshot reference and deletion counts.
+    std::uint64_t ref_files = 0;
+    std::uint64_t deleted_files = 0;
+    std::uint64_t deleted_dirs = 0;
 };
 
 struct ArchiveDescription {
@@ -326,6 +339,11 @@ struct ArchiveDescription {
     std::uint32_t format_version = 0;
     bool experimental =
         false; // the format is not frozen: true for version 2 (ADR-0030), false for version 1
+    // History archives (ADR-0035): files/empty_directories/split_files/expanded_bytes describe the
+    // latest snapshot; stored_files and ref_files report cumulative stored and reference records.
+    bool history = false;
+    std::uint64_t stored_files = 0;
+    std::uint64_t ref_files = 0;
     std::uint32_t trailer_level = 0;
     std::string recipe; // canonical text, of the last generation (the one append continues)
     std::uint32_t recipe_seed = 0;
@@ -362,6 +380,9 @@ struct ListedFile {
     std::uint64_t size = 0;
     std::int64_t modified = 0; // nanoseconds since 1970-01-01 UTC, as recorded
     std::uint32_t generation = 0;
+    // History archives (ADR-0035): for a cross-generation reference, the generation that actually
+    // stores the file's frames; std::nullopt otherwise.
+    std::optional<std::uint32_t> source_generation;
     std::uint32_t first_frame = 0;
     std::uint32_t frames = 0; // above 1: a split file
     // Raw bytes decoded to extract this file alone: the whole of every frame holding it.
@@ -372,12 +393,22 @@ struct ArchiveListing {
     std::vector<ListedFile> files;              // archive order
     std::vector<std::string> empty_directories; // byte order
     std::uint64_t unfinished_bytes = 0;         // as ArchiveDescription
+    bool history = false;                       // ADR-0035 history archive
+    std::uint32_t snapshot_generation = 0;      // when history == true: snapshot shown
+};
+struct ListOptions {
+    std::optional<std::string> password;
+    // History archives (ADR-0035): list this snapshot (default: latest). Refused on non-history.
+    std::optional<std::uint32_t> at_generation;
 };
 // The archive's files and recorded empty directories. Like describe_archive it reads only the
 // header, the generation records and the index (every index check applies); no frame is decoded.
+// For a history archive, lists the latest snapshot by default.
 [[nodiscard]] std::expected<ArchiveListing, Error>
 list_archive(const std::filesystem::path &archive,
              const std::optional<std::string> &password = std::nullopt);
+[[nodiscard]] std::expected<ArchiveListing, Error>
+list_archive(const std::filesystem::path &archive, const ListOptions &options);
 
 struct VerifySummary {
     std::uint64_t files = 0;
@@ -471,6 +502,9 @@ struct ExtractOptions {
     // gives).
     ProgressCallback on_progress;
     std::optional<std::string> password; // as for describe_archive
+    // History archives (ADR-0035): extract or salvage as of this snapshot (default: latest).
+    // Refused on non-history archives.
+    std::optional<std::uint32_t> at_generation;
 };
 [[nodiscard]] std::expected<ExtractSummary, Error>
 extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,
@@ -504,9 +538,21 @@ struct SalvageSummary {
     std::vector<std::uint32_t> unusable_volumes;
     bool end_missing = false;
     bool encrypted = false; // false: a password, if one was given, was not used
+    // History archives (ADR-0035 §7.2):
+    bool history = false;
+    std::uint32_t snapshot_generation = 0; // actual snapshot recovered
+    bool tail_uncertain = false; // archive tail damaged/truncated; later snapshots unknown
+    bool later_snapshot_unrecognized =
+        false; // intact end footer proves at least one later snapshot could not be recognized
+    // Per-file warnings for files whose source predates a missing middle-generation index and were
+    // not rewritten/referenced afterwards ("may not be latest").
+    std::vector<LostFile> possibly_stale;
+    // Byte ranges of intact SARCIDX2 records whose generation number could not be determined.
+    std::vector<std::string> undetermined_records;
     [[nodiscard]] bool complete() const noexcept {
         return lost.empty() && unexplained_bytes == 0 && missing_volumes.empty() &&
-               unusable_volumes.empty() && !end_missing;
+               unusable_volumes.empty() && !end_missing && !tail_uncertain &&
+               possibly_stale.empty() && undetermined_records.empty();
     }
 };
 // `options` as for extract_archive. Fails, creating nothing, when no file or directory is found.
@@ -598,6 +644,7 @@ recover_append(const std::filesystem::path &archive);
 
 struct ConsolidateSummary {
     std::uint32_t generations_before = 0;
+    std::uint32_t generations_after = 1;
     std::uint64_t archive_bytes_before = 0;
     bool recipe_from_last = false; // the recipe is the last generation's, unchanged
     PackSummary packed;            // the new archive, as pack_tree reports it
@@ -940,4 +987,100 @@ struct RemoveSummary {
 remove_from_archive(const std::filesystem::path &archive, std::span<const std::string> paths,
                     const std::filesystem::path &output, const RemoveOptions &options = {},
                     std::stop_token stop = {});
+
+// ---- archive with history: snapshot (ADR-0035, H1 / H3 / H5) ----------------------------------
+enum class SnapshotAddedTimeMode : std::uint8_t { now, explicit_utc, off };
+
+struct SnapshotOptions {
+    // Pack settings (recipe empty: default tier for new archive, last generation's for existing).
+    // `format` is always 2; `into` must be empty.
+    PackOptions pack;
+    // Default (A2): record current UTC time in SARCAUX2 so incremental snapshots have T_prev.
+    SnapshotAddedTimeMode added_time_mode = SnapshotAddedTimeMode::now;
+    std::optional<std::int64_t> explicit_added_time; // when added_time_mode == explicit_utc
+    bool check_content = false;                      // H1: compare every file byte-for-byte
+    bool allow_mass_delete = false;                  // H2/A5: bypass >50% net deletion guard
+};
+
+struct SnapshotSummary {
+    bool created = false;   // true on generation 0 creation; false on incremental update
+    bool unchanged = false; // A3: no changes detected; archive untouched
+    std::uint32_t generation = 0;
+    bool recipe_from_last = false;
+    bool clock_fallback = false; // T_prev missing or T_prev > T_now forced full content check
+    std::string fallback_reason;
+    std::uint64_t stored_files = 0;
+    std::uint64_t ref_files = 0;
+    std::uint64_t deleted_files = 0;
+    std::uint64_t net_deleted_files = 0;
+    std::uint64_t added_empty_dirs = 0;
+    std::uint64_t deleted_empty_dirs = 0;
+    std::uint64_t skipped_self = 0;
+    PackSummary added;
+    std::uint64_t old_archive_bytes = 0;
+    std::optional<AppendUndo> undo;
+    std::string leftover;
+    std::vector<std::string> warnings;
+};
+
+// Creates a new history archive (generation 0) if `archive` does not exist, or appends an
+// incremental snapshot in place to an existing history archive. `folder` must be a directory.
+[[nodiscard]] std::expected<SnapshotSummary, Error>
+snapshot_tree(const std::filesystem::path &archive, const std::filesystem::path &folder,
+              const SnapshotOptions &options = {}, std::stop_token stop = {});
+
+// ---- archive with history: erase (ADR-0035, H2) -----------------------------------------------
+using EraseOptions = RemoveOptions;
+
+struct EraseGenerationPlan {
+    std::uint32_t old_generation = 0;
+    std::optional<std::uint32_t> new_generation; // unset when action == drop
+    RemoveAction action = RemoveAction::copy;
+    std::uint64_t kept_stored_files = 0;
+    std::uint64_t erased_stored_files = 0;
+    std::uint64_t materialized_files = 0; // H3 refs materialized as real stored entries
+    bool has_note = false;
+    std::string recipe;
+};
+
+struct ErasePlan {
+    std::vector<PlanIssue> issues;
+    std::vector<EraseGenerationPlan> generations; // one per old generation, in order
+    std::uint64_t erased_stored_files = 0;
+    std::uint64_t erased_refs = 0;
+    std::uint64_t kept_stored_files = 0;
+    // Surviving paths in the new archive that still hold byte-identical content to an erased file
+    // (via H3 ref, intra-gen alias, or independent copy).
+    std::vector<std::string> same_content_survivors;
+    // New generation numbers (0-based) of surviving generations that carry a non-empty note.
+    std::vector<std::uint32_t> retained_note_generations;
+    std::uint64_t input_archive_bytes = 0;
+    [[nodiscard]] bool ok() const noexcept { return issues.empty(); }
+};
+
+struct EraseSummary {
+    std::vector<EraseGenerationPlan> generations;
+    std::uint64_t erased_stored_files = 0;
+    std::uint64_t erased_refs = 0;
+    std::vector<std::string> same_content_survivors;
+    std::vector<std::uint32_t> retained_note_generations;
+    std::uint64_t files = 0;             // latest snapshot live files
+    std::uint64_t empty_directories = 0; // latest snapshot live empty directories
+    std::uint64_t stored_files = 0;      // cumulative stored files across surviving generations
+    std::uint64_t frames = 0;
+    std::uint64_t archive_bytes = 0;
+    std::uint64_t input_archive_bytes = 0;
+    std::uint32_t volumes = 0;
+    std::string leftover;
+};
+
+[[nodiscard]] ErasePlan check_erase(const std::filesystem::path &archive,
+                                    std::span<const std::string> paths,
+                                    const std::filesystem::path &output, std::stop_token stop = {},
+                                    const std::optional<std::string> &password = {});
+
+[[nodiscard]] std::expected<EraseSummary, Error>
+erase_from_archive(const std::filesystem::path &archive, std::span<const std::string> paths,
+                   const std::filesystem::path &output, const EraseOptions &options = {},
+                   std::stop_token stop = {});
 } // namespace seedarc::experimental

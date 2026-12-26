@@ -7,6 +7,7 @@
 #include "solid/container.hpp"
 #include "solid/decode.hpp"
 #include "solid/encryption.hpp"
+#include "solid/history.hpp"
 #include "solid/progress.hpp"
 #include "solid/recovery.hpp"
 
@@ -108,12 +109,9 @@ describe_archive(const std::filesystem::path &archive, const std::optional<std::
         d.volumes = static_cast<std::uint32_t>(volumes->volumes().size());
         d.volume_size = volumes->volume_bytes();
     }
-    d.files = m.entries.size();
-    d.empty_directories = m.directories.size();
-    d.split_files = static_cast<std::uint64_t>(
-        std::ranges::count_if(m.entries, [](const solid::Entry &e) { return e.frames > 1; }));
     d.format_version = m.format;
     d.experimental = m.format != solid::format_version; // version 1 is frozen (ADR-0017)
+    d.history = m.history;
     d.trailer_level = m.trailer_level;
     d.recipe = solid::recipe_text(m.generations.back().recipe);
     d.recipe_seed = solid::encode_seed(m.generations.back().recipe);
@@ -142,6 +140,13 @@ describe_archive(const std::filesystem::path &archive, const std::optional<std::
             gd.recovery_volume_size = added.recovery.volume_bytes;
             gd.recovery_bytes = opened->recovery_bytes(g);
             gd.padded = opened->locked && opened->locked->archive.segments()[g].padded;
+            if (m.history) {
+                gd.ref_files = added.refs.size();
+                gd.deleted_files = added.deleted_files.size();
+                gd.deleted_dirs = added.deleted_dirs.size();
+                d.stored_files += gd.files;
+                d.ref_files += gd.ref_files;
+            }
         }
         d.generations.push_back(std::move(gd));
     }
@@ -159,11 +164,34 @@ describe_archive(const std::filesystem::path &archive, const std::optional<std::
     };
     std::set<std::pair<std::uint32_t, std::uint64_t>> seen;
     for (const auto &e : m.entries) {
-        add(d.expanded_bytes, e.size);
+        if (!m.history) {
+            add(d.expanded_bytes, e.size);
+        }
         if (e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second) {
             ++d.alias_files;
             add(d.alias_bytes, e.size);
         }
+    }
+    if (m.history) {
+        const auto snap =
+            solid::resolve_snapshot(m, static_cast<std::uint32_t>(m.generations.size() - 1));
+        if (!snap) {
+            return std::unexpected(snap.error());
+        }
+        d.files = snap->files.size();
+        d.empty_directories = snap->empty_directories.size();
+        d.split_files = 0;
+        for (const auto &lf : snap->files) {
+            add(d.expanded_bytes, lf.size);
+            if (m.entries[lf.global_entry].frames > 1) {
+                ++d.split_files;
+            }
+        }
+    } else {
+        d.files = m.entries.size();
+        d.empty_directories = m.directories.size();
+        d.split_files = static_cast<std::uint64_t>(
+            std::ranges::count_if(m.entries, [](const solid::Entry &e) { return e.frames > 1; }));
     }
     d.trailer_stored_bytes = m.trailer_stored_bytes;
     d.trailer_raw_bytes = m.trailer_raw_bytes;
@@ -172,44 +200,95 @@ describe_archive(const std::filesystem::path &archive, const std::optional<std::
 
 std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive,
                                                   const std::optional<std::string> &password) {
-    const auto opened = solid::open_with_password(archive, password);
+    ListOptions options;
+    options.password = password;
+    return list_archive(archive, options);
+}
+
+std::expected<ArchiveListing, Error> list_archive(const std::filesystem::path &archive,
+                                                  const ListOptions &options) {
+    const auto opened = solid::open_with_password(archive, options.password);
     if (!opened) {
         return std::unexpected(opened.error());
     }
     const auto *a = &opened->file;
-    auto listing = solid::listing_of(a->index);
+    auto listing = solid::listing_of(a->index, options.at_generation);
     if (listing) {
         listing->unfinished_bytes = a->unfinished;
     }
     return listing;
 }
 
-std::expected<ArchiveListing, Error> solid::listing_of(const Index &m) {
+std::expected<ArchiveListing, Error> solid::listing_of(const Index &m,
+                                                       std::optional<std::uint32_t> at_generation) {
     ArchiveListing out;
     try {
-        out.files.reserve(m.entries.size());
-        std::set<std::pair<std::uint32_t, std::uint64_t>>
-            seen; // as describe_archive counts aliases
-        std::uint32_t gen = 0;
-        for (std::size_t i = 0; i < m.entries.size(); ++i) {
-            const auto &e = m.entries[i];
-            while (gen + 1 < m.generations.size() && i >= m.generations[gen].end_file) {
-                ++gen;
+        if (!m.history) {
+            if (at_generation.has_value()) {
+                return std::unexpected(
+                    Error{ErrorCode::invalid_argument, "--at applies only to history archives"});
             }
+            out.files.reserve(m.entries.size());
+            std::set<std::pair<std::uint32_t, std::uint64_t>>
+                seen; // as describe_archive counts aliases
+            std::uint32_t gen = 0;
+            for (std::size_t i = 0; i < m.entries.size(); ++i) {
+                const auto &e = m.entries[i];
+                while (gen + 1 < m.generations.size() && i >= m.generations[gen].end_file) {
+                    ++gen;
+                }
+                ListedFile f;
+                f.path = e.path;
+                f.size = e.size;
+                f.modified = e.modified;
+                f.first_frame = e.frame;
+                f.frames = e.frames;
+                // A split file's frames hold exactly its bytes (check_recipe_frames), so its decode
+                // cost is its size: no walk over its frames per alias.
+                f.decode_bytes = e.frames > 1 ? e.size : m.frames[e.frame].raw;
+                f.generation = gen;
+                f.alias = e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second;
+                out.files.push_back(std::move(f));
+            }
+            out.empty_directories = m.directories;
+            return out;
+        }
+        const auto target =
+            at_generation.value_or(static_cast<std::uint32_t>(m.generations.size() - 1));
+        auto snap = resolve_snapshot(m, target);
+        if (!snap) {
+            return std::unexpected(snap.error());
+        }
+        std::vector<char> entry_alias(m.entries.size(), 0);
+        {
+            std::set<std::pair<std::uint32_t, std::uint64_t>> seen;
+            for (std::size_t i = 0; i < m.entries.size(); ++i) {
+                const auto &e = m.entries[i];
+                if (e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second) {
+                    entry_alias[i] = 1;
+                }
+            }
+        }
+        out.history = true;
+        out.snapshot_generation = target;
+        out.files.reserve(snap->files.size());
+        for (const auto &lf : snap->files) {
+            const auto &src = m.entries[lf.global_entry];
             ListedFile f;
-            f.path = e.path;
-            f.size = e.size;
-            f.modified = e.modified;
-            f.first_frame = e.frame;
-            f.frames = e.frames;
-            // A split file's frames hold exactly its bytes (check_recipe_frames), so its decode
-            // cost is its size: no walk over its frames per alias.
-            f.decode_bytes = e.frames > 1 ? e.size : m.frames[e.frame].raw;
-            f.generation = gen;
-            f.alias = e.size > 0 && !seen.emplace(e.frame, e.frame_offset).second;
+            f.path = std::string{lf.path};
+            f.size = lf.size;
+            f.modified = lf.modified;
+            f.generation = lf.generation;
+            if (lf.is_ref) {
+                f.source_generation = lf.source_gen;
+            }
+            f.first_frame = src.frame;
+            f.frames = src.frames;
+            f.decode_bytes = src.frames > 1 ? src.size : m.frames[src.frame].raw;
+            f.alias = !lf.is_ref && entry_alias[lf.global_entry] != 0;
             out.files.push_back(std::move(f));
         }
-        out.empty_directories = m.directories;
+        out.empty_directories = std::move(snap->empty_directories);
     } catch (const std::bad_alloc &) {
         return std::unexpected(
             Error{ErrorCode::resource_limit, "out of memory listing the archive"});

@@ -46,6 +46,8 @@ struct PackHooks {
     // Instead of the inputs: these files, and the empty directories.
     SealedFiles *files = nullptr;
     std::vector<std::string> directories;
+    // ADR-0035: write a format version 2 archive with feature_history set.
+    bool history = false;
 };
 
 [[nodiscard]] std::expected<PackSummary, Error>

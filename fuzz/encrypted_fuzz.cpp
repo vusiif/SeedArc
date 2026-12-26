@@ -16,8 +16,10 @@
 #include "solid/recovery.hpp"
 
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 using namespace seedarc::experimental;
 
@@ -99,7 +101,9 @@ std::optional<Salvaged> salvage(solid::ArchiveFile outer) {
         return std::nullopt;
     }
     return Salvaged{std::move(remains->plain.index),
-                    plan->lost.empty() && plan->unexplained_bytes == 0 && remains->lost_bytes == 0};
+                    plan->lost.empty() && plan->unexplained_bytes == 0 &&
+                        plan->possibly_stale.empty() && plan->undetermined_records.empty() &&
+                        !plan->tail_uncertain && remains->lost_bytes == 0};
 }
 
 // An archive in the format, whoever made it.
@@ -135,8 +139,15 @@ void outer_property(View bytes) {
         if (recoverable && whole(opened->file) && opened->locked->archive.check_padding({})) {
             const auto saved = salvage(solid::bytes_without_index(bytes));
             const auto &m = opened->file.index;
-            require(m.entries.empty() ||
-                    (saved && saved->complete && saved->index.entries.size() == m.entries.size()));
+            std::size_t expected_entries = m.entries.size();
+            if (m.history) {
+                const auto snap = solid::resolve_snapshot(
+                    m, static_cast<std::uint32_t>(m.generations.size() - 1));
+                require(snap.has_value());
+                expected_entries = snap->files.size();
+            }
+            require(expected_entries == 0 ||
+                    (saved && saved->complete && saved->index.entries.size() == expected_entries));
             return;
         }
     }
@@ -305,19 +316,46 @@ void sealed_property(View input) {
         return;
     }
     // Only files as they are in the archive are saved, and all of them if it says so.
-    const auto &entries = alone->index.entries;
-    if (saved) {
-        std::map<std::string_view, const solid::Entry *> by_path;
-        for (const auto &e : entries) {
-            by_path.emplace(e.path, &e);
+    const auto &m = alone->index;
+    if (m.history) {
+        const auto snap =
+            solid::resolve_snapshot(m, static_cast<std::uint32_t>(m.generations.size() - 1));
+        require(snap.has_value());
+        if (saved) {
+            std::set<std::tuple<std::string_view, std::uint64_t, std::uint32_t>> allowed;
+            for (const auto &e : m.entries) {
+                allowed.emplace(e.path, e.size, e.crc);
+            }
+            for (const auto &a : m.additions) {
+                for (const auto &ref : a.refs) {
+                    const auto &src =
+                        m.entries[m.generations[ref.target_gen].first_file + ref.target_entry];
+                    allowed.emplace(ref.path, src.size, src.crc);
+                }
+            }
+            for (const auto &e : saved->index.entries) {
+                require(allowed.contains({e.path, e.size, e.crc}));
+            }
+            require(!in_place || !saved->complete ||
+                    saved->index.entries.size() == snap->files.size());
         }
-        for (const auto &e : saved->index.entries) {
-            const auto it = by_path.find(e.path);
-            require(it != by_path.end() && it->second->size == e.size && it->second->crc == e.crc);
+        require(count != 0 || snap->files.empty() || (saved && saved->complete));
+    } else {
+        const auto &entries = m.entries;
+        if (saved) {
+            std::map<std::string_view, const solid::Entry *> by_path;
+            for (const auto &e : entries) {
+                by_path.emplace(e.path, &e);
+            }
+            for (const auto &e : saved->index.entries) {
+                const auto it = by_path.find(e.path);
+                require(it != by_path.end() && it->second->size == e.size &&
+                        it->second->crc == e.crc);
+            }
+            require(!in_place || !saved->complete || saved->index.entries.size() == entries.size());
         }
-        require(!in_place || !saved->complete || saved->index.entries.size() == entries.size());
+        require(count != 0 || entries.empty() || (saved && saved->complete));
     }
-    require(count != 0 || entries.empty() || (saved && saved->complete));
 }
 } // namespace
 

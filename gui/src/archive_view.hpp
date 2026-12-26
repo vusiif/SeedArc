@@ -73,6 +73,7 @@ class ArchiveView final : public QWidget {
     [[nodiscard]] QStringList selectedPaths() const;
     // The archive is shown as it was after an earlier addition, so it cannot be changed now.
     [[nodiscard]] bool isPast() const { return latest_.has_value(); }
+    [[nodiscard]] bool isHistoryArchive() const { return historyArchive_; }
     [[nodiscard]] int step() const; // which addition, from 0
     // What to extract for `chosen` rows (none: everything). In the past every file by itself: a
     // folder would bring along what was added later.
@@ -197,6 +198,8 @@ class ArchiveView final : public QWidget {
     QStringList outer_;
     QString outermostPath_;
     bool foreign_ = false;
+    bool historyArchive_ =
+        false; // ADR-0035: history archive guard before GUI at_generation support
     bool running_ = false;
     bool undoable_ = false;
     bool previewWanted_ = true;

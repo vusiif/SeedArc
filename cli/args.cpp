@@ -278,14 +278,21 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
         } else if (is(a, "--added-time")) {
-            const auto *v = value(i, operands.added_time.has_value(), "--added-time");
+            const auto *v = value(i, operands.added_time.has_value() || operands.added_time_off,
+                                  "--added-time");
             if (v == nullptr) {
                 return std::nullopt;
             }
-            operands.added_time = parse_utc(*v);
-            if (!operands.added_time) {
-                error = "--added-time takes now or a UTC time such as 2026-01-02T03:04:05Z";
-                return std::nullopt;
+            if (is(*v, "off")) {
+                operands.added_time_off = true;
+            } else {
+                operands.added_time = parse_utc(*v);
+                if (!operands.added_time) {
+                    error = "--added-time takes now or a UTC time such as 2026-01-02T03:04:05Z "
+                            "(or off for snapshot)";
+                    return std::nullopt;
+                }
+                operands.added_time_now = is(*v, "now");
             }
         } else if (is(a, "--allow-empty")) {
             if (operands.allow_empty) {
@@ -293,6 +300,41 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.allow_empty = true;
+        } else if (is(a, "--check-content")) {
+            if (operands.check_content) {
+                error = "--check-content given twice";
+                return std::nullopt;
+            }
+            operands.check_content = true;
+        } else if (is(a, "--allow-mass-delete")) {
+            if (operands.allow_mass_delete) {
+                error = "--allow-mass-delete given twice";
+                return std::nullopt;
+            }
+            operands.allow_mass_delete = true;
+        } else if (is(a, "--keep-latest")) {
+            if (operands.keep_latest) {
+                error = "--keep-latest given twice";
+                return std::nullopt;
+            }
+            operands.keep_latest = true;
+        } else if (is(a, "--keep-last")) {
+            const auto *v = value(i, operands.keep_last.has_value(), "--keep-last");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            const auto n = parse_unsigned(*v);
+            if (!n || *n == 0 || *n > std::numeric_limits<std::uint32_t>::max()) {
+                error = "--keep-last requires a positive snapshot count";
+                return std::nullopt;
+            }
+            operands.keep_last = static_cast<std::uint32_t>(*n);
+        } else if (is(a, "--drop-history")) {
+            if (operands.drop_history) {
+                error = "--drop-history given twice";
+                return std::nullopt;
+            }
+            operands.drop_history = true;
         } else if (is(a, "--name-encoding")) {
             const auto *v = value(i, operands.name_encoding.has_value(), "--name-encoding");
             if (v == nullptr) {
@@ -427,6 +469,17 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 error = "--max-output requires a number of bytes";
                 return std::nullopt;
             }
+        } else if (is(a, "--at")) {
+            const auto *v = value(i, operands.at.has_value(), "--at");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            const auto n = parse_unsigned(*v);
+            if (!n || *n > std::numeric_limits<std::uint32_t>::max()) {
+                error = "--at requires a snapshot number (0 or more)";
+                return std::nullopt;
+            }
+            operands.at = static_cast<std::uint32_t>(*n);
         } else if (is(a, "--")) {
             // Everything after "--" is an operand, so a path may begin with '-' (review
             // 2026-12-14 R21).

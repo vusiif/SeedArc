@@ -968,6 +968,53 @@ check_entries_alone(ArchiveFile &archive, std::span<const std::optional<std::uin
     }
 }
 
+FrameDecoder::FrameDecoder(ArchiveFile &archive) : archive_(archive) {
+    const auto &m = archive_.index;
+    members_.resize(m.frames.size());
+    owner_.resize(m.frames.size());
+    for (std::size_t f = 0; f < owner_.size(); ++f) {
+        owner_[f] = static_cast<std::uint32_t>(f);
+    }
+    for (const auto &e : m.entries) {
+        members_[e.frame].push_back(&e);
+        if (e.frames > 1 && owner_[e.frame + 1] == e.frame + 1) {
+            for (std::uint32_t k = 1; k < e.frames; ++k) {
+                owner_[e.frame + k] = e.frame;
+            }
+        }
+    }
+}
+
+std::expected<std::shared_ptr<const std::vector<std::byte>>, Error>
+FrameDecoder::decode(std::size_t f, const std::stop_token &stop) {
+    if (stop.stop_requested()) {
+        return std::unexpected(cancelled());
+    }
+    const auto &m = archive_.index;
+    if (f >= m.frames.size()) {
+        return std::unexpected(malformed("frame index out of range"));
+    }
+    auto stored = read_stored(archive_, f);
+    if (!stored) {
+        return std::unexpected(stored.error());
+    }
+    const auto &members = members_[owner_[f]];
+    auto decoded = decode_frame(m, f, std::move(*stored), members, false, {}, stop);
+    if (!decoded) {
+        return std::unexpected(decoded.error());
+    }
+    for (const auto *e : members) {
+        if (e->frames == 1) {
+            const auto it = decoded->hashed.find(FileRange{e->frame_offset, e->size});
+            if (it == decoded->hashed.end() || it->second != e->crc) {
+                return std::unexpected(Error{ErrorCode::integrity_error,
+                                             "solid archive: file checksum mismatch: " + e->path});
+            }
+        }
+    }
+    return std::move(decoded->raw);
+}
+
 std::expected<void, Error> visit_archive(ArchiveFile &archive, const VisitFile &each,
                                          std::stop_token stop, const VisitStored &on_stored,
                                          const DecodeOptions &options) {

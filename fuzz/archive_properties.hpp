@@ -4,6 +4,7 @@
 // What holds for salvage, repair and volumes whatever the bytes are; shared by the solid and
 // encrypted fuzz targets.
 #include "solid/decode.hpp"
+#include "solid/history.hpp"
 #include "solid/inspect.hpp"
 #include "solid/repair.hpp"
 #include "solid/salvage.hpp"
@@ -65,15 +66,34 @@ inline std::optional<solid::SalvagePlan> salvaged(solid::ArchiveFile &a) {
 inline void salvage_property(solid::ArchiveFile a, const solid::Index *good) {
     const auto plan = salvaged(a);
     if (!plan) {
-        require(good == nullptr || good->entries.empty());
+        if (good == nullptr) {
+            return;
+        }
+        if (good->history) {
+            const auto snap = solid::resolve_snapshot(
+                *good, static_cast<std::uint32_t>(good->generations.size() - 1));
+            require(snap.has_value() && snap->files.empty() && snap->empty_directories.empty());
+        } else {
+            require(good->entries.empty());
+        }
         return;
     }
     if (good != nullptr && std::ranges::all_of(good->frames, [](const solid::Frame &f) {
             return f.raw <= salvage_frame_limit;
         })) {
-        require(plan->lost.empty() && plan->unexplained_bytes == 0 &&
-                a.index.entries.size() == good->entries.size() &&
-                a.index.directories == good->directories);
+        if (good->history) {
+            const auto snap = solid::resolve_snapshot(
+                *good, static_cast<std::uint32_t>(good->generations.size() - 1));
+            require(snap.has_value());
+            require(plan->lost.empty() && plan->unexplained_bytes == 0 &&
+                    plan->possibly_stale.empty() && plan->undetermined_records.empty() &&
+                    !plan->tail_uncertain && a.index.entries.size() == snap->files.size() &&
+                    a.index.directories == snap->empty_directories);
+        } else {
+            require(plan->lost.empty() && plan->unexplained_bytes == 0 &&
+                    a.index.entries.size() == good->entries.size() &&
+                    a.index.directories == good->directories);
+        }
     }
 }
 

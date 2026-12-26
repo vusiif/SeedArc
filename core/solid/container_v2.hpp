@@ -132,12 +132,35 @@ struct RecordHead {
 [[nodiscard]] bool record_intact(std::span<const std::byte> record);
 // A valid footer that says it lies at `offset`.
 [[nodiscard]] bool footer_intact(std::span<const std::byte> footer, std::uint64_t offset);
+// Whether a valid footer at `offset` has feature_history set.
+[[nodiscard]] bool footer_has_history(std::span<const std::byte> footer, std::uint64_t offset);
+// Additional record place and flags extracted from an intact footer at `offset`.
+struct LoneFooterInfo {
+    std::uint64_t aux_offset = 0;
+    std::uint32_t aux_bytes = 0;
+    bool recovery = false;
+    bool history = false;
+};
+[[nodiscard]] std::optional<LoneFooterInfo> read_lone_footer_info(std::span<const std::byte> footer,
+                                                                  std::uint64_t offset);
 
 // What salvage may still expand: raw records, and paths written out in full.
 struct SalvageBudget {
     std::uint64_t metadata = max_metadata_raw;
     std::uint64_t paths = max_path_bytes_total;
 };
+
+// Generation number and prior content-index places extracted from a lone SARCAUX2 record (for
+// ADR-0035 §7.2 authoritative generation ID recovery during salvage).
+struct LoneAuxInfo {
+    std::uint32_t number = 0;
+    std::uint64_t index_offset = 0;
+    std::uint32_t index_bytes = 0;
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> before_indexes; // [g] = {offset, bytes}
+};
+[[nodiscard]] std::expected<LoneAuxInfo, Error>
+read_lone_aux_info(std::span<const std::byte> aux_record, std::uint64_t offset,
+                   SalvageBudget &budget);
 // A front table by itself. The files' `frame` is the piece this frame holds of them, `frames` how
 // many there are, and `crc` the CRC32C of that piece (the whole file when there is one).
 struct FrontTable {

@@ -26,6 +26,12 @@ struct AdditionCopy {
     bool content_only = false;  // without its note, time and front tables
     RecoverySetting recovery{}; // of the copy, whatever the addition had
     bool padded = false;        // when the new archive is encrypted
+    // History archives (ADR-0035): when true, override deleted_files / deleted_dirs / refs instead
+    // of copying the source addition's lists verbatim (used by consolidate --keep-last N & erase).
+    bool override_history = false;
+    std::vector<std::string> deleted_files{};
+    std::vector<std::string> deleted_dirs{};
+    std::vector<CrossRef> refs{};
 };
 
 class AdditionWriter {

@@ -2,6 +2,7 @@
 #include "solid/salvage.hpp"
 
 #include "codec/sha256.hpp"
+#include "filesystem/archive_path_internal.hpp"
 #include "filesystem/unicode_profile.hpp"
 #include "seedarc/archive_path.hpp"
 #include "solid/container_v2.hpp"
@@ -186,10 +187,17 @@ struct Lone { // an addition whose content index was found
     Index content;
     bool placed = false; // the frames' offsets are known
 };
+struct StandaloneAux {
+    std::uint64_t offset = 0;
+    Bytes bytes;
+};
 struct Records {
     std::vector<Table> tables;
     std::vector<Lone> additions;
+    std::vector<StandaloneAux> aux_records; // every intact SARCAUX2 found (for history gen IDs)
     std::vector<Range> explained;
+    bool saw_history_footer = false;
+    std::optional<LoneFooterInfo> end_footer;
 };
 
 // From the start on: record, frame, record, frame; where that breaks, the next intact record.
@@ -221,8 +229,17 @@ std::expected<Records, Error> walk(ArchiveFile &a, const std::stop_token &stop) 
         out.explained.emplace_back(r.offset, r.end());
         switch (r.kind) {
         case RecordKind::footer:
+            if (const auto info = read_lone_footer_info(r.bytes, r.offset)) {
+                if (info->history) {
+                    out.saw_history_footer = true;
+                }
+                if (r.end() == a.size) {
+                    out.end_footer = *info;
+                }
+            }
             break;
         case RecordKind::additional:
+            out.aux_records.push_back(StandaloneAux{r.offset, r.bytes});
             if (!out.additions.empty() && out.additions.back().aux.empty() &&
                 out.additions.back().offset + out.additions.back().index.size() == r.offset) {
                 // The footer behind it says nothing that is not known now.
@@ -279,8 +296,9 @@ std::expected<Records, Error> walk(ArchiveFile &a, const std::stop_token &stop) 
 
 // Offsets of the frames of an addition without its additional record, from its end backwards: each
 // frame ends where the next one's table starts. SHA-256 decides later whether they are right.
-void place_backwards(Lone &lone, std::vector<Table> &tables, std::uint64_t nowhere,
-                     std::vector<Range> &explained) {
+// Returns the unique generation number if every matched front table agrees on one.
+std::optional<std::uint32_t> place_backwards(Lone &lone, std::vector<Table> &tables,
+                                             std::uint64_t nowhere, std::vector<Range> &explained) {
     auto &frames = lone.content.frames;
     std::map<std::uint32_t, Table *> by_number;
     for (auto &t : tables) {
@@ -290,6 +308,8 @@ void place_backwards(Lone &lone, std::vector<Table> &tables, std::uint64_t nowhe
             by_number.insert_or_assign(t.table.number, &t); // the nearest
         }
     }
+    std::optional<std::uint32_t> matched_gen;
+    bool gen_conflict = false;
     std::optional<std::uint64_t> end = lone.offset;
     for (std::size_t i = frames.size(); i-- > 0;) {
         auto &f = frames[i];
@@ -297,6 +317,11 @@ void place_backwards(Lone &lone, std::vector<Table> &tables, std::uint64_t nowhe
         if (it != by_number.end()) {
             f.offset = it->second->end;
             it->second->used = true;
+            if (!matched_gen) {
+                matched_gen = it->second->table.generation;
+            } else if (*matched_gen != it->second->table.generation) {
+                gen_conflict = true;
+            }
             end = it->second->offset;
         } else if (end && *end - header_bytes >= f.stored) {
             f.offset = *end - f.stored;
@@ -307,6 +332,7 @@ void place_backwards(Lone &lone, std::vector<Table> &tables, std::uint64_t nowhe
             end.reset();
         }
     }
+    return gen_conflict ? std::nullopt : matched_gen;
 }
 
 // Whether what was found at an offset belongs to an addition whose frames have places: one of its
@@ -647,8 +673,610 @@ std::uint64_t unexplained(std::vector<Range> ranges, std::uint64_t size) {
     return sum + (size > at ? size - at : 0);
 }
 
+// ADR-0035 §7.2: history-aware salvage replay.
+// Generation numbers are taken ONLY from SARCAUX2, matched SARCFTB2, or a later SARCAUX2's
+// before[] table; undetermined SARCIDX2 records are excluded and reported. SARCFTB2-only
+// generations still replay their intact stored files. Damaged latest versions are NEVER silently
+// replaced with older versions (reported as lost with --salvage --at <g_old>). Every file from
+// before a missing middle-generation index that was not rewritten/referenced after the gap is
+// individually marked in `possibly_stale`.
+std::expected<SalvagePlan, Error>
+plan_history_salvage(ArchiveFile &archive, Records &found, std::vector<Lone> &additions,
+                     const std::vector<char> &foreign,
+                     const std::vector<std::optional<std::uint32_t>> &ftb_matched_gen,
+                     std::uint64_t max_raw, std::optional<std::uint32_t> at_generation,
+                     const std::stop_token &stop) {
+    const auto nowhere = archive.size;
+    // Parse every intact SARCAUX2 record for authoritative generation numbers & before[] maps.
+    SalvageBudget aux_budget;
+    std::map<std::pair<std::uint64_t, std::uint32_t>, std::optional<std::uint32_t>>
+        aux_gen_by_index; // {index_offset, index_bytes} -> unique gen (nullopt if conflict)
+    std::set<std::pair<std::uint64_t, std::uint32_t>> aux_gen_conflict;
+    std::map<std::pair<std::uint64_t, std::uint32_t>, std::uint32_t> aux_gen_by_place;
+    std::map<std::uint32_t, std::uint64_t> max_aux_off_by_gen;
+    std::optional<std::uint32_t> max_aux_gen;
+    const auto record_aux_gen = [&](std::uint64_t idx_off, std::uint32_t idx_len, std::uint32_t g) {
+        const std::pair<std::uint64_t, std::uint32_t> key{idx_off, idx_len};
+        if (aux_gen_conflict.contains(key)) {
+            return;
+        }
+        const auto it = aux_gen_by_index.find(key);
+        if (it == aux_gen_by_index.end()) {
+            aux_gen_by_index.emplace(key, g);
+        } else if (it->second != g) {
+            aux_gen_conflict.insert(key);
+            it->second.reset();
+        }
+    };
+    for (const auto &sa : found.aux_records) {
+        const auto info = read_lone_aux_info(sa.bytes, sa.offset, aux_budget);
+        if (!info) {
+            continue;
+        }
+        aux_gen_by_place.emplace(std::pair{sa.offset, static_cast<std::uint32_t>(sa.bytes.size())},
+                                 info->number);
+        auto &prev_off = max_aux_off_by_gen[info->number];
+        prev_off = std::max(prev_off, sa.offset);
+        if (!max_aux_gen || info->number > *max_aux_gen) {
+            max_aux_gen = info->number;
+        }
+        record_aux_gen(info->index_offset, info->index_bytes, info->number);
+        for (std::uint32_t slot = 0; slot < info->before_indexes.size(); ++slot) {
+            record_aux_gen(info->before_indexes[slot].first, info->before_indexes[slot].second,
+                           slot);
+        }
+    }
+
+    // Determine authoritative generation ID for each non-foreign Lone addition.
+    SalvagePlan out;
+    out.history = true;
+    std::map<std::uint32_t, std::vector<std::size_t>> lones_by_gen;
+    std::optional<std::uint32_t> max_known_gen = max_aux_gen;
+
+    for (std::size_t i = 0; i < additions.size(); ++i) {
+        if (foreign[i] != 0) {
+            continue;
+        }
+        const auto &lone = additions[i];
+        std::optional<std::uint32_t> gen;
+        bool conflict = false;
+        const auto merge_gen = [&](std::optional<std::uint32_t> cand) {
+            if (!cand) {
+                return;
+            }
+            if (!gen) {
+                gen = *cand;
+            } else if (*gen != *cand) {
+                conflict = true;
+            }
+        };
+        const std::pair<std::uint64_t, std::uint32_t> key{
+            lone.offset, static_cast<std::uint32_t>(lone.index.size())};
+        if (aux_gen_conflict.contains(key)) {
+            conflict = true;
+        } else if (const auto it = aux_gen_by_index.find(key); it != aux_gen_by_index.end()) {
+            merge_gen(it->second);
+        }
+        merge_gen(ftb_matched_gen[i]);
+
+        if (!gen || conflict) {
+            out.undetermined_records.push_back("SARCIDX2 at offset " + std::to_string(lone.offset) +
+                                               " (" + std::to_string(lone.index.size()) +
+                                               " bytes): generation number cannot be "
+                                               "determined");
+            continue;
+        }
+        lones_by_gen[*gen].push_back(i);
+        if (!max_known_gen || *gen > *max_known_gen) {
+            max_known_gen = *gen;
+        }
+    }
+
+    // Group remaining unused SARCFTB2 tables by generation & recipe seed.
+    std::map<std::uint32_t, std::map<std::uint32_t, std::map<std::uint32_t, Table *>>> ftb_by_gen;
+    for (auto &t : found.tables) {
+        if (!t.used) {
+            ftb_by_gen[t.table.generation][encode_seed(t.table.recipe)].emplace(t.table.number, &t);
+            if (!max_known_gen || t.table.generation > *max_known_gen) {
+                max_known_gen = t.table.generation;
+            }
+        }
+    }
+
+    if (!max_known_gen) {
+        return std::unexpected(
+            malformed("no history snapshot with a determinable generation number was found"));
+    }
+    const std::uint32_t target_gen = at_generation.value_or(*max_known_gen);
+    if (target_gen > *max_known_gen) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "snapshot generation " + std::to_string(target_gen) +
+                                         " was not found (highest recoverable snapshot is " +
+                                         std::to_string(*max_known_gen) + ")"});
+    }
+    out.snapshot_generation = target_gen;
+
+    // Gather all stored frames & entries for generations 0..target_gen and check them once.
+    Gathering all{max_raw};
+    struct GenSourceData {
+        bool has_index = false;
+        std::size_t lone_idx = 0; // when has_index && !index_conflict
+        bool index_conflict = false;
+        std::vector<std::size_t> stored_entry_indices; // indices into all.m.entries
+        std::vector<std::size_t> ftb_entry_indices;    // from SARCFTB2-only tables
+    };
+    std::vector<GenSourceData> gen_data(target_gen + 1);
+
+    for (std::uint32_t g = 0; g <= target_gen; ++g) {
+        if (const auto it = lones_by_gen.find(g); it != lones_by_gen.end()) {
+            if (it->second.size() > 1) {
+                // Conflicting SARCIDX2 records claiming the same generation: treat as missing
+                // index.
+                gen_data[g].index_conflict = true;
+                for (const auto idx : it->second) {
+                    out.undetermined_records.push_back("conflicting SARCIDX2 at offset " +
+                                                       std::to_string(additions[idx].offset) +
+                                                       " claiming snapshot " + std::to_string(g));
+                }
+            } else {
+                const auto idx = it->second[0];
+                gen_data[g].has_index = true;
+                gen_data[g].lone_idx = idx;
+                const auto before_n = all.m.entries.size();
+                all.add(additions[idx], nowhere);
+                for (std::size_t e = before_n; e < all.m.entries.size(); ++e) {
+                    gen_data[g].stored_entry_indices.push_back(e);
+                }
+            }
+        }
+        if (const auto fit = ftb_by_gen.find(g); fit != ftb_by_gen.end()) {
+            for (const auto &[seed, numbered] : fit->second) {
+                std::vector<Table *> tables;
+                for (const auto &[number, t] : numbered) {
+                    tables.push_back(t);
+                }
+                const auto before_n = all.m.entries.size();
+                all.add(tables, nowhere);
+                for (std::size_t e = before_n; e < all.m.entries.size(); ++e) {
+                    gen_data[g].ftb_entry_indices.push_back(e);
+                }
+            }
+        }
+    }
+    if (all.m.entries.size() > max_archive_files) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "too many files"});
+    }
+
+    archive.index = std::move(all.m);
+    const auto good = check_entries_alone(archive, all.piece_crc, stop);
+    if (!good) {
+        return std::unexpected(good.error());
+    }
+
+    // Replay history 0..target_gen without silent downgrade and with ADR-0035 §7.2 #5
+    // conflict resolution:
+    // - Same-generation path clashes drop both conflicting entries;
+    // - Cross-generation path clashes (file<->dir in either direction, case-only rename, or
+    //   shared ancestor spelling difference) keep the later generation and report the earlier
+    //   one in `out.lost` with its `--salvage --at <gen>`. A damaged later entry still
+    //   supersedes an earlier clashing entry (never silently replaced with the earlier one).
+    struct LiveState {
+        std::uint32_t gen_put = 0; // last snapshot that put/updated this path
+        bool is_good = false;
+        Entry entry; // valid when is_good == true
+        std::string bad_reason;
+        std::optional<std::uint32_t>
+            best_good_older; // latest snapshot < gen_put where path was intact
+    };
+    struct OrderedLive {
+        std::string key;
+        std::string path;
+    };
+    struct OrderedLiveLess {
+        using is_transparent = void;
+        bool operator()(const OrderedLive &a, const OrderedLive &b) const noexcept {
+            return archive_path_less(a.key, b.key);
+        }
+        bool operator()(const OrderedLive &a, std::string_view key) const noexcept {
+            return archive_path_less(a.key, key);
+        }
+        bool operator()(std::string_view key, const OrderedLive &b) const noexcept {
+            return archive_path_less(key, b.key);
+        }
+    };
+    struct GenPut {
+        std::string path;
+        std::string key;
+        bool valid_path = false;
+        bool is_good = false;
+        Entry entry;
+        std::string bad_reason;
+        bool same_gen_clash = false;
+    };
+
+    const auto prefix_components = [](std::string_view p, std::size_t count) -> std::string_view {
+        std::size_t slashes = 0;
+        for (std::size_t i = 0; i < p.size(); ++i) {
+            if (p[i] == '/' && ++slashes == count) {
+                return p.substr(0, i);
+            }
+        }
+        return p;
+    };
+
+    std::map<std::string, LiveState> live;
+    std::set<OrderedLive, OrderedLiveLess> ordered_live;
+    std::set<std::string> live_dirs;
+    std::set<std::uint32_t> index_gaps;
+    std::map<std::string, std::string> deferred_lost; // path -> reason (superseded/clash/invalid)
+
+    const auto clear_ancestor_dirs = [&](std::string_view p) {
+        for (std::size_t slash = p.rfind('/'); slash != std::string_view::npos;
+             slash = slash == 0 ? std::string_view::npos : p.rfind('/', slash - 1)) {
+            if (live_dirs.erase(std::string{p.substr(0, slash)}) > 0) {
+                return;
+            }
+        }
+    };
+
+    const auto good_gen_of = [](const LiveState &st) -> std::optional<std::uint32_t> {
+        return st.is_good ? std::optional{st.gen_put} : st.best_good_older;
+    };
+
+    const auto prev_good_gen_of = [&](const std::string &path) -> std::optional<std::uint32_t> {
+        const auto it = live.find(path);
+        if (it == live.end()) {
+            return std::nullopt;
+        }
+        return good_gen_of(it->second);
+    };
+
+    const auto format_at_hint = [](std::optional<std::uint32_t> g_old) -> std::string {
+        if (!g_old) {
+            return {};
+        }
+        return "; intact older version in snapshot " + std::to_string(*g_old) +
+               " (use --salvage --at " + std::to_string(*g_old) + ")";
+    };
+
+    const auto evict_ordered = [&](std::set<OrderedLive, OrderedLiveLess>::iterator it,
+                                   const std::string &later_path, std::uint32_t later_gen) {
+        const std::string old_path = it->path;
+        ordered_live.erase(it);
+        const auto lit = live.find(old_path);
+        if (lit == live.end()) {
+            return;
+        }
+        std::string reason = "path clashes with \"" + later_path + "\" in snapshot " +
+                             std::to_string(later_gen) + format_at_hint(good_gen_of(lit->second));
+        deferred_lost.insert_or_assign(old_path, std::move(reason));
+        live.erase(lit);
+    };
+
+    const auto evict_cross_gen_clashes = [&](const std::string &key, const std::string &path,
+                                             std::uint32_t g) {
+        // 1. Exact folded key match with a different spelling (case-only rename).
+        if (auto it = ordered_live.find(std::string_view{key});
+            it != ordered_live.end() && it->path != path) {
+            evict_ordered(it, path, g);
+        }
+        // 2. Earlier entries strictly below `key/` (earlier directory became file `path`).
+        const std::string below_prefix = key + "/";
+        for (auto it = ordered_live.lower_bound(std::string_view{below_prefix});
+             it != ordered_live.end() && internal::is_strict_ancestor_key(key, it->key);) {
+            auto cur = it++;
+            evict_ordered(cur, path, g);
+        }
+        // 3 & 4. Earlier file at a strict ancestor of `key` (`node` -> `node/in.txt`), or
+        // earlier entries under a shared folded ancestor directory with a different spelling.
+        std::size_t comp = 0;
+        for (std::size_t slash = key.find('/'); slash != std::string::npos;
+             slash = key.find('/', slash + 1)) {
+            ++comp;
+            const std::string_view anc_k = std::string_view{key}.substr(0, slash);
+            if (auto it = ordered_live.find(anc_k); it != ordered_live.end()) {
+                evict_ordered(it, path, g);
+            }
+            const std::string_view anc_orig = prefix_components(path, comp);
+            const std::string anc_slash = std::string{anc_k} + "/";
+            auto it = ordered_live.lower_bound(std::string_view{anc_slash});
+            if (it != ordered_live.end() && internal::is_strict_ancestor_key(anc_k, it->key) &&
+                prefix_components(it->path, comp) != anc_orig) {
+                while (it != ordered_live.end() &&
+                       internal::is_strict_ancestor_key(anc_k, it->key)) {
+                    auto cur = it++;
+                    evict_ordered(cur, path, g);
+                }
+            }
+        }
+    };
+
+    const auto apply_gen_puts = [&](std::uint32_t g, std::vector<GenPut> &puts) {
+        std::vector<std::size_t> valid_idx;
+        valid_idx.reserve(puts.size());
+        for (std::size_t i = 0; i < puts.size(); ++i) {
+            auto k = internal::folded_archive_path_key(puts[i].path);
+            if (!k) {
+                deferred_lost.insert_or_assign(puts[i].path, "its path is not allowed");
+                continue;
+            }
+            puts[i].key = std::move(*k);
+            puts[i].valid_path = true;
+            valid_idx.push_back(i);
+        }
+        std::ranges::sort(valid_idx, [&](std::size_t a, std::size_t b) {
+            if (puts[a].key != puts[b].key) {
+                return archive_path_less(puts[a].key, puts[b].key);
+            }
+            return a < b;
+        });
+
+        // Mark same-generation clashes (ADR-0035 §7.2 #5: drop both within one generation).
+        const auto mark_range = [&](std::size_t pos, std::string_view clash_prefix) {
+            const auto matches = [&](const std::string &k) {
+                return k == clash_prefix || internal::is_strict_ancestor_key(clash_prefix, k);
+            };
+            puts[valid_idx[pos]].same_gen_clash = true;
+            for (std::size_t b = pos; b-- > 0 && matches(puts[valid_idx[b]].key);) {
+                puts[valid_idx[b]].same_gen_clash = true;
+            }
+            for (std::size_t f = pos + 1; f < valid_idx.size() && matches(puts[valid_idx[f]].key);
+                 ++f) {
+                puts[valid_idx[f]].same_gen_clash = true;
+            }
+        };
+        for (std::size_t i = 1; i < valid_idx.size(); ++i) {
+            const auto &a = puts[valid_idx[i - 1]];
+            const auto &b = puts[valid_idx[i]];
+            const internal::OrderedPath oa{a.key, a.path, false};
+            const internal::OrderedPath ob{b.key, b.path, false};
+            if (internal::check_adjacent_paths(oa, ob)) {
+                continue;
+            }
+            if (a.key == b.key || internal::is_strict_ancestor_key(a.key, b.key)) {
+                mark_range(i - 1, a.key);
+            } else {
+                // Differing original spelling of a shared folded directory prefix.
+                std::size_t comp = 1;
+                std::string_view clash_prefix = prefix_components(a.key, 1);
+                for (std::size_t slash = a.key.find('/'); slash != std::string::npos;
+                     slash = a.key.find('/', slash + 1), ++comp) {
+                    if (prefix_components(a.path, comp) != prefix_components(b.path, comp)) {
+                        clash_prefix = std::string_view{a.key}.substr(0, slash);
+                        break;
+                    }
+                }
+                mark_range(i - 1, clash_prefix);
+            }
+        }
+
+        // Apply every valid put in generation `g`: first evict earlier-generation clashing paths,
+        // then insert non-clashing puts into `live` / `ordered_live` (or report same-gen clashes).
+        for (const auto idx : valid_idx) {
+            auto &put = puts[idx];
+            clear_ancestor_dirs(put.path);
+            evict_cross_gen_clashes(put.key, put.path, g);
+            const auto older = prev_good_gen_of(put.path);
+            if (put.same_gen_clash) {
+                if (auto oit = ordered_live.find(std::string_view{put.key});
+                    oit != ordered_live.end() && oit->path == put.path) {
+                    ordered_live.erase(oit);
+                }
+                live.erase(put.path);
+                deferred_lost.insert_or_assign(put.path,
+                                               "its path clashes with another one in snapshot " +
+                                                   std::to_string(g) + format_at_hint(older));
+                continue;
+            }
+            LiveState st;
+            st.gen_put = g;
+            st.best_good_older = older;
+            st.is_good = put.is_good;
+            if (st.is_good) {
+                st.entry = std::move(put.entry);
+            } else {
+                st.bad_reason = std::move(put.bad_reason);
+            }
+            ordered_live.emplace(OrderedLive{std::move(put.key), put.path});
+            live.insert_or_assign(put.path, std::move(st));
+        }
+    };
+
+    for (std::uint32_t g = 0; g <= target_gen; ++g) {
+        const auto &gd = gen_data[g];
+        if (!gd.has_index) {
+            index_gaps.insert(g);
+            // SARCFTB2-only stored files in this generation STILL participate in replay!
+            std::map<std::string, std::vector<std::size_t>> ftb_by_path;
+            for (const auto ei : gd.ftb_entry_indices) {
+                ftb_by_path[archive.index.entries[ei].path].push_back(ei);
+            }
+            std::vector<GenPut> puts;
+            puts.reserve(ftb_by_path.size());
+            for (const auto &[path, indices] : ftb_by_path) {
+                std::optional<std::size_t> best_ei;
+                bool clash = false;
+                for (const auto ei : indices) {
+                    const auto &e = archive.index.entries[ei];
+                    if (best_ei) {
+                        const auto &b = archive.index.entries[*best_ei];
+                        if (e.size != b.size || e.modified != b.modified ||
+                            ((*good)[ei] && (*good)[*best_ei] && e.crc != b.crc)) {
+                            clash = true;
+                        }
+                    }
+                    if (!best_ei || ((*good)[*best_ei] == 0 && (*good)[ei] != 0)) {
+                        best_ei = ei;
+                    }
+                }
+                GenPut put;
+                put.path = path;
+                if (clash) {
+                    put.is_good = false;
+                    put.bad_reason = "conflicting versions in snapshot " + std::to_string(g);
+                } else if (best_ei && (*good)[*best_ei] != 0) {
+                    put.is_good = true;
+                    put.entry = archive.index.entries[*best_ei];
+                } else {
+                    put.is_good = false;
+                    put.bad_reason = "its data in snapshot " + std::to_string(g) + " is damaged";
+                }
+                puts.push_back(std::move(put));
+            }
+            apply_gen_puts(g, puts);
+            continue;
+        }
+
+        const auto &add = additions[gd.lone_idx].content.additions[0];
+        for (const auto &p : add.deleted_files) {
+            if (live.erase(p) > 0) {
+                if (const auto k = internal::folded_archive_path_key(p)) {
+                    if (const auto oit = ordered_live.find(std::string_view{*k});
+                        oit != ordered_live.end() && oit->path == p) {
+                        ordered_live.erase(oit);
+                    }
+                }
+            }
+        }
+        for (const auto &d : add.deleted_dirs) {
+            live_dirs.erase(d);
+        }
+
+        std::vector<GenPut> puts;
+        puts.reserve(gd.stored_entry_indices.size() + add.refs.size());
+        // Stored files F_g.
+        for (const auto ei : gd.stored_entry_indices) {
+            const auto &e = archive.index.entries[ei];
+            GenPut put;
+            put.path = e.path;
+            if ((*good)[ei] != 0) {
+                put.is_good = true;
+                put.entry = e;
+            } else {
+                put.is_good = false;
+                put.bad_reason = "its data in snapshot " + std::to_string(g) + " is damaged";
+            }
+            puts.push_back(std::move(put));
+        }
+        // Cross-generation references R_g.
+        for (const auto &r : add.refs) {
+            GenPut put;
+            put.path = r.path;
+            if (r.target_gen >= g) {
+                put.is_good = false;
+                put.bad_reason =
+                    "invalid cross-generation reference in snapshot " + std::to_string(g);
+            } else if (!gen_data[r.target_gen].has_index) {
+                // ADR-0035 §7.2 #1: missing target SARCIDX2 -> never guess, report unrecoverable!
+                put.is_good = false;
+                put.bad_reason = "referenced snapshot " + std::to_string(r.target_gen) +
+                                 " index is missing; cannot resolve reference";
+            } else if (r.target_entry >= gen_data[r.target_gen].stored_entry_indices.size()) {
+                put.is_good = false;
+                put.bad_reason = "reference target entry out of range in snapshot " +
+                                 std::to_string(r.target_gen);
+            } else {
+                const auto tei = gen_data[r.target_gen].stored_entry_indices[r.target_entry];
+                const auto &te = archive.index.entries[tei];
+                if (te.size != r.size || te.crc != r.crc) {
+                    put.is_good = false;
+                    put.bad_reason = "reference size or checksum disagrees with snapshot " +
+                                     std::to_string(r.target_gen);
+                } else if ((*good)[tei] == 0) {
+                    put.is_good = false;
+                    put.bad_reason = "referenced data in snapshot " + std::to_string(r.target_gen) +
+                                     " is damaged";
+                } else {
+                    put.is_good = true;
+                    put.entry = te;
+                    put.entry.path = r.path;
+                    put.entry.modified = r.modified;
+                }
+            }
+            puts.push_back(std::move(put));
+        }
+        apply_gen_puts(g, puts);
+
+        // Added empty directories D_g.
+        for (const auto &d : add.directories) {
+            clear_ancestor_dirs(d);
+            live_dirs.insert(d);
+        }
+    }
+
+    // Assemble final entries, lost files (with --salvage --at <g_old> hints!), and per-file
+    // possibly_stale warnings (ONLY for files actually written).
+    std::vector<Entry> final_entries;
+    out.lost = std::move(all.lost);
+    for (auto &[path, st] : live) {
+        if (!st.is_good) {
+            out.lost.push_back(LostFile{path, st.bad_reason + format_at_hint(st.best_good_older)});
+            continue;
+        }
+        // Check if any missing-index gap lies strictly AFTER st.gen_put (and <= target_gen).
+        if (const auto gap_it = index_gaps.upper_bound(st.gen_put); gap_it != index_gaps.end()) {
+            out.possibly_stale.push_back(LostFile{path, "may not be latest (snapshot " +
+                                                            std::to_string(*gap_it) +
+                                                            " index missing)"});
+        }
+        final_entries.push_back(std::move(st.entry));
+    }
+    for (auto &[path, reason] : deferred_lost) {
+        if (!live.contains(path)) {
+            out.lost.push_back(LostFile{path, std::move(reason)});
+        }
+    }
+
+    archive.index.entries = std::move(final_entries);
+    std::vector<std::string> dir_vec(live_dirs.begin(), live_dirs.end());
+    choose_directories(archive.index, std::move(dir_vec));
+    if (auto ok = check_paths(archive.index); !ok) {
+        return std::unexpected(ok.error());
+    }
+
+    std::set<std::string_view> saved;
+    for (const auto &e : archive.index.entries) {
+        saved.insert(e.path);
+    }
+    std::erase_if(out.lost, [&](const LostFile &l) { return saved.contains(l.path); });
+    std::erase_if(out.possibly_stale, [&](const LostFile &l) { return !saved.contains(l.path); });
+    std::ranges::sort(out.lost, {}, &LostFile::path);
+    const auto twice = std::ranges::unique(out.lost, {}, &LostFile::path);
+    out.lost.erase(twice.begin(), twice.end());
+
+    out.unexplained_bytes = unexplained(std::move(found.explained), archive.size);
+    // Tail is verified ONLY when the archive ends with an intact footer whose pointed-to SARCAUX2
+    // is itself intact and matches the highest known snapshot generation.
+    bool end_aux_matches_max = false;
+    if (found.end_footer) {
+        const auto it =
+            aux_gen_by_place.find({found.end_footer->aux_offset, found.end_footer->aux_bytes});
+        if (it != aux_gen_by_place.end() && it->second == *max_known_gen) {
+            end_aux_matches_max = true;
+        }
+    }
+    out.tail_uncertain =
+        !end_aux_matches_max || (archive.volumes && archive.volumes->holes().end_missing);
+    if (found.end_footer && !end_aux_matches_max) {
+        std::optional<std::uint64_t> max_gen_record_end;
+        if (const auto ait = max_aux_off_by_gen.find(*max_known_gen);
+            ait != max_aux_off_by_gen.end()) {
+            max_gen_record_end = ait->second;
+        } else if (const auto lit = lones_by_gen.find(*max_known_gen);
+                   lit != lones_by_gen.end() && lit->second.size() == 1) {
+            const auto &lone = additions[lit->second[0]];
+            max_gen_record_end = lone.offset + lone.index.size();
+        }
+        if (max_gen_record_end && found.end_footer->aux_offset > *max_gen_record_end) {
+            out.later_snapshot_unrecognized = true;
+        }
+    }
+    return out;
+}
+
 std::expected<SalvagePlan, Error> plan(ArchiveFile &archive, const std::stop_token &stop,
-                                       std::uint64_t max_raw) {
+                                       std::uint64_t max_raw,
+                                       std::optional<std::uint32_t> at_generation) {
     auto found = walk(archive, stop);
     if (!found) {
         return std::unexpected(found.error());
@@ -670,7 +1298,9 @@ std::expected<SalvagePlan, Error> plan(ArchiveFile &archive, const std::stop_tok
         }
     }
     const auto nowhere = archive.size; // reading there fails
-    for (auto &a : additions) {
+    std::vector<std::optional<std::uint32_t>> ftb_matched_gen(additions.size());
+    for (std::size_t i = 0; i < additions.size(); ++i) {
+        auto &a = additions[i];
         if (a.placed) {
             found->explained.emplace_back(a.content.generations[0].record_offset, a.offset);
             const auto &there = a.content.additions[0];
@@ -679,7 +1309,7 @@ std::expected<SalvagePlan, Error> plan(ArchiveFile &archive, const std::stop_tok
                 found->explained.emplace_back(end, std::min(addition_end(there), archive.size));
             }
         } else {
-            place_backwards(a, found->tables, nowhere, found->explained);
+            ftb_matched_gen[i] = place_backwards(a, found->tables, nowhere, found->explained);
         }
     }
     std::vector<char> foreign(additions.size(), 0);
@@ -697,6 +1327,25 @@ std::expected<SalvagePlan, Error> plan(ArchiveFile &archive, const std::stop_tok
                      });
         }
     }
+
+    // Check whether this is a history archive (any non-foreign addition has content_flags==1 or
+    // any intact footer has feature_history set).
+    bool is_history = found->saw_history_footer;
+    for (std::size_t i = 0; i < additions.size(); ++i) {
+        if (foreign[i] == 0 && additions[i].content.history) {
+            is_history = true;
+            break;
+        }
+    }
+    if (is_history) {
+        return plan_history_salvage(archive, *found, additions, foreign, ftb_matched_gen, max_raw,
+                                    at_generation, stop);
+    }
+    if (at_generation.has_value()) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "--at applies only to history archives"});
+    }
+
     Gathering all{max_raw};
     for (std::size_t i = 0; i < additions.size(); ++i) {
         if (foreign[i] == 0) {
@@ -745,9 +1394,10 @@ std::expected<SalvagePlan, Error> plan(ArchiveFile &archive, const std::stop_tok
 } // namespace
 
 std::expected<SalvagePlan, Error> plan_salvage(ArchiveFile &archive, const std::stop_token &stop,
-                                               std::uint64_t max_raw) {
+                                               std::uint64_t max_raw,
+                                               std::optional<std::uint32_t> at_generation) {
     try {
-        return plan(archive, stop, max_raw);
+        return plan(archive, stop, max_raw, at_generation);
     } catch (const std::bad_alloc &) {
         return std::unexpected(Error{ErrorCode::resource_limit, "out of memory salvaging"});
     }
@@ -795,20 +1445,24 @@ std::expected<SalvageSummary, Error> salvage_archive(const std::filesystem::path
             return std::unexpected(r.error());
         }
     }
-    auto plan = solid::plan_salvage(*a, stop);
+    auto plan = solid::plan_salvage(*a, stop, solid::max_frame_raw, options.at_generation);
     if (!plan && *encrypted == solid::Encrypted::perhaps) { // nothing plain in it
         if (auto r = unlock(); !r) {
             return std::unexpected(r.error());
         }
-        plan = solid::plan_salvage(*a, stop);
+        plan = solid::plan_salvage(*a, stop, solid::max_frame_raw, options.at_generation);
     }
     if (!plan) {
         return std::unexpected(plan.error());
     }
     progress.end();
     if (a->index.entries.empty() && a->index.directories.empty()) {
-        return std::unexpected(
-            Error{ErrorCode::integrity_error, "nothing in the archive could be salvaged"});
+        std::string msg = "nothing in the archive could be salvaged";
+        if (plan->history && !plan->lost.empty()) {
+            msg += " for snapshot " + std::to_string(plan->snapshot_generation) + " (e.g. " +
+                   plan->lost[0].path + ": " + plan->lost[0].reason + ")";
+        }
+        return std::unexpected(Error{ErrorCode::integrity_error, std::move(msg)});
     }
     auto picked = solid::pick(a->index, {});
     if (!picked) {
@@ -846,9 +1500,16 @@ std::expected<SalvageSummary, Error> salvage_archive(const std::filesystem::path
     }
     s.lost = std::move(plan->lost);
     s.unexplained_bytes = plan->unexplained_bytes;
+    s.history = plan->history;
+    s.snapshot_generation = plan->snapshot_generation;
+    s.tail_uncertain = plan->tail_uncertain || s.end_missing;
+    s.later_snapshot_unrecognized = plan->later_snapshot_unrecognized;
+    s.possibly_stale = std::move(plan->possibly_stale);
+    s.undetermined_records = std::move(plan->undetermined_records);
     if (remains && remains->lost_bytes > 0) {
         s.unexplained_bytes += std::min(
             remains->lost_bytes, std::numeric_limits<std::uint64_t>::max() - s.unexplained_bytes);
+        s.tail_uncertain = true;
     }
     if (auto r = extraction::extract_picked(target, *a, *picked, options, s.extracted, progress,
                                             output, stop);

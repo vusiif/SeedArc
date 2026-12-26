@@ -12,6 +12,8 @@
 #include "seedarc/safe_output.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/decode.hpp"
+#include "solid/history.hpp"
+#include "solid/history_consolidate.hpp"
 #include "solid/inspect.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
@@ -190,6 +192,18 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
         return std::unexpected(opened.error());
     }
     auto *a = &opened->file;
+    if (a->index.history) {
+        const auto target_gen = options.at_generation.value_or(
+            static_cast<std::uint32_t>(a->index.generations.size() - 1));
+        auto projected = solid::project_snapshot_index(a->index, target_gen);
+        if (!projected) {
+            return std::unexpected(projected.error());
+        }
+        a->index = std::move(*projected);
+    } else if (options.at_generation.has_value()) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "--at applies only to history archives"});
+    }
     const auto picked = solid::pick(a->index, paths); // before anything is created
     if (!picked) {
         return std::unexpected(picked.error());
@@ -255,6 +269,17 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     }
     auto *a = &opened->file;
     const auto &before = a->index;
+    if (before.history) {
+        if (options.history_keep == HistoryKeep::none) {
+            return std::unexpected(solid::refuse_history_consolidate());
+        }
+        return solid::consolidate_history_archive(*opened, output, options, std::move(stop));
+    }
+    if (options.history_keep != HistoryKeep::none || options.drop_history) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument,
+                  "--keep-latest, --keep-last and --drop-history apply only to history archives"});
+    }
     if (auto ok = solid::check_encryption_options(opened->locked != nullptr, options.password,
                                                   options.padding);
         !ok) {

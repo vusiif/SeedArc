@@ -12,6 +12,7 @@
 #include "solid/container_v2.hpp"
 #include "solid/decode.hpp"
 #include "solid/encode.hpp"
+#include "solid/history.hpp"
 #include "solid/input_source.hpp"
 #include "solid/inspect.hpp"
 #include "solid/pack.hpp"
@@ -161,6 +162,11 @@ std::vector<std::vector<std::string>> plan_directories(const solid::Index &index
 solid::RemovalSelection solid::plan_removal(const Index &index,
                                             std::span<const std::string> paths) {
     RemovalSelection sel;
+    if (index.history) {
+        const auto err = refuse_history_remove();
+        add_issue(sel.issues, err.code, err.message);
+        return sel;
+    }
     sel.removed_files.assign(index.entries.size(), 0);
     sel.removed_dirs.assign(index.directories.size(), 0);
 

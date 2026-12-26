@@ -12,6 +12,7 @@
 #include "solid/container_v2.hpp"
 #include "solid/decode.hpp"
 #include "solid/encryption.hpp"
+#include "solid/history.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
 #include "solid/recovery.hpp"
@@ -237,6 +238,13 @@ void plan_splice(Plan &p, std::span<const std::filesystem::path> archives,
         return;
     }
     const bool v2 = p.archives.front().index.format == solid::format_version_2;
+    for (std::uint32_t i = 0; i < p.archives.size(); ++i) {
+        if (p.archives[i].index.history) {
+            const auto err = solid::refuse_history_splice();
+            issue(p, err.code, err.message, i);
+            return;
+        }
+    }
     std::uint64_t generations = 0;
     for (std::uint32_t i = 0; i < p.archives.size(); ++i) {
         const auto &m = p.archives[i].index;
@@ -346,6 +354,21 @@ void plan_split(Plan &p, const std::filesystem::path &archive,
     if (!p.check.issues.empty()) {
         return;
     }
+    if (src.history) {
+        // ADR-0035 §6.4: split of a history archive allows only a strict prefix 0,1,...,N-1.
+        bool prefix = true;
+        for (std::size_t i = 0; i < generations.size(); ++i) {
+            if (generations[i] != i) {
+                prefix = false;
+                break;
+            }
+        }
+        if (!prefix) {
+            const auto err = solid::refuse_history_split_non_prefix();
+            issue(p, err.code, err.message);
+            return;
+        }
+    }
     for (std::uint32_t g = 0; g < count; ++g) {
         if (chosen[g] != 0) {
             p.parts.push_back({0, g});
@@ -447,6 +470,7 @@ write_additions(const Plan &p, solid::ArchiveOutput &out, std::optional<bool> pa
     }
     solid::Index m;
     m.format = solid::format_version_2;
+    m.history = p.index.history;
     solid::AdditionWriter writer{solid::sink_of(out), m};
     std::size_t part = 0;
     for (std::uint32_t input = 0; input < p.archives.size(); ++input) {
@@ -467,9 +491,24 @@ write_additions(const Plan &p, solid::ArchiveOutput &out, std::optional<bool> pa
     progress.end();
     m.directories = p.index.directories;
     const auto as_planned = [&](const solid::Index &reread) -> std::expected<void, Error> {
-        if (reread.entries != p.index.entries || reread.facts != p.index.facts) {
+        if (reread.history != p.index.history || reread.entries != p.index.entries ||
+            reread.facts != p.index.facts) {
             return std::unexpected(
                 Error{ErrorCode::integrity_error, "the new archive differs from its inputs"});
+        }
+        if (p.index.history) {
+            if (reread.additions.size() != p.index.additions.size()) {
+                return std::unexpected(
+                    Error{ErrorCode::integrity_error, "the new archive differs from its inputs"});
+            }
+            for (std::size_t g = 0; g < reread.additions.size(); ++g) {
+                if (reread.additions[g].deleted_files != p.index.additions[g].deleted_files ||
+                    reread.additions[g].deleted_dirs != p.index.additions[g].deleted_dirs ||
+                    reread.additions[g].refs != p.index.additions[g].refs) {
+                    return std::unexpected(Error{ErrorCode::integrity_error,
+                                                 "the new archive differs from its inputs"});
+                }
+            }
         }
         if (p.content_only &&
             !std::ranges::equal(reread.additions, p.archives.front().index.additions, {},
@@ -662,6 +701,7 @@ std::expected<solid::Index, Error> solid::moved_index(std::span<const Generation
     }
     Index m;
     m.format = parts[0].index->format;
+    m.history = parts[0].index->history;
     const bool v2 = m.format == format_version_2;
     m.generations.reserve(parts.size());
     m.entries.reserve(static_cast<std::size_t>(entries));
@@ -714,7 +754,15 @@ std::expected<solid::Index, Error> solid::moved_index(std::span<const Generation
     m.trailer_offset = at;
     m.trailer_level = trailer_level(m.generations.back().recipe);
     if (v2) {
-        m.directories = all_directories(m);
+        if (m.history) {
+            auto snap = resolve_snapshot(m, static_cast<std::uint32_t>(m.generations.size() - 1));
+            if (!snap) {
+                return std::unexpected(snap.error());
+            }
+            m.directories = std::move(snap->empty_directories);
+        } else {
+            m.directories = all_directories(m);
+        }
     }
     return m;
 }
