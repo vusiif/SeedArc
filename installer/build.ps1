@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Collects the Release programs, Qt, the C++ runtime and the license texts, and compiles
-# seedarc.iss. Needs PowerShell 7, Inno Setup 6.5 or later, and a finished build of the
+# seedarc.iss. Needs PowerShell 7, Inno Setup 7, and a finished build of the
 # msvc-vs2026-gui-release preset. Installs nothing.
 [CmdletBinding()]
 param(
     [string]$BuildDir = "$PSScriptRoot/../build/msvc-vs2026-gui-release",
     [string]$OutputDir = "$PSScriptRoot/../build/installer",
     [string]$QtRoot = $env:SEEDARC_QT_ROOT,
-    [string]$Iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+    [string]$Iscc = "$env:ProgramFiles/Inno Setup 7/ISCC.exe"
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
