@@ -6,7 +6,7 @@
 
 ## 1. 先做什么
 
-1. 读本文件、[README.md](README.md) 和 [v1.1.0](docs/release-notes/v1.1.0.md)、[v1.1.2](docs/release-notes/v1.1.2.md) 发布说明。规矩看 [AGENTS.md](AGENTS.md)，环境看 [HANDOFF.md](HANDOFF.md) 第 4–6 节。
+1. 读本文件、[README.md](README.md) 和 [v1.1.0](docs/release-notes/v1.1.0.md)、[v1.1.3](docs/release-notes/v1.1.3.md) 发布说明。规矩看 [AGENTS.md](AGENTS.md)，环境看 [HANDOFF.md](HANDOFF.md) 第 4–6 节。
 2. 用 `git status` 看清工作区，别的会话可能有没提交的改动。
 3. 问用户第 2 节的几件事。
 4. 先做一页能在浏览器里打开的首页给用户看，满意了再做其他页，最后才部署。
@@ -31,7 +31,7 @@
   - 从仓库抄资料时留意：[v1.0.0 发布说明](docs/release-notes/v1.0.0.md)、[STATUS.md](STATUS.md)、[HANDOFF.md](HANDOFF.md)、[用户思想](docs/user-vision.md)里都提到 v2，不要整段搬。
   - 不要链接到 `HANDOFF-v2.md`、`STATUS.md` 或 `v2` 分支。
   - “格式 v1”可以写，它是归档格式的版本号。
-- **只写已经发布的东西**：现在是 1.1.2。`main` 上还有没发布的修复，不要写进功能。开工时用 `gh release list -R vusiif/SeedArc` 核对最新版。
+- **只写已经发布的东西**：现在是 1.1.3。`main` 上可能有没发布的改动，不要写进功能。开工时用 `gh release list -R vusiif/SeedArc` 核对最新版。
 
 ## 4. 网站怎么写（建议）
 
@@ -69,7 +69,7 @@
 
 | 事实 | 出处 |
 | --- | --- |
-| 最新版 1.1.2（2026-12-24），`SeedArc-1.1.2-x64-setup.exe`，12,288,325 字节，SHA256 `f2b2dfcc7bfc9a8f8142ed07a7bc15c880a848c0d3fb409ab2f6b760a0195396` | [v1.1.2](docs/release-notes/v1.1.2.md)，GitHub 上的摘要一致 |
+| 最新版 1.1.3（2026-12-27），`SeedArc-1.1.3-x64-setup.exe`，12,686,374 字节，SHA256 `5ebbfa5d129198bd249522216b20e9bf3576965ffe7196f288f00902ac4cffee` | [v1.1.3](docs/release-notes/v1.1.3.md) |
 | 图形界面和安装包只有 Windows 64 位版（10 1809 或更新）；Linux 只有命令行，没有现成的程序，要自己编译 | [v1.1.0](docs/release-notes/v1.1.0.md)、[README](README.md) |
 | 能解压：zip、7z、tar、gz、bz2、xz、zst（含 `.tar.gz` 等）、RAR 1.5–7（含分卷和加密） | v1.1.0 |
 | 能制作：`.sarc`、zip、7z、tar、tar.gz、tar.bz2、tar.xz、tar.zst，以及只放一个文件的 gz、bz2、xz、zst。RAR 只能解压 | v1.1.0 |
@@ -98,7 +98,7 @@
 仓库里没有能直接用的截图，要新截。
 
 - 试过让界面测试存图（`SEEDARC_GUI_SHOTS=<文件夹>`）：**默认的无屏幕模式里文字全是方块，不能用**。要设 `QT_QPA_PLATFORM=windows`，它会弹出真实窗口、抢焦点，跑之前先和用户说。这条路这次没有试。测试里的文件也少，画面偏空。
-- 更好的办法是在 Windows Sandbox 里装已发布的 1.1.2，放一组准备好的示例文件再截。`installer/sandbox-test.ps1` 可以参考。
+- 更好的办法是在 Windows Sandbox 里装已发布的 1.1.3，放一组准备好的示例文件再截。`installer/sandbox-test.ps1` 可以参考。
 - **不要在用户电脑上直接用真的程序压缩**，会记进用户的“最近打开”。
 - 示例文件只用可以公开、许可允许的素材，并记下来源。不要出现用户的文件、用户名和路径。
 - 浅色、深色各一套，按 200% 缩放截，网页上才清楚。

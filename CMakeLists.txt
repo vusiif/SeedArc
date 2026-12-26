@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.28)
-project(SeedArc VERSION 1.1.2 LANGUAGES CXX)
+project(SeedArc VERSION 1.1.3 LANGUAGES CXX)
 
 include(CTest)
 
