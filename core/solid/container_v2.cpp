@@ -1173,6 +1173,15 @@ bool footer_has_history(std::span<const std::byte> bytes, std::uint64_t offset) 
     return f.has_value() && f->history;
 }
 
+std::optional<LoneFooterInfo> read_lone_footer_info(std::span<const std::byte> bytes,
+                                                    std::uint64_t offset) {
+    const auto f = read_footer(bytes, offset);
+    if (!f) {
+        return std::nullopt;
+    }
+    return LoneFooterInfo{f->aux_offset, f->aux_bytes, f->recovery, f->history};
+}
+
 std::expected<LoneAuxInfo, Error> read_lone_aux_info(std::span<const std::byte> aux_record,
                                                      std::uint64_t offset, SalvageBudget &budget) {
     const auto raw = open_record(aux_tag, offset, aux_record, budget.metadata);

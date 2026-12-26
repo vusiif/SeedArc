@@ -661,8 +661,13 @@ int report_salvaged(const std::expected<seedarc::experimental::SalvageSummary, E
         std::cerr << "seedarc: warning: " << terminal_text(st.path) << " (" << st.reason << ")\n";
     }
     if (r->history && r->tail_uncertain) {
-        std::cerr << "seedarc: warning: archive tail is damaged or incomplete; whether later "
-                     "snapshots existed is unknown\n";
+        if (r->later_snapshot_unrecognized) {
+            std::cerr << "seedarc: warning: archive tail metadata is damaged; at least one later "
+                         "snapshot could not be recognized\n";
+        } else {
+            std::cerr << "seedarc: warning: archive tail is damaged or incomplete; whether later "
+                         "snapshots existed is unknown\n";
+        }
     }
     if (r->unexplained_bytes != 0) {
         std::cerr << "seedarc: " << r->unexplained_bytes

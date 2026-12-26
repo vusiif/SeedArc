@@ -82,6 +82,7 @@ class GuiArchiveChangeTests final : public QObject {
     void windowAsksWithoutRecycleBin();
     void droppedArchiveIsAsked();
     void otherFormatsCannotBeAddedTo();
+    void historyArchiveGuardsAndTooltipRestore();
 
   private:
     // The real replacement, with a folder of the test in place of the recycle bin.
@@ -942,6 +943,85 @@ void GuiArchiveChangeTests::otherFormatsCannotBeAddedTo() {
     press(*window, QStringLiteral("取消"));
     QVERIFY(!window->isBusy());
     QVERIFY(readBytes(toFsPath(zip)) == bytes);
+}
+
+void GuiArchiveChangeTests::historyArchiveGuardsAndTooltipRestore() {
+    // Build a 2-generation history archive.
+    const fs::path hsrc = temp_->fsChild(QStringLiteral("hsrc"));
+    QVERIFY(writeUtf8Text(hsrc / "one.txt", "v0"));
+    const QString hist = temp_->filePath(QStringLiteral("work/历史备份.sarc"));
+    seedarc::experimental::SnapshotOptions sopts;
+    sopts.pack.recipe = "solid/zstd-3/g1-r0/frame-16MiB/dedup";
+    sopts.pack.jobs = 1;
+    QVERIFY(seedarc::experimental::snapshot_tree(toFsPath(hist), hsrc, sopts).has_value());
+    QVERIFY(writeUtf8Text(hsrc / "two.txt", "v1"));
+    QVERIFY(seedarc::experimental::snapshot_tree(toFsPath(hist), hsrc, sopts).has_value());
+    const auto histBytes = readBytes(toFsPath(hist));
+    QVERIFY(histBytes.has_value());
+
+    const auto findAction = [](const QWidget &w, const QString &text) -> QAction * {
+        for (QAction *a : w.findChildren<QAction *>()) {
+            if (a->text() == text) {
+                return a;
+            }
+        }
+        return nullptr;
+    };
+
+    // 1. Open normal archive first and record default tooltips for the three actions.
+    const auto window = openWindow(archive_);
+    QVERIFY(window != nullptr);
+    QAction *consolidate = findAction(*window, QStringLiteral("重新压缩…"));
+    QAction *splice = findAction(*window, QStringLiteral("合并压缩包…"));
+    QAction *split = findAction(*window, QStringLiteral("拆分压缩包…"));
+    QVERIFY(consolidate != nullptr && splice != nullptr && split != nullptr);
+    const QString origConsolidateTip = consolidate->toolTip();
+    const QString origSpliceTip = splice->toolTip();
+    const QString origSplitTip = split->toolTip();
+    QVERIFY(consolidate->isEnabled() && splice->isEnabled() && split->isEnabled());
+
+    // 2. Open the history archive in the SAME reused ArchiveView.
+    window->openArchive(hist);
+    QVERIFY(QTest::qWaitFor([&] { return !window->isBusy() && window->openedArchive() == hist; },
+                            30'000));
+    QVERIFY(!consolidate->isEnabled() && !splice->isEnabled() && !split->isEnabled());
+    QVERIFY(consolidate->toolTip().contains(QStringLiteral("带历史")));
+    QVERIFY(splice->toolTip().contains(QStringLiteral("带历史")));
+    QVERIFY(split->toolTip().contains(QStringLiteral("带历史")));
+
+    // 3. Dragging a regular file onto the history archive shows a history-specific hint
+    //    (NOT "添加到……" and NOT "正在看以前的样子") and dropping it refuses cleanly.
+    {
+        QMimeData mime;
+        mime.setUrls({QUrl::fromLocalFile(input_)});
+        QDragEnterEvent enter(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton,
+                              Qt::NoModifier);
+        QCoreApplication::sendEvent(window.get(), &enter);
+        QVERIFY(enter.isAccepted());
+        auto *hint = window->findChild<QLabel *>(QStringLiteral("DropHint"));
+        QVERIFY(hint != nullptr && hint->isVisible());
+        QVERIFY2(hint->text().contains(QStringLiteral("带历史")), qPrintable(hint->text()));
+        QVERIFY2(!hint->text().contains(QStringLiteral("添加到")), qPrintable(hint->text()));
+        QVERIFY2(!hint->text().contains(QStringLiteral("正在看以前的样子")),
+                 qPrintable(hint->text()));
+        QDropEvent dropEv(QPointF(300, 300), Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(window.get(), &dropEv);
+    }
+    auto *banner = window->findChild<TaskBanner *>();
+    QTRY_VERIFY(banner->isVisible() && banner->text().contains(QStringLiteral("带历史")));
+    QVERIFY(!banner->text().contains(QStringLiteral("正在看以前的样子")));
+    QVERIFY(!window->isBusy());
+    QVERIFY(readBytes(toFsPath(hist)) == histBytes);
+
+    // 4. Dropping another archive onto the history archive opens that normal archive directly.
+    drop(*window, {archive_});
+    QTRY_VERIFY_WITH_TIMEOUT(!window->isBusy() && window->openedArchive() == archive_, 30'000);
+
+    // 5. Reopening a normal archive restores enabled state AND original tooltips (Item 6).
+    QVERIFY(consolidate->isEnabled() && splice->isEnabled() && split->isEnabled());
+    QCOMPARE(consolidate->toolTip(), origConsolidateTip);
+    QCOMPARE(splice->toolTip(), origSpliceTip);
+    QCOMPARE(split->toolTip(), origSplitTip);
 }
 
 QTEST_MAIN(GuiArchiveChangeTests)

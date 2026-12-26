@@ -134,6 +134,15 @@ struct RecordHead {
 [[nodiscard]] bool footer_intact(std::span<const std::byte> footer, std::uint64_t offset);
 // Whether a valid footer at `offset` has feature_history set.
 [[nodiscard]] bool footer_has_history(std::span<const std::byte> footer, std::uint64_t offset);
+// Additional record place and flags extracted from an intact footer at `offset`.
+struct LoneFooterInfo {
+    std::uint64_t aux_offset = 0;
+    std::uint32_t aux_bytes = 0;
+    bool recovery = false;
+    bool history = false;
+};
+[[nodiscard]] std::optional<LoneFooterInfo> read_lone_footer_info(std::span<const std::byte> footer,
+                                                                  std::uint64_t offset);
 
 // What salvage may still expand: raw records, and paths written out in full.
 struct SalvageBudget {

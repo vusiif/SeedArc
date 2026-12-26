@@ -3,13 +3,21 @@
 
 #include "filesystem/archive_path_internal.hpp"
 #include "seedarc/archive_path.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/container_v2.hpp"
+#include "solid/decode.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <iterator>
+#include <limits>
+#include <list>
+#include <map>
+#include <memory>
 #include <new>
 #include <set>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -499,5 +507,303 @@ Error refuse_history_split_non_prefix() {
 Error refuse_history_consolidate() {
     return {ErrorCode::invalid_argument,
             "consolidating a history archive requires --keep-latest or --keep-last N"};
+}
+
+std::expected<std::vector<std::optional<std::uint32_t>>, Error>
+match_archive_entries_batch(ArchiveFile &archive, std::span<const ByteMatchQuery> queries,
+                            const std::stop_token &stop) {
+    try {
+        std::vector<std::optional<std::uint32_t>> results(queries.size(), std::nullopt);
+        if (queries.empty()) {
+            return results;
+        }
+        const auto &m = archive.index;
+        std::vector<std::size_t> best_pos(queries.size(), std::numeric_limits<std::size_t>::max());
+
+        struct PairRef {
+            std::size_t q_idx = 0;
+            std::size_t cand_pos = 0;
+            std::uint32_t target = 0;
+            std::uint32_t cand = 0;
+            std::uint32_t fa = 0;
+            std::uint32_t fb = 0;
+        };
+        std::vector<PairRef> single_pairs;
+        std::vector<PairRef> split_pairs;
+
+        for (std::size_t qi = 0; qi < queries.size(); ++qi) {
+            const auto t = queries[qi].target;
+            const auto &et = m.entries[t];
+            for (std::size_t cp = 0; cp < queries[qi].candidates.size(); ++cp) {
+                const auto c = queries[qi].candidates[cp];
+                const auto &ec = m.entries[c];
+                if (et.size != ec.size || et.crc != ec.crc) {
+                    continue;
+                }
+                if (et.size == 0) {
+                    if (cp < best_pos[qi]) {
+                        best_pos[qi] = cp;
+                        results[qi] = c;
+                    }
+                    break;
+                }
+                if (et.frame == ec.frame && et.frame_offset == ec.frame_offset &&
+                    et.frames == ec.frames) {
+                    if (cp < best_pos[qi]) {
+                        best_pos[qi] = cp;
+                        results[qi] = c;
+                    }
+                    break;
+                }
+                if (et.frames == 1 && ec.frames == 1) {
+                    const auto fa = std::min(et.frame, ec.frame);
+                    const auto fb = std::max(et.frame, ec.frame);
+                    single_pairs.push_back(PairRef{qi, cp, t, c, fa, fb});
+                } else {
+                    split_pairs.push_back(PairRef{qi, cp, t, c, 0, 0});
+                }
+            }
+        }
+
+        if (single_pairs.empty() && split_pairs.empty()) {
+            return results;
+        }
+
+        FrameDecoder decoder{archive};
+
+        // ---- Phase 1: Single-frame entry pairs (batched by (fa, fb) + bounded LRU cache) ----
+        if (!single_pairs.empty()) {
+            std::ranges::sort(single_pairs, [](const PairRef &a, const PairRef &b) {
+                return std::tie(a.fa, a.fb, a.q_idx, a.cand_pos) <
+                       std::tie(b.fa, b.fb, b.q_idx, b.cand_pos);
+            });
+            constexpr std::uint64_t cache_cap = std::uint64_t{32} << 20;
+            constexpr std::uint64_t cache_max_frame = std::uint64_t{16} << 20;
+            using FramePtr = std::shared_ptr<const std::vector<std::byte>>;
+            std::list<std::pair<std::uint32_t, FramePtr>> lru;
+            std::unordered_map<std::uint32_t, decltype(lru.begin())> lru_map;
+            std::uint64_t cached_bytes = 0;
+
+            const auto get_frame =
+                [&](std::uint32_t f,
+                    std::optional<std::uint32_t> pin) -> std::expected<FramePtr, Error> {
+                if (const auto it = lru_map.find(f); it != lru_map.end()) {
+                    lru.splice(lru.begin(), lru, it->second);
+                    return it->second->second;
+                }
+                auto decoded = decoder.decode(f, stop);
+                if (!decoded) {
+                    return std::unexpected(decoded.error());
+                }
+                if ((*decoded)->size() <= cache_max_frame) {
+                    const std::uint64_t sz = (*decoded)->size();
+                    while (cached_bytes + sz > cache_cap && !lru.empty()) {
+                        auto victim = std::prev(lru.end());
+                        if (pin && victim->first == *pin) {
+                            if (victim == lru.begin()) {
+                                break;
+                            }
+                            --victim;
+                        }
+                        cached_bytes -= victim->second->size();
+                        lru_map.erase(victim->first);
+                        lru.erase(victim);
+                    }
+                    if (cached_bytes + sz <= cache_cap) {
+                        lru.emplace_front(f, *decoded);
+                        lru_map.emplace(f, lru.begin());
+                        cached_bytes += sz;
+                    }
+                }
+                return decoded;
+            };
+
+            std::optional<std::uint32_t> held_fa;
+            FramePtr raw_fa;
+            FramePtr raw_fb;
+            std::uint32_t held_fb = 0; // the frame in raw_fb, when there is one
+
+            for (const auto &pr : single_pairs) {
+                if (pr.cand_pos >= best_pos[pr.q_idx]) {
+                    continue;
+                }
+                if (!held_fa || *held_fa != pr.fa) {
+                    raw_fb.reset();
+                    raw_fa.reset();
+                    held_fa.reset();
+                    auto rf = get_frame(pr.fa, std::nullopt);
+                    if (!rf) {
+                        return std::unexpected(rf.error());
+                    }
+                    raw_fa = std::move(*rf);
+                    held_fa = pr.fa;
+                }
+                FramePtr raw_other;
+                if (pr.fb == pr.fa) {
+                    raw_other = raw_fa;
+                } else {
+                    if (!raw_fb || held_fb != pr.fb) {
+                        raw_fb.reset();
+                        auto rf = get_frame(pr.fb, held_fa);
+                        if (!rf) {
+                            return std::unexpected(rf.error());
+                        }
+                        raw_fb = std::move(*rf);
+                        held_fb = pr.fb;
+                    }
+                    raw_other = raw_fb;
+                }
+                const auto &et = m.entries[pr.target];
+                const auto &ec = m.entries[pr.cand];
+                const auto &bt = et.frame == pr.fa ? *raw_fa : *raw_other;
+                const auto &bc = ec.frame == pr.fa ? *raw_fa : *raw_other;
+                if (std::memcmp(bt.data() + et.frame_offset, bc.data() + ec.frame_offset,
+                                static_cast<std::size_t>(et.size)) == 0) {
+                    best_pos[pr.q_idx] = pr.cand_pos;
+                    results[pr.q_idx] = pr.cand;
+                }
+            }
+        }
+
+        // ---- Phase 2: Split-file pairs (bounded to at most 2 decoded frames at once) ----
+        if (!split_pairs.empty()) {
+            // Group by (size, crc) so we choose the smaller side as outer and compare all
+            // active partners chunk-by-chunk against each decoded outer frame.
+            std::map<std::pair<std::uint64_t, std::uint32_t>, std::vector<PairRef>> buckets;
+            for (const auto &pr : split_pairs) {
+                const auto &et = m.entries[pr.target];
+                buckets[{et.size, et.crc}].push_back(pr);
+            }
+            for (const auto &[key, b_pairs] : buckets) {
+                std::set<std::uint32_t> uniq_t, uniq_c;
+                for (const auto &pr : b_pairs) {
+                    if (pr.cand_pos < best_pos[pr.q_idx]) {
+                        uniq_t.insert(pr.target);
+                        uniq_c.insert(pr.cand);
+                    }
+                }
+                if (uniq_t.empty() || uniq_c.empty()) {
+                    continue;
+                }
+                const bool outer_is_target = uniq_t.size() <= uniq_c.size();
+                // Map outer_entry -> partner_entry -> list of (q_idx, cand_pos, cand).
+                std::map<std::uint32_t, std::map<std::uint32_t, std::vector<PairRef>>> groups;
+                for (const auto &pr : b_pairs) {
+                    if (pr.cand_pos >= best_pos[pr.q_idx]) {
+                        continue;
+                    }
+                    const auto outer_e = outer_is_target ? pr.target : pr.cand;
+                    const auto inner_e = outer_is_target ? pr.cand : pr.target;
+                    groups[outer_e][inner_e].push_back(pr);
+                }
+                for (const auto &[outer_e, inner_map] : groups) {
+                    struct Partner {
+                        std::uint32_t entry = 0;
+                        const std::vector<PairRef> *refs = nullptr;
+                        bool alive = true;
+                    };
+                    std::vector<Partner> partners;
+                    partners.reserve(inner_map.size());
+                    for (const auto &[inner_e, refs] : inner_map) {
+                        bool any_needed = false;
+                        for (const auto &pr : refs) {
+                            if (pr.cand_pos < best_pos[pr.q_idx]) {
+                                any_needed = true;
+                                break;
+                            }
+                        }
+                        if (any_needed) {
+                            partners.push_back(Partner{inner_e, &refs, true});
+                        }
+                    }
+                    if (partners.empty()) {
+                        continue;
+                    }
+                    std::size_t alive_count = partners.size();
+                    const auto &ea = m.entries[outer_e];
+                    Crc32c a_crc;
+                    std::uint64_t a_off = 0;
+
+                    for (std::uint32_t ka = 0; ka < ea.frames && alive_count > 0; ++ka) {
+                        auto raw_a = decoder.decode(ea.frame + ka, stop);
+                        if (!raw_a) {
+                            return std::unexpected(raw_a.error());
+                        }
+                        const std::span<const std::byte> a_slice =
+                            ea.frames == 1 ? std::span<const std::byte>{**raw_a}.subspan(
+                                                 static_cast<std::size_t>(ea.frame_offset),
+                                                 static_cast<std::size_t>(ea.size))
+                                           : std::span<const std::byte>{**raw_a};
+                        if (ea.frames > 1) {
+                            a_crc.update(a_slice);
+                        }
+                        for (auto &partner : partners) {
+                            if (!partner.alive) {
+                                continue;
+                            }
+                            const auto &eb = m.entries[partner.entry];
+                            if (eb.frames == 1) {
+                                auto raw_b = decoder.decode(eb.frame, stop);
+                                if (!raw_b) {
+                                    return std::unexpected(raw_b.error());
+                                }
+                                if (std::memcmp(a_slice.data(),
+                                                (*raw_b)->data() + eb.frame_offset + a_off,
+                                                a_slice.size()) != 0) {
+                                    partner.alive = false;
+                                    --alive_count;
+                                }
+                            } else {
+                                const auto fl_b =
+                                    frame_limit(m.generation_of(m.frames[eb.frame]).recipe.fields);
+                                std::size_t pos = 0;
+                                while (pos < a_slice.size()) {
+                                    const auto file_pos = a_off + pos;
+                                    const auto kb = static_cast<std::uint32_t>(file_pos / fl_b);
+                                    const auto in_kb = static_cast<std::size_t>(file_pos % fl_b);
+                                    auto raw_b = decoder.decode(eb.frame + kb, stop);
+                                    if (!raw_b) {
+                                        return std::unexpected(raw_b.error());
+                                    }
+                                    const auto take =
+                                        std::min(a_slice.size() - pos, (*raw_b)->size() - in_kb);
+                                    if (std::memcmp(a_slice.data() + pos, (*raw_b)->data() + in_kb,
+                                                    take) != 0) {
+                                        partner.alive = false;
+                                        --alive_count;
+                                        break;
+                                    }
+                                    pos += take;
+                                }
+                            }
+                        }
+                        a_off += a_slice.size();
+                    }
+
+                    if (ea.frames > 1 && alive_count > 0 && a_crc.value() != ea.crc) {
+                        return std::unexpected(
+                            Error{ErrorCode::integrity_error,
+                                  "solid archive: file checksum mismatch: " + ea.path});
+                    }
+                    for (const auto &partner : partners) {
+                        if (!partner.alive) {
+                            continue;
+                        }
+                        for (const auto &pr : *partner.refs) {
+                            if (pr.cand_pos < best_pos[pr.q_idx]) {
+                                best_pos[pr.q_idx] = pr.cand_pos;
+                                results[pr.q_idx] = pr.cand;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return results;
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(
+            Error{ErrorCode::resource_limit, "out of memory comparing archive entries"});
+    }
 }
 } // namespace seedarc::experimental::solid

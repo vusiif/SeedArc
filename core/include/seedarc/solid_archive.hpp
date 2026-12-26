@@ -542,6 +542,8 @@ struct SalvageSummary {
     bool history = false;
     std::uint32_t snapshot_generation = 0; // actual snapshot recovered
     bool tail_uncertain = false; // archive tail damaged/truncated; later snapshots unknown
+    bool later_snapshot_unrecognized =
+        false; // intact end footer proves at least one later snapshot could not be recognized
     // Per-file warnings for files whose source predates a missing middle-generation index and were
     // not rewritten/referenced afterwards ("may not be latest").
     std::vector<LostFile> possibly_stale;

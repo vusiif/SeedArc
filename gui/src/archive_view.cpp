@@ -976,6 +976,10 @@ void ArchiveView::updateActions() {
         consolidateAction_->setToolTip(reason);
         spliceAction_->setToolTip(reason);
         splitAction_->setToolTip(reason);
+    } else {
+        consolidateAction_->setToolTip(QString());
+        spliceAction_->setToolTip(QString());
+        splitAction_->setToolTip(QString());
     }
     settingsAction_->setEnabled(!running_); // the dialog would cover the button that cancels
     addButton_->setVisible(!isFixed());

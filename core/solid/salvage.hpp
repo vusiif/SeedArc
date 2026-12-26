@@ -22,6 +22,7 @@ struct SalvagePlan {
     bool history = false;
     std::uint32_t snapshot_generation = 0;
     bool tail_uncertain = false;
+    bool later_snapshot_unrecognized = false;
     std::vector<LostFile> possibly_stale;
     std::vector<std::string> undetermined_records;
 };

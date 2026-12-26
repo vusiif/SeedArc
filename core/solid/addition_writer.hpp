@@ -29,9 +29,9 @@ struct AdditionCopy {
     // History archives (ADR-0035): when true, override deleted_files / deleted_dirs / refs instead
     // of copying the source addition's lists verbatim (used by consolidate --keep-last N & erase).
     bool override_history = false;
-    std::vector<std::string> deleted_files;
-    std::vector<std::string> deleted_dirs;
-    std::vector<CrossRef> refs;
+    std::vector<std::string> deleted_files{};
+    std::vector<std::string> deleted_dirs{};
+    std::vector<CrossRef> refs{};
 };
 
 class AdditionWriter {

@@ -11,11 +11,27 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
+#include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace seedarc::experimental::solid {
+struct ArchiveFile;
+
+// Bounded-memory, frame-batched literal byte-for-byte comparison between archive entries.
+// Each query specifies a `target` global entry index and priority-ordered `candidates` (each with
+// matching `size > 0` and `crc`). Returns for each query the first candidate whose bytes are
+// literally identical to `target`, or std::nullopt if none match.
+struct ByteMatchQuery {
+    std::uint32_t target = 0;
+    std::vector<std::uint32_t> candidates;
+};
+[[nodiscard]] std::expected<std::vector<std::optional<std::uint32_t>>, Error>
+match_archive_entries_batch(ArchiveFile &archive, std::span<const ByteMatchQuery> queries,
+                            const std::stop_token &stop);
 // One live file in a resolved snapshot. `path` points into the Index that produced the snapshot.
 struct LiveFile {
     std::string_view path;

@@ -440,56 +440,66 @@ consolidate_history_archive(OpenedArchive &opened, const std::filesystem::path &
             gen0_by_size_crc[{ne.size, ne.crc}].emplace_back(item.src_global_entry, loc);
         }
 
-        // Helper: check if a deleted-before-base_old entry matches byte-for-byte any file in gen 0
-        // (via (size, crc) filter + frame decode on hit).
-        const auto find_gen0_byte_match =
-            [&](std::uint32_t old_global_entry) -> std::expected<std::optional<NewLoc>, Error> {
-            const auto &oe = before.entries[old_global_entry];
-            if (oe.size == 0) {
-                const auto it = gen0_by_size_crc.find({0, 0});
-                if (it != gen0_by_size_crc.end() && !it->second.empty()) {
-                    return it->second.front().second;
-                }
-                return std::nullopt;
-            }
-            const auto it = gen0_by_size_crc.find({oe.size, oe.crc});
-            if (it == gen0_by_size_crc.end() || it->second.empty()) {
-                return std::nullopt;
-            }
-            // Compare oe against candidate gen0 entries by decoding needed frames once.
-            std::vector<char> wanted(before.frames.size(), 0);
-            std::fill_n(wanted.begin() + oe.frame, oe.frames, char{1});
-            std::set<std::uint32_t> cand_globals;
-            for (const auto &[cg, _] : it->second) {
-                cand_globals.insert(cg);
-                const auto &ce = before.entries[cg];
-                std::fill_n(wanted.begin() + ce.frame, ce.frames, char{1});
-            }
-            std::map<std::uint32_t, std::vector<std::byte>> decoded_map;
-            const auto *first_e = before.entries.data();
-            auto vr = visit_files(
-                *a,
-                [&](const Entry &e, std::span<const std::byte> bytes,
-                    Piece) -> std::expected<void, Error> {
-                    const auto ge = static_cast<std::uint32_t>(&e - first_e);
-                    if (ge == old_global_entry || cand_globals.contains(ge)) {
-                        auto &buf = decoded_map[ge];
-                        buf.insert(buf.end(), bytes.begin(), bytes.end());
+        // Batch all deleted-before-base_old H3 ref targets across every kept generation
+        // (base_old + 1 .. G - 1) and match them against new gen 0 in one frame-batched,
+        // bounded-memory literal byte-for-byte pass (ADR-0035 §6.3, H3).
+        {
+            std::set<PhysKey> queued_phys;
+            std::vector<PhysKey> query_phys;
+            std::vector<const std::vector<std::pair<std::uint32_t, NewLoc>> *> query_cands;
+            std::vector<ByteMatchQuery> queries;
+
+            for (std::uint32_t k = 1; k < keep_n; ++k) {
+                const auto &old_add = before.additions[base_old + k];
+                for (const auto &r : old_add.refs) {
+                    if (r.target_gen > base_old) {
+                        continue;
                     }
-                    return {};
-                },
-                stop, {}, wanted, decode_options(1, options.memory_budget));
-            if (!vr) {
-                return std::unexpected(vr.error());
-            }
-            const auto &target_bytes = decoded_map[old_global_entry];
-            for (const auto &[cg, loc] : it->second) {
-                if (decoded_map[cg] == target_bytes) {
-                    return loc;
+                    const auto t_global =
+                        before.generations[r.target_gen].first_file + r.target_entry;
+                    const auto &te = before.entries[t_global];
+                    const PhysKey pk{r.target_gen, te.frame, te.frame_offset, te.size};
+                    if (phys_to_new.contains(pk) || !queued_phys.insert(pk).second) {
+                        continue;
+                    }
+                    const auto it = gen0_by_size_crc.find({te.size, te.crc});
+                    if (it == gen0_by_size_crc.end() || it->second.empty()) {
+                        continue;
+                    }
+                    if (te.size == 0) {
+                        phys_to_new.try_emplace(pk, it->second.front().second);
+                        continue;
+                    }
+                    ByteMatchQuery q;
+                    q.target = t_global;
+                    q.candidates.reserve(it->second.size());
+                    for (const auto &[cg, _] : it->second) {
+                        q.candidates.push_back(cg);
+                    }
+                    query_phys.push_back(pk);
+                    query_cands.push_back(&it->second);
+                    queries.push_back(std::move(q));
                 }
             }
-            return std::nullopt;
-        };
+            if (!queries.empty()) {
+                const auto matched = match_archive_entries_batch(*a, queries, stop);
+                if (!matched) {
+                    return std::unexpected(matched.error());
+                }
+                for (std::size_t qi = 0; qi < queries.size(); ++qi) {
+                    if (!(*matched)[qi]) {
+                        continue;
+                    }
+                    const auto hit_cg = *(*matched)[qi];
+                    for (const auto &[cg, loc] : *query_cands[qi]) {
+                        if (cg == hit_cg) {
+                            phys_to_new.try_emplace(query_phys[qi], loc);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
 
         // ---- Step 2: Process kept generations base_old + 1 .. G - 1 -------------------------
         const auto copy_decode_opts = decode_options(decode_threads, options.memory_budget);
@@ -520,28 +530,15 @@ consolidate_history_archive(OpenedArchive &opened, const std::filesystem::path &
                     nr.target_entry = old_entry_to_new[r.target_gen][r.target_entry];
                     remapped_refs.push_back(std::move(nr));
                 } else if (const auto pit = phys_to_new.find(pk); pit != phys_to_new.end()) {
-                    // Content already stored in new gen 0 (or materialized in an earlier kept gen).
+                    // Content already stored in new gen 0 (or byte-matched / materialized earlier).
                     CrossRef nr = r;
                     nr.target_gen = pit->second.gen;
                     nr.target_entry = pit->second.entry_idx;
                     remapped_refs.push_back(std::move(nr));
                 } else {
-                    // Try byte-for-byte match against new gen 0 (independent copy with same bytes).
-                    auto matched = find_gen0_byte_match(t_global);
-                    if (!matched) {
-                        return std::unexpected(matched.error());
-                    }
-                    if (*matched) {
-                        phys_to_new.try_emplace(pk, **matched);
-                        CrossRef nr = r;
-                        nr.target_gen = (*matched)->gen;
-                        nr.target_entry = (*matched)->entry_idx;
-                        remapped_refs.push_back(std::move(nr));
-                    } else {
-                        // Resurrected file whose content was dropped before base_old: materialize!
-                        materialized.push_back(
-                            RebuildItem{r.path, r.modified, t_global, pk, std::nullopt});
-                    }
+                    // Resurrected file whose content was dropped before base_old: materialize!
+                    materialized.push_back(
+                        RebuildItem{r.path, r.modified, t_global, pk, std::nullopt});
                 }
             }
 

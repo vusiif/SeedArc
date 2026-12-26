@@ -140,6 +140,20 @@ struct DecodeOptions {
 [[nodiscard]] std::expected<std::vector<char>, Error>
 check_entries_alone(ArchiveFile &archive, std::span<const std::optional<std::uint32_t>> piece_crc,
                     const std::stop_token &stop);
+// On-demand single-frame decoder (reuses visit_files' SHA-256, x86 unfiltering, and single-frame
+// CRC32C checks). Holds no decoded frames itself, letting callers bound peak memory explicitly.
+class FrameDecoder {
+  public:
+    explicit FrameDecoder(ArchiveFile &archive);
+    [[nodiscard]] std::expected<std::shared_ptr<const std::vector<std::byte>>, Error>
+    decode(std::size_t frame, const std::stop_token &stop);
+
+  private:
+    ArchiveFile &archive_;
+    std::vector<std::vector<const Entry *>> members_;
+    std::vector<std::uint32_t> owner_;
+};
+
 // Every frame as visit_files does, then the front tables of a format version 2 archive against
 // the index: the whole archive checked.
 [[nodiscard]] std::expected<void, Error> visit_archive(ArchiveFile &archive, const VisitFile &each,

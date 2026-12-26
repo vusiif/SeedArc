@@ -17,11 +17,15 @@
 // - Interrupted snapshot + recover_append;
 // - In-memory fuzz mutation sweep over plain & encrypted history archives (0 crashes).
 
+#include "codec/sha256.hpp"
+#include "codec/solid.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/append_marker.hpp"
 #include "solid/container_v2.hpp"
 #include "solid/decode.hpp"
 #include "solid/encryption.hpp"
+#include "solid/recipe.hpp"
 #include "solid/repair.hpp"
 #include "solid/salvage.hpp"
 #include "solid/snapshot_internal.hpp"
@@ -578,6 +582,315 @@ void test_recovery_volumes_encryption_and_interruption(const fs::path &work) {
         check(true, "500 random history archive mutations survived with 0 crashes");
     }
 }
+
+void test_tail_intact_footer_and_cross_gen_conflicts(const fs::path &work) {
+    constexpr std::int64_t t0 = 1'700'000'000'000'000'000LL;
+    solid::SnapshotHooks h;
+
+    // ---- Item 1: Latest generation SARCIDX2 + SARCAUX2 damaged, SARCEND2 intact ----
+    // Case 1A: Latest gen (gen 3) has data frames (no front tables).
+    {
+        const fs::path dir = work / "tail_data_dir";
+        const fs::path arc = work / "tail_data.sarc";
+        auto opts = base_snap(false);
+        write_str(dir / "f0.txt", "gen0");
+        h.now_ns = t0;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "tail 1A gen 0");
+        write_str(dir / "f1.txt", "gen1");
+        h.now_ns = t0 + 10'000'000'000LL;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "tail 1A gen 1");
+        write_str(dir / "f2.txt", "gen2");
+        h.now_ns = t0 + 20'000'000'000LL;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "tail 1A gen 2");
+        write_str(dir / "f3.txt", "gen3_newest");
+        h.now_ns = t0 + 30'000'000'000LL;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "tail 1A gen 3");
+
+        const auto opened = solid::open_archive(arc);
+        check(opened.has_value(), "open tail 1A archive");
+        if (opened) {
+            std::string dmg = read_str(arc);
+            const auto &a3 = opened->index.additions[3];
+            // Damage gen 3's SARCIDX2 + SARCAUX2, keep SARCEND2 intact!
+            zero_range(dmg, a3.index_offset, a3.index_bytes + a3.aux_bytes);
+            const fs::path p = work / "tail_data_dmg.sarc";
+            write_str(p, dmg);
+
+            const auto s = salvage_archive(p, work / "tail_data_out", ExtractOptions{});
+            check(s.has_value(), "tail 1A salvage succeeds for snapshot 2");
+            if (s) {
+                check(s->history && s->snapshot_generation == 2 && s->tail_uncertain &&
+                          s->later_snapshot_unrecognized && !s->complete(),
+                      "tail 1A sets tail_uncertain & later_snapshot_unrecognized when latest "
+                      "index+aux damaged but footer intact");
+            }
+        }
+    }
+
+    // Case 1B: Latest gen (gen 3) has ONLY deletions and ZERO data frames (front tables ON!).
+    {
+        const fs::path dir = work / "tail_del_dir";
+        const fs::path arc = work / "tail_del.sarc";
+        auto opts = base_snap(true);
+        write_str(dir / "keep.txt", "keep");
+        write_str(dir / "gone.txt", "will_delete_in_gen3");
+        h.now_ns = t0;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "tail 1B gen 0");
+        write_str(dir / "g1.txt", "gen1");
+        h.now_ns = t0 + 10'000'000'000LL;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "tail 1B gen 1");
+        write_str(dir / "g2.txt", "gen2");
+        h.now_ns = t0 + 20'000'000'000LL;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "tail 1B gen 2");
+        fs::remove(dir / "gone.txt");
+        h.now_ns = t0 + 30'000'000'000LL;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "tail 1B gen 3 del-only");
+
+        const auto opened = solid::open_archive(arc);
+        check(opened.has_value(), "open tail 1B archive");
+        if (opened) {
+            check(opened->index.generations[3].first_frame ==
+                      opened->index.generations[3].end_frame,
+                  "tail 1B gen 3 really has 0 data frames");
+            std::string dmg = read_str(arc);
+            const auto &a3 = opened->index.additions[3];
+            zero_range(dmg, a3.index_offset, a3.index_bytes + a3.aux_bytes);
+            const fs::path p = work / "tail_del_dmg.sarc";
+            write_str(p, dmg);
+
+            const auto s = salvage_archive(p, work / "tail_del_out", ExtractOptions{});
+            check(s.has_value(), "tail 1B salvage succeeds for snapshot 2");
+            if (s) {
+                check(s->history && s->snapshot_generation == 2 && s->tail_uncertain &&
+                          s->later_snapshot_unrecognized && !s->complete(),
+                      "tail 1B (delete-only 0-frame last gen) sets tail_uncertain & "
+                      "later_snapshot_unrecognized");
+            }
+        }
+    }
+
+    // ---- Item 2: Cross-generation path conflicts (ADR-0035 §7.2 #5) ----
+    const auto has_lost_with = [](const SalvageSummary &s, std::string_view path,
+                                  std::string_view substr) {
+        for (const auto &l : s.lost) {
+            if (l.path == path && l.reason.find(substr) != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto has_stale = [](const SalvageSummary &s, std::string_view path) {
+        for (const auto &st : s.possibly_stale) {
+            if (st.path == path) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // Case 2A (file -> dir: node -> node/in.txt), 2B (dir -> file: zz/in.txt -> zz),
+    // and 2C (case-only: Name.txt -> name.txt), plus 2D (damaged later gen must NOT fall back).
+    {
+        const fs::path dir = work / "clash_dir";
+        const fs::path arc = work / "clash.sarc";
+        auto opts = base_snap(false);
+
+        // Gen 0: node (file), zz/in.txt, Name.txt, untouched.txt.
+        write_str(dir / "node", "gen0_node_file");
+        write_str(dir / "zz/in.txt", "gen0_zz_child");
+        write_str(dir / "Name.txt", "gen0_upper_name");
+        write_str(dir / "untouched.txt", "gen0_untouched");
+        h.now_ns = t0;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "clash gen 0");
+
+        // Gen 1: delete node, zz/in.txt (and empty dir zz), Name.txt; add marker1.txt.
+        fs::remove(dir / "node");
+        fs::remove_all(dir / "zz");
+        fs::remove(dir / "Name.txt");
+        write_str(dir / "marker1.txt", "from_gen1");
+        h.now_ns = t0 + 10'000'000'000LL;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "clash gen 1");
+
+        // Gen 2: add node/in.txt, zz (file), name.txt.
+        write_str(dir / "node/in.txt", "gen2_node_child");
+        write_str(dir / "zz", "gen2_zz_file");
+        write_str(dir / "name.txt", "gen2_lower_name");
+        h.now_ns = t0 + 20'000'000'000LL;
+        check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "clash gen 2");
+
+        const auto opened = solid::open_archive(arc);
+        check(opened.has_value(), "open clash archive");
+        if (opened) {
+            const auto &idx = opened->index;
+            const auto orig = read_str(arc);
+
+            // Damage gen 1's SARCIDX2 + SARCAUX2 + SARCEND2 (deletions in gen 1 are lost!).
+            std::string dmg = orig;
+            const auto &a1 = idx.additions[1];
+            zero_range(dmg, a1.index_offset,
+                       a1.index_bytes + a1.aux_bytes + solid::footer_v2_bytes);
+            const fs::path p = work / "clash_g1_dmg.sarc";
+            write_str(p, dmg);
+
+            const fs::path out_dir = work / "clash_out";
+            const auto s = salvage_archive(p, out_dir, ExtractOptions{});
+            check(s.has_value(), "cross-gen clash salvage succeeds");
+            if (s) {
+                check(!s->complete() && s->snapshot_generation == 2,
+                      "cross-gen clash salvage recovers snapshot 2 (incomplete)");
+                // Later generation paths MUST be saved!
+                check(read_str(out_dir / "node/in.txt") == "gen2_node_child",
+                      "node/in.txt (gen 2) survives clash with gen 0 file node");
+                check(read_str(out_dir / "zz") == "gen2_zz_file",
+                      "zz (gen 2) survives clash with gen 0 zz/in.txt");
+                check(read_str(out_dir / "name.txt") == "gen2_lower_name",
+                      "name.txt (gen 2) survives case clash with gen 0 Name.txt");
+                // Earlier generation paths MUST be in lost with --salvage --at 0, NOT in
+                // possibly_stale!
+                check(has_lost_with(*s, "node", "--salvage --at 0"),
+                      "superseded node reported in lost with --salvage --at 0");
+                check(has_lost_with(*s, "zz/in.txt", "--salvage --at 0"),
+                      "superseded zz/in.txt reported in lost with --salvage --at 0");
+                check(has_lost_with(*s, "Name.txt", "--salvage --at 0"),
+                      "superseded Name.txt reported in lost with --salvage --at 0");
+                check(!has_stale(*s, "node") && !has_stale(*s, "zz/in.txt") &&
+                          !has_stale(*s, "Name.txt"),
+                      "unwritten superseded files are NOT listed in possibly_stale");
+                check(has_stale(*s, "untouched.txt"),
+                      "saved pre-gap untouched.txt IS still listed in possibly_stale");
+            }
+
+            // Explicit --salvage --at 0 recovers the earlier files cleanly.
+            ExtractOptions eo0;
+            eo0.at_generation = 0;
+            const auto s0 = salvage_archive(p, work / "clash_at0", eo0);
+            check(s0.has_value() && read_str(work / "clash_at0/node") == "gen0_node_file" &&
+                      read_str(work / "clash_at0/zz/in.txt") == "gen0_zz_child" &&
+                      read_str(work / "clash_at0/Name.txt") == "gen0_upper_name",
+                  "--salvage --at 0 recovers superseded earlier files");
+
+            // Case 2D: Damage gen 2's ENTIRE data frame TOO (keeping gen 2's SARCIDX2 + SARCAUX2
+            // intact). Zero the whole frame so partial-frame prefix recovery cannot save the first
+            // file either; the damaged later files MUST NOT be silently replaced by the intact
+            // gen 0 files!
+            std::string dmg2 = dmg;
+            const auto f2 = idx.frames[idx.generations[2].first_frame];
+            zero_range(dmg2, f2.offset, f2.stored);
+            const fs::path p2 = work / "clash_g1_g2frame_dmg.sarc";
+            write_str(p2, dmg2);
+
+            const fs::path out2 = work / "clash_damaged_later_out";
+            const auto s2 = salvage_archive(p2, out2, ExtractOptions{});
+            check(s2.has_value(), "clash with damaged later gen still salvages untouched.txt");
+            if (s2) {
+                check(!fs::exists(out2 / "node") && !fs::exists(out2 / "node/in.txt") &&
+                          !fs::exists(out2 / "zz") && !fs::exists(out2 / "zz/in.txt") &&
+                          !fs::exists(out2 / "Name.txt") && !fs::exists(out2 / "name.txt"),
+                      "damaged later-gen paths are NEVER replaced with earlier-gen clashing files");
+                check(has_lost_with(*s2, "node/in.txt", "damaged") &&
+                          has_lost_with(*s2, "node", "--salvage --at 0") &&
+                          has_lost_with(*s2, "zz", "damaged") &&
+                          has_lost_with(*s2, "zz/in.txt", "--salvage --at 0") &&
+                          has_lost_with(*s2, "name.txt", "damaged") &&
+                          has_lost_with(*s2, "Name.txt", "--salvage --at 0"),
+                      "both damaged later and superseded earlier paths reported in lost");
+                check(!has_stale(*s2, "node") && !has_stale(*s2, "zz/in.txt") &&
+                          !has_stale(*s2, "Name.txt") && !has_stale(*s2, "node/in.txt") &&
+                          !has_stale(*s2, "zz") && !has_stale(*s2, "name.txt"),
+                      "none of the unwritten files appear in possibly_stale");
+                check(read_str(out2 / "untouched.txt") == "gen0_untouched" &&
+                          has_stale(*s2, "untouched.txt"),
+                      "untouched.txt still salvaged and marked possibly_stale");
+            }
+        }
+    }
+
+    // Case 2E: Same-generation conflict STILL drops BOTH entries (ADR-0035 §7.2 #5).
+    {
+        const auto recipe = *solid::parse_recipe("solid/zstd-3/g1-r0/frame-16MiB", 2);
+        std::vector<std::byte> raw_arc;
+        const auto hdr = solid::header_v2();
+        raw_arc.insert(raw_arc.end(), hdr.begin(), hdr.end());
+
+        // Build a 1-gen history archive whose SARCIDX2 contains two case-clashing entries in gen 0
+        // (`Same.txt` and `same.txt`) alongside an intact non-clashing `ok.txt`.
+        solid::Index m;
+        m.format = solid::format_version_2;
+        m.history = true;
+        solid::Generation g0;
+        g0.recipe = recipe;
+        g0.grouping.other = 0;
+        g0.record_offset = raw_arc.size();
+        g0.first_file = 0;
+        g0.first_frame = 0;
+
+        std::vector<std::byte> frame_raw;
+        const auto add_entry = [&](std::string path, std::string_view body) {
+            solid::Entry e;
+            e.path = std::move(path);
+            e.size = body.size();
+            e.modified = t0;
+            e.frame = 0;
+            e.frames = 1;
+            e.group = 0;
+            e.frame_offset = frame_raw.size();
+            const auto sp = std::as_bytes(std::span{body});
+            e.crc = crc32c(sp);
+            frame_raw.insert(frame_raw.end(), sp.begin(), sp.end());
+            m.entries.push_back(std::move(e));
+        };
+        add_entry("Same.txt", "upper_same_gen");
+        add_entry("ok.txt", "innocent_file");
+        add_entry("same.txt", "lower_same_gen");
+
+        const auto packed =
+            codec::compress_solid_codec(recipe.fields.codec, recipe.fields.level, frame_raw,
+                                        recipe.fields.extreme, solid::dict_size(recipe.fields));
+        check(packed.has_value(), "compress same-gen clash frame");
+        if (packed) {
+            solid::Frame fr;
+            fr.offset = raw_arc.size();
+            fr.raw = frame_raw.size();
+            fr.stored = packed->size();
+            fr.group = 0;
+            fr.generation = 0;
+            auto facts = solid::frame_facts(recipe.fields, 0, fr.raw);
+            facts.sha256 = codec::sha256({*packed});
+            raw_arc.insert(raw_arc.end(), packed->begin(), packed->end());
+            m.frames.push_back(fr);
+            m.facts.push_back(facts);
+            g0.end_file = static_cast<std::uint32_t>(m.entries.size());
+            g0.end_frame = 1;
+            m.generations.push_back(g0);
+            m.additions.emplace_back();
+            m.trailer_offset = raw_arc.size();
+            const auto tail = solid::addition_tail(m);
+            check(tail.has_value(), "same-gen clash addition_tail");
+            if (tail) {
+                raw_arc.insert(raw_arc.end(), tail->begin(), tail->end());
+                const fs::path p = work / "same_gen_clash.sarc";
+                {
+                    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+                    out.write(reinterpret_cast<const char *>(raw_arc.data()),
+                              static_cast<std::streamsize>(raw_arc.size()));
+                }
+                const fs::path out_dir = work / "same_gen_clash_out";
+                const auto s = salvage_archive(p, out_dir, ExtractOptions{});
+                check(s.has_value(), "same-gen clash salvage recovers non-clashing ok.txt");
+                if (s) {
+                    check(!s->complete(), "same-gen clash salvage is incomplete");
+                    check(read_str(out_dir / "ok.txt") == "innocent_file",
+                          "non-clashing ok.txt saved");
+                    check(!fs::exists(out_dir / "Same.txt") && !fs::exists(out_dir / "same.txt"),
+                          "same-gen clashing Same.txt and same.txt are BOTH dropped");
+                    check(has_lost_with(*s, "Same.txt", "clashes") &&
+                              has_lost_with(*s, "same.txt", "clashes"),
+                          "both same-gen clashing paths listed in lost");
+                }
+            }
+        }
+    }
+}
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -590,6 +903,7 @@ int main(int argc, char *argv[]) {
 
         test_corrupt_gen0_and_salvage_matrix(work);
         test_recovery_volumes_encryption_and_interruption(work);
+        test_tail_intact_footer_and_cross_gen_conflicts(work);
 
         fs::remove_all(work, ec);
         if (failures == 0) {

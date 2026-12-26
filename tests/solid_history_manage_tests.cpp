@@ -14,7 +14,13 @@
 //   H3 refs + intra-gen aliases + independent copies, non-empty retained notes reported,
 //   encrypted erase works without plaintext temp files.
 
+#include "codec/sha256.hpp"
+#include "codec/solid.hpp"
+#include "seedarc/crc32c.hpp"
 #include "seedarc/solid_archive.hpp"
+#include "solid/container.hpp"
+#include "solid/container_v2.hpp"
+#include "solid/recipe.hpp"
 #include "solid/snapshot_internal.hpp"
 
 #ifdef _WIN32
@@ -22,13 +28,20 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+
+#include <psapi.h>
 #else
 #include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #endif
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -107,6 +120,534 @@ SnapshotOptions fast_snap() {
     o.pack.jobs = 1;
     o.pack.front_tables = false;
     return o;
+}
+
+bool under_sanitizer() noexcept {
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+    return true;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+    return true;
+#else
+    return false;
+#endif
+#else
+    return false;
+#endif
+}
+
+std::uint64_t peak_rss_bytes() noexcept {
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS pmc{};
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
+        return static_cast<std::uint64_t>(pmc.PeakWorkingSetSize);
+    }
+    return 0;
+#else
+    struct rusage ru{};
+    if (getrusage(RUSAGE_SELF, &ru) == 0) {
+        return static_cast<std::uint64_t>(ru.ru_maxrss) * 1024ULL;
+    }
+    return 0;
+#endif
+}
+
+// Constructs a non-zero 16-byte pattern P such that crc32c(P) == crc32c(16 zero bytes).
+// By linearity of CRC32C over GF(2), placing P at the tail of an all-zero buffer yields a
+// different file with the exact same size and CRC32C.
+std::array<std::byte, 16> make_crc32c_collision_16() {
+    const std::array<std::byte, 16> zeros{};
+    const std::uint32_t c0 = crc32c(zeros);
+    std::array<std::uint32_t, 32> basis_crc{};
+    std::array<std::uint64_t, 32> basis_mask{};
+    std::uint64_t solution_mask = 0;
+
+    for (unsigned bit = 0; bit < 33; ++bit) {
+        std::array<std::byte, 16> unit{};
+        unit[bit / 8] = static_cast<std::byte>(1U << (bit % 8));
+        std::uint32_t v = crc32c(unit) ^ c0;
+        std::uint64_t mask = std::uint64_t{1} << bit;
+        bool inserted = false;
+        for (int b = 31; b >= 0; --b) {
+            if (((v >> b) & 1U) == 0) {
+                continue;
+            }
+            if (basis_crc[static_cast<std::size_t>(b)] == 0) {
+                basis_crc[static_cast<std::size_t>(b)] = v;
+                basis_mask[static_cast<std::size_t>(b)] = mask;
+                inserted = true;
+                break;
+            }
+            v ^= basis_crc[static_cast<std::size_t>(b)];
+            mask ^= basis_mask[static_cast<std::size_t>(b)];
+        }
+        if (!inserted && v == 0 && mask != 0) {
+            solution_mask = mask;
+            break;
+        }
+    }
+    std::array<std::byte, 16> out{};
+    for (unsigned bit = 0; bit < 33; ++bit) {
+        if ((solution_mask & (std::uint64_t{1} << bit)) != 0) {
+            out[bit / 8] |= static_cast<std::byte>(1U << (bit % 8));
+        }
+    }
+    return out;
+}
+
+void write_raw_bytes(const fs::path &p, std::span<const std::byte> data) {
+    fs::create_directories(p.parent_path());
+    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char *>(data.data()),
+              static_cast<std::streamsize>(data.size()));
+}
+
+void test_erase_many_generations_bounded_memory(const fs::path &work) {
+    // Regression test for Item 4: 20,000 baseline files x 151 generations.
+    // Old code held all 151 full TargetSnapshots simultaneously (~580 MiB peak RSS);
+    // incremental state holds only O(N_live) + per-gen deltas (< 160 MiB peak RSS).
+    const auto recipe = *solid::parse_recipe("solid/zstd-1/g1-r0/frame-16MiB", 2);
+    constexpr std::uint32_t base_files = 20'000;
+    constexpr std::uint32_t total_gens = 151;
+    constexpr std::int64_t t0 = 1'700'000'000'000'000'000LL;
+
+    std::vector<std::byte> raw_arc;
+    const auto hdr = solid::header_v2();
+    raw_arc.insert(raw_arc.end(), hdr.begin(), hdr.end());
+
+    solid::Index m;
+    m.format = solid::format_version_2;
+    m.history = true;
+
+    const auto append_gen_frame = [&](std::uint32_t g, const std::vector<std::byte> &frame_raw) {
+        const auto packed =
+            codec::compress_solid_codec(recipe.fields.codec, recipe.fields.level, frame_raw,
+                                        recipe.fields.extreme, solid::dict_size(recipe.fields));
+        check(packed.has_value(), "many-gens compress frame");
+        solid::Frame fr;
+        fr.offset = raw_arc.size();
+        fr.raw = frame_raw.size();
+        fr.stored = packed->size();
+        fr.group = 0;
+        fr.generation = g;
+        auto facts = solid::frame_facts(recipe.fields, 0, fr.raw);
+        facts.sha256 = codec::sha256({*packed});
+        raw_arc.insert(raw_arc.end(), packed->begin(), packed->end());
+        m.frames.push_back(fr);
+        m.facts.push_back(facts);
+    };
+
+    // Gen 0: 20,000 tiny files + secret/target.txt (in strict byte order: f_00000.. < secret/).
+    {
+        solid::Generation gen;
+        gen.recipe = recipe;
+        gen.grouping.other = 0;
+        gen.record_offset = raw_arc.size();
+        gen.first_file = 0;
+        gen.first_frame = 0;
+        std::vector<std::byte> frame_raw;
+        frame_raw.reserve(base_files + 16);
+        const std::byte one_byte{0x41};
+        const std::uint32_t crc_one = crc32c(std::span{&one_byte, 1});
+        for (std::uint32_t i = 0; i < base_files; ++i) {
+            char buf[32];
+            std::snprintf(buf, sizeof(buf), "f_%05u.txt", i);
+            solid::Entry e;
+            e.path = buf;
+            e.size = 1;
+            e.modified = t0;
+            e.frame = 0;
+            e.frames = 1;
+            e.group = 0;
+            e.frame_offset = frame_raw.size();
+            e.crc = crc_one;
+            frame_raw.push_back(one_byte);
+            m.entries.push_back(std::move(e));
+        }
+        {
+            const std::string_view sec = "secret_v0";
+            const auto sp = std::as_bytes(std::span{sec});
+            solid::Entry e;
+            e.path = "secret/target.txt";
+            e.size = sec.size();
+            e.modified = t0;
+            e.frame = 0;
+            e.frames = 1;
+            e.group = 0;
+            e.frame_offset = frame_raw.size();
+            e.crc = crc32c(sp);
+            frame_raw.insert(frame_raw.end(), sp.begin(), sp.end());
+            m.entries.push_back(std::move(e));
+        }
+        append_gen_frame(0, frame_raw);
+        gen.end_file = static_cast<std::uint32_t>(m.entries.size());
+        gen.end_frame = static_cast<std::uint32_t>(m.frames.size());
+        m.generations.push_back(gen);
+        solid::Addition add;
+        add.added_time = t0;
+        m.additions.push_back(std::move(add));
+        m.trailer_offset = raw_arc.size();
+        const auto tail = solid::addition_tail(m);
+        check(tail.has_value(), "many-gens gen 0 tail");
+        raw_arc.insert(raw_arc.end(), tail->begin(), tail->end());
+    }
+
+    // Gens 1..150: gen 50 modifies ONLY secret/target.txt (must be compacted by erase!);
+    // all other gens modify f_00000.txt (and every 25th also updates secret/target.txt).
+    for (std::uint32_t g = 1; g < total_gens; ++g) {
+        solid::Generation gen;
+        gen.recipe = recipe;
+        gen.grouping.other = 0;
+        gen.record_offset = raw_arc.size();
+        gen.first_file = static_cast<std::uint32_t>(m.entries.size());
+        gen.first_frame = static_cast<std::uint32_t>(m.frames.size());
+        std::vector<std::byte> frame_raw;
+
+        const auto add_str = [&](std::string path, std::string_view body) {
+            const auto sp = std::as_bytes(std::span{body});
+            solid::Entry e;
+            e.path = std::move(path);
+            e.size = body.size();
+            e.modified = t0 + static_cast<std::int64_t>(g) * 1'000'000'000LL;
+            e.frame = gen.first_frame;
+            e.frames = 1;
+            e.group = 0;
+            e.frame_offset = frame_raw.size();
+            e.crc = crc32c(sp);
+            frame_raw.insert(frame_raw.end(), sp.begin(), sp.end());
+            m.entries.push_back(std::move(e));
+        };
+        if (g != 50) {
+            add_str("f_00000.txt", "gen_" + std::to_string(g));
+        }
+        if (g == 50 || (g % 25) == 0) {
+            add_str("secret/target.txt", "sec_" + std::to_string(g));
+        }
+        append_gen_frame(g, frame_raw);
+        gen.end_file = static_cast<std::uint32_t>(m.entries.size());
+        gen.end_frame = static_cast<std::uint32_t>(m.frames.size());
+        m.generations.push_back(gen);
+        solid::Addition add;
+        add.added_time = t0 + static_cast<std::int64_t>(g) * 1'000'000'000LL;
+        m.additions.push_back(std::move(add));
+        m.trailer_offset = raw_arc.size();
+        const auto tail = solid::addition_tail(m);
+        check(tail.has_value(), "many-gens tail");
+        raw_arc.insert(raw_arc.end(), tail->begin(), tail->end());
+    }
+
+    const fs::path arc = work / "many_gens_20k.sarc";
+    const fs::path out = work / "many_gens_erased.sarc";
+    write_raw_bytes(arc, raw_arc);
+    raw_arc.clear();
+    raw_arc.shrink_to_fit();
+    m = {};
+
+    const std::vector<std::string> targets = {"secret/target.txt"};
+    const auto plan = check_erase(arc, targets, out);
+    check(plan.ok(), "many-gens check_erase succeeds");
+    if (plan.ok()) {
+        check(plan.generations.size() == total_gens, "many-gens plan has 151 gens");
+        check(plan.generations[50].action == RemoveAction::drop &&
+                  !plan.generations[50].new_generation.has_value(),
+              "many-gens no-op gen 50 dropped");
+        check(plan.generations[150].new_generation == std::optional<std::uint32_t>{149},
+              "many-gens last gen remapped 150 -> 149");
+    }
+
+    const auto peak_after_check = peak_rss_bytes();
+    if (under_sanitizer()) {
+        std::cout << "note: skipping many-gens RSS bound assertion under ASan/TSan\n";
+    } else if (peak_after_check > 0) {
+        constexpr std::uint64_t limit = std::uint64_t{160} << 20; // old code peaked ~580 MiB
+        check(peak_after_check < limit, "many-gens check_erase peak RSS bounded (< 160 MiB; got " +
+                                            std::to_string(peak_after_check >> 20) + " MiB)");
+    }
+
+    EraseOptions eo;
+    eo.jobs = 1;
+    const auto res = erase_from_archive(arc, targets, out, eo);
+    check(res.has_value(), "many-gens erase_from_archive succeeds (incremental before_commit)");
+    if (res) {
+        check(res->files == base_files && res->empty_directories == 1,
+              "many-gens erased archive has 20,000 files and 1 empty dir (secret)");
+    }
+    const auto d = describe_archive(out);
+    check(d.has_value() && d->history && d->generations.size() == total_gens - 1,
+          "many-gens erased archive has 150 generations");
+    const auto peak_after_exec = peak_rss_bytes();
+    if (!under_sanitizer() && peak_after_exec > 0) {
+        constexpr std::uint64_t limit = std::uint64_t{200} << 20;
+        check(peak_after_exec < limit,
+              "many-gens erase_from_archive peak RSS bounded (< 200 MiB; got " +
+                  std::to_string(peak_after_exec >> 20) + " MiB)");
+    }
+}
+
+void test_bounded_memory_byte_compare_erase_and_consolidate(const fs::path &work) {
+    // Regression test for Item 3:
+    // - Part A: erase --check on 4 x 192 MiB split files (3 all-zero + 1 CRC32C-colliding file
+    //   differing only in the last 16 bytes) with 16 MiB frames (no dedup).
+    //   Old code decoded all 4 x 192 MiB into RAM (~1,000+ MiB peak RSS).
+    // - Part B: consolidate --keep-last 2 with two H3 refs targeting a dropped 128 MiB file,
+    //   matching against a 128 MiB CRC32C-colliding file and a 128 MiB identical file in new gen 0.
+    //   Old code decoded 3 x 128 MiB into RAM per ref (~550+ MiB peak RSS).
+    const auto recipe = *solid::parse_recipe("solid/zstd-1/g1-r0/frame-16MiB", 2);
+    constexpr std::uint64_t frame_bytes = std::uint64_t{16} << 20;
+    constexpr std::int64_t t0 = 1'700'000'000'000'000'000LL;
+    const auto collision_tail = make_crc32c_collision_16();
+
+    // Compress one 16 MiB all-zero frame and one 16 MiB frame with collision_tail at the end.
+    std::vector<std::byte> zero_packed;
+    codec::Sha256Digest zero_sha{};
+    std::vector<std::byte> col_packed;
+    codec::Sha256Digest col_sha{};
+    std::uint32_t crc_12_zeros = 0;
+    std::uint32_t crc_8_zeros = 0;
+    {
+        std::vector<std::byte> block(static_cast<std::size_t>(frame_bytes), std::byte{0});
+        const auto pz =
+            codec::compress_solid_codec(recipe.fields.codec, recipe.fields.level, block,
+                                        recipe.fields.extreme, solid::dict_size(recipe.fields));
+        check(pz.has_value(), "compress 16 MiB zero frame");
+        zero_packed = std::move(*pz);
+        zero_sha = codec::sha256({zero_packed});
+
+        Crc32c c;
+        for (int i = 0; i < 8; ++i) {
+            c.update(block);
+        }
+        crc_8_zeros = c.value();
+        for (int i = 0; i < 4; ++i) {
+            c.update(block);
+        }
+        crc_12_zeros = c.value();
+
+        std::memcpy(block.data() + block.size() - collision_tail.size(), collision_tail.data(),
+                    collision_tail.size());
+        const auto pc =
+            codec::compress_solid_codec(recipe.fields.codec, recipe.fields.level, block,
+                                        recipe.fields.extreme, solid::dict_size(recipe.fields));
+        check(pc.has_value(), "compress 16 MiB colliding frame");
+        col_packed = std::move(*pc);
+        col_sha = codec::sha256({col_packed});
+
+        // Verify exact CRC32C collision for both 8-frame and 12-frame lengths!
+        Crc32c cc;
+        std::fill(block.begin(), block.end(), std::byte{0});
+        for (int i = 0; i < 7; ++i) {
+            cc.update(block);
+        }
+        std::memcpy(block.data() + block.size() - collision_tail.size(), collision_tail.data(),
+                    collision_tail.size());
+        cc.update(block);
+        check(cc.value() == crc_8_zeros, "forged 128 MiB CRC32C collision is exact");
+    }
+
+    const auto append_split_file = [&](std::vector<std::byte> &raw_arc, solid::Index &m,
+                                       std::uint32_t g, std::string path, std::uint32_t nframes,
+                                       std::uint32_t file_crc, bool collide_last) {
+        solid::Entry e;
+        e.path = std::move(path);
+        e.size = static_cast<std::uint64_t>(nframes) * frame_bytes;
+        e.modified = t0;
+        e.frame = static_cast<std::uint32_t>(m.frames.size());
+        e.frames = nframes;
+        e.frame_offset = 0;
+        e.crc = file_crc;
+        e.group = 0;
+        m.entries.push_back(std::move(e));
+        for (std::uint32_t k = 0; k < nframes; ++k) {
+            const bool use_col = collide_last && (k + 1 == nframes);
+            const auto &packed = use_col ? col_packed : zero_packed;
+            const auto &sha = use_col ? col_sha : zero_sha;
+            solid::Frame fr;
+            fr.offset = raw_arc.size();
+            fr.raw = frame_bytes;
+            fr.stored = packed.size();
+            fr.group = 0;
+            fr.generation = g;
+            auto facts = solid::frame_facts(recipe.fields, 0, frame_bytes);
+            facts.sha256 = sha;
+            raw_arc.insert(raw_arc.end(), packed.begin(), packed.end());
+            m.frames.push_back(fr);
+            m.facts.push_back(facts);
+        }
+    };
+
+    // ---- Part A: erase --check on 4 x 192 MiB split files ----
+    {
+        std::vector<std::byte> raw_arc;
+        const auto hdr = solid::header_v2();
+        raw_arc.insert(raw_arc.end(), hdr.begin(), hdr.end());
+
+        solid::Index m;
+        m.format = solid::format_version_2;
+        m.history = true;
+        solid::Generation g0;
+        g0.recipe = recipe;
+        g0.grouping.other = 0;
+        g0.record_offset = raw_arc.size();
+        g0.first_file = 0;
+        g0.first_frame = 0;
+
+        append_split_file(raw_arc, m, 0, "a.dat", 12, crc_12_zeros, false);
+        append_split_file(raw_arc, m, 0, "b.dat", 12, crc_12_zeros, false);
+        append_split_file(raw_arc, m, 0, "c.dat", 12, crc_12_zeros, false);
+        append_split_file(raw_arc, m, 0, "d_collide.dat", 12, crc_12_zeros, true);
+
+        g0.end_file = static_cast<std::uint32_t>(m.entries.size());
+        g0.end_frame = static_cast<std::uint32_t>(m.frames.size());
+        m.generations.push_back(g0);
+        solid::Addition add0;
+        add0.added_time = t0;
+        m.additions.push_back(std::move(add0));
+        m.trailer_offset = raw_arc.size();
+        const auto tail = solid::addition_tail(m);
+        check(tail.has_value(), "big erase test addition_tail");
+        raw_arc.insert(raw_arc.end(), tail->begin(), tail->end());
+
+        const fs::path arc = work / "big_erase_4x192m.sarc";
+        write_raw_bytes(arc, raw_arc);
+
+        const std::vector<std::string> targets = {"a.dat"};
+        const auto plan = check_erase(arc, targets, work / "big_erase_out.sarc");
+        check(plan.ok(), "big 4x192 MiB check_erase succeeds");
+        if (plan.ok()) {
+            const std::vector<std::string> expected_survivors = {"b.dat", "c.dat"};
+            check(plan.same_content_survivors == expected_survivors,
+                  "4x192 MiB check_erase reports exact identical copies b.dat & c.dat and rejects "
+                  "CRC32C-colliding d_collide.dat");
+        }
+        const auto peak = peak_rss_bytes();
+        if (under_sanitizer()) {
+            std::cout << "note: skipping erase same-content RSS bound assertion under ASan/TSan\n";
+        } else if (peak > 0) {
+            constexpr std::uint64_t limit = std::uint64_t{220} << 20; // old code > 1,000 MiB
+            check(peak < limit, "4x192 MiB check_erase peak RSS bounded (< 220 MiB; got " +
+                                    std::to_string(peak >> 20) + " MiB)");
+        }
+    }
+
+    // ---- Part B: consolidate --keep-last 2 batched byte-match on 3 x 128 MiB split files ----
+    {
+        std::vector<std::byte> raw_arc;
+        const auto hdr = solid::header_v2();
+        raw_arc.insert(raw_arc.end(), hdr.begin(), hdr.end());
+
+        solid::Index m;
+        m.format = solid::format_version_2;
+        m.history = true;
+
+        // Gen 0: a.dat (128 MiB zeros), collide.dat (128 MiB CRC32C collision), match.dat (128 MiB
+        // zeros).
+        {
+            solid::Generation g0;
+            g0.recipe = recipe;
+            g0.grouping.other = 0;
+            g0.record_offset = raw_arc.size();
+            g0.first_file = 0;
+            g0.first_frame = 0;
+            append_split_file(raw_arc, m, 0, "a.dat", 8, crc_8_zeros, false);
+            append_split_file(raw_arc, m, 0, "collide.dat", 8, crc_8_zeros, true);
+            append_split_file(raw_arc, m, 0, "match.dat", 8, crc_8_zeros, false);
+            g0.end_file = 3;
+            g0.end_frame = static_cast<std::uint32_t>(m.frames.size());
+            m.generations.push_back(g0);
+            solid::Addition add0;
+            add0.added_time = t0;
+            m.additions.push_back(std::move(add0));
+            m.trailer_offset = raw_arc.size();
+            const auto tail = solid::addition_tail(m);
+            check(tail.has_value(), "big consolidate gen 0 tail");
+            raw_arc.insert(raw_arc.end(), tail->begin(), tail->end());
+        }
+        // Gen 1: delete a.dat (0 frames).
+        {
+            solid::Generation g1;
+            g1.recipe = recipe;
+            g1.grouping.other = 0;
+            g1.record_offset = raw_arc.size();
+            g1.first_file = 3;
+            g1.end_file = 3;
+            g1.first_frame = static_cast<std::uint32_t>(m.frames.size());
+            g1.end_frame = g1.first_frame;
+            m.generations.push_back(g1);
+            solid::Addition add1;
+            add1.deleted_files = {"a.dat"};
+            add1.added_time = t0 + 10'000'000'000LL;
+            m.additions.push_back(std::move(add1));
+            m.trailer_offset = raw_arc.size();
+            const auto tail = solid::addition_tail(m);
+            check(tail.has_value(), "big consolidate gen 1 tail");
+            raw_arc.insert(raw_arc.end(), tail->begin(), tail->end());
+        }
+        // Gen 2: two H3 refs targeting gen 0's deleted a.dat (target_gen=0, target_entry=0).
+        {
+            solid::Generation g2;
+            g2.recipe = recipe;
+            g2.grouping.other = 0;
+            g2.record_offset = raw_arc.size();
+            g2.first_file = 3;
+            g2.end_file = 3;
+            g2.first_frame = static_cast<std::uint32_t>(m.frames.size());
+            g2.end_frame = g2.first_frame;
+            m.generations.push_back(g2);
+            solid::Addition add2;
+            add2.refs = {
+                {"a.dat", t0 + 20'000'000'000LL, 0, 0, 8 * frame_bytes, crc_8_zeros},
+                {"a_dup.dat", t0 + 20'000'000'000LL, 0, 0, 8 * frame_bytes, crc_8_zeros},
+            };
+            add2.added_time = t0 + 20'000'000'000LL;
+            m.additions.push_back(std::move(add2));
+            m.trailer_offset = raw_arc.size();
+            const auto tail = solid::addition_tail(m);
+            check(tail.has_value(), "big consolidate gen 2 tail");
+            raw_arc.insert(raw_arc.end(), tail->begin(), tail->end());
+        }
+
+        const fs::path arc = work / "big_cons_3x128m.sarc";
+        const fs::path out = work / "big_cons_out.sarc";
+        write_raw_bytes(arc, raw_arc);
+
+        PackOptions po;
+        po.history_keep = HistoryKeep::last_n;
+        po.history_keep_last = 2;
+        po.jobs = 1;
+        const auto cs = consolidate_archive(arc, out, po);
+        check(cs.has_value(), "big 3x128 MiB consolidate --keep-last 2 succeeds");
+        const auto d = describe_archive(out);
+        check(d.has_value() && d->history && d->generations.size() == 2 &&
+                  d->generations[1].files == 0 && d->generations[1].ref_files == 2,
+              "consolidate re-homed both refs without materializing");
+        // Verify a.dat in new gen 1 points to match.dat's frames, NOT collide.dat's!
+        const auto lst = list_archive(out);
+        check(lst.has_value(), "list consolidated big archive");
+        if (lst) {
+            std::uint32_t a_frame = 999, match_frame = 888, col_frame = 777;
+            for (const auto &f : lst->files) {
+                if (f.path == "a.dat") {
+                    a_frame = f.first_frame;
+                } else if (f.path == "match.dat") {
+                    match_frame = f.first_frame;
+                } else if (f.path == "collide.dat") {
+                    col_frame = f.first_frame;
+                }
+            }
+            check(a_frame == match_frame && a_frame != col_frame,
+                  "consolidate matched exact bytes (match.dat) and rejected CRC32C collision "
+                  "(collide.dat)");
+        }
+        const auto peak = peak_rss_bytes();
+        if (under_sanitizer()) {
+            std::cout
+                << "note: skipping consolidate byte-match RSS bound assertion under ASan/TSan\n";
+        } else if (peak > 0) {
+            constexpr std::uint64_t limit = std::uint64_t{260} << 20; // old code > 550 MiB
+            check(peak < limit, "3x128 MiB consolidate peak RSS bounded (< 260 MiB; got " +
+                                    std::to_string(peak >> 20) + " MiB)");
+        }
+    }
 }
 
 void test_consolidate_keep_latest_and_t_prev(const fs::path &work) {
@@ -444,6 +985,35 @@ void test_erase_full_semantics(const fs::path &work) {
               "erased-all archive is 1-gen empty history archive");
         check(verify_archive(empty_out).has_value(), "erased-all empty history archive verifies");
     }
+    // 7. Nested non-M ancestor transition: erase a/b/c.txt and a/d.txt; gen 1 deletes a/b/c.txt
+    //    so in new gen 0 empty_dirs == {"a/b"} and in new gen 1 empty_dirs transitions to {"a"}.
+    {
+        const fs::path ndir = work / "nested_er_dir";
+        const fs::path narc = work / "nested_er.sarc";
+        const fs::path nout = work / "nested_er_out.sarc";
+        write_str(ndir / "a/b/c.txt", "c");
+        write_str(ndir / "a/d.txt", "d");
+        write_str(ndir / "stay.txt", "stay");
+        h.now_ns = t0;
+        check(solid::snapshot_tree_with(narc, ndir, opts, h).has_value(), "nested erase gen 0");
+        fs::remove_all(ndir / "a/b");
+        h.now_ns = t0 + 10'000'000'000LL;
+        check(solid::snapshot_tree_with(narc, ndir, opts, h).has_value(), "nested erase gen 1");
+
+        const std::vector<std::string> nt = {"a/b/c.txt", "a/d.txt"};
+        check(erase_from_archive(narc, nt, nout).has_value(), "nested erase succeeds");
+        check(verify_archive(nout).has_value(), "nested erase verifies");
+        ListOptions l0;
+        l0.at_generation = 0;
+        ListOptions l1;
+        l1.at_generation = 1;
+        const auto s0 = list_archive(nout, l0);
+        const auto s1 = list_archive(nout, l1);
+        check(s0.has_value() && s0->empty_directories == std::vector<std::string>{"a/b"},
+              "nested erase gen 0 keeps deepest newly emptied dir a/b");
+        check(s1.has_value() && s1->empty_directories == std::vector<std::string>{"a"},
+              "nested erase gen 1 promotes parent a to empty dir when a/b disappears");
+    }
 }
 } // namespace
 
@@ -455,6 +1025,9 @@ int main(int argc, char *argv[]) {
         fs::remove_all(work, ec);
         fs::create_directories(work);
 
+        // Run peak-RSS memory-bound tests BEFORE encrypted tests (Argon2id allocates 256 MiB).
+        test_erase_many_generations_bounded_memory(work);
+        test_bounded_memory_byte_compare_erase_and_consolidate(work);
         test_consolidate_keep_latest_and_t_prev(work);
         test_consolidate_keep_last_n_with_refs_and_resurrection(work);
         test_erase_full_semantics(work);

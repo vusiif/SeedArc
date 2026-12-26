@@ -58,7 +58,10 @@ void AppWindow::dragEnterEvent(QDragEnterEvent *event) {
                 archive && !canChange() ? QStringLiteral("松手后打开这个压缩包")
                 : archive               ? QStringLiteral("松手后选择：打开它，还是加进来")
                 : !isChangeable()       ? QStringLiteral("这种压缩包不能添加文件，可以压缩成新的包")
-                : !canChange()          ? QStringLiteral("正在看以前的样子，回到最新才能添加")
+                : archive_->isHistoryArchive()
+                    ? QStringLiteral("带历史的压缩包暂不支持界面添加，请使用命令行 "
+                                     "seedarc snapshot")
+                : !canChange() ? QStringLiteral("正在看以前的样子，回到最新才能添加")
                 : folder.isEmpty()
                     ? QStringLiteral("添加到“%1”").arg(QFileInfo(archivePath_).fileName())
                     : QStringLiteral("添加到“%1”的“%2”文件夹")
@@ -115,6 +118,9 @@ void AppWindow::takeDropped(const QStringList &paths, const QString &into) {
             }
         });
         box->open();
+    } else if (archive_->isHistoryArchive()) {
+        banner_->showResult(
+            QStringLiteral("带历史的压缩包暂不支持界面添加，请使用命令行 seedarc snapshot"));
     } else if (!canChange()) {
         banner_->showResult(QStringLiteral("正在看以前的样子，回到最新才能添加"));
     } else if (archive) {
@@ -148,7 +154,9 @@ QMessageBox *AppWindow::question(const QString &what, const QString &why) {
     return box;
 }
 
-bool AppWindow::canChange() const { return isChangeable() && !archive_->isPast(); }
+bool AppWindow::canChange() const {
+    return isChangeable() && !archive_->isPast() && !archive_->isHistoryArchive();
+}
 
 bool AppWindow::beginChange() {
     if (closing_ || runner_->isRunning() || archivePath_.isEmpty() || !canChange()) {

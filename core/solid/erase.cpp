@@ -67,32 +67,14 @@ struct NewLoc {
     std::uint32_t crc = 0;
 };
 
-struct TargetFile {
-    std::string path;
+struct TargetFileState {
     std::uint64_t size = 0;
     std::int64_t modified = 0;
     std::uint32_t crc = 0;
     std::uint32_t src_global_entry = 0;
     PhysKey src_phys;
-    bool same_state(const TargetFile &o) const noexcept {
-        return path == o.path && size == o.size && modified == o.modified && crc == o.crc &&
-               src_phys == o.src_phys;
-    }
-};
-
-struct TargetSnapshot {
-    std::vector<TargetFile> files;              // sorted by path
-    std::vector<std::string> empty_directories; // sorted by path
-    bool same_as(const TargetSnapshot &o) const noexcept {
-        if (files.size() != o.files.size() || empty_directories != o.empty_directories) {
-            return false;
-        }
-        for (std::size_t i = 0; i < files.size(); ++i) {
-            if (!files[i].same_state(o.files[i])) {
-                return false;
-            }
-        }
-        return true;
+    bool operator==(const TargetFileState &o) const noexcept {
+        return size == o.size && modified == o.modified && crc == o.crc && src_phys == o.src_phys;
     }
 };
 
@@ -130,8 +112,7 @@ struct GenDeltaPlan {
 
 struct InternalErasePlan {
     std::vector<PlanIssue> issues;
-    std::vector<TargetSnapshot> target_snapshots; // per old gen k
-    std::vector<GenDeltaPlan> gen_plans;          // per old gen k
+    std::vector<GenDeltaPlan> gen_plans; // per old gen k
     std::uint64_t erased_stored_files = 0;
     std::uint64_t erased_refs = 0;
     std::uint64_t kept_stored_files = 0;
@@ -152,6 +133,304 @@ std::string_view without_slashes(std::string_view p) noexcept {
     }
     return p;
 }
+
+class PathMatcher {
+  public:
+    explicit PathMatcher(std::span<const std::string> paths) {
+        wanted_.reserve(paths.size());
+        for (const auto &given : paths) {
+            if (const auto w = without_slashes(given); !w.empty()) {
+                wanted_.emplace(w, false);
+            }
+        }
+    }
+
+    bool match_and_mark(std::string_view p) {
+        bool hit = false;
+        for (std::size_t end = 0; end != std::string_view::npos;) {
+            end = p.find('/', end + 1);
+            if (const auto it = wanted_.find(p.substr(0, end)); it != wanted_.end()) {
+                it->second = hit = true;
+            }
+        }
+        return hit;
+    }
+
+    [[nodiscard]] bool matches(std::string_view p) const {
+        for (std::size_t end = 0; end != std::string_view::npos;) {
+            end = p.find('/', end + 1);
+            if (wanted_.contains(p.substr(0, end))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] std::optional<std::string_view> deepest_non_m_ancestor(std::string_view p) const {
+        for (std::size_t slash = p.rfind('/'); slash != std::string_view::npos;
+             slash = slash == 0 ? std::string_view::npos : p.rfind('/', slash - 1)) {
+            const auto anc = p.substr(0, slash);
+            if (!matches(anc)) {
+                return anc;
+            }
+        }
+        return std::nullopt;
+    }
+
+    [[nodiscard]] bool was_matched(std::string_view trimmed) const {
+        const auto it = wanted_.find(trimmed);
+        return it != wanted_.end() && it->second;
+    }
+
+  private:
+    std::unordered_map<std::string_view, bool> wanted_;
+};
+
+// Incremental erase state machine: advances S_new(g) = (LiveFiles_old(g) \ M, LiveEmptyDirs_new(g))
+// one generation at a time in O(N_live) memory instead of storing all G full snapshots.
+// Tracks exact deltas since the last checkpoint (`prev_kept`) so no-op generation detection,
+// per-generation diffs, and pre-commit verification operate strictly incrementally.
+class IncrementalEraseState {
+  public:
+    std::map<std::string_view, TargetFileState> new_files;
+    std::set<std::string, std::less<>> live_new_dirs;
+    std::map<std::string_view, std::optional<TargetFileState>> file_before;
+    std::map<std::string, bool, std::less<>> dir_before;
+
+    struct AdvanceStats {
+        std::uint64_t kept_stored = 0;
+        std::uint64_t erased_stored = 0;
+        std::uint64_t erased_refs = 0;
+        std::set<std::string_view> orig_stored_paths;
+        std::vector<RebuildItem> orig_stored_kept;
+    };
+
+    AdvanceStats advance(const Index &before, std::uint32_t g, PathMatcher &matcher, bool mark_hits,
+                         std::map<PhysKey, std::uint32_t> *erased_phys_global,
+                         std::map<PhysKey, std::set<std::string_view>> *surviving_paths_by_phys,
+                         std::map<PhysKey, std::uint32_t> *surviving_phys_global) {
+        AdvanceStats stats;
+        const auto &old_gen = before.generations[g];
+        const auto &old_add = before.additions[g];
+        std::set<std::string, std::less<>> dirty_dirs;
+
+        const auto in_m = [&](std::string_view p) {
+            return mark_hits ? matcher.match_and_mark(p) : matcher.matches(p);
+        };
+        const auto mark_ancestors_dirty = [&](std::string_view p, bool include_self) {
+            if (include_self) {
+                dirty_dirs.emplace(p);
+            }
+            for (std::size_t slash = p.rfind('/'); slash != std::string_view::npos;
+                 slash = slash == 0 ? std::string_view::npos : p.rfind('/', slash - 1)) {
+                dirty_dirs.emplace(p.substr(0, slash));
+            }
+        };
+        const auto add_cand = [&](std::string_view d) {
+            auto it = cand_refcount_.find(d);
+            if (it == cand_refcount_.end()) {
+                cand_refcount_.emplace(std::string{d}, 1U);
+                mark_ancestors_dirty(d, true);
+            } else {
+                ++it->second;
+            }
+        };
+        const auto sub_cand = [&](std::string_view d) {
+            if (const auto it = cand_refcount_.find(d); it != cand_refcount_.end()) {
+                if (--it->second == 0) {
+                    cand_refcount_.erase(it);
+                    mark_ancestors_dirty(d, true);
+                }
+            }
+        };
+        const auto clear_old_ancestor_dirs = [&](std::string_view p) {
+            for (std::size_t slash = p.rfind('/'); slash != std::string_view::npos;
+                 slash = slash == 0 ? std::string_view::npos : p.rfind('/', slash - 1)) {
+                const auto anc = p.substr(0, slash);
+                if (old_dirs_.erase(anc) > 0) {
+                    if (matcher.matches(anc)) {
+                        if (const auto non_m = matcher.deepest_non_m_ancestor(anc)) {
+                            sub_cand(*non_m);
+                        }
+                    } else {
+                        sub_cand(anc);
+                    }
+                    return;
+                }
+            }
+        };
+        const auto record_file_before = [&](std::string_view p) {
+            if (!file_before.contains(p)) {
+                const auto it = new_files.find(p);
+                file_before.emplace(p, it == new_files.end() ? std::nullopt
+                                                             : std::optional{it->second});
+            }
+        };
+
+        // 1. Deleted files & deleted empty directories.
+        for (const auto &p : old_add.deleted_files) {
+            if (matcher.matches(p)) {
+                if (old_erased_files_.erase(p) > 0) {
+                    if (const auto non_m = matcher.deepest_non_m_ancestor(p)) {
+                        sub_cand(*non_m);
+                    }
+                }
+            } else {
+                record_file_before(p);
+                if (new_files.erase(p) > 0) {
+                    mark_ancestors_dirty(p, false);
+                }
+            }
+        }
+        for (const auto &d : old_add.deleted_dirs) {
+            if (old_dirs_.erase(d) > 0) {
+                if (matcher.matches(d)) {
+                    if (const auto non_m = matcher.deepest_non_m_ancestor(d)) {
+                        sub_cand(*non_m);
+                    }
+                } else {
+                    sub_cand(d);
+                }
+            }
+        }
+
+        // 2. Stored files F_g.
+        for (auto i = old_gen.first_file; i < old_gen.end_file; ++i) {
+            const auto &oe = before.entries[i];
+            const PhysKey pk{g, oe.frame, oe.frame_offset, oe.size};
+            clear_old_ancestor_dirs(oe.path);
+            if (in_m(oe.path)) {
+                ++stats.erased_stored;
+                if (erased_phys_global != nullptr) {
+                    erased_phys_global->try_emplace(pk, i);
+                }
+                if (old_erased_files_.insert(oe.path).second) {
+                    if (const auto non_m = matcher.deepest_non_m_ancestor(oe.path)) {
+                        add_cand(*non_m);
+                    }
+                }
+            } else {
+                ++stats.kept_stored;
+                stats.orig_stored_paths.insert(oe.path);
+                stats.orig_stored_kept.push_back(RebuildItem{oe.path, oe.modified, i, pk});
+                if (surviving_paths_by_phys != nullptr) {
+                    (*surviving_paths_by_phys)[pk].emplace(oe.path);
+                }
+                if (surviving_phys_global != nullptr) {
+                    surviving_phys_global->try_emplace(pk, i);
+                }
+                record_file_before(oe.path);
+                const TargetFileState st{oe.size, oe.modified, oe.crc, i, pk};
+                const auto [_, inserted] = new_files.insert_or_assign(oe.path, st);
+                if (inserted) {
+                    mark_ancestors_dirty(oe.path, false);
+                }
+            }
+        }
+
+        // 3. Cross-generation references R_g.
+        for (const auto &r : old_add.refs) {
+            const auto t_global = before.generations[r.target_gen].first_file + r.target_entry;
+            const auto &te = before.entries[t_global];
+            const PhysKey pk{r.target_gen, te.frame, te.frame_offset, te.size};
+            clear_old_ancestor_dirs(r.path);
+            if (in_m(r.path)) {
+                ++stats.erased_refs;
+                if (erased_phys_global != nullptr) {
+                    erased_phys_global->try_emplace(pk, t_global);
+                }
+                if (old_erased_files_.insert(r.path).second) {
+                    if (const auto non_m = matcher.deepest_non_m_ancestor(r.path)) {
+                        add_cand(*non_m);
+                    }
+                }
+            } else {
+                if (surviving_paths_by_phys != nullptr) {
+                    (*surviving_paths_by_phys)[pk].emplace(r.path);
+                }
+                if (surviving_phys_global != nullptr) {
+                    surviving_phys_global->try_emplace(pk, t_global);
+                }
+                record_file_before(r.path);
+                const TargetFileState st{r.size, r.modified, r.crc, t_global, pk};
+                const auto [_, inserted] = new_files.insert_or_assign(r.path, st);
+                if (inserted) {
+                    mark_ancestors_dirty(r.path, false);
+                }
+            }
+        }
+
+        // 4. Added empty directories D_g.
+        for (const auto &d : old_add.directories) {
+            clear_old_ancestor_dirs(d);
+            old_dirs_.insert(d);
+            if (in_m(d)) {
+                if (const auto non_m = matcher.deepest_non_m_ancestor(d)) {
+                    add_cand(*non_m);
+                }
+            } else {
+                add_cand(d);
+            }
+        }
+
+        // 5. Recompute membership in `live_new_dirs` ONLY for affected candidate directories.
+        for (const auto &d : dirty_dirs) {
+            const bool should_exist = cand_refcount_.contains(d) && !has_below(new_files, d) &&
+                                      !has_below(cand_refcount_, d);
+            const bool existed = live_new_dirs.contains(d);
+            if (should_exist != existed) {
+                if (!dir_before.contains(d)) {
+                    dir_before.emplace(d, existed);
+                }
+                if (should_exist) {
+                    live_new_dirs.insert(d);
+                } else {
+                    live_new_dirs.erase(d);
+                }
+            }
+        }
+        return stats;
+    }
+
+    [[nodiscard]] bool unchanged_since_checkpoint() const {
+        for (const auto &[p, before_opt] : file_before) {
+            const auto it = new_files.find(p);
+            const bool now_exists = it != new_files.end();
+            if (now_exists != before_opt.has_value()) {
+                return false;
+            }
+            if (now_exists && !(it->second == *before_opt)) {
+                return false;
+            }
+        }
+        for (const auto &[d, before_existed] : dir_before) {
+            if (live_new_dirs.contains(d) != before_existed) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void clear_checkpoint() {
+        file_before.clear();
+        dir_before.clear();
+    }
+
+  private:
+    template <class Map> bool has_below(const Map &m, std::string_view dir) const {
+        prefix_buf_.clear();
+        prefix_buf_.reserve(dir.size() + 1);
+        prefix_buf_.append(dir);
+        prefix_buf_.push_back('/');
+        const auto it = m.lower_bound(std::string_view{prefix_buf_});
+        return it != m.end() && std::string_view{it->first}.starts_with(prefix_buf_);
+    }
+
+    std::set<std::string_view> old_dirs_;
+    std::unordered_set<std::string_view> old_erased_files_;
+    std::map<std::string, std::uint32_t, std::less<>> cand_refcount_;
+    mutable std::string prefix_buf_;
+};
 
 void add_issue(std::vector<PlanIssue> &issues, ErrorCode code, std::string msg) {
     issues.push_back(PlanIssue{code, std::move(msg), std::nullopt});
@@ -174,11 +453,11 @@ void check_output_path(std::vector<PlanIssue> &issues, const std::filesystem::pa
     }
 }
 
-// Builds the complete erase plan, including byte-for-byte identical-content survivor detection.
+// Builds the complete erase plan incrementally (O(N_live) memory, never holding all G full
+// snapshots simultaneously) and performs bounded-memory byte-for-byte identical-content survivor
+// detection.
 InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const std::string> paths,
-                                   std::uint64_t input_archive_bytes,
-                                   std::optional<std::uint64_t> memory_budget,
-                                   const std::stop_token &stop) {
+                                   std::uint64_t input_archive_bytes, const std::stop_token &stop) {
     InternalErasePlan plan;
     plan.input_archive_bytes = input_archive_bytes;
     const auto &before = archive.index;
@@ -194,151 +473,40 @@ InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const 
         return plan;
     }
 
-    std::unordered_map<std::string_view, bool> wanted;
-    wanted.reserve(paths.size());
-    for (const auto &given : paths) {
-        if (const auto w = without_slashes(given); !w.empty()) {
-            wanted.emplace(w, false);
-        }
-    }
-    const auto in_M = [&](std::string_view p) {
-        bool hit = false;
-        for (std::size_t end = 0; end != std::string_view::npos;) {
-            end = p.find('/', end + 1);
-            if (const auto it = wanted.find(p.substr(0, end)); it != wanted.end()) {
-                it->second = hit = true;
-            }
-        }
-        return hit;
-    };
-
+    PathMatcher matcher{paths};
     const auto G = static_cast<std::uint32_t>(before.generations.size());
-    plan.target_snapshots.resize(G);
+    plan.gen_plans.resize(G);
 
     // Track erased vs surviving physical entries and surviving paths for same-content warning.
     std::map<PhysKey, std::uint32_t> erased_phys_global;
-    std::map<PhysKey, std::set<std::string>> surviving_paths_by_phys;
+    std::map<PhysKey, std::set<std::string_view>> surviving_paths_by_phys;
     std::map<PhysKey, std::uint32_t> surviving_phys_global;
 
-    for (std::uint32_t k = 0; k < G; ++k) {
+    // Single incremental pass over g = 0 .. G - 1: advance S_new(g), compact no-op generations,
+    // and compute exact copy/rebuild + materialization + delta lists using only the current live
+    // state and changes since `prev_kept`.
+    IncrementalEraseState state;
+    std::set<PhysKey> available_phys; // physical contents already stored in earlier kept gens
+    bool has_prev_kept = false;
+    std::uint32_t next_new_g = 0;
+
+    for (std::uint32_t g = 0; g < G; ++g) {
         if (stop.stop_requested()) {
             add_issue(plan.issues, ErrorCode::cancelled, "erase cancelled");
             return plan;
         }
-        const auto snap = solid::resolve_snapshot(before, k);
-        if (!snap) {
-            add_issue(plan.issues, snap.error().code, snap.error().message);
-            return plan;
-        }
-        auto &ts = plan.target_snapshots[k];
-        std::vector<std::string> dir_candidates;
-        std::vector<std::string_view> kept_file_views;
+        auto stats = state.advance(before, g, matcher, /*mark_hits=*/true, &erased_phys_global,
+                                   &surviving_paths_by_phys, &surviving_phys_global);
+        plan.erased_stored_files += stats.erased_stored;
+        plan.erased_refs += stats.erased_refs;
 
-        for (const auto &lf : snap->files) {
-            const auto &se = before.entries[lf.global_entry];
-            const PhysKey pk{lf.source_gen, se.frame, se.frame_offset, se.size};
-            if (in_M(lf.path)) {
-                erased_phys_global.try_emplace(pk, lf.global_entry);
-                // Walk ancestors to record newly emptied non-M parent directories.
-                for (std::size_t slash = lf.path.rfind('/'); slash != std::string_view::npos;
-                     slash = slash == 0 ? std::string_view::npos : lf.path.rfind('/', slash - 1)) {
-                    const auto anc = lf.path.substr(0, slash);
-                    if (!in_M(anc)) {
-                        dir_candidates.emplace_back(anc);
-                        break; // deepest non-M ancestor on this chain
-                    }
-                }
-            } else {
-                ts.files.push_back(TargetFile{std::string{lf.path}, lf.size, lf.modified, lf.crc,
-                                              lf.global_entry, pk});
-                surviving_paths_by_phys[pk].emplace(lf.path);
-                surviving_phys_global.try_emplace(pk, lf.global_entry);
-            }
-        }
-        for (const auto &d : snap->empty_directories) {
-            if (in_M(d)) {
-                for (std::size_t slash = d.rfind('/'); slash != std::string::npos;
-                     slash = slash == 0 ? std::string::npos : d.rfind('/', slash - 1)) {
-                    const auto anc = std::string_view{d}.substr(0, slash);
-                    if (!in_M(anc)) {
-                        dir_candidates.emplace_back(anc);
-                        break;
-                    }
-                }
-            } else {
-                dir_candidates.push_back(d);
-            }
-        }
-        std::ranges::sort(ts.files, {}, &TargetFile::path);
-        kept_file_views.reserve(ts.files.size());
-        for (const auto &tf : ts.files) {
-            kept_file_views.emplace_back(tf.path);
-        }
-        ts.empty_directories = solid::empty_directories(std::move(dir_candidates), kept_file_views);
-    }
-
-    // Also count erased stored entries and erased refs across every generation.
-    for (std::uint32_t g = 0; g < G; ++g) {
-        const auto &gen = before.generations[g];
-        for (auto i = gen.first_file; i < gen.end_file; ++i) {
-            const auto &e = before.entries[i];
-            const PhysKey pk{g, e.frame, e.frame_offset, e.size};
-            if (in_M(e.path)) {
-                ++plan.erased_stored_files;
-                erased_phys_global.try_emplace(pk, i);
-            }
-        }
-        for (const auto &r : before.additions[g].refs) {
-            if (in_M(r.path)) {
-                ++plan.erased_refs;
-            }
-        }
-    }
-
-    // Validate every requested path matched at least one entry/dir in the archive.
-    std::uint64_t path_errors = 0;
-    for (const auto &given : paths) {
-        const auto w = without_slashes(given);
-        if (w.empty()) {
-            if (++path_errors <= max_listed_conflicts) {
-                add_issue(plan.issues, ErrorCode::invalid_argument,
-                          "an empty path selects nothing: '" + given + "'");
-            }
-            continue;
-        }
-        if (!wanted.find(w)->second) {
-            if (++path_errors <= max_listed_conflicts) {
-                add_issue(plan.issues, ErrorCode::invalid_argument, "not in the archive: " + given);
-            }
-        }
-    }
-    if (!plan.issues.empty()) {
-        return plan;
-    }
-
-    // Step 2: Determine surviving generations (drop no-op generations where S_new(k) ==
-    // S_new(prev)) and classify copy vs rebuild + materialization per generation.
-    plan.gen_plans.resize(G);
-    std::set<PhysKey> available_phys; // physical contents already stored in earlier kept gens
-    std::optional<std::uint32_t> prev_kept_old_g;
-    std::uint32_t next_new_g = 0;
-
-    for (std::uint32_t g = 0; g < G; ++g) {
         auto &gp = plan.gen_plans[g];
         gp.old_g = g;
         gp.has_note = !before.additions[g].note.empty();
+        gp.erased_stored = stats.erased_stored;
+        gp.kept_stored = stats.kept_stored;
 
-        const auto &old_gen = before.generations[g];
-        for (auto i = old_gen.first_file; i < old_gen.end_file; ++i) {
-            if (in_M(before.entries[i].path)) {
-                ++gp.erased_stored;
-            } else {
-                ++gp.kept_stored;
-            }
-        }
-
-        if (prev_kept_old_g.has_value() &&
-            plan.target_snapshots[g].same_as(plan.target_snapshots[*prev_kept_old_g])) {
+        if (has_prev_kept && state.unchanged_since_checkpoint()) {
             gp.action = RemoveAction::drop;
             continue;
         }
@@ -349,97 +517,73 @@ InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const 
             plan.retained_note_generations.push_back(new_g);
         }
 
-        // Compute exact file & empty-dir diffs between S_new(prev_kept) and S_new(g).
-        const auto &cur_snap = plan.target_snapshots[g];
-        std::unordered_map<std::string_view, const TargetFile *> prev_map;
-        std::unordered_set<std::string_view> prev_dir_set;
-        if (prev_kept_old_g.has_value()) {
-            const auto &ps = plan.target_snapshots[*prev_kept_old_g];
-            for (const auto &tf : ps.files) {
-                prev_map.emplace(tf.path, &tf);
-            }
-            for (const auto &d : ps.empty_directories) {
-                prev_dir_set.insert(d);
-            }
-        }
-
-        std::unordered_set<std::string_view> cur_file_set;
-        for (const auto &tf : cur_snap.files) {
-            cur_file_set.insert(tf.path);
-        }
-        if (prev_kept_old_g.has_value()) {
-            for (const auto &tf : plan.target_snapshots[*prev_kept_old_g].files) {
-                if (!cur_file_set.contains(tf.path)) {
-                    gp.deleted_files.push_back(tf.path);
+        std::vector<RebuildItem> extra_materialized;
+        if (!has_prev_kept) {
+            // Generation 0: every surviving file in `new_files` is either originally stored in g=0
+            // (already in orig_stored_kept) or would be materialized; every surviving empty dir is
+            // in D_0.
+            for (const auto &[p, tf] : state.new_files) {
+                if (stats.orig_stored_paths.contains(p)) {
+                    continue;
+                }
+                if (available_phys.contains(tf.src_phys)) {
+                    gp.pending_refs.push_back(
+                        GenDeltaPlan::PendingRef{std::string{p}, tf.modified, tf.size, tf.crc,
+                                                 tf.src_global_entry, tf.src_phys});
+                } else {
+                    extra_materialized.push_back(
+                        RebuildItem{std::string{p}, tf.modified, tf.src_global_entry, tf.src_phys});
+                    ++gp.materialized;
                 }
             }
-            std::ranges::sort(gp.deleted_files);
-        }
-
-        // Determine which paths changed or were added in `g` compared to `prev_kept`.
-        // Also collect surviving original stored entries of `g` (if `erased_stored == 0` and no
-        // refs need materialization, we can copy `g`'s frames verbatim!).
-        std::set<std::string_view> orig_stored_paths;
-        std::vector<RebuildItem> orig_stored_kept;
-        for (auto i = old_gen.first_file; i < old_gen.end_file; ++i) {
-            const auto &oe = before.entries[i];
-            if (!in_M(oe.path)) {
-                orig_stored_paths.insert(oe.path);
-                orig_stored_kept.push_back(RebuildItem{
-                    oe.path, oe.modified, i, PhysKey{g, oe.frame, oe.frame_offset, oe.size}});
+            gp.directories.assign(state.live_new_dirs.begin(), state.live_new_dirs.end());
+        } else {
+            // Incremental diff against `prev_kept` using ONLY `file_before` & `dir_before`.
+            for (const auto &[p, before_opt] : state.file_before) {
+                const auto cur_it = state.new_files.find(p);
+                if (cur_it == state.new_files.end()) {
+                    if (before_opt.has_value()) {
+                        gp.deleted_files.emplace_back(p);
+                    }
+                    continue;
+                }
+                if (before_opt.has_value() && *before_opt == cur_it->second) {
+                    continue; // unchanged since prev_kept
+                }
+                if (stats.orig_stored_paths.contains(p)) {
+                    continue; // already in orig_stored_kept
+                }
+                const auto &tf = cur_it->second;
+                if (available_phys.contains(tf.src_phys)) {
+                    gp.pending_refs.push_back(
+                        GenDeltaPlan::PendingRef{std::string{p}, tf.modified, tf.size, tf.crc,
+                                                 tf.src_global_entry, tf.src_phys});
+                } else {
+                    extra_materialized.push_back(
+                        RebuildItem{std::string{p}, tf.modified, tf.src_global_entry, tf.src_phys});
+                    ++gp.materialized;
+                }
+            }
+            for (const auto &[d, before_existed] : state.dir_before) {
+                if (!before_existed && state.live_new_dirs.contains(d)) {
+                    gp.directories.push_back(d);
+                }
             }
         }
-
-        std::vector<RebuildItem> extra_materialized;
-        for (const auto &tf : cur_snap.files) {
-            const auto pit = prev_map.find(tf.path);
-            if (pit != prev_map.end() && pit->second->same_state(tf)) {
-                continue; // unchanged since prev_kept
-            }
-            if (orig_stored_paths.contains(tf.path)) {
-                continue; // already in orig_stored_kept
-            }
-            // Path was introduced or updated via H3 ref (or inherited from a dropped gen whose
-            // stored entry wasn't in `g`).
-            if (available_phys.contains(tf.src_phys)) {
-                gp.pending_refs.push_back(GenDeltaPlan::PendingRef{
-                    tf.path, tf.modified, tf.size, tf.crc, tf.src_global_entry, tf.src_phys});
-            } else {
-                // Target content was erased or never stored yet: MUST materialize in this gen!
-                extra_materialized.push_back(
-                    RebuildItem{tf.path, tf.modified, tf.src_global_entry, tf.src_phys});
-                ++gp.materialized;
-            }
-        }
-
-        // Empty directories diff: D_new and DelD_new.
-        std::unordered_set<std::string_view> cur_dir_set(cur_snap.empty_directories.begin(),
-                                                         cur_snap.empty_directories.end());
-        for (const auto &d : cur_snap.empty_directories) {
-            if (!prev_dir_set.contains(d)) {
-                gp.directories.push_back(d);
-            }
-        }
+        std::ranges::sort(gp.deleted_files);
         std::ranges::sort(gp.directories);
 
         // Decide copy vs rebuild.
-        // Note: if g > 0 has erased_stored == 0 and extra_materialized.empty(), every stored entry
-        // of g is kept verbatim -> we can copy its compressed frames untouched!
-        // Subtle case: what if an earlier gen was dropped AND one of orig_stored_kept now
-        // duplicates an entry unchanged from prev_kept? In a valid history archive, a stored entry
-        // in g is either new or updated vs g-1; if g-1 was dropped only because all g-1's changes
-        // were in M, then non-M files in g-1 were unchanged from g-2, so g's non-M stored entries
-        // still differ from prev_kept (or even if identical, overwriting with a real stored entry
-        // is valid in ADR-0035 §4.1 — only no-op H3 refs are forbidden!).
+        const auto &old_gen = before.generations[g];
         if (gp.erased_stored == 0 && extra_materialized.empty()) {
             gp.action = RemoveAction::copy;
-            for (const auto &it : orig_stored_kept) {
+            for (const auto &it : stats.orig_stored_kept) {
                 available_phys.insert(it.src_phys);
             }
-            plan.kept_stored_files += orig_stored_kept.size();
+            plan.kept_stored_files += stats.orig_stored_kept.size();
         } else {
             gp.action = RemoveAction::rebuild;
-            gp.stored_items = std::move(orig_stored_kept);
+            gp.stored_items = std::move(stats.orig_stored_kept);
             gp.stored_items.insert(gp.stored_items.end(),
                                    std::make_move_iterator(extra_materialized.begin()),
                                    std::make_move_iterator(extra_materialized.end()));
@@ -450,9 +594,9 @@ InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const 
             plan.kept_stored_files += gp.stored_items.size();
         }
 
-        // Compute DelD_new: old empty dirs missing in cur_snap that have NO child in Put_new U
-        // D_new.
-        if (prev_kept_old_g.has_value()) {
+        // Compute DelD_new: previously live empty dirs that disappeared and have NO child in
+        // Put_new U D_new.
+        if (has_prev_kept) {
             std::vector<std::string_view> put_paths;
             if (gp.action == RemoveAction::copy) {
                 for (auto i = old_gen.first_file; i < old_gen.end_file; ++i) {
@@ -470,8 +614,8 @@ InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const 
                 put_paths.emplace_back(d);
             }
             std::ranges::sort(put_paths);
-            for (const auto &old_d : plan.target_snapshots[*prev_kept_old_g].empty_directories) {
-                if (cur_dir_set.contains(old_d)) {
+            for (const auto &[old_d, before_existed] : state.dir_before) {
+                if (!before_existed || state.live_new_dirs.contains(old_d)) {
                     continue;
                 }
                 const std::string prefix = old_d + "/";
@@ -483,29 +627,50 @@ InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const 
             std::ranges::sort(gp.deleted_dirs);
         }
 
-        prev_kept_old_g = g;
+        state.clear_checkpoint();
+        has_prev_kept = true;
+    }
+
+    // Validate every requested path matched at least one entry/dir in the archive.
+    std::uint64_t path_errors = 0;
+    for (const auto &given : paths) {
+        const auto w = without_slashes(given);
+        if (w.empty()) {
+            if (++path_errors <= max_listed_conflicts) {
+                add_issue(plan.issues, ErrorCode::invalid_argument,
+                          "an empty path selects nothing: '" + given + "'");
+            }
+            continue;
+        }
+        if (!matcher.was_matched(w)) {
+            if (++path_errors <= max_listed_conflicts) {
+                add_issue(plan.issues, ErrorCode::invalid_argument, "not in the archive: " + given);
+            }
+        }
+    }
+    if (!plan.issues.empty()) {
+        return plan;
     }
 
     // Step 3: Detect all surviving paths holding byte-identical content to any erased file
     // (ADR-0035 §6.2 #3a: H3 refs, intra-gen aliases, AND independent copies via (size, crc) +
-    // literal byte-for-byte comparison).
+    // bounded-memory literal byte-for-byte comparison).
     std::set<std::string> survivor_set;
     std::map<std::pair<std::uint64_t, std::uint32_t>, std::vector<std::uint32_t>>
         erased_by_size_crc;
     for (const auto &[pk, ge] : erased_phys_global) {
-        // Direct match (same PhysKey: H3 ref or intra-gen alias).
         if (const auto sit = surviving_paths_by_phys.find(pk);
             sit != surviving_paths_by_phys.end()) {
-            survivor_set.insert(sit->second.begin(), sit->second.end());
+            for (const auto sv : sit->second) {
+                survivor_set.emplace(sv);
+            }
         }
         const auto &e = before.entries[ge];
         erased_by_size_crc[{e.size, e.crc}].push_back(ge);
     }
 
-    // Independent copies: different PhysKey, same (size, crc) -> decode & compare byte-for-byte.
-    std::vector<std::pair<PhysKey, std::uint32_t>> cand_surv;
-    std::set<std::uint32_t> need_globals;
-    std::vector<char> wanted_frames(before.frames.size(), 0);
+    std::vector<PhysKey> query_pks;
+    std::vector<solid::ByteMatchQuery> queries;
     for (const auto &[pk, ge] : surviving_phys_global) {
         if (erased_phys_global.contains(pk)) {
             continue; // already reported above
@@ -516,46 +681,24 @@ InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const 
             continue;
         }
         if (e.size == 0) {
-            const auto &paths_set = surviving_paths_by_phys[pk];
-            survivor_set.insert(paths_set.begin(), paths_set.end());
+            for (const auto sv : surviving_paths_by_phys[pk]) {
+                survivor_set.emplace(sv);
+            }
             continue;
         }
-        cand_surv.emplace_back(pk, ge);
-        need_globals.insert(ge);
-        std::fill_n(wanted_frames.begin() + e.frame, e.frames, char{1});
-        for (const auto ege : eit->second) {
-            need_globals.insert(ege);
-            const auto &ee = before.entries[ege];
-            std::fill_n(wanted_frames.begin() + ee.frame, ee.frames, char{1});
-        }
+        query_pks.push_back(pk);
+        queries.push_back(solid::ByteMatchQuery{ge, eit->second});
     }
-    if (!cand_surv.empty()) {
-        std::map<std::uint32_t, std::vector<std::byte>> decoded;
-        const auto *first_e = before.entries.data();
-        auto vr = solid::visit_files(
-            archive,
-            [&](const Entry &e, std::span<const std::byte> bytes,
-                solid::Piece) -> std::expected<void, Error> {
-                const auto ge = static_cast<std::uint32_t>(&e - first_e);
-                if (need_globals.contains(ge)) {
-                    auto &buf = decoded[ge];
-                    buf.insert(buf.end(), bytes.begin(), bytes.end());
-                }
-                return {};
-            },
-            stop, {}, wanted_frames, solid::decode_options(1, memory_budget));
-        if (!vr) {
-            add_issue(plan.issues, vr.error().code, vr.error().message);
+    if (!queries.empty()) {
+        const auto matched = solid::match_archive_entries_batch(archive, queries, stop);
+        if (!matched) {
+            add_issue(plan.issues, matched.error().code, matched.error().message);
             return plan;
         }
-        for (const auto &[pk, sge] : cand_surv) {
-            const auto &se = before.entries[sge];
-            const auto &sbytes = decoded[sge];
-            for (const auto ege : erased_by_size_crc[{se.size, se.crc}]) {
-                if (decoded[ege] == sbytes) {
-                    const auto &paths_set = surviving_paths_by_phys[pk];
-                    survivor_set.insert(paths_set.begin(), paths_set.end());
-                    break;
+        for (std::size_t qi = 0; qi < queries.size(); ++qi) {
+            if ((*matched)[qi]) {
+                for (const auto sv : surviving_paths_by_phys[query_pks[qi]]) {
+                    survivor_set.emplace(sv);
                 }
             }
         }
@@ -779,7 +922,7 @@ ErasePlan check_erase(const std::filesystem::path &archive, std::span<const std:
             !ok) {
             add_issue(issues, ok.error().code, ok.error().message);
         }
-        auto ip = build_erase_plan(opened->file, paths, opened->file_bytes, std::nullopt, stop);
+        auto ip = build_erase_plan(opened->file, paths, opened->file_bytes, stop);
         for (const auto &i : ip.issues) {
             issues.push_back(i);
         }
@@ -829,8 +972,7 @@ std::expected<EraseSummary, Error> erase_from_archive(const std::filesystem::pat
 
         auto *opened = &source_archive->file;
         const auto &before = opened->index;
-        auto ip = build_erase_plan(*opened, paths, source_archive->file_bytes,
-                                   options.memory_budget, stop);
+        auto ip = build_erase_plan(*opened, paths, source_archive->file_bytes, stop);
         for (const auto &i : ip.issues) {
             issues.push_back(i);
         }
@@ -1015,31 +1157,141 @@ std::expected<EraseSummary, Error> erase_from_archive(const std::filesystem::pat
             return std::unexpected(ok.error());
         }
 
-        // Verify every surviving snapshot against its exact TargetSnapshot before publication!
+        // Verify every surviving snapshot incrementally (generation by generation, O(N_live)
+        // memory) against the exact expected S_new(kept_old_gens[k]) before publication!
         const auto before_commit = [&](const Index &reread) -> std::expected<void, Error> {
             if (!reread.history || reread.generations.size() != kept_old_gens.size()) {
                 return std::unexpected(
                     Error{ErrorCode::integrity_error, "erase: rebuilt archive shape mismatch"});
             }
+            struct CheckFile {
+                std::uint64_t size = 0;
+                std::int64_t modified = 0;
+                std::uint32_t crc = 0;
+            };
+            PathMatcher ro_matcher{paths};
+            IncrementalEraseState want_state;
+            std::map<std::string_view, CheckFile> reread_files;
+            std::set<std::string_view> reread_dirs;
+            std::uint32_t old_g = 0;
+
             for (std::uint32_t k = 0; k < kept_old_gens.size(); ++k) {
-                const auto &want = ip.target_snapshots[kept_old_gens[k]];
-                const auto got = solid::resolve_snapshot(reread, k);
-                if (!got || got->files.size() != want.files.size() ||
-                    got->empty_directories != want.empty_directories) {
+                while (old_g <= kept_old_gens[k]) {
+                    (void)want_state.advance(before, old_g++, ro_matcher, /*mark_hits=*/false,
+                                             nullptr, nullptr, nullptr);
+                }
+
+                std::set<std::string_view> touched_files;
+                std::set<std::string_view> touched_dirs;
+                const auto clear_reread_anc = [&](std::string_view p) {
+                    for (std::size_t slash = p.rfind('/'); slash != std::string_view::npos;
+                         slash = slash == 0 ? std::string_view::npos : p.rfind('/', slash - 1)) {
+                        const auto anc = p.substr(0, slash);
+                        if (reread_dirs.erase(anc) > 0) {
+                            touched_dirs.insert(anc);
+                            return;
+                        }
+                    }
+                };
+
+                const auto &rgen = reread.generations[k];
+                const auto &radd = reread.additions[k];
+                for (const auto &p : radd.deleted_files) {
+                    reread_files.erase(p);
+                    touched_files.insert(p);
+                }
+                for (const auto &d : radd.deleted_dirs) {
+                    reread_dirs.erase(d);
+                    touched_dirs.insert(d);
+                }
+                for (auto i = rgen.first_file; i < rgen.end_file; ++i) {
+                    const auto &e = reread.entries[i];
+                    clear_reread_anc(e.path);
+                    reread_files.insert_or_assign(e.path, CheckFile{e.size, e.modified, e.crc});
+                    touched_files.insert(e.path);
+                }
+                for (const auto &r : radd.refs) {
+                    clear_reread_anc(r.path);
+                    reread_files.insert_or_assign(r.path, CheckFile{r.size, r.modified, r.crc});
+                    touched_files.insert(r.path);
+                }
+                for (const auto &d : radd.directories) {
+                    clear_reread_anc(d);
+                    reread_dirs.insert(d);
+                    touched_dirs.insert(d);
+                }
+
+                if (reread_files.size() != want_state.new_files.size() ||
+                    reread_dirs.size() != want_state.live_new_dirs.size()) {
                     return std::unexpected(
                         Error{ErrorCode::integrity_error,
                               "erase: snapshot mismatch at generation " + std::to_string(k)});
                 }
-                for (std::size_t i = 0; i < want.files.size(); ++i) {
-                    const auto &gf = got->files[i];
-                    const auto &wf = want.files[i];
-                    if (gf.path != wf.path || gf.size != wf.size || gf.crc != wf.crc ||
-                        gf.modified != wf.modified) {
+
+                const auto check_one_file = [&](std::string_view p) -> std::expected<void, Error> {
+                    const auto wit = want_state.new_files.find(p);
+                    const auto git = reread_files.find(p);
+                    const bool w_has = wit != want_state.new_files.end();
+                    const bool g_has = git != reread_files.end();
+                    if (w_has != g_has) {
+                        return std::unexpected(
+                            Error{ErrorCode::integrity_error,
+                                  "erase: file presence mismatch at generation " +
+                                      std::to_string(k) + ": " + std::string{p}});
+                    }
+                    if (w_has && (git->second.size != wit->second.size ||
+                                  git->second.crc != wit->second.crc ||
+                                  git->second.modified != wit->second.modified)) {
                         return std::unexpected(Error{ErrorCode::integrity_error,
                                                      "erase: file mismatch at generation " +
-                                                         std::to_string(k) + ": " + wf.path});
+                                                         std::to_string(k) + ": " +
+                                                         std::string{p}});
+                    }
+                    return {};
+                };
+
+                if (k == 0) {
+                    for (const auto &[p, _] : want_state.new_files) {
+                        if (auto ok = check_one_file(p); !ok) {
+                            return ok;
+                        }
+                    }
+                    for (const auto &d : want_state.live_new_dirs) {
+                        if (!reread_dirs.contains(d)) {
+                            return std::unexpected(
+                                Error{ErrorCode::integrity_error,
+                                      "erase: directory mismatch at generation 0: " + d});
+                        }
+                    }
+                } else {
+                    for (const auto &[p, _] : want_state.file_before) {
+                        if (auto ok = check_one_file(p); !ok) {
+                            return ok;
+                        }
+                    }
+                    for (const auto p : touched_files) {
+                        if (auto ok = check_one_file(p); !ok) {
+                            return ok;
+                        }
+                    }
+                    for (const auto &[d, _] : want_state.dir_before) {
+                        if (want_state.live_new_dirs.contains(d) != reread_dirs.contains(d)) {
+                            return std::unexpected(
+                                Error{ErrorCode::integrity_error,
+                                      "erase: directory mismatch at generation " +
+                                          std::to_string(k) + ": " + d});
+                        }
+                    }
+                    for (const auto d : touched_dirs) {
+                        if (want_state.live_new_dirs.contains(d) != reread_dirs.contains(d)) {
+                            return std::unexpected(
+                                Error{ErrorCode::integrity_error,
+                                      "erase: directory mismatch at generation " +
+                                          std::to_string(k) + ": " + std::string{d}});
+                        }
                     }
                 }
+                want_state.clear_checkpoint();
             }
             return {};
         };
