@@ -50,6 +50,10 @@ constexpr auto kKeyShellRecipeOrSeed = "shell/recipeOrSeed";
 constexpr auto kKeyRecentArchives = "recent/archives";
 constexpr auto kKeyProgressDetails = "progress/details";
 
+constexpr auto kKeyLevelByHabit = "compression/levelByHabit";
+constexpr auto kKeyHabitLarger = "habit/larger";
+constexpr auto kKeyHabitSlower = "habit/slower";
+
 [[nodiscard]] bool isAsciiHexDigit(QChar ch) noexcept {
     const char16_t u = ch.unicode();
     return (u >= u'0' && u <= u'9') || (u >= u'a' && u <= u'f') || (u >= u'A' && u <= u'F');
@@ -392,6 +396,11 @@ AppSettings SettingsStore::load() const {
     out.compression.maxDecodeMemory = readOptionalU64(*settings, kKeyMaxDecodeMemory);
     out.compression.maxPackMemory = readOptionalU64(*settings, kKeyMaxPackMemory);
 
+    // Settings from before this key: another level than the default was chosen, so it stays.
+    out.levelByHabit =
+        readStrictBool(*settings, kKeyLevelByHabit,
+                       out.compression.tierName == factoryDefaults().compression.tierName);
+
     out.runtime.packJobs = readOptionalJobs(*settings, kKeyPackJobs);
     if (const auto extractJobs = readOptionalJobs(*settings, kKeyExtractJobs);
         extractJobs.has_value()) {
@@ -437,6 +446,7 @@ void SettingsStore::save(const AppSettings &settings) const {
     writeOptionalU64(*store, kKeyMaxExtractBytes, settings.compression.maxExtractBytes);
     writeOptionalU64(*store, kKeyMaxDecodeMemory, settings.compression.maxDecodeMemory);
     writeOptionalU64(*store, kKeyMaxPackMemory, settings.compression.maxPackMemory);
+    store->setValue(QLatin1StringView(kKeyLevelByHabit), settings.levelByHabit);
 
     if (settings.runtime.packJobs.has_value()) {
         store->setValue(QLatin1StringView(kKeyPackJobs),
@@ -540,6 +550,31 @@ QStringList SettingsStore::recordRecentArchive(const QString &archivePath) const
 void SettingsStore::clearRecentArchives() const {
     const auto store = openSettings();
     store->remove(QLatin1StringView(kKeyRecentArchives));
+    store->sync();
+}
+
+std::optional<LevelHabit> SettingsStore::loadLevelHabit() const {
+    const auto store = openSettings();
+    bool largerRead = false;
+    bool slowerRead = false;
+    const LevelHabit habit{store->value(QLatin1StringView(kKeyHabitLarger)).toDouble(&largerRead),
+                           store->value(QLatin1StringView(kKeyHabitSlower)).toDouble(&slowerRead)};
+    return largerRead && slowerRead ? sanitizeLevelHabit(habit) : std::nullopt;
+}
+
+void SettingsStore::recordLevelHabit(const LevelHabit &habit) const {
+    if (const auto kept = sanitizeLevelHabit(habit)) {
+        const auto store = openSettings();
+        store->setValue(QLatin1StringView(kKeyHabitLarger), kept->larger);
+        store->setValue(QLatin1StringView(kKeyHabitSlower), kept->slower);
+        store->sync();
+    }
+}
+
+void SettingsStore::clearLevelHabit() const {
+    const auto store = openSettings();
+    store->remove(QLatin1StringView(kKeyHabitLarger));
+    store->remove(QLatin1StringView(kKeyHabitSlower));
     store->sync();
 }
 

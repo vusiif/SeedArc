@@ -300,6 +300,11 @@ void QuickWindow::askHow() {
     start.compression = shellCompression(settings_);
     compressDialog_ = new CompressDialog(paths_, start, nullptr, settings_.shell.archiveFormat);
     compressDialog_->setAttribute(Qt::WA_DeleteOnClose, true);
+    if (settings_.levelByHabit) {
+        compressDialog_->placeByHabit(store_.loadLevelHabit());
+        connect(compressDialog_, &CompressDialog::habitLearned, this,
+                [this](const LevelHabit &habit) { store_.recordLevelHabit(habit); });
+    }
     connect(compressDialog_, &CompressDialog::packRequested, this,
             [this](const PackRequest &request) {
                 pack_ = request;

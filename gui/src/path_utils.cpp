@@ -67,11 +67,9 @@ QString formatRoughBytes(std::uint64_t bytes) {
     for (; value >= 999.5 && unit + 1 < units.size(); ++unit) {
         value /= 1024;
     }
-    if (value < 9.95) {
-        return QStringLiteral("%1 %2").arg(value, 0, 'f', unit == 0 ? 0 : 1).arg(units[unit]);
-    }
-    const double step = value < 99.5 ? 1 : 10;
-    return QStringLiteral("%1 %2").arg(std::round(value / step) * step, 0, 'f', 0).arg(units[unit]);
+    // Three digits: two would make levels look the same that are 4 % apart.
+    const int decimals = unit == 0 || value >= 99.95 ? 0 : value >= 9.995 ? 1 : 2;
+    return QStringLiteral("%1 %2").arg(value, 0, 'f', decimals).arg(units[unit]);
 }
 
 QString formatBytesDetailed(std::uint64_t bytes) {

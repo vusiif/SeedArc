@@ -65,3 +65,13 @@ python -X utf8 start_by_files.py raw-in1.jsonl raw-us2.jsonl > results.jsonl
 - 只看占比在没有已压缩文件时，与固定位置几乎是一回事。它的好处来自有照片、视频的文件夹。另有一部分差距，是因为固定位置的平均数里混进了媒体文件夹。
 - 失信集中在重复内容多的源码和工具链（rustup、dup-all）、程序和字体、SQLite 文档：这些文件用 Zstandard 比平均水平更吃亏。
 - 混用配方那边正在跑的测量，含有没用过的公开数据，可以当作新的核对，不用另外上传。
+
+## 补充：界面里实际用的常数（2026-12-25）
+
+界面的第一版（分支 `try/axis-default`）把常数取整写进了 `gui/src/level_habit.cpp`，全部 13 批印度数据一起定的，所以**只有美国那几行算核对**。原来的判定不变。
+
+```text
+python -X utf8 start_by_files_shipped.py raw-in1.jsonl raw-us2.jsonl > shipped.jsonl
+```
+
+脚本 [start_by_files_shipped.py](../../scripts/start_by_files_shipped.py) SHA-256 开头 `60fedd594fa30d6f`，与 [start_by_files.py](../../scripts/start_by_files.py) 同样计数。美国 x 取 3%–25% 的 28 个情形：合格 27、失信 3，与上表“只看占比”相同。新加的 x = 1%（没有学过习惯时用的）：20 批里失信 0，1 批比 `medium` 大了超过 1%（sqlite-doc，4.9%）。x = 1% 是看过这些数据之后才选的，不能算独立的核对。

@@ -3,6 +3,9 @@
 
 #include "path_utils.hpp"
 
+#include <QSet>
+#include <QStringList>
+
 #include <algorithm>
 #include <cmath>
 
@@ -13,20 +16,18 @@ namespace {
 namespace core = seedarc::experimental;
 
 constexpr std::array<AxisPoint, kAxisPointCount> kPoints{{
-    {"fastest", "", 0.0351, 1.3218, 0.9832, true},
-    {"zstd-6", "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86/store", 0.0563, 1.2373, 0.8959, true},
-    {"zstd-9", "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86/store", 0.0857, 1.1763, 0.8558, true},
-    {"zstd-12", "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store", 0.1610, 1.1489, 0.8310, true},
-    {"faster", "", 0.4743, 1.1306, 0.8100, true},
-    {"lzma2-5", "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store", 0.6306, 1.0363, 0.9636,
-     false},
-    {"lzma2-7", "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86/store", 0.7553, 1.0168, 0.9540,
-     false},
-    {"medium", "", 1.0, 1.0, 0.9149, false},
+    {"fastest", "", 0.0351, 1.3218, 0.9832},
+    {"zstd-6", "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86/store", 0.0563, 1.2373, 0.8959},
+    {"zstd-9", "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86/store", 0.0857, 1.1763, 0.8558},
+    {"zstd-12", "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store", 0.1610, 1.1489, 0.8310},
+    {"faster", "", 0.4743, 1.1306, 0.8100},
+    {"lzma2-5", "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store", 0.6306, 1.0363, 0.7339},
+    {"lzma2-7", "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86/store", 0.7553, 1.0168, 0.7179},
+    {"medium", "", 1.0, 1.0, 0.6951},
     {"lzma2-9e-128", "solid/lzma2-9e-sdk/g1-r0/frame-128MiB/dedup/x86/store", 1.5310, 0.9818,
-     0.8959, false},
-    {"smaller", "", 1.8338, 0.9660, 0.8591, false},
-    {"smallest", "", 2.8577, 0.9594, 0.8540, false},
+     0.6769},
+    {"smaller", "", 1.8338, 0.9660, 0.6492},
+    {"smallest", "", 2.8577, 0.9594, 0.6470},
 }};
 constexpr double kIncompressible = 0.97;
 constexpr std::uint32_t kMemoryPercent = 50; // as measured, and as all tiers but one
@@ -97,24 +98,38 @@ QString levelOfRecipe(std::string_view recipe) {
     return it == kPoints.end() || recipe.empty() ? QString() : fromArchivePath(it->name);
 }
 
+bool isPackedName(const std::filesystem::path &path) {
+    static const QSet<QString> packed = [] {
+        const QString all = QStringLiteral(
+            "jpg jpeg png gif webp heic heif avif jxl mp3 m4a aac ogg oga opus flac wma ape mp4 "
+            "m4v mov mkv webm avi wmv flv ogv mpg mpeg ts zip 7z rar gz tgz bz2 xz txz zst lz4 br "
+            "cab docx xlsx pptx docm xlsm pptm odt ods odp epub jar apk aar war whl nupkg vsix "
+            "crx xpi woff woff2 sarc zipx msix appx");
+        const QStringList names = all.split(QLatin1Char(' '));
+        return QSet<QString>(names.begin(), names.end());
+    }();
+    return packed.contains(fromFsPath(path.extension()).mid(1).toLower());
+}
+
 SizeEstimate sizeEstimate(const SampleResult &sample) noexcept {
     SizeEstimate estimate;
+    if (sample.whole) {
+        estimate.bytes = *sample.whole;
+        estimate.exact = true;
+        return estimate;
+    }
     const double scale = sample.sampleBytes == 0 ? 0.0
                                                  : static_cast<double>(sample.plainBytes) /
                                                        static_cast<double>(sample.sampleBytes);
+    const auto whole = static_cast<double>(sample.plainBytes);
+    const auto packed = static_cast<double>(sample.packedSampleBytes);
+    // The factor stands for what a whole archive finds and a sample does not. Where the sample has
+    // nothing to find, neither has the rest.
+    const bool compresses = packed < kIncompressible * static_cast<double>(sample.sampleBytes);
     for (std::size_t i = 0; i < kPoints.size(); ++i) {
-        const AxisPoint &point = kPoints[i];
-        const auto packed = static_cast<double>(point.zstd ? sample.zstdBytes : sample.lzma2Bytes);
-        // The factor stands for what a whole archive finds and a sample does not. Where the sample
-        // has nothing to find, neither has the rest.
-        const bool compresses = packed < kIncompressible * static_cast<double>(sample.sampleBytes);
-        const auto whole = static_cast<double>(sample.plainBytes);
         const double plain =
-            compresses ? std::min(packed * scale * point.sizeFactor, whole) : whole;
+            compresses ? std::min(packed * scale * kPoints[i].sizeFactor, whole) : whole;
         estimate.bytes[i] = sample.packedBytes + static_cast<std::uint64_t>(plain);
-        if (i > 0) {
-            estimate.bytes[i] = std::min(estimate.bytes[i], estimate.bytes[i - 1]);
-        }
     }
     return estimate;
 }

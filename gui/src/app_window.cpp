@@ -413,6 +413,11 @@ void AppWindow::showSettings() {
         return;
     }
     settingsDialog_ = new SettingsDialog(settings_, this);
+    settingsDialog_->setHabitKnown(store_.loadLevelHabit().has_value());
+    connect(settingsDialog_, &SettingsDialog::forgetHabitRequested, this, [this]() {
+        store_.clearLevelHabit();
+        settingsDialog_->setHabitKnown(false);
+    });
     settingsDialog_->setAttribute(Qt::WA_DeleteOnClose, true);
     connect(settingsDialog_, &SettingsDialog::settingsChanged, this, &AppWindow::applySettings);
     connect(settingsDialog_, &SettingsDialog::resetRequested, this, [this]() {
@@ -420,6 +425,7 @@ void AppWindow::showSettings() {
         settings_ = SettingsStore::factoryDefaults();
         darkOverride_.reset();
         settingsDialog_->setSettings(settings_);
+        settingsDialog_->setHabitKnown(false);
         home_->setRecent({});
         archive_->setUtcTimes(settings_.appearance.utcTimes);
         archive_->setPreviewShown(settings_.appearance.previewPane);
@@ -569,6 +575,11 @@ void AppWindow::compress(const QStringList &paths) {
     compressDialog_->setBusy(runner_->isRunning());
     connect(runner_, &OperationRunner::runningChanged, compressDialog_, &CompressDialog::setBusy);
     connect(compressDialog_, &CompressDialog::packRequested, this, &AppWindow::startPack);
+    if (settings_.levelByHabit) {
+        compressDialog_->placeByHabit(store_.loadLevelHabit());
+        connect(compressDialog_, &CompressDialog::habitLearned, this,
+                [this](const LevelHabit &habit) { store_.recordLevelHabit(habit); });
+    }
     compressDialog_->open();
 }
 

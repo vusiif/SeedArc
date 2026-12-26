@@ -36,6 +36,10 @@ class CompressDialog final : public QDialog {
     CompressDialog(const QStringList &paths, const AppSettings &settings, QWidget *parent = nullptr,
                    const QString &format = QStringLiteral("sarc"));
 
+    // Start at a place for the files (level_habit.hpp) instead of the level of the settings, as
+    // long as the user has not moved it. `learned`: what is known of the user, if anything.
+    void placeByHabit(const std::optional<LevelHabit> &learned);
+
     // Something else is running: it can be filled in, not started.
     void setBusy(bool busy);
 
@@ -44,6 +48,8 @@ class CompressDialog final : public QDialog {
   signals:
     // The dialog closes right after this. The output did not exist a moment ago. A password in it
     // is the receiver's to wipe.
+    // Right before packRequested(), when the user has moved from where it started.
+    void habitLearned(const seedarc::gui::LevelHabit &habit);
     void packRequested(const seedarc::gui::PackRequest &request);
 
   protected:
@@ -71,6 +77,9 @@ class CompressDialog final : public QDialog {
     void takeExtensionFromName();
     void showTotal();
     void updateEstimate();
+    void placeLevel();
+    void learnHabit();
+    [[nodiscard]] QString placeNote() const; // why it is where it is
     void refresh();
     void start();
 
@@ -85,6 +94,13 @@ class CompressDialog final : public QDialog {
     PackQueueModel *inputs_ = nullptr; // what to compress; counts it in the background
     SizeEstimator *estimator_ = nullptr;
     QStringList estimatedFor_; // what the estimate, or the one under way, is about
+    bool byHabit_ = false;
+    std::optional<LevelHabit> learned_;
+    std::optional<SizeEstimate> estimate_; // about estimatedFor_
+    bool placedBySize_ = false;
+    QString placed_;           // the level it was put at; a .sarc only
+    bool placing_ = false;     // it is not the user who moves it
+    bool levelChosen_ = false; // by the user
     bool busy_ = false;
     bool wholeDrive_ = false; // has no place next to it
     bool nameChosen_ = false; // by the user, as the next one

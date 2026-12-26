@@ -109,6 +109,13 @@ QWidget *SettingsDialog::createCommon(QWidget *parent) {
     addSection(column, QStringLiteral("压缩"), box);
     level_ = new LevelField(box);
     column->addWidget(level_);
+    byHabit_ = makeCheckBox(QStringLiteral("压缩窗口按文件和我的习惯选压缩程度"), box);
+    column->addWidget(byHabit_);
+    habitHint_ = addHint(column, box);
+    forgetHabit_ = new QPushButton(QStringLiteral("忘掉我的习惯"), box);
+    forgetHabit_->setAutoDefault(false);
+    forgetHabit_->hide();
+    column->addWidget(forgetHabit_, 0, Qt::AlignLeft);
     shellFormat_ = makeComboBox(box);
     shellFormat_->addItem(QStringLiteral(".sarc"), QStringLiteral("sarc"));
     shellFormat_->addItem(QStringLiteral(".zip"), QStringLiteral("zip"));
@@ -166,10 +173,16 @@ void SettingsDialog::connectFields() {
     for (QComboBox *combo : {look_, shellFormat_, memory_, packJobs_, extractJobs_}) {
         connect(combo, &QComboBox::currentIndexChanged, this, &SettingsDialog::take);
     }
-    for (QCheckBox *check : {utc_, recheck_}) {
+    for (QCheckBox *check : {utc_, recheck_, byHabit_}) {
         connect(check, &QCheckBox::toggled, this, &SettingsDialog::take);
     }
-    connect(level_, &LevelField::changed, this, &SettingsDialog::take);
+    connect(level_, &LevelField::changed, this, [this]() {
+        if (!filling_) {
+            byHabit_->setChecked(false); // a fixed level is wanted
+        }
+        take();
+    });
+    connect(forgetHabit_, &QPushButton::clicked, this, &SettingsDialog::forgetHabitRequested);
     connect(limits_, &LimitFields::changed, this, &SettingsDialog::take);
     // Half a Seed is a Seed as well: it counts only when the field is left.
     for (QLineEdit *edit : {seed_, shellSeed_, maxFiles_, maxOutput_}) {
@@ -187,6 +200,7 @@ void SettingsDialog::setSettings(const AppSettings &settings) {
     utc_->setChecked(look.utcTimes);
     const CompressionConfig &how = settings.compression;
     level_->setLevel(how.tierName);
+    byHabit_->setChecked(settings.levelByHabit);
     seed_->setText(how.customRecipeOrSeed);
     limits_->setConfig(how);
     const RuntimeConfig &run = settings.runtime;
@@ -210,6 +224,11 @@ void SettingsDialog::applyColors() {
     for (QLineEdit *edit : {seed_, shellSeed_, maxFiles_, maxOutput_}) {
         configureLineEditClearIcon(edit, activeThemeTokens());
     }
+}
+
+void SettingsDialog::setHabitKnown(bool known) {
+    habitKnown_ = known;
+    updateHints();
 }
 
 void SettingsDialog::showMore(bool shown) {
@@ -252,6 +271,13 @@ void SettingsDialog::updateHints() {
 
     // A Seed says everything the tier and its limits would.
     level_->setAdjustable(!own, QStringLiteral("按 Seed 或配方"));
+    byHabit_->setEnabled(!own);
+    setHint(habitHint_,
+            byHabit_->isChecked() && !own
+                ? QStringLiteral("只用于 .sarc，只记在这台电脑上。上面选的用在其他地方，"
+                                 "例如右键“直接压缩”。")
+                : QString());
+    forgetHabit_->setVisible(habitKnown_);
     limits_->setLimitsEnabled(!own);
     limits_->check(own ? QString() : level_->level(),
                    QStringLiteral("这几项合不到一起，没有保存："));
@@ -287,6 +313,7 @@ void SettingsDialog::take() {
         next.appearance.darkMode = look == kDark;
     }
     next.appearance.utcTimes = utc_->isChecked();
+    next.levelByHabit = byHabit_->isChecked();
 
     CompressionConfig &how = next.compression;
     how.exactTimes = limits_->exactTimes();
@@ -326,7 +353,7 @@ void SettingsDialog::take() {
 
 void SettingsDialog::askReset() {
     QMessageBox box(QMessageBox::Question, QStringLiteral("恢复默认设置"),
-                    QStringLiteral("所有设置都会恢复成默认值，最近打开的记录也会清空。"),
+                    QStringLiteral("所有设置都会恢复成默认值，最近打开的记录和压缩习惯也会清空。"),
                     QMessageBox::NoButton, this);
     QPushButton *reset = box.addButton(QStringLiteral("恢复默认"), QMessageBox::DestructiveRole);
     QPushButton *keep = box.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);

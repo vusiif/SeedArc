@@ -15,6 +15,7 @@
 
 class QLabel;
 class QPushButton;
+class QVariantAnimation;
 
 namespace seedarc::gui {
 
@@ -25,9 +26,11 @@ class AxisTrack final : public QSlider {
   public:
     AxisTrack(const QString &name, QWidget *parent);
 
-    // Of every value, from 0 (left) to 1, never decreasing.
+    // Of every value, from 0 (left) to 1, never decreasing. They slide there once it is shown.
     void setPlaces(std::vector<double> places);
-    // The middle of the knob at that value.
+    // What changes next is not the user's doing: the knob slides there too.
+    void glide();
+    // The middle of the knob at that value, once nothing slides.
     [[nodiscard]] int xOf(int value) const;
     [[nodiscard]] QSize sizeHint() const override;
     [[nodiscard]] QSize minimumSizeHint() const override;
@@ -40,8 +43,16 @@ class AxisTrack final : public QSlider {
 
   private:
     void follow(const QMouseEvent *event);
+    [[nodiscard]] double placeOf(int value) const;
+    [[nodiscard]] double shownPlaceOf(int value) const;
+    [[nodiscard]] double shownKnob() const;
 
     std::vector<double> places_;
+    // While sliding: where all was before, and how much of the way is done.
+    QVariantAnimation *slide_ = nullptr;
+    std::vector<double> before_;
+    double knobBefore_ = 0;
+    double done_ = 1;
 };
 
 class LevelField final : public QWidget {

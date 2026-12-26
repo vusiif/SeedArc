@@ -84,13 +84,19 @@ QLabel *addHint(QVBoxLayout *column, QWidget *parent) {
 }
 
 void setHint(QLabel *label, const QString &text, bool problem) {
-    label->setProperty("role", problem ? QStringLiteral("errorHint") : QStringLiteral("muted"));
-    repolish(label);
+    const QString role = problem ? QStringLiteral("errorHint") : QStringLiteral("muted");
+    if (label->property("role") != role) { // or it flickers each time a form looks at itself
+        label->setProperty("role", role);
+        repolish(label);
+    }
     label->setText(text);
     label->setVisible(!text.isEmpty());
 }
 
 void markInvalid(QWidget *field, bool invalid) {
+    if (isInvalid(field) == invalid) {
+        return;
+    }
     field->setProperty("invalid", invalid);
     repolish(field);
 }

@@ -32,6 +32,7 @@ struct PackQueueItem {
     QString displayName;
     QString archivePathPreview;
     std::uint64_t sizeBytes = 0;
+    std::uint64_t packedBytes = 0; // of those, compressed already by their names
     std::uint64_t fileCount = 0;
     bool scanning = false;
     bool scanTruncated = false;
@@ -82,6 +83,8 @@ class PackQueueModel : public QAbstractTableModel {
     [[nodiscard]] QStringList sourcePaths() const;
     [[nodiscard]] const std::vector<PackQueueItem> &items() const noexcept;
     [[nodiscard]] std::uint64_t totalSizeBytes() const noexcept;
+    // Of what has been counted, 0 to 1.
+    [[nodiscard]] double packedShare() const noexcept;
     [[nodiscard]] bool anyScanTruncated() const noexcept;
     [[nodiscard]] bool isScanning() const noexcept;
     [[nodiscard]] bool hasCollisions() const noexcept;
@@ -100,6 +103,7 @@ class PackQueueModel : public QAbstractTableModel {
 
     struct ScanOutcome {
         std::uint64_t sizeBytes = 0;
+        std::uint64_t packedBytes = 0;
         std::uint64_t fileCount = 0;
         bool truncated = false;
     };

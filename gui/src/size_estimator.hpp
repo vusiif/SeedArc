@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 // Estimates in the background how large an archive of some files will be (AXIS-001): packs a
-// sample of at most 16 MiB twice. The files are only read; the sample lies in this process's
-// temporary directory (ItemFetcher) and goes right after.
+// sample of at most 16 MiB, or a few small files at every point. The files are only read; the
+// sample lies in this process's temporary directory (ItemFetcher) and goes right after.
 
 #include "compression_axis.hpp"
 
