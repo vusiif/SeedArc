@@ -20,6 +20,7 @@ constexpr std::array<AxisPoint, kAxisPointCount> kPoints{{
     {"zstd-6", "solid/zstd-6/g1-r0/frame-32MiB/dedup/x86/store", 0.0563, 1.2373, 0.8959},
     {"zstd-9", "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86/store", 0.0857, 1.1763, 0.8558},
     {"zstd-12", "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store", 0.1610, 1.1489, 0.8310},
+    {"zstd-14", "solid/zstd-14/g1-r0/frame-32MiB/dedup/x86/store", 0.3540, 1.1393, 0.8206},
     {"faster", "", 0.4743, 1.1306, 0.8100},
     {"lzma2-5", "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store", 0.6306, 1.0363, 0.7339},
     {"lzma2-7", "solid/lzma2-7-sdk/g1-r0/frame-32MiB/dedup/x86/store", 0.7553, 1.0168, 0.7179},

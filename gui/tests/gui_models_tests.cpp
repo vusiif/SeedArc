@@ -1165,6 +1165,7 @@ void GuiModelsTests::axisPointsAreRecipesInOrder() {
     }
     QCOMPARE(tierPoints, tiers().size());
     QCOMPARE(nearestTier(QStringLiteral("zstd-9")), QStringLiteral("fastest"));
+    QCOMPARE(nearestTier(QStringLiteral("zstd-14")), QStringLiteral("faster"));
     QCOMPARE(nearestTier(QStringLiteral("lzma2-5")), QStringLiteral("faster"));
     QCOMPARE(nearestTier(QStringLiteral("lzma2-9e-128")), QStringLiteral("smaller"));
     QCOMPARE(axisIndex(QStringLiteral("nonsense")), axisIndex(QStringLiteral("medium")));
@@ -1188,6 +1189,10 @@ void GuiModelsTests::levelStartsByFilesAndHabit() {
     QCOMPARE(start({.larger = 0.07}, 0), QStringLiteral("lzma2-5"));
     QCOMPARE(start({.larger = 0.25}, 0), QStringLiteral("zstd-9"));
     QCOMPARE(start({.larger = 0.07}, 0.5), QStringLiteral("zstd-6"));
+    // Learned before zstd-14 was a point: the same place as then.
+    QCOMPARE(start({.larger = 0.1871}, 0), QStringLiteral("zstd-12"));
+    QCOMPARE(start({.larger = 0.1533}, 0), QStringLiteral("faster"));
+    QCOMPARE(start({.larger = 0.17}, 0), QStringLiteral("zstd-14"));
 
     // The same files start where they were moved to, except at the two ends.
     for (const double share : {0.0, 0.2, 0.4}) {
@@ -1313,10 +1318,11 @@ void GuiModelsTests::smallFilesArePackedWhole() {
         QCOMPARE(estimate.bytes[i], made->archive_bytes);
     }
 
-    // Those of a real folder of 8.8 KB: medium saves 30 bytes, which is no reason to wait.
+    // Those of a real folder of 8.8 KB: medium saves 30 bytes, which is no reason to wait. Only
+    // the one at zstd-14 was not measured; it is taken to be that of zstd-12.
     SizeEstimate real;
     real.exact = true;
-    real.bytes = {5237, 5097, 5089, 4811, 4785, 4753, 4753, 4755, 4753, 4753, 4753};
+    real.bytes = {5237, 5097, 5089, 4811, 4811, 4785, 4753, 4753, 4755, 4753, 4753, 4753};
     const std::size_t faster = axisIndex(QStringLiteral("faster"));
     QCOMPARE(startingPoint({}, axisIndex({}), real), faster);
     // Nothing is won with a larger archive when every point is quick.

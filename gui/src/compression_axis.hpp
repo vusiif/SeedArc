@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
-// The points of the time / size axes (AXIS-001): the five tiers and six recipes between them, from
-// the fastest to the smallest. A point is a recipe and so a Seed; its name is what the settings
-// keep. Which ones, and their numbers: research/experiments/20261223-tier-axis-main-001.
+// The points of the time / size axes (AXIS-001): the five tiers and seven recipes between them,
+// from the fastest to the smallest. A point is a recipe and so a Seed; its name is what the
+// settings keep. Which ones, and their numbers: research/experiments/20261223-tier-axis-main-001,
+// for zstd-14 20261226-axis-zstd14-main-001.
 
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
@@ -29,9 +30,9 @@ struct AxisPoint {
     double sizeFactor;
 };
 
-inline constexpr std::size_t kAxisPointCount = 11;
+inline constexpr std::size_t kAxisPointCount = 12;
 // Beyond this one the size cannot be told in advance, only that it is hardly ever above.
-inline constexpr std::size_t kLastSizedPoint = 8;
+inline constexpr std::size_t kLastSizedPoint = 9;
 
 [[nodiscard]] const std::array<AxisPoint, kAxisPointCount> &axisPoints() noexcept;
 // Unknown names: the default tier's.

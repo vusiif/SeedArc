@@ -17,8 +17,10 @@ constexpr std::size_t kLast = kAxisPointCount - 2;
 
 // Medians over the 12 trees of AXIS-001 in India that are not nearly all compressed already.
 constexpr double kPlainAtMedium = 0.1496; // archive bytes per byte of the other files, at medium
-// Those archive bytes at the points from the fastest up to medium, against medium.
-constexpr std::array kAgainstMedium{1.4257, 1.2844, 1.2216, 1.1871, 1.1533, 1.0385, 1.0134, 1.0};
+// Those archive bytes at the points from the fastest up to medium, against medium: one for each of
+// them, so a new point of the axes needs one here as well.
+constexpr std::array kAgainstMedium{1.4257, 1.2844, 1.2216, 1.1871, 1.1691,
+                                    1.1533, 1.0385, 1.0134, 1.0};
 constexpr std::size_t kMedium = kAgainstMedium.size() - 1;
 
 constexpr double kLeastLarger = LevelHabit{}.larger; // less than this counts as the same size
