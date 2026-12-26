@@ -1,0 +1,37 @@
+1 integrity: runs True | trees as in AXIS-001 True | old points byte for byte the same size False
+2 the rule for a point
+zstd-12 -> zstd-14: 2.197 times, -0.83 %, larger on ['native-bin'], worst +0.10 %: pass
+    cargo          256 MiB   2.61 times  -1.42 %
+    rustup         245 MiB   1.80 times  -1.37 %
+    linux-src       48 MiB   2.55 times  -1.42 %
+    native-bin      64 MiB   1.73 times  +0.10 %
+    silesia         71 MiB   2.91 times  -0.88 %
+    wiki-text       48 MiB   2.82 times  -0.82 %
+    zh-docs         27 MiB   2.96 times  -1.07 %
+    media          252 MiB   0.98 times  +0.00 %
+    home           221 MiB   2.75 times  -0.31 %
+    bin-hard       128 MiB   1.89 times  -0.46 %
+    small           24 MiB   2.51 times  -1.16 %
+    dup-all        520 MiB   1.98 times  -1.35 %
+    big            465 MiB   2.20 times  -0.64 %
+zstd-14 -> faster: 1.340 times, -0.77 %, larger on [], worst +0.00 %: pass
+    cargo          256 MiB   1.35 times  -1.28 %
+    rustup         245 MiB   1.20 times  -0.25 %
+    linux-src       48 MiB   1.36 times  -0.79 %
+    native-bin      64 MiB   1.45 times  -1.01 %
+    silesia         71 MiB   1.38 times  -1.39 %
+    wiki-text       48 MiB   1.57 times  -1.71 %
+    zh-docs         27 MiB   1.39 times  -1.79 %
+    media          252 MiB   1.02 times  +0.00 %
+    home           221 MiB   1.45 times  -0.18 %
+    bin-hard       128 MiB   1.18 times  -0.12 %
+    small           24 MiB   1.46 times  -0.58 %
+    dup-all        520 MiB   1.30 times  -0.56 %
+    big            465 MiB   1.40 times  -0.27 %
+verdict: zstd-14 does not qualify
+3 numbers for the interface: time, size, size factor (in brackets AXIS-001)
+fastest  0.0318 1.3218 0.9832 (0.0351) (1.3218) (0.9832)
+zstd-12  0.1530 1.1489 0.8310 (0.1610) (1.1489) (0.8310)
+zstd-14  0.3362 1.1393 0.8206
+faster   0.4505 1.1306 0.8100 (0.4743) (1.1306) (0.8100)
+medium   1.0000 1.0000 0.6951 (1.0000) (1.0000) (0.6951)

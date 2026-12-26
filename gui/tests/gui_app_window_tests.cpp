@@ -99,6 +99,11 @@ QString foreignFixture(const char *name) {
     return QDir(QString::fromUtf8(SEEDARC_FOREIGN_FIXTURES_DIR)).filePath(QString::fromUtf8(name));
 }
 
+// Where a point is on the time axis. By name: with another point the numbers would be others.
+int placeNamed(const char *point) {
+    return static_cast<int>(axisIndex(QString::fromLatin1(point)));
+}
+
 // WCAG 2 contrast of two opaque colours.
 double contrast(const QColor &a, const QColor &b) {
     const auto luminance = [](const QColor &c) {
@@ -765,8 +770,8 @@ void GuiAppWindowTests::droppedFilesAreCompressed() {
     QCOMPARE(time->value() + size->value(), time->maximum());
     QTRY_VERIFY(size->accessibleDescription().endsWith(QLatin1Char('B'))); // the estimate is there
     shot("compress", dialog);
-    time->setValue(5); // between two levels
-    QCOMPARE(size->value(), size->maximum() - 5);
+    time->setValue(placeNamed("lzma2-5")); // between two levels
+    QCOMPARE(size->value(), size->maximum() - placeNamed("lzma2-5"));
     QVERIFY(!button(*dialog, QStringLiteral("均衡"))->isChecked());
     shot("compress-between", dialog);
     size->setValue(0);
@@ -784,13 +789,13 @@ void GuiAppWindowTests::droppedFilesAreCompressed() {
     // Other programs' formats know the five levels only.
     auto *format = named<QComboBox>(*dialog, QStringLiteral("格式"));
     QVERIFY(format != nullptr);
-    time->setValue(6);
+    time->setValue(placeNamed("lzma2-7"));
     format->setCurrentIndex(format->findData(QStringLiteral("zip")));
     QVERIFY(!time->isVisible() && button(*dialog, QStringLiteral("均衡"))->isChecked());
     shot("compress-zip", dialog);
     format->setCurrentIndex(format->findData(QStringLiteral("sarc")));
     QVERIFY(time->isVisible());
-    QCOMPARE(time->value(), 6);
+    QCOMPARE(time->value(), placeNamed("lzma2-7"));
     time->setValue(0);
     button(*dialog, QStringLiteral("更多选项"))->click();
     shot("compress-more", dialog);
@@ -1108,7 +1113,7 @@ void GuiAppWindowTests::compressDialogStartsByHabit() {
     QCOMPARE(at(dialog), QStringLiteral("medium"));
     QVERIFY(!says(dialog, QStringLiteral("已按这些文件")));
     // Closed without packing, nothing is learned.
-    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(1);
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(placeNamed("zstd-6"));
     finish(dialog, false);
     QVERIFY(!store.loadLevelHabit().has_value());
 
@@ -1129,7 +1134,7 @@ void GuiAppWindowTests::compressDialogStartsByHabit() {
 
     // Moved, and there again the next time; a file added later does not take it away.
     dialog = openFor(notes);
-    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(2);
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(placeNamed("zstd-9"));
     finish(dialog, true);
     QVERIFY(store.loadLevelHabit().has_value());
     dialog = openFor(notes);
@@ -1148,7 +1153,7 @@ void GuiAppWindowTests::compressDialogStartsByHabit() {
     QVERIFY(says(dialog, QStringLiteral("试过了")) || at(dialog) == QStringLiteral("medium"));
     QVERIFY(!says(dialog, QStringLiteral("往慢的一边挪")));
     shot("compress-few", dialog);
-    time->setValue(9);
+    time->setValue(placeNamed("smaller"));
     QCOMPARE(time->accessibleDescription(), QStringLiteral("都很快"));
     finish(dialog, true);
     QVERIFY(store.loadLevelHabit() == learned);
@@ -1235,7 +1240,7 @@ void GuiAppWindowTests::compressCanBeCancelled() {
     CompressDialog *dialog = drop({fromFsPath(file)});
     QVERIFY(dialog != nullptr);
     shot("compress-dark", dialog);
-    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(10);
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(placeNamed("smallest"));
     button(*dialog, QStringLiteral("开始压缩"))->click();
     QVERIFY(window_->isBusy());
     auto *banner = window_->findChild<TaskBanner *>();
@@ -2159,9 +2164,9 @@ void GuiAppWindowTests::settingsAreTakenAndExplained() {
     named<QComboBox>(*dialog, QStringLiteral("最多用多少内存"))->setCurrentIndex(1);
     pick(QStringLiteral("右键“直接压缩”存成"), QStringLiteral(".zip"));
     QVERIFY(!named<QLineEdit>(*dialog, QStringLiteral("右键“直接压缩”使用"))->isEnabled());
-    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(9);
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(placeNamed("smaller"));
     QCOMPARE(store.load().compression.tierName, QStringLiteral("smaller"));
-    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(8);
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(placeNamed("lzma2-9e-128"));
     QVERIFY(!store.load().levelByHabit); // a level chosen by hand is a fixed one
     tick(QStringLiteral("压缩窗口按文件"));
     QVERIFY(store.load().levelByHabit);
