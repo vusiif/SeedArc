@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新于 2026-12-26。**最新已发布版本为 v1.1.2**（`14048dc`），v1 审查基线为 `8718d4e`。12 月 26 日全项目审查（REV-1226）的 19 条全部属实，**18 条已修并验收；B6 等用户决定**。结果见[第 8 节](#8-rev-1226-整改结果)，背景见[完整报告](docs/review_results/SeedArc_全项目审查_2026-12-26.md)。
+更新于 2026-12-26。**最新已发布版本为 v1.1.2**（`14048dc`），v1 审查基线为 `8718d4e`。12 月 26 日全项目审查（REV-1226）的 19 条全部属实，**18 条已修并验收，B6 按用户决定保持现状、改了 ADR**。结果见[第 8 节](#8-rev-1226-整改结果)，背景见[完整报告](docs/review_results/SeedArc_全项目审查_2026-12-26.md)。
 
 12 月 24 日已完成界面重做（GUI-006）的三个阶段、双轴选档（AXIS-001）和进度详细信息（PROG-001），并发布 v1.1.0。基线 `a37d47a` 的 [REV-V1-1224 审查](docs/review_results/SeedArc_v1全面审查报告_2026-12-24.md)有部分发现经复核调整。五处确认问题随 v1.1.1 修复，另六条 Medium 随 v1.1.2 修复，逐条结论见 [STATUS.md](STATUS.md) 的 REV-V1-1224 行和[核实记录](docs/review_results/SeedArc_v1审查核实_2026-12-24.md)。
 
@@ -138,7 +138,7 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
 
 ## 8. REV-1226 整改结果
 
-**现状（2026-12-26）**：[审查报告](docs/review_results/SeedArc_全项目审查_2026-12-26.md)的 19 条里，A1–A12 和 B1–B5、B7 已修；B6 等用户决定。Codex 做了 A1、A4、A8 和 A2 的大半，额度用完后由 v1 会话审查、补完并验收。每条原来的位置、复现和要求见 `git show 70e0a1d:HANDOFF.md` 第 8 节。
+**现状（2026-12-26）**：[审查报告](docs/review_results/SeedArc_全项目审查_2026-12-26.md)的 19 条里，A1–A12 和 B1–B5、B7 已修；B6 不改代码，改了文档。Codex 做了 A1、A4、A8 和 A2 的大半，额度用完后由 v1 会话审查、补完并验收。每条原来的位置、复现和要求见 `git show 70e0a1d:HANDOFF.md` 第 8 节。
 
 ### 8.1 改了什么
 
@@ -158,7 +158,7 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
 | A12 打包覆盖已发布的安装包 | 已有同名安装包就停下，要覆盖须加 `-Overwrite`；核对命令行程序的版本（界面和右键程序里没有版本字样，查不了） | 实际运行 |
 | B1–B5、B7 | 模糊测试预设补上 `seedarc_fuzz_foreign`；README 和开发文档照实改；实验记录更正为“长度一致”；坏样本工具在基础包失败时带原因退出；安装包放在会被清空的目录里就停下；批量解压预先算好总量 | 现有测试 |
 
-**B6 要用户定**：外来包里重复的文件夹记录现在会合并，ADR-0023 写的是拒绝。建议保持合并、改 ADR：没有丢数据，改成拒绝会让现在能解的包解不开。
+**B6 已定（用户 2026-12-26“保持合并，改文档”）**：外来包里名字完全相同的文件夹记录照旧合并，代码没动；规则写进了 [ADR-0023](docs/decisions/0023-foreign-archive-formats.md) 的 D5 和 [memory-safety](docs/memory-safety.md)。这个行为用真实程序看过，没有专门的自动测试。
 
 ### 8.2 验收
 

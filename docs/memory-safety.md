@@ -43,7 +43,7 @@ compress(std::span<const std::byte> input, const CodecOptions& options);
 | --- | --- |
 | `..` / 绝对路径 / 盘符相对路径 / UNC / `\\?\` | 只允许已验证的归档相对路径；拒绝任何可能逃逸的表示；不能靠字符串前缀测试路径是否安全 |
 | ADS（如 `file:stream`）与设备名 | 拒绝冒号 / ADS、保留设备名、NUL、非法格式、尾随空格 / 点等 Windows 歧义路径 |
-| 大小写 / Unicode 冲突 | 处理大小写不敏感目标上的重复条目、规范化碰撞及同一文件不同名称；冲突默认拒绝 |
+| 大小写 / Unicode 冲突 | 处理大小写不敏感目标上的重复条目、规范化碰撞及同一文件不同名称；冲突默认拒绝。例外：外来格式的包里名字完全相同的文件夹记录会合并（[ADR-0023](decisions/0023-foreign-archive-formats.md) D5） |
 | symlink / junction / reparse point | 不跟随未经授权的重解析点；不能只检查归档名而忽视磁盘上已存在的目录链接 |
 | TOCTOU（检查和创建间竞态） | 需要时使用 Windows 句柄级 / 不跟随策略及安全的创建流程；不能认为 `weakly_canonical` 检查就解决竞态 |
 | 覆盖已有用户文件 | 默认拒绝覆盖；明确冲突处理与失败回滚，不破坏既有有效数据 |
