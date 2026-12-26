@@ -1,0 +1,164 @@
+{
+  "big-bin-mixed": {
+    "classes": {
+      "compressed": {
+        "bytes": 26799447,
+        "files": 31
+      },
+      "executable_lib": {
+        "bytes": 231239544,
+        "files": 179
+      },
+      "other_compressible": {
+        "bytes": 816412,
+        "files": 41
+      },
+      "source_text": {
+        "bytes": 42396878,
+        "files": 521
+      },
+      "structured": {
+        "bytes": 65032162,
+        "files": 13
+      }
+    },
+    "files": 785,
+    "input_bytes": 366284443,
+    "list_sha256": "b6dea4525332dc0a9b38dad233d22b8392c5fccc517b8cc0a1ac1b554ea4875a"
+  },
+  "big-docs-db": {
+    "classes": {
+      "compressed": {
+        "bytes": 16656243,
+        "files": 30
+      },
+      "executable_lib": {
+        "bytes": 99373,
+        "files": 8
+      },
+      "other_compressible": {
+        "bytes": 2449603,
+        "files": 693
+      },
+      "source_text": {
+        "bytes": 215905381,
+        "files": 8777
+      },
+      "structured": {
+        "bytes": 156397509,
+        "files": 533
+      }
+    },
+    "files": 10041,
+    "input_bytes": 391508109,
+    "list_sha256": "0d1c593eff4e10fe5de40ba3ced41392bd85ed34307b64e4ada039d91d7e9b1e"
+  },
+  "cargo": {
+    "classes": {
+      "compressed": {
+        "bytes": 0,
+        "files": 0
+      },
+      "executable_lib": {
+        "bytes": 9651936,
+        "files": 29
+      },
+      "other_compressible": {
+        "bytes": 5683723,
+        "files": 1705
+      },
+      "source_text": {
+        "bytes": 245345927,
+        "files": 11808
+      },
+      "structured": {
+        "bytes": 7752723,
+        "files": 1346
+      }
+    },
+    "files": 14888,
+    "input_bytes": 268434309,
+    "list_sha256": "88741d150d5e0ea193fbb7d000eb141d99b0507c6238e18423bff685adb9d5de"
+  },
+  "dev-all-large": {
+    "classes": {
+      "compressed": {
+        "bytes": 0,
+        "files": 0
+      },
+      "executable_lib": {
+        "bytes": 330300026,
+        "files": 237
+      },
+      "other_compressible": {
+        "bytes": 80867298,
+        "files": 1791
+      },
+      "source_text": {
+        "bytes": 315375824,
+        "files": 16499
+      },
+      "structured": {
+        "bytes": 59986097,
+        "files": 1474
+      }
+    },
+    "files": 20001,
+    "input_bytes": 786529245,
+    "list_sha256": "180570e2402a0a5f5a4b49fbdb556350fa7888a1e87a12e91b1ca89c56571d33"
+  },
+  "dup-all": {
+    "classes": {
+      "compressed": {
+        "bytes": 0,
+        "files": 0
+      },
+      "executable_lib": {
+        "bytes": 263227140,
+        "files": 174
+      },
+      "other_compressible": {
+        "bytes": 6386718,
+        "files": 1753
+      },
+      "source_text": {
+        "bytes": 265140744,
+        "files": 12907
+      },
+      "structured": {
+        "bytes": 9986097,
+        "files": 1424
+      }
+    },
+    "files": 16258,
+    "input_bytes": 544740699,
+    "list_sha256": "a757a5aa47b8cc91cb233b21358381d65de45c08a140a1ef10fb5754a6ee9f69"
+  },
+  "rustup": {
+    "classes": {
+      "compressed": {
+        "bytes": 0,
+        "files": 0
+      },
+      "executable_lib": {
+        "bytes": 253575204,
+        "files": 145
+      },
+      "other_compressible": {
+        "bytes": 652518,
+        "files": 40
+      },
+      "source_text": {
+        "bytes": 979901,
+        "files": 93
+      },
+      "structured": {
+        "bytes": 2134599,
+        "files": 5
+      }
+    },
+    "files": 283,
+    "input_bytes": 257342222,
+    "list_sha256": "7a0736718e0ba1add74a7610ed577b13b41197c928c127862935d4070d20326c"
+  }
+}

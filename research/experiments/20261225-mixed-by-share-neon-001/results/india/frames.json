@@ -1,0 +1,2687 @@
+{
+  "big-bin-mixed": {
+    "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 86361558,
+      "files": 785,
+      "frame_count": 13,
+      "frames": [
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 11213099,
+          "stored": 2869394
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 29400166,
+          "stored": 2077748
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 30241188,
+          "stored": 6137621
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 30779245,
+          "stored": 7525550
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 33467701,
+          "stored": 7623935
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 16021792,
+          "stored": 2888686
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 33456518,
+          "stored": 8379640
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 18247487,
+          "stored": 11341081
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 33554432,
+          "stored": 9676899
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 20746240,
+          "stored": 6398214
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 33496565,
+          "stored": 3131478
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 16844141,
+          "stored": 1639742
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 12,
+          "raw": 16656243,
+          "stored": 16656243
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 15327,
+      "mapping_revision": 6,
+      "payload_bytes": 86346231,
+      "seed": 280633
+    },
+    "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 96768270,
+      "files": 785,
+      "frame_count": 13,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 11213099,
+          "stored": 3427331
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 29400166,
+          "stored": 2432003
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 30241188,
+          "stored": 7343800
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 30779245,
+          "stored": 9439664
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 33467701,
+          "stored": 9068391
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 16021792,
+          "stored": 3237953
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 33456518,
+          "stored": 10009502
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 18247487,
+          "stored": 11658533
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 33554432,
+          "stored": 11178809
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 20746240,
+          "stored": 7427888
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 33496565,
+          "stored": 3221084
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 16844141,
+          "stored": 1651746
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 12,
+          "raw": 16656243,
+          "stored": 16656243
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 15323,
+      "mapping_revision": 6,
+      "payload_bytes": 96752947,
+      "seed": 228433
+    },
+    "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 98667293,
+      "files": 785,
+      "frame_count": 13,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 11213099,
+          "stored": 3469609
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 29400166,
+          "stored": 2559459
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 30241188,
+          "stored": 7475869
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 30779245,
+          "stored": 9738221
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 33467701,
+          "stored": 9304874
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 16021792,
+          "stored": 3362333
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 33456518,
+          "stored": 10259280
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 18247487,
+          "stored": 11682030
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 33554432,
+          "stored": 11450746
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 20746240,
+          "stored": 7544152
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 33496565,
+          "stored": 3388453
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 16844141,
+          "stored": 1760699
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 12,
+          "raw": 16656243,
+          "stored": 16656243
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 15325,
+      "mapping_revision": 6,
+      "payload_bytes": 98651968,
+      "seed": 226345
+    }
+  },
+  "big-docs-db": {
+    "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 77092906,
+      "files": 10041,
+      "frame_count": 14,
+      "frames": [
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33554432,
+          "stored": 8384739
+        },
+        {
+          "codec": 2,
+          "dictionary": 8366417,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 8366417,
+          "stored": 2151275
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 33554432,
+          "stored": 9676899
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 20746240,
+          "stored": 6398214
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 32680533,
+          "stored": 6225290
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 33120057,
+          "stored": 4353694
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 33433734,
+          "stored": 2498716
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 33549112,
+          "stored": 3999464
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 32723153,
+          "stored": 2999126
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 28772593,
+          "stored": 3743886
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 31375985,
+          "stored": 3444861
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 33542511,
+          "stored": 3947951
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 12,
+          "raw": 14862182,
+          "stored": 2470703
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 13,
+          "raw": 16656243,
+          "stored": 16656243
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 141845,
+      "mapping_revision": 6,
+      "payload_bytes": 76951061,
+      "seed": 280633
+    },
+    "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 83909386,
+      "files": 10041,
+      "frame_count": 14,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33554432,
+          "stored": 9939663
+        },
+        {
+          "codec": 1,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 8366417,
+          "stored": 2524459
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 33554432,
+          "stored": 11178809
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 20746240,
+          "stored": 7427888
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 32680533,
+          "stored": 6936895
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 33120057,
+          "stored": 4610508
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 33433734,
+          "stored": 2496251
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 33549112,
+          "stored": 4243198
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 32723153,
+          "stored": 3034852
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 28772593,
+          "stored": 4041552
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 31375985,
+          "stored": 3708505
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 33542511,
+          "stored": 4269187
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 12,
+          "raw": 14862182,
+          "stored": 2699393
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 13,
+          "raw": 16656243,
+          "stored": 16656243
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 141983,
+      "mapping_revision": 6,
+      "payload_bytes": 83767403,
+      "seed": 228433
+    },
+    "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 86423720,
+      "files": 10041,
+      "frame_count": 14,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33554432,
+          "stored": 10207721
+        },
+        {
+          "codec": 1,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 8366417,
+          "stored": 2593034
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 33554432,
+          "stored": 11450746
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 20746240,
+          "stored": 7544152
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 32680533,
+          "stored": 7118824
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 33120057,
+          "stored": 4796192
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 33433734,
+          "stored": 2667330
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 33549112,
+          "stored": 4476617
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 32723153,
+          "stored": 3172746
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 28772593,
+          "stored": 4448898
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 31375985,
+          "stored": 3841649
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 33542511,
+          "stored": 4486552
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 12,
+          "raw": 14862182,
+          "stored": 2821035
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 13,
+          "raw": 16656243,
+          "stored": 16656243
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 141981,
+      "mapping_revision": 6,
+      "payload_bytes": 86281739,
+      "seed": 226345
+    }
+  },
+  "cargo": {
+    "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 22430879,
+      "files": 14888,
+      "frame_count": 10,
+      "frames": [
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33497094,
+          "stored": 3592158
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 32606506,
+          "stored": 1284753
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 27281189,
+          "stored": 3358825
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 25195212,
+          "stored": 2038148
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 30271885,
+          "stored": 3285184
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 25907376,
+          "stored": 3505412
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 28897058,
+          "stored": 2407896
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 28241662,
+          "stored": 2587019
+        },
+        {
+          "codec": 2,
+          "dictionary": 1237111,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 1237111,
+          "stored": 202628
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 9,
+          "raw": 7128,
+          "stored": 7128
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 161728,
+      "mapping_revision": 6,
+      "payload_bytes": 22269151,
+      "seed": 280633
+    },
+    "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 24251299,
+      "files": 14888,
+      "frame_count": 10,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33497094,
+          "stored": 3921133
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 32606506,
+          "stored": 1406371
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 27281189,
+          "stored": 3678631
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 25195212,
+          "stored": 2220828
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 30271885,
+          "stored": 3495880
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 25907376,
+          "stored": 3761070
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 28897058,
+          "stored": 2584231
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 28241662,
+          "stored": 2798339
+        },
+        {
+          "codec": 1,
+          "dictionary": 2097152,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 1237111,
+          "stored": 216367
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 9,
+          "raw": 7128,
+          "stored": 7128
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 161321,
+      "mapping_revision": 6,
+      "payload_bytes": 24089978,
+      "seed": 228433
+    },
+    "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 25643206,
+      "files": 14888,
+      "frame_count": 10,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33497094,
+          "stored": 4041032
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 32606506,
+          "stored": 1463325
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 27281189,
+          "stored": 3824831
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 25195212,
+          "stored": 2362917
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 30271885,
+          "stored": 3738171
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 25907376,
+          "stored": 4164125
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 28897058,
+          "stored": 2715407
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 28241662,
+          "stored": 2938523
+        },
+        {
+          "codec": 1,
+          "dictionary": 2097152,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 1237111,
+          "stored": 226016
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 9,
+          "raw": 7128,
+          "stored": 7128
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 161731,
+      "mapping_revision": 6,
+      "payload_bytes": 25481475,
+      "seed": 226345
+    }
+  },
+  "dev-all-large": {
+    "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 115430854,
+      "files": 20001,
+      "frame_count": 26,
+      "frames": [
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33497094,
+          "stored": 3592158
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 32606506,
+          "stored": 1284753
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 27281189,
+          "stored": 3358825
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 25195212,
+          "stored": 2038148
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 30271885,
+          "stored": 3285184
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 25907376,
+          "stored": 3505412
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 28897058,
+          "stored": 2407896
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 28241662,
+          "stored": 2587019
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 33546612,
+          "stored": 4011441
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 28039052,
+          "stored": 5557635
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 11543331,
+          "stored": 1392102
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 31314295,
+          "stored": 2419233
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 12,
+          "raw": 29509422,
+          "stored": 5918994
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 13,
+          "raw": 28595644,
+          "stored": 7258434
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 14,
+          "raw": 30792975,
+          "stored": 6837972
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 15,
+          "raw": 31538090,
+          "stored": 7499603
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 16,
+          "raw": 28583530,
+          "stored": 5445979
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 17,
+          "raw": 20413525,
+          "stored": 4596311
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 18,
+          "raw": 28750291,
+          "stored": 6378665
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 19,
+          "raw": 33464524,
+          "stored": 8177350
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 20,
+          "raw": 14772506,
+          "stored": 2120831
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 21,
+          "raw": 33553445,
+          "stored": 2011825
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 22,
+          "raw": 28233602,
+          "stored": 5219667
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 23,
+          "raw": 32597224,
+          "stored": 10274433
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 24,
+          "raw": 30000000,
+          "stored": 8014441
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 25,
+          "raw": 7128,
+          "stored": 7128
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 229415,
+      "mapping_revision": 6,
+      "payload_bytes": 115201439,
+      "seed": 280633
+    },
+    "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 133028539,
+      "files": 20001,
+      "frame_count": 26,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33497094,
+          "stored": 3921133
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 32606506,
+          "stored": 1406371
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 27281189,
+          "stored": 3678631
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 25195212,
+          "stored": 2220828
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 30271885,
+          "stored": 3495880
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 25907376,
+          "stored": 3761070
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 28897058,
+          "stored": 2584231
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 28241662,
+          "stored": 2798339
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 33546612,
+          "stored": 4337611
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 28039052,
+          "stored": 6331233
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 11543331,
+          "stored": 1667521
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 31314295,
+          "stored": 2687406
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 12,
+          "raw": 29509422,
+          "stored": 6998786
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 13,
+          "raw": 28595644,
+          "stored": 9036454
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 14,
+          "raw": 30792975,
+          "stored": 8384542
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 15,
+          "raw": 31538090,
+          "stored": 9516158
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 16,
+          "raw": 28583530,
+          "stored": 6501831
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 17,
+          "raw": 20413525,
+          "stored": 5564429
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 18,
+          "raw": 28750291,
+          "stored": 7668692
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 19,
+          "raw": 33464524,
+          "stored": 9779139
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 20,
+          "raw": 14772506,
+          "stored": 2644644
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 21,
+          "raw": 33553445,
+          "stored": 1923722
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 22,
+          "raw": 28233602,
+          "stored": 5610737
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 23,
+          "raw": 32597224,
+          "stored": 11545670
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 24,
+          "raw": 30000000,
+          "stored": 8727475
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 25,
+          "raw": 7128,
+          "stored": 7128
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 228878,
+      "mapping_revision": 6,
+      "payload_bytes": 132799661,
+      "seed": 228433
+    },
+    "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 138389700,
+      "files": 20001,
+      "frame_count": 26,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33497094,
+          "stored": 4041032
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 32606506,
+          "stored": 1463325
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 27281189,
+          "stored": 3824831
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 25195212,
+          "stored": 2362917
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 30271885,
+          "stored": 3738171
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 25907376,
+          "stored": 4164125
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 28897058,
+          "stored": 2715407
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 28241662,
+          "stored": 2938523
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 33546612,
+          "stored": 4554361
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 28039052,
+          "stored": 6515124
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 11543331,
+          "stored": 1719235
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 31314295,
+          "stored": 2846531
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 12,
+          "raw": 29509422,
+          "stored": 7172561
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 13,
+          "raw": 28595644,
+          "stored": 9306417
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 14,
+          "raw": 30792975,
+          "stored": 8679970
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 15,
+          "raw": 31538090,
+          "stored": 9838120
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 16,
+          "raw": 28583530,
+          "stored": 6604325
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 17,
+          "raw": 20413525,
+          "stored": 5712005
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 18,
+          "raw": 28750291,
+          "stored": 7827040
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 19,
+          "raw": 33464524,
+          "stored": 10084133
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 20,
+          "raw": 14772506,
+          "stored": 2678072
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 21,
+          "raw": 33553445,
+          "stored": 2205541
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 22,
+          "raw": 28233602,
+          "stored": 5967194
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 23,
+          "raw": 32597224,
+          "stored": 11938162
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 24,
+          "raw": 30000000,
+          "stored": 9256006
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 25,
+          "raw": 7128,
+          "stored": 7128
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 229444,
+      "mapping_revision": 6,
+      "payload_bytes": 138160256,
+      "seed": 226345
+    }
+  },
+  "dup-all": {
+    "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 78059892,
+      "files": 16258,
+      "frame_count": 19,
+      "frames": [
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33497094,
+          "stored": 3592158
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 32606506,
+          "stored": 1284753
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 27281189,
+          "stored": 3358825
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 25195212,
+          "stored": 2038148
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 30271885,
+          "stored": 3285184
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 25907376,
+          "stored": 3505412
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 28897058,
+          "stored": 2407896
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 28241662,
+          "stored": 2587019
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 29183574,
+          "stored": 4451835
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 20675606,
+          "stored": 4500215
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 31846946,
+          "stored": 8157882
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 30236506,
+          "stored": 6335614
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 12,
+          "raw": 33053539,
+          "stored": 7414949
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 13,
+          "raw": 32902221,
+          "stored": 7541375
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 14,
+          "raw": 14663168,
+          "stored": 3258203
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 15,
+          "raw": 31268741,
+          "stored": 6864873
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 16,
+          "raw": 31074602,
+          "stored": 6818425
+        },
+        {
+          "codec": 2,
+          "dictionary": 4629770,
+          "filter": 1,
+          "group": 0,
+          "index": 17,
+          "raw": 4629770,
+          "stored": 471442
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 18,
+          "raw": 7128,
+          "stored": 7128
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 178556,
+      "mapping_revision": 6,
+      "payload_bytes": 77881336,
+      "seed": 280633
+    },
+    "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 88829101,
+      "files": 16258,
+      "frame_count": 19,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33497094,
+          "stored": 3921133
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 32606506,
+          "stored": 1406371
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 27281189,
+          "stored": 3678631
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 25195212,
+          "stored": 2220828
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 30271885,
+          "stored": 3495880
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 25907376,
+          "stored": 3761070
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 28897058,
+          "stored": 2584231
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 28241662,
+          "stored": 2798339
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 29183574,
+          "stored": 5098511
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 20675606,
+          "stored": 5436362
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 31846946,
+          "stored": 7289054
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 30236506,
+          "stored": 7696902
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 12,
+          "raw": 33053539,
+          "stored": 9456617
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 13,
+          "raw": 32902221,
+          "stored": 8972831
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 14,
+          "raw": 14663168,
+          "stored": 3893281
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 15,
+          "raw": 31268741,
+          "stored": 8277420
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 16,
+          "raw": 31074602,
+          "stored": 8094957
+        },
+        {
+          "codec": 1,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 17,
+          "raw": 4629770,
+          "stored": 561005
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 18,
+          "raw": 7128,
+          "stored": 7128
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 178550,
+      "mapping_revision": 6,
+      "payload_bytes": 88650551,
+      "seed": 228433
+    },
+    "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 95167135,
+      "files": 16258,
+      "frame_count": 19,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 33497094,
+          "stored": 4041032
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 32606506,
+          "stored": 1463325
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 27281189,
+          "stored": 3824831
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 25195212,
+          "stored": 2362917
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 30271885,
+          "stored": 3738171
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 25907376,
+          "stored": 4164125
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 28897058,
+          "stored": 2715407
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 28241662,
+          "stored": 2938523
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 29183574,
+          "stored": 5244406
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 9,
+          "raw": 20675606,
+          "stored": 5580645
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 10,
+          "raw": 31846946,
+          "stored": 10572298
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 11,
+          "raw": 30236506,
+          "stored": 7862257
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 12,
+          "raw": 33053539,
+          "stored": 9755287
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 13,
+          "raw": 32902221,
+          "stored": 9215148
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 14,
+          "raw": 14663168,
+          "stored": 3946582
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 15,
+          "raw": 31268741,
+          "stored": 8500228
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 16,
+          "raw": 31074602,
+          "stored": 8488044
+        },
+        {
+          "codec": 1,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 17,
+          "raw": 4629770,
+          "stored": 568218
+        },
+        {
+          "codec": 0,
+          "dictionary": 0,
+          "filter": 0,
+          "group": 255,
+          "index": 18,
+          "raw": 7128,
+          "stored": 7128
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 178563,
+      "mapping_revision": 6,
+      "payload_bytes": 94988572,
+      "seed": 226345
+    }
+  },
+  "rustup": {
+    "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 53944565,
+      "files": 283,
+      "frame_count": 9,
+      "frames": [
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 31570181,
+          "stored": 7071423
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 31846946,
+          "stored": 8157882
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 30248389,
+          "stored": 6339992
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 33053539,
+          "stored": 7414949
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 32902221,
+          "stored": 7541375
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 14663168,
+          "stored": 3258203
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 31268741,
+          "stored": 6864873
+        },
+        {
+          "codec": 2,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 31074602,
+          "stored": 6818425
+        },
+        {
+          "codec": 2,
+          "dictionary": 4629770,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 4629770,
+          "stored": 471442
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 6001,
+      "mapping_revision": 6,
+      "payload_bytes": 53938564,
+      "seed": 280633
+    },
+    "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 62684467,
+      "files": 283,
+      "frame_count": 9,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 31570181,
+          "stored": 8436909
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 31846946,
+          "stored": 7289054
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 30248389,
+          "stored": 7696396
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 33053539,
+          "stored": 9456617
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 32902221,
+          "stored": 8972831
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 14663168,
+          "stored": 3893281
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 31268741,
+          "stored": 8277420
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 31074602,
+          "stored": 8094957
+        },
+        {
+          "codec": 1,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 4629770,
+          "stored": 561005
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 5997,
+      "mapping_revision": 6,
+      "payload_bytes": 62678470,
+      "seed": 228433
+    },
+    "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86/store": {
+      "archive_bytes": 67561401,
+      "files": 283,
+      "frame_count": 9,
+      "frames": [
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 0,
+          "raw": 31570181,
+          "stored": 8648414
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 1,
+          "raw": 31846946,
+          "stored": 10572298
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 2,
+          "raw": 30248389,
+          "stored": 7861183
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 3,
+          "raw": 33053539,
+          "stored": 9755287
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 4,
+          "raw": 32902221,
+          "stored": 9215148
+        },
+        {
+          "codec": 1,
+          "dictionary": 16777216,
+          "filter": 1,
+          "group": 0,
+          "index": 5,
+          "raw": 14663168,
+          "stored": 3946582
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 6,
+          "raw": 31268741,
+          "stored": 8500228
+        },
+        {
+          "codec": 1,
+          "dictionary": 33554432,
+          "filter": 1,
+          "group": 0,
+          "index": 7,
+          "raw": 31074602,
+          "stored": 8488044
+        },
+        {
+          "codec": 1,
+          "dictionary": 8388608,
+          "filter": 1,
+          "group": 0,
+          "index": 8,
+          "raw": 4629770,
+          "stored": 568218
+        }
+      ],
+      "groups": 1,
+      "index_bytes": 5999,
+      "mapping_revision": 6,
+      "payload_bytes": 67555402,
+      "seed": 226345
+    }
+  }
+}

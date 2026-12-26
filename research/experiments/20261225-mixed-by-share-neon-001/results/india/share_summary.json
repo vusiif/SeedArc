@@ -1,0 +1,751 @@
+{
+  "criterion_1": {
+    "criterion_1_single_sufficient": false,
+    "gap1": {
+      "chain": [
+        "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store",
+        "solid/zstd-13/g1-r0/frame-32MiB/dedup/x86/store",
+        "solid/zstd-14/g1-r0/frame-32MiB/dedup/x86/store",
+        "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store"
+      ],
+      "filled": false,
+      "gap": "gap1_zstd12_to_zstd15",
+      "steps": [
+        {
+          "from": "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store",
+          "mean_size_drop_pct": 0.381,
+          "mean_time_ratio": 1.7584,
+          "ok": false,
+          "to": "solid/zstd-13/g1-r0/frame-32MiB/dedup/x86/store"
+        },
+        {
+          "from": "solid/zstd-13/g1-r0/frame-32MiB/dedup/x86/store",
+          "mean_size_drop_pct": 0.677,
+          "mean_time_ratio": 1.2202,
+          "ok": true,
+          "to": "solid/zstd-14/g1-r0/frame-32MiB/dedup/x86/store"
+        },
+        {
+          "from": "solid/zstd-14/g1-r0/frame-32MiB/dedup/x86/store",
+          "mean_size_drop_pct": 0.653,
+          "mean_time_ratio": 1.3232,
+          "ok": true,
+          "to": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store"
+        }
+      ]
+    },
+    "gap2": {
+      "chain": [
+        "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86/store",
+        "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store",
+        "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store",
+        "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+      ],
+      "filled": false,
+      "gap": "gap2_zstd15_to_lzma2_5",
+      "steps": [
+        {
+          "from": "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86/store",
+          "mean_size_drop_pct": 4.364,
+          "mean_time_ratio": 2.3845,
+          "ok": false,
+          "to": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store"
+        },
+        {
+          "from": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store",
+          "mean_size_drop_pct": 5.997,
+          "mean_time_ratio": 1.2659,
+          "ok": false,
+          "to": "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        },
+        {
+          "from": "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store",
+          "mean_size_drop_pct": 5.186,
+          "mean_time_ratio": 1.4101,
+          "ok": false,
+          "to": "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        }
+      ]
+    }
+  },
+  "criterion_2": {
+    "all_within_1pct_linear": false,
+    "criterion_2_no_loss_ok": false,
+    "excluded_small_case_count": 0,
+    "excluded_small_cases": [],
+    "judged_case_count": 36,
+    "judged_cases": [
+      {
+        "archive_bytes": 98236286,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 18.302,
+        "frame_count": 13,
+        "frames_a": 10,
+        "frames_b": 3,
+        "linear_interp_bytes": 98192537.2,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.203227,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "big-bin-mixed",
+        "vs_linear_pct": 0.0446,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 97868186,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 26.3349,
+        "frame_count": 13,
+        "frames_a": 7,
+        "frames_b": 6,
+        "linear_interp_bytes": 97717781.5,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.407371,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "big-bin-mixed",
+        "vs_linear_pct": 0.1539,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 97318970,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 38.1344,
+        "frame_count": 13,
+        "frames_a": 4,
+        "frames_b": 9,
+        "linear_interp_bytes": 97243025.8,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.707238,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "big-bin-mixed",
+        "vs_linear_pct": 0.0781,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 94524704,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 59.565,
+        "frame_count": 13,
+        "frames_a": 10,
+        "frames_b": 3,
+        "linear_interp_bytes": 94166592.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.203227,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "big-bin-mixed",
+        "vs_linear_pct": 0.3803,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 92791508,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 69.5204,
+        "frame_count": 13,
+        "frames_a": 7,
+        "frames_b": 6,
+        "linear_interp_bytes": 91564914.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.407371,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "big-bin-mixed",
+        "vs_linear_pct": 1.3396,
+        "within_1pct_linear": false
+      },
+      {
+        "archive_bytes": 89865861,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 84.1438,
+        "frame_count": 13,
+        "frames_a": 4,
+        "frames_b": 9,
+        "linear_interp_bytes": 88963236.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.707238,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "big-bin-mixed",
+        "vs_linear_pct": 1.0146,
+        "within_1pct_linear": false
+      },
+      {
+        "archive_bytes": 85856674,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 32.3411,
+        "frame_count": 14,
+        "frames_a": 11,
+        "frames_b": 3,
+        "linear_interp_bytes": 85795136.5,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.227008,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "big-docs-db",
+        "vs_linear_pct": 0.0717,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 85195069,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 50.4749,
+        "frame_count": 14,
+        "frames_a": 7,
+        "frames_b": 7,
+        "linear_interp_bytes": 85166553.0,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.451631,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "big-docs-db",
+        "vs_linear_pct": 0.0335,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 84618909,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-14/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 70.9975,
+        "frame_count": 14,
+        "frames_a": 4,
+        "frames_b": 10,
+        "linear_interp_bytes": 84537969.5,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.705843,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "big-docs-db",
+        "vs_linear_pct": 0.0957,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 82314742,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 110.0026,
+        "frame_count": 14,
+        "frames_a": 11,
+        "frames_b": 3,
+        "linear_interp_bytes": 82205266.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.227008,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "big-docs-db",
+        "vs_linear_pct": 0.1332,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 81387078,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-16/g1-r0/frame-32MiB/dedup/x86/store",
+          "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 125.1002,
+        "frame_count": 14,
+        "frames_a": 7,
+        "frames_b": 7,
+        "linear_interp_bytes": 80501146.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.451631,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "big-docs-db",
+        "vs_linear_pct": 1.1005,
+        "within_1pct_linear": false
+      },
+      {
+        "archive_bytes": 79623989,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 142.1865,
+        "frame_count": 14,
+        "frames_a": 4,
+        "frames_b": 10,
+        "linear_interp_bytes": 78797026.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.705843,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "big-docs-db",
+        "vs_linear_pct": 1.0495,
+        "within_1pct_linear": false
+      },
+      {
+        "archive_bytes": 25360933,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 15.1046,
+        "frame_count": 10,
+        "frames_a": 8,
+        "frames_b": 2,
+        "linear_interp_bytes": 25295229.2,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.229203,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "cargo",
+        "vs_linear_pct": 0.2597,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 24900924,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 24.3733,
+        "frame_count": 10,
+        "frames_a": 5,
+        "frames_b": 5,
+        "linear_interp_bytes": 24947252.5,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.480213,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "cargo",
+        "vs_linear_pct": -0.1857,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 24623548,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-14/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 33.2708,
+        "frame_count": 10,
+        "frames_a": 3,
+        "frames_b": 7,
+        "linear_interp_bytes": 24599275.8,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.721174,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "cargo",
+        "vs_linear_pct": 0.0987,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 23857706,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-16/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 49.6507,
+        "frame_count": 10,
+        "frames_a": 8,
+        "frames_b": 2,
+        "linear_interp_bytes": 23796194.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.229203,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "cargo",
+        "vs_linear_pct": 0.2585,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 23480430,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-16/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 56.3137,
+        "frame_count": 10,
+        "frames_a": 5,
+        "frames_b": 5,
+        "linear_interp_bytes": 23341089.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.480213,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "cargo",
+        "vs_linear_pct": 0.597,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 22984289,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-16/g1-r0/frame-32MiB/dedup/x86/store",
+          "solid/zstd-17/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 62.71,
+        "frame_count": 10,
+        "frames_a": 3,
+        "frames_b": 7,
+        "linear_interp_bytes": 22885984.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.721174,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "cargo",
+        "vs_linear_pct": 0.4295,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 136928854,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 56.4109,
+        "frame_count": 26,
+        "frames_a": 20,
+        "frames_b": 6,
+        "linear_interp_bytes": 137049409.8,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.257866,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "dev-all-large",
+        "vs_linear_pct": -0.088,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 135585596,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 88.2003,
+        "frame_count": 26,
+        "frames_a": 13,
+        "frames_b": 13,
+        "linear_interp_bytes": 135709119.5,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.497026,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "dev-all-large",
+        "vs_linear_pct": -0.091,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 134446273,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-14/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 117.4288,
+        "frame_count": 26,
+        "frames_a": 7,
+        "frames_b": 19,
+        "linear_interp_bytes": 134368829.2,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.71692,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "dev-all-large",
+        "vs_linear_pct": 0.0576,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 127477322,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 177.806,
+        "frame_count": 26,
+        "frames_a": 20,
+        "frames_b": 6,
+        "linear_interp_bytes": 128629117.8,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.257866,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "dev-all-large",
+        "vs_linear_pct": -0.8954,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 123668413,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 198.9054,
+        "frame_count": 26,
+        "frames_a": 13,
+        "frames_b": 13,
+        "linear_interp_bytes": 124229696.5,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.497026,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "dev-all-large",
+        "vs_linear_pct": -0.4518,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 119669186,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 218.3051,
+        "frame_count": 26,
+        "frames_a": 7,
+        "frames_b": 19,
+        "linear_interp_bytes": 119830275.2,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.71692,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "dev-all-large",
+        "vs_linear_pct": -0.1344,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 94496699,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 30.9239,
+        "frame_count": 19,
+        "frames_a": 15,
+        "frames_b": 4,
+        "linear_interp_bytes": 93582626.5,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.233889,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "dup-all",
+        "vs_linear_pct": 0.9768,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 93642877,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store",
+          "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 47.3106,
+        "frame_count": 19,
+        "frames_a": 10,
+        "frames_b": 9,
+        "linear_interp_bytes": 91998118.0,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.471398,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "dup-all",
+        "vs_linear_pct": 1.7878,
+        "within_1pct_linear": false
+      },
+      {
+        "archive_bytes": 90028956,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-13/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 61.7282,
+        "frame_count": 19,
+        "frames_a": 5,
+        "frames_b": 14,
+        "linear_interp_bytes": 90413609.5,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.680366,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "dup-all",
+        "vs_linear_pct": -0.4254,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 85661272,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 101.0868,
+        "frame_count": 19,
+        "frames_a": 15,
+        "frames_b": 4,
+        "linear_interp_bytes": 86136798.8,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.233889,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "dup-all",
+        "vs_linear_pct": -0.5521,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 82826830,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 118.6605,
+        "frame_count": 19,
+        "frames_a": 10,
+        "frames_b": 9,
+        "linear_interp_bytes": 83444496.5,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.471398,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "dup-all",
+        "vs_linear_pct": -0.7402,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 82564439,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 134.1224,
+        "frame_count": 19,
+        "frames_a": 5,
+        "frames_b": 14,
+        "linear_interp_bytes": 80752194.2,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.680366,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "dup-all",
+        "vs_linear_pct": 2.2442,
+        "within_1pct_linear": false
+      },
+      {
+        "archive_bytes": 66869644,
+        "dominated": true,
+        "dominated_by": [
+          "solid/zstd-12/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 15.6617,
+        "frame_count": 9,
+        "frames_a": 7,
+        "frames_b": 2,
+        "linear_interp_bytes": 66342167.5,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.265808,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "rustup",
+        "vs_linear_pct": 0.7951,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 63533099,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 21.1297,
+        "frame_count": 9,
+        "frames_a": 5,
+        "frames_b": 4,
+        "linear_interp_bytes": 65122934.0,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.45859,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "rustup",
+        "vs_linear_pct": -2.4413,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 63145504,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 28.3621,
+        "frame_count": 9,
+        "frames_a": 3,
+        "frames_b": 6,
+        "linear_interp_bytes": 63903700.5,
+        "pair": "zstd9_zstd15",
+        "raw_share_b": 0.713575,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "rustup",
+        "vs_linear_pct": -1.1865,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 59366271,
+        "dominated": false,
+        "dominated_by": [],
+        "est_cpu_s": 45.8839,
+        "frame_count": 9,
+        "frames_a": 7,
+        "frames_b": 2,
+        "linear_interp_bytes": 60499491.5,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.265808,
+        "share": "1/4",
+        "share_float": 0.25,
+        "tree": "rustup",
+        "vs_linear_pct": -1.8731,
+        "within_1pct_linear": true
+      },
+      {
+        "archive_bytes": 59600021,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 52.6997,
+        "frame_count": 9,
+        "frames_a": 5,
+        "frames_b": 4,
+        "linear_interp_bytes": 58314516.0,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.45859,
+        "share": "1/2",
+        "share_float": 0.5,
+        "tree": "rustup",
+        "vs_linear_pct": 2.2044,
+        "within_1pct_linear": false
+      },
+      {
+        "archive_bytes": 56831070,
+        "dominated": true,
+        "dominated_by": [
+          "solid/lzma2-4-sdk/g1-r0/frame-32MiB/dedup/x86/store"
+        ],
+        "est_cpu_s": 61.7148,
+        "frame_count": 9,
+        "frames_a": 3,
+        "frames_b": 6,
+        "linear_interp_bytes": 56129540.5,
+        "pair": "zstd15_lzma2_5",
+        "raw_share_b": 0.713575,
+        "share": "3/4",
+        "share_float": 0.75,
+        "tree": "rustup",
+        "vs_linear_pct": 1.2498,
+        "within_1pct_linear": false
+      }
+    ],
+    "max_vs_linear_pct": 2.2442,
+    "non_dominated_count": 10,
+    "non_dominated_fraction": 0.2778
+  },
+  "proceed_to_criterion_3_real_frame_probe": false
+}

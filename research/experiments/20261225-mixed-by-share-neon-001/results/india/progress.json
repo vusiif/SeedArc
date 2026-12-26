@@ -1,0 +1,15 @@
+{
+  "phase": "done",
+  "elapsed_s": 3491.8,
+  "done_trees": [
+    "cargo",
+    "rustup",
+    "dup-all",
+    "dev-all-large",
+    "big-docs-db",
+    "big-bin-mixed"
+  ],
+  "total_trees": 6,
+  "failures": 0,
+  "analyze_exit": 1
+}

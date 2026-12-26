@@ -1,0 +1,8 @@
+started_utc=2026-12-26T07:04:13Z
+Python 3.12.3
+*** Zstandard CLI (64-bit) v1.5.5, by Yann Collet ***
+Linux 6.8.0-163-generic
+4
+model name	: AMD EPYC 7K62 48-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:            5925         632        2664           0        2927        5292
