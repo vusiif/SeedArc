@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="76" y="24" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#111827">wiki-text — Pareto Frontier (CPU Encode Time, PPMd7 incl. verify)</text>
+<line x1="76" y1="378.0" x2="732" y2="378.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="382.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">10.63</text>
+<line x1="76" y1="294.0" x2="732" y2="294.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="298.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">12.32</text>
+<line x1="76" y1="210.0" x2="732" y2="210.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="214.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">14.00</text>
+<line x1="76" y1="126.0" x2="732" y2="126.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="130.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">15.68</text>
+<line x1="76" y1="42.0" x2="732" y2="42.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="46.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">17.36</text>
+<line x1="76.0" y1="42" x2="76.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="76.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">0.57s</text>
+<line x1="240.0" y1="42" x2="240.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="240.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">2.1s</text>
+<line x1="404.0" y1="42" x2="404.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="404.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">7.8s</text>
+<line x1="568.0" y1="42" x2="568.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="568.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">29s</text>
+<line x1="732.0" y1="42" x2="732.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="732.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">1.1e+02s</text>
+<rect x="76" y="42" width="656" height="336" fill="none" stroke="#9ca3af" stroke-width="1"/>
+<text x="404.0" y="414" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#374151">CPU Encode Time (log scale, lower is faster)</text>
+<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" font-family="system-ui, sans-serif" font-size="12" fill="#374151">Archive Size (MiB, lower is smaller)</text>
+<polyline fill="none" stroke="#1f2937" stroke-width="2.2" points="111.1,65.2 272.3,172.5 578.6,214.0 642.9,270.6 656.9,286.7 688.3,302.7"/>
+<polyline fill="none" stroke="#2563eb" stroke-width="2.2" stroke-dasharray="5,3" points="137.7,65.2 267.9,172.5 577.5,214.0 630.3,270.6 655.5,286.7 678.2,302.7"/>
+<polyline fill="none" stroke="#dc2626" stroke-width="2.2" points="137.7,65.2 267.9,172.5 545.1,351.5 616.3,354.8"/>
+<circle cx="111.1" cy="65.2" r="3.4" fill="#1f2937"><title>solid/zstd-3/g1-r0/frame-32MiB/dedup/x86: 0.752s, 17721363 B</title></circle>
+<circle cx="272.3" cy="172.5" r="3.4" fill="#1f2937"><title>solid/zstd-9/g1-r0/frame-32MiB/dedup/x86: 2.725s, 15466716 B</title></circle>
+<circle cx="588.9" cy="214.0" r="3.4" fill="#1f2937"><title>solid/zstd-15/g1-r0/frame-32MiB/dedup/x86: 34.200s, 14594663 B</title></circle>
+<circle cx="652.7" cy="265.7" r="3.4" fill="#1f2937"><title>solid/zstd-19/g1-r0/frame-32MiB/dedup/x86: 56.968s, 13508295 B</title></circle>
+<circle cx="669.3" cy="273.9" r="3.4" fill="#1f2937"><title>solid/zstd-19/g1-r0/frame-256MiB/dedup/x86: 65.071s, 13337475 B</title></circle>
+<circle cx="366.4" cy="116.2" r="3.4" fill="#1f2937"><title>solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86: 5.779s, 16649047 B</title></circle>
+<circle cx="574.9" cy="163.7" r="3.4" fill="#1f2937"><title>solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86: 30.597s, 15650824 B</title></circle>
+<circle cx="642.9" cy="270.6" r="3.4" fill="#1f2937"><title>solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86: 52.678s, 13405659 B</title></circle>
+<circle cx="667.4" cy="286.7" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86: 64.046s, 13068632 B</title></circle>
+<circle cx="694.8" cy="302.7" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86: 79.770s, 12731261 B</title></circle>
+<circle cx="696.9" cy="302.7" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86: 81.074s, 12731261 B</title></circle>
+<circle cx="688.3" cy="302.7" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store: 75.733s, 12731261 B</title></circle>
+<circle cx="656.9" cy="286.7" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store: 58.890s, 13068632 B</title></circle>
+<circle cx="578.6" cy="214.0" r="3.4" fill="#1f2937"><title>solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store: 31.498s, 14594660 B</title></circle>
+<circle cx="113.0" cy="65.2" r="3.4" fill="#1f2937"><title>solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store: 0.763s, 17721366 B</title></circle>
+<rect x="547.1" y="348.0" width="7" height="7" fill="#d97706"><title>ppmd7-o6-64MiB/frame-32MiB (incl. verify): 25.192s, 11705984 B</title></rect>
+<rect x="618.7" y="351.3" width="7" height="7" fill="#d97706"><title>ppmd7-o16-192MiB/frame-32MiB (incl. verify): 44.636s, 11637003 B</title></rect>
+<circle cx="137.7" cy="65.2" r="2.6" fill="#2563eb"/>
+<circle cx="267.9" cy="172.5" r="2.6" fill="#2563eb"/>
+<circle cx="577.5" cy="214.0" r="2.6" fill="#2563eb"/>
+<circle cx="630.3" cy="270.6" r="2.6" fill="#2563eb"/>
+<circle cx="655.5" cy="286.7" r="2.6" fill="#2563eb"/>
+<circle cx="678.2" cy="302.7" r="2.6" fill="#2563eb"/>
+<circle cx="137.7" cy="65.2" r="2.6" fill="#dc2626"/>
+<circle cx="267.9" cy="172.5" r="2.6" fill="#dc2626"/>
+<circle cx="545.1" cy="351.5" r="2.6" fill="#dc2626"/>
+<circle cx="616.3" cy="354.8" r="2.6" fill="#dc2626"/>
+<rect x="76" y="423" width="10" height="10" fill="#1f2937"/>
+<text x="90" y="432" font-family="system-ui, sans-serif" font-size="11" fill="#374151">Single (Zstd/LZMA2)</text>
+<rect x="236" y="423" width="10" height="10" fill="#d97706"/>
+<text x="250" y="432" font-family="system-ui, sans-serif" font-size="11" fill="#374151">Single PPMd7 (VOW)</text>
+<rect x="396" y="423" width="10" height="10" fill="#2563eb"/>
+<text x="410" y="432" font-family="system-ui, sans-serif" font-size="11" fill="#374151">Mixed (no PPMd)</text>
+<rect x="556" y="423" width="10" height="10" fill="#dc2626"/>
+<text x="570" y="432" font-family="system-ui, sans-serif" font-size="11" fill="#374151">Mixed (+PPMd7 VOW)</text>
+</svg>

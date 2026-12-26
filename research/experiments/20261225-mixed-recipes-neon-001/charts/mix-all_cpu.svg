@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="76" y="24" font-family="system-ui, sans-serif" font-size="14" font-weight="600" fill="#111827">mix-all — Pareto Frontier (CPU Encode Time, PPMd7 incl. verify)</text>
+<line x1="76" y1="378.0" x2="732" y2="378.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="382.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">21.21</text>
+<line x1="76" y1="294.0" x2="732" y2="294.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="298.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">24.19</text>
+<line x1="76" y1="210.0" x2="732" y2="210.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="214.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">27.16</text>
+<line x1="76" y1="126.0" x2="732" y2="126.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="130.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">30.13</text>
+<line x1="76" y1="42.0" x2="732" y2="42.0" stroke="#e5e7eb" stroke-width="1"/>
+<text x="68" y="46.0" text-anchor="end" font-family="monospace" font-size="11" fill="#4b5563">33.11</text>
+<line x1="76.0" y1="42" x2="76.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="76.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">1.2s</text>
+<line x1="240.0" y1="42" x2="240.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="240.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">3.7s</text>
+<line x1="404.0" y1="42" x2="404.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="404.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">12s</text>
+<line x1="568.0" y1="42" x2="568.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="568.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">36s</text>
+<line x1="732.0" y1="42" x2="732.0" y2="378" stroke="#e5e7eb" stroke-width="1"/>
+<text x="732.0" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#4b5563">1.1e+02s</text>
+<rect x="76" y="42" width="656" height="336" fill="none" stroke="#9ca3af" stroke-width="1"/>
+<text x="404.0" y="414" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" fill="#374151">CPU Encode Time (log scale, lower is faster)</text>
+<text x="18" y="210.0" text-anchor="middle" transform="rotate(-90 18 210.0)" font-family="system-ui, sans-serif" font-size="12" fill="#374151">Archive Size (MiB, lower is smaller)</text>
+<polyline fill="none" stroke="#1f2937" stroke-width="2.2" points="125.6,65.2 265.4,189.3 553.0,197.2 576.1,223.6 577.6,223.6 638.1,312.8 684.1,329.1 684.9,329.1 693.6,332.1 695.3,332.1"/>
+<polyline fill="none" stroke="#2563eb" stroke-width="2.2" stroke-dasharray="5,3" points="111.1,66.8 154.0,81.6 157.2,86.1 173.1,91.1 176.8,132.5 205.4,147.2 207.7,151.8 219.0,156.8 231.2,166.5 240.9,171.5 242.6,176.1 261.4,190.8 321.1,192.5 385.0,194.8 397.2,200.4 428.4,202.6 438.6,207.6 443.6,222.3 448.4,226.2 453.1,241.0 471.4,242.7 501.2,243.5 502.9,250.5 518.7,252.7 524.2,257.7 527.0,272.5 533.0,274.6 553.1,275.4 569.7,284.2 574.2,286.4 587.2,291.8 591.2,294.0 599.4,295.3 604.2,295.3 606.9,296.9 611.7,298.5 612.3,298.5 621.2,300.9 624.3,303.1 630.0,306.5 633.0,308.7 641.8,314.1 644.5,316.3 650.2,317.6 653.6,317.6 656.2,318.9 656.3,318.9 658.9,320.8 659.4,320.8 667.3,321.1 667.4,321.1 667.7,321.2 667.8,321.2 668.3,321.7 669.6,323.3 669.7,323.3 670.0,323.4 670.1,323.4 670.5,323.9 675.3,325.1 678.2,325.1 680.4,326.4 680.5,326.4 682.7,328.3 683.0,328.4 689.8,328.7 689.9,328.7 690.2,328.7 690.2,328.7 691.8,330.8 691.8,330.8 692.1,330.9 692.2,330.9"/>
+<polyline fill="none" stroke="#dc2626" stroke-width="2.2" points="111.1,66.8 154.0,81.6 157.2,86.1 173.1,91.1 176.8,132.5 205.4,147.2 207.7,151.8 219.0,156.8 231.2,166.5 240.9,171.5 242.6,176.1 261.4,190.8 321.1,192.5 347.3,207.9 383.1,209.6 424.0,212.6 424.5,217.2 430.0,232.0 451.3,233.7 453.1,241.0 462.4,249.0 479.6,250.7 481.1,258.0 496.3,259.7 513.7,263.5 516.6,267.4 519.6,282.1 531.4,283.8 537.9,299.2 548.3,300.9 565.7,308.7 567.6,308.7 570.3,313.6 574.8,315.8 579.2,325.8 583.4,330.7 587.5,332.8 607.6,339.8 611.1,344.7 614.5,346.9 632.0,347.3 640.5,347.3 640.8,349.0 643.3,352.3 646.0,354.4 660.2,354.8"/>
+<circle cx="128.5" cy="65.2" r="3.4" fill="#1f2937"><title>solid/zstd-3/g1-r0/frame-32MiB/dedup/x86: 1.709s, 33853712 B</title></circle>
+<circle cx="265.4" cy="189.3" r="3.4" fill="#1f2937"><title>solid/zstd-9/g1-r0/frame-32MiB/dedup/x86: 4.428s, 29244999 B</title></circle>
+<circle cx="576.1" cy="223.6" r="3.4" fill="#1f2937"><title>solid/zstd-15/g1-r0/frame-32MiB/dedup/x86: 38.474s, 27974873 B</title></circle>
+<circle cx="673.9" cy="278.4" r="3.4" fill="#1f2937"><title>solid/zstd-19/g1-r0/frame-32MiB/dedup/x86: 75.957s, 25940095 B</title></circle>
+<circle cx="687.6" cy="281.0" r="3.4" fill="#1f2937"><title>solid/zstd-19/g1-r0/frame-256MiB/dedup/x86: 83.546s, 25844671 B</title></circle>
+<circle cx="401.3" cy="151.5" r="3.4" fill="#1f2937"><title>solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86: 11.398s, 30649638 B</title></circle>
+<circle cx="553.0" cy="197.2" r="3.4" fill="#1f2937"><title>solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86: 32.744s, 28954927 B</title></circle>
+<circle cx="638.1" cy="312.8" r="3.4" fill="#1f2937"><title>solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86: 59.209s, 24661896 B</title></circle>
+<circle cx="684.1" cy="329.1" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86: 81.546s, 24058131 B</title></circle>
+<circle cx="695.3" cy="332.1" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86: 88.130s, 23945473 B</title></circle>
+<circle cx="693.6" cy="332.1" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86: 87.126s, 23945475 B</title></circle>
+<circle cx="696.9" cy="332.1" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store: 89.094s, 23945493 B</title></circle>
+<circle cx="684.9" cy="329.1" r="3.4" fill="#1f2937"><title>solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store: 81.996s, 24058130 B</title></circle>
+<circle cx="577.6" cy="223.6" r="3.4" fill="#1f2937"><title>solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store: 38.866s, 27974872 B</title></circle>
+<circle cx="125.6" cy="65.2" r="3.4" fill="#1f2937"><title>solid/zstd-3/g1-r0/frame-32MiB/dedup/x86/store: 1.675s, 33853711 B</title></circle>
+<rect x="594.8" y="217.9" width="7" height="7" fill="#d97706"><title>ppmd7-o6-64MiB/frame-32MiB (incl. verify): 44.882s, 28054671 B</title></rect>
+<rect x="658.1" y="254.5" width="7" height="7" fill="#d97706"><title>ppmd7-o16-192MiB/frame-32MiB (incl. verify): 69.725s, 26695841 B</title></rect>
+<circle cx="111.1" cy="66.8" r="2.6" fill="#2563eb"/>
+<circle cx="154.0" cy="81.6" r="2.6" fill="#2563eb"/>
+<circle cx="157.2" cy="86.1" r="2.6" fill="#2563eb"/>
+<circle cx="173.1" cy="91.1" r="2.6" fill="#2563eb"/>
+<circle cx="176.8" cy="132.5" r="2.6" fill="#2563eb"/>
+<circle cx="205.4" cy="147.2" r="2.6" fill="#2563eb"/>
+<circle cx="207.7" cy="151.8" r="2.6" fill="#2563eb"/>
+<circle cx="219.0" cy="156.8" r="2.6" fill="#2563eb"/>
+<circle cx="231.2" cy="166.5" r="2.6" fill="#2563eb"/>
+<circle cx="240.9" cy="171.5" r="2.6" fill="#2563eb"/>
+<circle cx="242.6" cy="176.1" r="2.6" fill="#2563eb"/>
+<circle cx="261.4" cy="190.8" r="2.6" fill="#2563eb"/>
+<circle cx="321.1" cy="192.5" r="2.6" fill="#2563eb"/>
+<circle cx="385.0" cy="194.8" r="2.6" fill="#2563eb"/>
+<circle cx="397.2" cy="200.4" r="2.6" fill="#2563eb"/>
+<circle cx="428.4" cy="202.6" r="2.6" fill="#2563eb"/>
+<circle cx="438.6" cy="207.6" r="2.6" fill="#2563eb"/>
+<circle cx="443.6" cy="222.3" r="2.6" fill="#2563eb"/>
+<circle cx="448.4" cy="226.2" r="2.6" fill="#2563eb"/>
+<circle cx="453.1" cy="241.0" r="2.6" fill="#2563eb"/>
+<circle cx="471.4" cy="242.7" r="2.6" fill="#2563eb"/>
+<circle cx="501.2" cy="243.5" r="2.6" fill="#2563eb"/>
+<circle cx="502.9" cy="250.5" r="2.6" fill="#2563eb"/>
+<circle cx="518.7" cy="252.7" r="2.6" fill="#2563eb"/>
+<circle cx="524.2" cy="257.7" r="2.6" fill="#2563eb"/>
+<circle cx="527.0" cy="272.5" r="2.6" fill="#2563eb"/>
+<circle cx="533.0" cy="274.6" r="2.6" fill="#2563eb"/>
+<circle cx="553.1" cy="275.4" r="2.6" fill="#2563eb"/>
+<circle cx="569.7" cy="284.2" r="2.6" fill="#2563eb"/>
+<circle cx="574.2" cy="286.4" r="2.6" fill="#2563eb"/>
+<circle cx="587.2" cy="291.8" r="2.6" fill="#2563eb"/>
+<circle cx="591.2" cy="294.0" r="2.6" fill="#2563eb"/>
+<circle cx="599.4" cy="295.3" r="2.6" fill="#2563eb"/>
+<circle cx="604.2" cy="295.3" r="2.6" fill="#2563eb"/>
+<circle cx="606.9" cy="296.9" r="2.6" fill="#2563eb"/>
+<circle cx="611.7" cy="298.5" r="2.6" fill="#2563eb"/>
+<circle cx="612.3" cy="298.5" r="2.6" fill="#2563eb"/>
+<circle cx="621.2" cy="300.9" r="2.6" fill="#2563eb"/>
+<circle cx="624.3" cy="303.1" r="2.6" fill="#2563eb"/>
+<circle cx="630.0" cy="306.5" r="2.6" fill="#2563eb"/>
+<circle cx="633.0" cy="308.7" r="2.6" fill="#2563eb"/>
+<circle cx="641.8" cy="314.1" r="2.6" fill="#2563eb"/>
+<circle cx="644.5" cy="316.3" r="2.6" fill="#2563eb"/>
+<circle cx="650.2" cy="317.6" r="2.6" fill="#2563eb"/>
+<circle cx="653.6" cy="317.6" r="2.6" fill="#2563eb"/>
+<circle cx="656.2" cy="318.9" r="2.6" fill="#2563eb"/>
+<circle cx="656.3" cy="318.9" r="2.6" fill="#2563eb"/>
+<circle cx="658.9" cy="320.8" r="2.6" fill="#2563eb"/>
+<circle cx="659.4" cy="320.8" r="2.6" fill="#2563eb"/>
+<circle cx="667.3" cy="321.1" r="2.6" fill="#2563eb"/>
+<circle cx="667.4" cy="321.1" r="2.6" fill="#2563eb"/>
+<circle cx="667.7" cy="321.2" r="2.6" fill="#2563eb"/>
+<circle cx="667.8" cy="321.2" r="2.6" fill="#2563eb"/>
+<circle cx="668.3" cy="321.7" r="2.6" fill="#2563eb"/>
+<circle cx="669.6" cy="323.3" r="2.6" fill="#2563eb"/>
+<circle cx="669.7" cy="323.3" r="2.6" fill="#2563eb"/>
+<circle cx="670.0" cy="323.4" r="2.6" fill="#2563eb"/>
+<circle cx="670.1" cy="323.4" r="2.6" fill="#2563eb"/>
+<circle cx="670.5" cy="323.9" r="2.6" fill="#2563eb"/>
+<circle cx="675.3" cy="325.1" r="2.6" fill="#2563eb"/>
+<circle cx="678.2" cy="325.1" r="2.6" fill="#2563eb"/>
+<circle cx="680.4" cy="326.4" r="2.6" fill="#2563eb"/>
+<circle cx="680.5" cy="326.4" r="2.6" fill="#2563eb"/>
+<circle cx="682.7" cy="328.3" r="2.6" fill="#2563eb"/>
+<circle cx="683.0" cy="328.4" r="2.6" fill="#2563eb"/>
+<circle cx="689.8" cy="328.7" r="2.6" fill="#2563eb"/>
+<circle cx="689.9" cy="328.7" r="2.6" fill="#2563eb"/>
+<circle cx="690.2" cy="328.7" r="2.6" fill="#2563eb"/>
+<circle cx="690.2" cy="328.7" r="2.6" fill="#2563eb"/>
+<circle cx="691.8" cy="330.8" r="2.6" fill="#2563eb"/>
+<circle cx="691.8" cy="330.8" r="2.6" fill="#2563eb"/>
+<circle cx="692.1" cy="330.9" r="2.6" fill="#2563eb"/>
+<circle cx="692.2" cy="330.9" r="2.6" fill="#2563eb"/>
+<circle cx="111.1" cy="66.8" r="2.6" fill="#dc2626"/>
+<circle cx="154.0" cy="81.6" r="2.6" fill="#dc2626"/>
+<circle cx="157.2" cy="86.1" r="2.6" fill="#dc2626"/>
+<circle cx="173.1" cy="91.1" r="2.6" fill="#dc2626"/>
+<circle cx="176.8" cy="132.5" r="2.6" fill="#dc2626"/>
+<circle cx="205.4" cy="147.2" r="2.6" fill="#dc2626"/>
+<circle cx="207.7" cy="151.8" r="2.6" fill="#dc2626"/>
+<circle cx="219.0" cy="156.8" r="2.6" fill="#dc2626"/>
+<circle cx="231.2" cy="166.5" r="2.6" fill="#dc2626"/>
+<circle cx="240.9" cy="171.5" r="2.6" fill="#dc2626"/>
+<circle cx="242.6" cy="176.1" r="2.6" fill="#dc2626"/>
+<circle cx="261.4" cy="190.8" r="2.6" fill="#dc2626"/>
+<circle cx="321.1" cy="192.5" r="2.6" fill="#dc2626"/>
+<circle cx="347.3" cy="207.9" r="2.6" fill="#dc2626"/>
+<circle cx="383.1" cy="209.6" r="2.6" fill="#dc2626"/>
+<circle cx="424.0" cy="212.6" r="2.6" fill="#dc2626"/>
+<circle cx="424.5" cy="217.2" r="2.6" fill="#dc2626"/>
+<circle cx="430.0" cy="232.0" r="2.6" fill="#dc2626"/>
+<circle cx="451.3" cy="233.7" r="2.6" fill="#dc2626"/>
+<circle cx="453.1" cy="241.0" r="2.6" fill="#dc2626"/>
+<circle cx="462.4" cy="249.0" r="2.6" fill="#dc2626"/>
+<circle cx="479.6" cy="250.7" r="2.6" fill="#dc2626"/>
+<circle cx="481.1" cy="258.0" r="2.6" fill="#dc2626"/>
+<circle cx="496.3" cy="259.7" r="2.6" fill="#dc2626"/>
+<circle cx="513.7" cy="263.5" r="2.6" fill="#dc2626"/>
+<circle cx="516.6" cy="267.4" r="2.6" fill="#dc2626"/>
+<circle cx="519.6" cy="282.1" r="2.6" fill="#dc2626"/>
+<circle cx="531.4" cy="283.8" r="2.6" fill="#dc2626"/>
+<circle cx="537.9" cy="299.2" r="2.6" fill="#dc2626"/>
+<circle cx="548.3" cy="300.9" r="2.6" fill="#dc2626"/>
+<circle cx="565.7" cy="308.7" r="2.6" fill="#dc2626"/>
+<circle cx="567.6" cy="308.7" r="2.6" fill="#dc2626"/>
+<circle cx="570.3" cy="313.6" r="2.6" fill="#dc2626"/>
+<circle cx="574.8" cy="315.8" r="2.6" fill="#dc2626"/>
+<circle cx="579.2" cy="325.8" r="2.6" fill="#dc2626"/>
+<circle cx="583.4" cy="330.7" r="2.6" fill="#dc2626"/>
+<circle cx="587.5" cy="332.8" r="2.6" fill="#dc2626"/>
+<circle cx="607.6" cy="339.8" r="2.6" fill="#dc2626"/>
+<circle cx="611.1" cy="344.7" r="2.6" fill="#dc2626"/>
+<circle cx="614.5" cy="346.9" r="2.6" fill="#dc2626"/>
+<circle cx="632.0" cy="347.3" r="2.6" fill="#dc2626"/>
+<circle cx="640.5" cy="347.3" r="2.6" fill="#dc2626"/>
+<circle cx="640.8" cy="349.0" r="2.6" fill="#dc2626"/>
+<circle cx="643.3" cy="352.3" r="2.6" fill="#dc2626"/>
+<circle cx="646.0" cy="354.4" r="2.6" fill="#dc2626"/>
+<circle cx="660.2" cy="354.8" r="2.6" fill="#dc2626"/>
+<rect x="76" y="423" width="10" height="10" fill="#1f2937"/>
+<text x="90" y="432" font-family="system-ui, sans-serif" font-size="11" fill="#374151">Single (Zstd/LZMA2)</text>
+<rect x="236" y="423" width="10" height="10" fill="#d97706"/>
+<text x="250" y="432" font-family="system-ui, sans-serif" font-size="11" fill="#374151">Single PPMd7 (VOW)</text>
+<rect x="396" y="423" width="10" height="10" fill="#2563eb"/>
+<text x="410" y="432" font-family="system-ui, sans-serif" font-size="11" fill="#374151">Mixed (no PPMd)</text>
+<rect x="556" y="423" width="10" height="10" fill="#dc2626"/>
+<text x="570" y="432" font-family="system-ui, sans-serif" font-size="11" fill="#374151">Mixed (+PPMd7 VOW)</text>
+</svg>

@@ -180,7 +180,11 @@ class TestMixedRecipesAnalyze(unittest.TestCase):
             charts = Path(td) / "charts"
             text = generate_report(rows, summary, real_rows=[], out_md=out_md, charts_dir=charts)
             self.assertIn("内存预算导致降线程记录（共 1 条）", text)
-            self.assertIn("整树 PPMd7 编码与解码对比", text)
+            self.assertIn("整树 PPMd7 编码、解码及含自检总耗时对比", text)
+            self.assertIn("### 5.1 不带 PPMd7", text)
+            self.assertIn("### 5.2 带 PPMd7", text)
+            self.assertIn("## 7. 第 3 步实跑校验", text)
+            self.assertIn("## 9. 对照附录", text)
             self.assertTrue((charts / "t1_wall.svg").exists())
             self.assertTrue((charts / "t1_cpu.svg").exists())
             self.assertIn("<svg", (charts / "t1_wall.svg").read_text(encoding="utf-8"))

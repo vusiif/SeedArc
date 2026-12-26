@@ -1,0 +1,23 @@
+{
+  "phase": "done",
+  "elapsed_s": 22285.7,
+  "done_trees": [
+    "npm",
+    "mix-dev-docs",
+    "mix-db-heavy",
+    "mix-app-bundle",
+    "mix-four-way",
+    "linux-src",
+    "wiki-text",
+    "native-bin",
+    "silesia",
+    "mix-text",
+    "mix-bin",
+    "mix-all",
+    "rustup",
+    "cargo"
+  ],
+  "total_trees": 14,
+  "failures": 0,
+  "analyze_exit": 0
+}

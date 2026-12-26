@@ -1,9 +1,9 @@
 # 20261225-mixed-recipes-neon-001：按文件类型混用配方（含 PPMd7）的理论上限与固定规则评估
 
-- 状态：**运行中（第 2 步印度独占任务 `20261225T121807Z-1c06c837` 正在执行，2026-12-25 12:18:51 UTC 启动）**
+- 状态：**第 4 步定论已完成（2026-12-26，用户拍板：暂不改格式，数据留给 F7，以后与 F6 一起重算；第 3 步按决定跳过，见 §5 与 §6）**
 - 负责人：V2-F2 Agent（Gemini Neon）；关联 STATUS 任务：`V2-F2`；分支：`try/mixed-recipes`
 - 计划来源：[mixed-recipes-r0.md](../../ideas/mixed-recipes-r0.md)
-- 起止时间（含时区）：第 1 步本机冒烟 `2026-12-25 19:45 +08:00` 完成（本地提交 `7becfda`）；第 2 步印度任务 `2026-12-25 12:18:51 UTC` 启动，运行中。
+- 起止时间（含时区）：第 1 步本机冒烟 `2026-12-25 19:45 +08:00` 完成（本地提交 `7becfda`）；第 2 步印度任务 `2026-12-25 12:18:51 UTC` 启动、`2026-12-25 18:33:34 UTC` 完成（总计 `22,285.7 s` / 6 小时 14 分钟），`2026-12-26 13:25 +08:00` 经用户同意取回并本地复算；`2026-12-26 13:50 +08:00` 写入第 4 步正式定论。
 
 ## 1. 问题、假设与相关工作
 
@@ -143,14 +143,50 @@ python research/scripts/mixed_recipes_analyze.py `
   - `seedarc_ppmd7_probe.exe`：MSVC Release `/W4 /WX` 0 警告编译通过；`clang-format --dry-run --Werror` 通过；自测覆盖 `order=6/64M` 与 `order=16/192M`、32/1 MiB 分帧、整文件去重别名、单字节损坏拒绝及原文篡改拒绝，全部通过。
   - `--check-recipes`：**16/16** 全部通过（均确认为 `format_version=2`、`front_tables=false`、规范配方文本完全一致、`verify` 退出 0）。
   - `--smoke`：**3 棵树 / 111 行** 全部 `ok=true`（0 失败），经脚本自动核对全部 26 项必填/新增字段（含 `encode_cpu_s`、`decode_cpu_s`、`jobs`、`jobs_limited_by`、`jobs_reduced_by_memory`、`index_bytes`、`encode_peak_mib`、`decode_peak_mib`）无缺失；`mixed_recipes_analyze.py` 全部 8 组切片（`wall`/`cpu` × `raw_sum`/`adjusted_index` × `no_ppmd`/`with_ppmd`）与 `verify-combos` 实跑模式（2/2）均通过。
-- **第 2 步印度正式测量（运行中）**：
-  - 任务 ID：`20261225T121807Z-1c06c837`（`vps-in1`，独占模式，时限 24 h，磁盘预算 6 GiB，已用工作目录 1.1 GiB）。
-  - 已核实进展（2026-12-25 12:24 UTC）：libsodium 1.0.22、`seedarc`、`seedarc_ppmd7_probe`（0 警告）均编译成功；全部 16/16 配方在 Linux 下通过 `describe` + `verify`；`dev040` 与批准的 P1–P3（Python 3.15 官方 HTML + EPUB 文档、OWID Energy CSV + JSON + SQLite、GeoNames `cities500` TSV + SQLite）已准备完毕并建成全部 14 棵树（M1–M14）；已进入 `npm`（第 1/14 棵树），已产出 15 行 `raw.jsonl`，0 失败。待运行完成后征得下载许可取回分析。
+- **第 2 步印度正式测量（已完成并取回，exit_code = 0）**：
+  - 任务 ID：`20261225T121807Z-1c06c837`（`vps-in1`，独占模式，时限 24 h，磁盘预算 6 GiB）；实际运行 `2026-12-25 12:18:51 UTC` → `18:33:34 UTC`（6 h 14 min 43 s，日志 5,376 B 未截断）。
+  - 取回与校验（用户 2026-12-26 批准下载）：`in_task.py fetch` 取回 `383,384 B`（用时 `16.951 s`，SHA-256 `dc6d32f2c8338594…`，已登记 `research/local/transfer-log.jsonl`）。远端 `work/` 暂未 `clean`，留给可能执行的第 3 步和 `mixed-by-share` 补测复用。
+  - 原始产物归档于 [results/india/raw.jsonl](results/india/raw.jsonl)（**750 / 750 行全部 `ok=true`，0 失败，0 内存降线程**）、[datasets_manifest.json](results/india/datasets_manifest.json)、[combos_spec.json](results/india/combos_spec.json)（50 项：27 混用 + 23 单一）、[toolchain.txt](results/india/toolchain.txt)、[binaries.sha256](results/india/binaries.sha256)。
+  - 重复测量噪声（`encode_s max/min`，n = 750）：中位 `1.0451×`，P95 `1.2019×`，最大 `2.3438×`（出现在极小帧/极短耗时条目）。
+  - 本地独立复算 `mixed_recipes_analyze.py` 与印度产出的 `summary.json` **逐字段完全一致（0 差异）**；完整表格与 28 张墙钟/CPU SVG Pareto 图已生成于 [report.md](report.md) 与 `charts/`（主表与图表按用户要求采用“PPMd7 编码时间加上解码自检”口径，原口径放于报告第 9 节）。
+- **计划偏离（第 3 步未执行）**：原计划第 3 步“挑出最优组合按类依次实跑核对计时相加误差”经用户 2026-12-26 决定跳过。理由：第 3 步只核对离线相加误差，改变不了第 2 步已落定的上限与固定规则判定结果，跳过可直接归档第 4 步定论并释放服务器时间给后续任务。
 
-## 6. 分析与结论
+## 6. 第 4 步正式结论与分析（主口径：PPMd7 编码加上解码自检）
 
-尚无结论。待第 2 步与第 3 步印度实测完成后，使用 [mixed_recipes_analyze.py](../../scripts/mixed_recipes_analyze.py) 基于原始 `.jsonl` 生成正式报告。
+### 6.1 预登记总览（墙钟与 CPU 结论完全一致，`wall_vs_cpu_disagree = False`）
+
+为与自带写入期解码自检（verify-on-write）的 `seedarc compress` 严格对齐，主表将 `decode_s` / `decode_cpu_s` 加回 PPMd7 的 `encode_s` / `encode_cpu_s`：
+
+| 切片（时间 / 体积 / 候选池） | Oracle（对非 PPMd 单配方） | Oracle 过半 | Oracle（对含 PPMd 全部单配方） | 单用 PPMd7 赢 | 固定规则 LOOCV |
+| --- | ---: | :---: | ---: | ---: | :---: |
+| 墙钟 / `raw_sum` / **不含 PPMd7** | **6 / 14** | **否** | 6 / 14 | 0 / 14 | 否（0/14，最差 1.015–1.019×） |
+| 墙钟 / `adjusted_index` / **不含 PPMd7** | **6 / 14** | **否** | 6 / 14 | 0 / 14 | 否 |
+| CPU / `raw_sum` / **不含 PPMd7** | **5 / 14** | **否** | 5 / 14 | 0 / 14 | 否 |
+| CPU / `adjusted_index` / **不含 PPMd7** | **5 / 14** | **否** | 5 / 14 | 0 / 14 | 否 |
+| 墙钟 / `raw_sum` / **含 PPMd7（含自检）** | **10 / 14** | **是** | **6 / 14** | **5 / 14** | **否**（1/14，最差 1.0887×） |
+| 墙钟 / `adjusted_index` / **含 PPMd7（含自检）** | **10 / 14** | **是** | **6 / 14** | **5 / 14** | **否** |
+| CPU / `raw_sum` / **含 PPMd7（含自检）** | **10 / 14** | **是** | **8 / 14** | **5 / 14** | **否** |
+| CPU / `adjusted_index` / **含 PPMd7（含自检）** | **10 / 14** | **是** | **8 / 14** | **5 / 14** | **否** |
+
+（对照原口径——PPMd7 编码不加解码自检：墙钟下含 PPMd7 Oracle 对非 PPMd 为 `11/14`、单用 PPMd7 赢 `8/14`；CPU 下为 `12/14`、单用赢 `9/14`；LOOCV 仍全为 `否`，详表见 [report.md §9](report.md)。）
+
+### 6.2 关键发现、局限与探索性事后分析
+1. **不含 PPMd7（仅现有 Zstd + LZMA2）→ 命中停止条件（“现有算法混用不值得”）**：
+   - 全 14 棵树上 Oracle 仅 `6/14`（墙钟）/ `5/14`（CPU）未过半，LOOCV 固定规则全为 `0/14`。
+   - 拆类在多类混合树上损失跨类固实匹配：`lzma2-9e-dict128MiB` 下 `mix-dev-docs` `+2.71%`、`mix-app-bundle` `+2.36%`、`mix-four-way` `+2.12%`、`mix-db-heavy` `+2.06%`。
+   - **数据集构成局限（不改判定标准）**：14 棵树中有 8 棵实质为单一类型（7 纯池 + `mix-text`），“全 14 棵过半”对混用偏严；单看 6 棵真正多类混合树，不带 PPMd7 时墙钟下其实有 **5 / 6 棵**（除 `mix-dev-docs` 外全部）达标。
+2. **探索性事后分析（不改变预登记判定）：相对单一配方之间直线（下凸包）的剩余收益**：
+   - 将混用 Pareto 点与单一配方下凸包（任意两单配方按时间线性插值的直线下界）直接比对（墙钟、`raw_sum`）：
+     - **不带 PPMd7**：6 棵多类树中最大剩余省幅仅 **`2.94%`**（`mix-bin` `2.94%`、`mix-app-bundle` `2.90%`、`mix-all` `1.23%`），且**其余 3 棵（`mix-db-heavy`、`mix-dev-docs`、`mix-four-way`）收益为 `0.00%`**。这说明不带 PPMd7 时看似达标的大部分省幅其实只是填补离散单配方之间的阶梯空当。
+     - **带 PPMd7（含自检）对全部单配方下凸包**：6 棵多类树剩余省幅为 `0.64%`–`4.35%`（`mix-dev-docs` `4.35%`、`mix-all` `3.60%`、`mix-bin` `3.00%`、`mix-app-bundle` `2.90%`、`mix-db-heavy` `1.58%`、`mix-four-way` `0.64%`）。
+3. **含 PPMd7（含解码自检）的归因与代价**：
+   - 单用 PPMd7 自身赢下 **5 / 14** 棵树（`cargo`、`linux-src`、`mix-dev-docs`、`mix-text`、`wiki-text`）。
+   - 在全部 **6 / 6** 棵多类混合树上，混用相对**包含单用 PPMd7 在内的全部单一配方**仍达标，体积小 **`1.35%–11.02%`**、编码快 **`16.4%–57.6%`**（与用户独立复算的 `5/14`、`1.3%–11.0%`、`16%–58%` 完全吻合）。
+   - **固定规则 LOOCV 未过**，且 PPMd7 解码慢 **10–30 倍**，在 `cargo` / `npm` 等长距离重复源码上弱于 LZMA2-9e。
+4. **最终去留定论（用户 2026-12-26 拍板）**：
+   - **暂不改格式，不起草按类型混用 ADR**；完整 750 行 `schema = 1` 原始数据永久归档，**留给 F7（学着分配算法）判断，并在 F6（JPEG/ZIP 重压）等新算法测完后一并重算上限**。
 
 ## 7. 独立验证与更正
 
-尚未独立验证。未验证项：Linux GCC 14 编译 `seedarc_ppmd7_probe`、真实大树上内存预算触发线程降级的实测行为、M1–M14 正式测量与第 3 步实跑校验。
+- 本地复算验证（2026-12-26）：本地重新运行 `mixed_recipes_analyze.py` 与印度端 `summary.json` 核对 0 差异；原始压缩包 SHA-256 校验通过；VOW 主口径与探索性下凸包分析均经脚本实算并与用户复算核对一致。
+- 偏离与未验证项：第 3 步实跑校验经用户决定跳过（理由见 §5）；印度远端 `work/` 暂保留供独立的 `mixed-by-share` 补测复用，补测结束后统一清理；未动用任何留出集。

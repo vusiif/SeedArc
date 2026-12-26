@@ -1,0 +1,613 @@
+{
+  "runs": [
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store",
+      "tree": "cargo"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "other_compressible": "ppmd7-o16-192MiB/frame-32MiB",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 1031,
+        "other_compressible": 21116,
+        "source_text": 151369,
+        "structured": 19616
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 21224539,
+      "offline_est_time": 14.0434,
+      "tree": "cargo"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/zstd-19/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "cargo"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 1031,
+        "other_compressible": 21116,
+        "source_text": 151369,
+        "structured": 19616
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 21783678,
+      "offline_est_time": 9.9184,
+      "tree": "cargo"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "linux-src"
+    },
+    {
+      "assignment": {
+        "other_compressible": "ppmd7-o16-192MiB/frame-32MiB",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "other_compressible": 1055,
+        "source_text": 55660
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 5984621,
+      "offline_est_time": 5.3152,
+      "tree": "linux-src"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store",
+      "tree": "linux-src"
+    },
+    {
+      "assignment": {
+        "other_compressible": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "other_compressible": 1055,
+        "source_text": 55660
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 5990298,
+      "offline_est_time": 5.3082,
+      "tree": "linux-src"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "mix-all"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "ppmd7-o6-64MiB/frame-32MiB",
+        "source_text": "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 2077,
+        "other_compressible": 4465,
+        "source_text": 24768,
+        "structured": 4021
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 24815607,
+      "offline_est_time": 16.739,
+      "tree": "mix-all"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "ppmd7-o6-64MiB/frame-32MiB",
+        "structured": "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 2077,
+        "other_compressible": 4465,
+        "source_text": 24768,
+        "structured": 4021
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 28556796,
+      "offline_est_time": 4.9437,
+      "tree": "mix-all"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "mix-app-bundle"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "ppmd7-o16-192MiB/frame-32MiB",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 1785,
+        "other_compressible": 751,
+        "source_text": 3806,
+        "structured": 869
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 45045075,
+      "offline_est_time": 15.9683,
+      "tree": "mix-app-bundle"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store",
+      "tree": "mix-app-bundle"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 1785,
+        "other_compressible": 751,
+        "source_text": 3806,
+        "structured": 869
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 45051712,
+      "offline_est_time": 15.9579,
+      "tree": "mix-app-bundle"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "mix-bin"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "ppmd7-o6-64MiB/frame-32MiB",
+        "source_text": "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86",
+        "structured": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 3012,
+        "other_compressible": 2972,
+        "source_text": 17986,
+        "structured": 2574
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 21626808,
+      "offline_est_time": 8.7631,
+      "tree": "mix-bin"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "ppmd7-o6-64MiB/frame-32MiB",
+        "structured": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 3012,
+        "other_compressible": 2972,
+        "source_text": 17986,
+        "structured": 2574
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 24274178,
+      "offline_est_time": 5.5875,
+      "tree": "mix-bin"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store",
+      "tree": "mix-db-heavy"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/zstd-9/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "ppmd7-o16-192MiB/frame-32MiB",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 1174,
+        "other_compressible": 3860,
+        "source_text": 23418,
+        "structured": 3280
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 33273208,
+      "offline_est_time": 11.3138,
+      "tree": "mix-db-heavy"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "mix-db-heavy"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 1174,
+        "other_compressible": 3860,
+        "source_text": 23418,
+        "structured": 3280
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 32586850,
+      "offline_est_time": 14.8772,
+      "tree": "mix-db-heavy"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "mix-dev-docs"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 585,
+        "other_compressible": 7212,
+        "source_text": 59578,
+        "structured": 6132
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 24767877,
+      "offline_est_time": 7.6734,
+      "tree": "mix-dev-docs"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/lzma2-9e-dict256MiB-sdk/g1-r0/frame-whole/dedup/x86",
+      "tree": "mix-dev-docs"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 585,
+        "other_compressible": 7212,
+        "source_text": 59578,
+        "structured": 6132
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 24546174,
+      "offline_est_time": 11.1514,
+      "tree": "mix-dev-docs"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store",
+      "tree": "mix-four-way"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-1-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "ppmd7-o6-64MiB/frame-32MiB",
+        "source_text": "ppmd7-o6-64MiB/frame-32MiB",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 1272,
+        "other_compressible": 4935,
+        "source_text": 37781,
+        "structured": 4251
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 33168767,
+      "offline_est_time": 11.3095,
+      "tree": "mix-four-way"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+      "tree": "mix-four-way"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "ppmd7-o16-192MiB/frame-32MiB",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 1272,
+        "other_compressible": 4935,
+        "source_text": 37781,
+        "structured": 4251
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 31015854,
+      "offline_est_time": 22.8329,
+      "tree": "mix-four-way"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/lzma2-3-sdk/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "mix-text"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86",
+        "other_compressible": "ppmd7-o16-192MiB/frame-32MiB",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 668,
+        "other_compressible": 9147,
+        "source_text": 87993,
+        "structured": 7452
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 19138489,
+      "offline_est_time": 22.0852,
+      "tree": "mix-text"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store",
+      "tree": "mix-text"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 668,
+        "other_compressible": 9147,
+        "source_text": 87993,
+        "structured": 7452
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 19445766,
+      "offline_est_time": 14.2567,
+      "tree": "mix-text"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store",
+      "tree": "native-bin"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 1623
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 4768225,
+      "offline_est_time": 13.0275,
+      "tree": "native-bin"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "npm"
+    },
+    {
+      "assignment": {
+        "other_compressible": "ppmd7-o16-192MiB/frame-32MiB",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "other_compressible": 484,
+        "source_text": 14287,
+        "structured": 1512
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 1846097,
+      "offline_est_time": 2.9786,
+      "tree": "npm"
+    },
+    {
+      "assignment": {
+        "other_compressible": "ppmd7-o6-64MiB/frame-32MiB",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "other_compressible": 484,
+        "source_text": 14287,
+        "structured": 1512
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 1846804,
+      "offline_est_time": 2.976,
+      "tree": "npm"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "rustup"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-5-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "ppmd7-o16-192MiB/frame-32MiB",
+        "source_text": "ppmd7-o16-192MiB/frame-32MiB",
+        "structured": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 4047,
+        "other_compressible": 1122,
+        "source_text": 1777,
+        "structured": 485
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 53831157,
+      "offline_est_time": 21.1281,
+      "tree": "rustup"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store",
+      "tree": "rustup"
+    },
+    {
+      "assignment": {
+        "executable_lib": "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86",
+        "other_compressible": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "source_text": "solid/zstd-3/g1-r0/frame-32MiB/dedup/x86",
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "executable_lib": 4047,
+        "other_compressible": 1122,
+        "source_text": 1777,
+        "structured": 485
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 50417227,
+      "offline_est_time": 32.0032,
+      "tree": "rustup"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86",
+      "tree": "silesia"
+    },
+    {
+      "assignment": {
+        "other_compressible": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "other_compressible": 473
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 11913697,
+      "offline_est_time": 6.6618,
+      "tree": "silesia"
+    },
+    {
+      "assignment": {
+        "other_compressible": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "other_compressible": 473
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 12929660,
+      "offline_est_time": 4.6992,
+      "tree": "silesia"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_size_win",
+      "method": "solid/zstd-15/g1-r0/frame-32MiB/dedup/x86/store",
+      "tree": "wiki-text"
+    },
+    {
+      "assignment": {
+        "structured": "ppmd7-o16-192MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "structured": 767
+      },
+      "kind": "mixed",
+      "label": "mixed_best_size_win",
+      "offline_est_bytes": 11637003,
+      "offline_est_time": 13.7412,
+      "tree": "wiki-text"
+    },
+    {
+      "kind": "single",
+      "label": "single_best_time_win",
+      "method": "solid/lzma2-9e-dict128MiB-sdk/g1-r0/frame-256MiB/dedup/x86/store",
+      "tree": "wiki-text"
+    },
+    {
+      "assignment": {
+        "structured": "ppmd7-o6-64MiB/frame-32MiB"
+      },
+      "est_index_bytes_by_class": {
+        "structured": 767
+      },
+      "kind": "mixed",
+      "label": "mixed_best_time_win",
+      "offline_est_bytes": 11705984,
+      "offline_est_time": 8.1198,
+      "tree": "wiki-text"
+    }
+  ]
+}

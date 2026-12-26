@@ -1,0 +1,443 @@
+{
+  "derived_public": {
+    "cities500.tsv": {
+      "bytes": 41920849,
+      "sha256": "14430f58bd943456fb2b82df2cd906b11f7f54c99c2c317489df8b85a1907890"
+    },
+    "geonames_cities500.sqlite": {
+      "bytes": 54300672,
+      "sha256": "430cb756d1273ffd14bd499d3aa33e3e3bab9b12d598c2cbf8b50e7f90aa98d8"
+    },
+    "owid_energy.sqlite": {
+      "bytes": 11010048,
+      "sha256": "914951fd65546b6d745ef1a41d08f06d79776e2f8c926b7f06743cd6e70a90ac"
+    },
+    "owid_json_shards": 16
+  },
+  "dev040": {
+    "manifest_sha256": "a9dbb0a580a75410baf4c171bd5011cf4465274b190faeacc0810205844e8f80",
+    "tar_sha256": "145b30a683de5e478de3a34a63541d2e1a84e3f869bd8779eb2bc9bcbb86e10e"
+  },
+  "public_downloads": {
+    "p1_python_docs_epub": {
+      "bytes": 10143204,
+      "download_s": 0.104,
+      "filename": "python-3.15-docs.epub",
+      "license": "PSFL-2.0 / 0BSD",
+      "sha256": "ec982088124aa495b59ae791263ab2314b7edda2e24e214547edc86083ebccce",
+      "url": "https://docs.python.org/3/archives/python-3.15-docs.epub"
+    },
+    "p1_python_docs_html_zip": {
+      "bytes": 14411126,
+      "download_s": 0.151,
+      "filename": "python-3.15-docs-html.zip",
+      "license": "PSFL-2.0 / 0BSD",
+      "sha256": "f4ae7b33ee9cd7a548465cbcdc1ffe5fb299fc50302800b1e108ddbaefccd500",
+      "url": "https://docs.python.org/3/archives/python-3.15-docs-html.zip"
+    },
+    "p2_owid_energy_csv": {
+      "bytes": 9229369,
+      "download_s": 0.304,
+      "filename": "owid-energy-data.csv",
+      "license": "CC-BY-4.0",
+      "sha256": "266f2e2baad7975351bc9bb4aa061d22b1da9fe4c47d51d2ac6071e01e171f76",
+      "url": "https://raw.githubusercontent.com/owid/energy-data/master/owid-energy-data.csv"
+    },
+    "p2_owid_energy_json": {
+      "bytes": 55183503,
+      "download_s": 1.557,
+      "filename": "owid-energy-data.json",
+      "license": "CC-BY-4.0",
+      "sha256": "6d9943d753303a6418ec7cd76a40fbbc4089b9d35c4718504079b561dc489167",
+      "url": "https://owid-public.owid.io/data/energy/owid-energy-data.json"
+    },
+    "p3_geonames_cities500_zip": {
+      "bytes": 13969539,
+      "download_s": 1.672,
+      "filename": "cities500.zip",
+      "license": "CC-BY-4.0",
+      "sha256": "1c249916bb3d42258bf80d03ac6812a7727e0666e58f1260403fa36c5df6d0b7",
+      "url": "https://download.geonames.org/export/dump/cities500.zip"
+    }
+  },
+  "trees": {
+    "cargo": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 9651936,
+          "files": 29
+        },
+        "other_compressible": {
+          "bytes": 5683723,
+          "files": 1705
+        },
+        "source_text": {
+          "bytes": 245345927,
+          "files": 11808
+        },
+        "structured": {
+          "bytes": 7752723,
+          "files": 1346
+        }
+      },
+      "files": 14888,
+      "input_bytes": 268434309,
+      "list_sha256": "88741d150d5e0ea193fbb7d000eb141d99b0507c6238e18423bff685adb9d5de"
+    },
+    "linux-src": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 0,
+          "files": 0
+        },
+        "other_compressible": {
+          "bytes": 96309,
+          "files": 33
+        },
+        "source_text": {
+          "bytes": 50235080,
+          "files": 3592
+        },
+        "structured": {
+          "bytes": 0,
+          "files": 0
+        }
+      },
+      "files": 3625,
+      "input_bytes": 50331389,
+      "list_sha256": "cfea5e4b844831ee0b51326ab53dbcc6263332ff53e96e4219dfe2e3818b7d2d"
+    },
+    "mix-all": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 52908001,
+          "files": 59
+        },
+        "other_compressible": {
+          "bytes": 20156077,
+          "files": 177
+        },
+        "source_text": {
+          "bytes": 32550229,
+          "files": 1116
+        },
+        "structured": {
+          "bytes": 20784459,
+          "files": 156
+        }
+      },
+      "files": 1508,
+      "input_bytes": 126398766,
+      "list_sha256": "395535065161abd4c99d3d32d252891a9876d0c3f4952a5630a23ccdabf00e37"
+    },
+    "mix-app-bundle": {
+      "classes": {
+        "compressed": {
+          "bytes": 26820454,
+          "files": 28
+        },
+        "executable_lib": {
+          "bytes": 60071531,
+          "files": 46
+        },
+        "other_compressible": {
+          "bytes": 105959,
+          "files": 14
+        },
+        "source_text": {
+          "bytes": 13838856,
+          "files": 168
+        },
+        "structured": {
+          "bytes": 32569164,
+          "files": 23
+        }
+      },
+      "files": 279,
+      "input_bytes": 133405964,
+      "list_sha256": "3dceea3c09f15b1225a6b11a400e6a622a4f85d236a7041ba80134b8a319b445"
+    },
+    "mix-bin": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 104112035,
+          "files": 95
+        },
+        "other_compressible": {
+          "bytes": 881512,
+          "files": 107
+        },
+        "source_text": {
+          "bytes": 26792920,
+          "files": 770
+        },
+        "structured": {
+          "bytes": 2418608,
+          "files": 81
+        }
+      },
+      "files": 1053,
+      "input_bytes": 134205075,
+      "list_sha256": "06a6ee0bac2e46525cb0c609f94d7b92e3aff502e358e17e58a27d136bc78228"
+    },
+    "mix-db-heavy": {
+      "classes": {
+        "compressed": {
+          "bytes": 12829908,
+          "files": 30
+        },
+        "executable_lib": {
+          "bytes": 30894179,
+          "files": 35
+        },
+        "other_compressible": {
+          "bytes": 413278,
+          "files": 153
+        },
+        "source_text": {
+          "bytes": 21862522,
+          "files": 1044
+        },
+        "structured": {
+          "bytes": 67015136,
+          "files": 111
+        }
+      },
+      "files": 1373,
+      "input_bytes": 133015023,
+      "list_sha256": "f2cd3c93ac4b5e0b9bf74814a14a3de92aad904e4ebad1d1287675f53a1c2f59"
+    },
+    "mix-dev-docs": {
+      "classes": {
+        "compressed": {
+          "bytes": 12829908,
+          "files": 30
+        },
+        "executable_lib": {
+          "bytes": 5300413,
+          "files": 8
+        },
+        "other_compressible": {
+          "bytes": 1165831,
+          "files": 335
+        },
+        "source_text": {
+          "bytes": 92384525,
+          "files": 3181
+        },
+        "structured": {
+          "bytes": 21743114,
+          "files": 264
+        }
+      },
+      "files": 3818,
+      "input_bytes": 133423791,
+      "list_sha256": "1e2b67c70627c94d5185d28f1f07e1407031c48ff9cbd493d54974f6bbcd8448"
+    },
+    "mix-four-way": {
+      "classes": {
+        "compressed": {
+          "bytes": 12829908,
+          "files": 30
+        },
+        "executable_lib": {
+          "bytes": 33045908,
+          "files": 27
+        },
+        "other_compressible": {
+          "bytes": 7388998,
+          "files": 205
+        },
+        "source_text": {
+          "bytes": 45781030,
+          "files": 1802
+        },
+        "structured": {
+          "bytes": 33479160,
+          "files": 162
+        }
+      },
+      "files": 2226,
+      "input_bytes": 132525004,
+      "list_sha256": "78ff945b7d7919db31ea993153bc7d7b4761a2dbcfe263355f33b9b74ed7ece7"
+    },
+    "mix-text": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 4135576,
+          "files": 9
+        },
+        "other_compressible": {
+          "bytes": 1616315,
+          "files": 447
+        },
+        "source_text": {
+          "bytes": 93344846,
+          "files": 5175
+        },
+        "structured": {
+          "bytes": 34566558,
+          "files": 344
+        }
+      },
+      "files": 5975,
+      "input_bytes": 133663295,
+      "list_sha256": "804fc6d2718cf255a3112149c9ebb0745af57f3e1268efe5feaa326bc4521f34"
+    },
+    "native-bin": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 67072886,
+          "files": 63
+        },
+        "other_compressible": {
+          "bytes": 0,
+          "files": 0
+        },
+        "source_text": {
+          "bytes": 0,
+          "files": 0
+        },
+        "structured": {
+          "bytes": 0,
+          "files": 0
+        }
+      },
+      "files": 63,
+      "input_bytes": 67072886,
+      "list_sha256": "57b1e52b908b770509e824e119a94be86b05a8ef87d03684892defb7f52f5769"
+    },
+    "npm": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 0,
+          "files": 0
+        },
+        "other_compressible": {
+          "bytes": 50477,
+          "files": 8
+        },
+        "source_text": {
+          "bytes": 18814916,
+          "files": 1006
+        },
+        "structured": {
+          "bytes": 98775,
+          "files": 73
+        }
+      },
+      "files": 1087,
+      "input_bytes": 18964168,
+      "list_sha256": "772c8c8cce4626ec749c2c2ba75726f2b165facb50f6f3644cb50b4c60607175"
+    },
+    "rustup": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 253575204,
+          "files": 145
+        },
+        "other_compressible": {
+          "bytes": 652518,
+          "files": 40
+        },
+        "source_text": {
+          "bytes": 979901,
+          "files": 93
+        },
+        "structured": {
+          "bytes": 2134599,
+          "files": 5
+        }
+      },
+      "files": 283,
+      "input_bytes": 257342222,
+      "list_sha256": "7a0736718e0ba1add74a7610ed577b13b41197c928c127862935d4070d20326c"
+    },
+    "silesia": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 0,
+          "files": 0
+        },
+        "other_compressible": {
+          "bytes": 74384271,
+          "files": 5
+        },
+        "source_text": {
+          "bytes": 0,
+          "files": 0
+        },
+        "structured": {
+          "bytes": 0,
+          "files": 0
+        }
+      },
+      "files": 5,
+      "input_bytes": 74384271,
+      "list_sha256": "f372cbabc362b6c8d1f8aacc50b973d13daa28cedae0b3c32c16725372590b7d"
+    },
+    "wiki-text": {
+      "classes": {
+        "compressed": {
+          "bytes": 0,
+          "files": 0
+        },
+        "executable_lib": {
+          "bytes": 0,
+          "files": 0
+        },
+        "other_compressible": {
+          "bytes": 0,
+          "files": 0
+        },
+        "source_text": {
+          "bytes": 0,
+          "files": 0
+        },
+        "structured": {
+          "bytes": 50000000,
+          "files": 50
+        }
+      },
+      "files": 50,
+      "input_bytes": 50000000,
+      "list_sha256": "c6586d4446877c6de6d3014a67a7c8bc36e4f6ddc3953a6100357d221c19efe2"
+    }
+  }
+}

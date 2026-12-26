@@ -203,7 +203,16 @@ def main() -> int:
     c1 = evaluate_single_recipe_gaps(
         single_rows,
         gap1_methods=[r("zstd-12"), r("zstd-13"), r("zstd-14"), r("zstd-15")],
-        gap2_methods=[r("zstd-15"), r("lzma2-1-sdk"), r("lzma2-3-sdk"), r("lzma2-5-sdk")],
+        gap2_methods=[
+            r("zstd-15"),
+            r("zstd-16"),
+            r("zstd-17"),
+            r("zstd-18"),
+            r("lzma2-1-sdk"),
+            r("lzma2-3-sdk"),
+            r("lzma2-4-sdk"),
+            r("lzma2-5-sdk"),
+        ],
     )
     c2 = evaluate_share_mixing(
         frame_records,

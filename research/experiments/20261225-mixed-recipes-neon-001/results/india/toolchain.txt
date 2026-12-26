@@ -1,0 +1,9 @@
+started_utc=2026-12-25T12:18:51Z
+g++-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0
+cmake version 3.28.3
+Python 3.12.3
+Linux 6.8.0-163-generic
+4
+model name	: AMD EPYC 7K62 48-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:            5925         528        5017           0         617        5396
