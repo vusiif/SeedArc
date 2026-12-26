@@ -33,13 +33,31 @@ ChangesAssociations=yes
 ChangesEnvironment=yes
 SetupIconFile=..\gui\resources\seedarc.ico
 UninstallDisplayIcon={app}\{#AppExe}
-WizardStyle=modern
+; Dark when Windows is. The pictures come from images\make_images.py.
+WizardStyle=modern dynamic
+WizardImageFile=images\panel-100.png,images\panel-150.png,images\panel-250.png
+WizardImageFileDynamicDark=images\panel-dark-100.png,images\panel-dark-150.png,images\panel-dark-250.png
+WizardSmallImageFile=images\icon-100.png,images\icon-150.png,images\icon-250.png
+WizardSmallImageFileDynamicDark=images\icon-100.png,images\icon-150.png,images\icon-250.png
+DisableWelcomePage=no
+; Told, not asked: the GPL needs no consent for using the program.
+InfoBeforeFile={#StageDir}\..\notice.rtf
 Compression=lzma2/max
 SolidCompression=yes
 OutputBaseFilename=SeedArc-{#AppVersion}-x64-setup
 
 [Languages]
 Name: "zh"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
+[LangOptions]
+; Segoe UI has no Chinese: Windows takes the missing characters from fonts of uneven weight.
+DialogFontName=Microsoft YaHei UI
+WelcomeFontName=Microsoft YaHei UI
+
+[Messages]
+WelcomeLabel2=即将在您的计算机上安装 [name/ver]。%n%nSeedArc 是免费的压缩软件，可以压缩成 .sarc、zip、7z、tar 等格式，也能解压 RAR。
+WizardInfoBefore=声明
+InfoBeforeLabel=关于许可、担保、数据和隐私。
 
 [Tasks]
 Name: "menu"; Description: "在资源管理器的右键菜单里加入压缩与解压"; GroupDescription: "资源管理器："

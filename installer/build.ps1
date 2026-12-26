@@ -65,6 +65,17 @@ $licenses = [ordered]@{
 }
 foreach ($entry in $licenses.GetEnumerator()) { Copy-Item $entry.Value "$stage/licenses/$($entry.Key)" }
 
+# The wizard's notice page: lines starting with "# " are headings.
+$rtf = foreach ($line in Get-Content "$PSScriptRoot/notice.txt" -Encoding utf8) {
+    $heading = $line.StartsWith('# ')
+    $text = -join ($line.Substring($heading ? 2 : 0).ToCharArray() | ForEach-Object {
+            $_ -in '\', '{', '}' ? "\$_" : [int]$_ -lt 128 ? "$_" : "\u$([int16]([int]$_ -gt 32767 ? [int]$_ - 65536 : [int]$_))?"
+        })
+    $heading ? "{\b\fs21 $text}\par" : "$text\par"
+}
+Set-Content "$OutputDir/notice.rtf" -Encoding ascii (
+    "{\rtf1\ansi\uc1\deff0{\fonttbl{\f0\fnil\fcharset134 Microsoft YaHei UI;}}\f0\fs18\sl300\slmult1`n" + ($rtf -join "`n") + "`n}")
+
 $stage = (Resolve-Path $stage).Path
 & $Iscc /Qp "/O$((Resolve-Path $OutputDir).Path)" "/DStageDir=$stage" "/DAppVersion=$version" `
     "/DClsidCompressQuick=$($byAction['compress-quick'])" "/DClsidCompressDialog=$($byAction['compress-dialog'])" `
