@@ -1,0 +1,49 @@
+== share of cases not dominated, by how the two runs are joined and how strict
+cpu all  min  10/36 = 27.8 %
+cpu all  mean 10/36 = 27.8 %
+cpu all  max  11/36 = 30.6 %
+wall all min  13/36 = 36.1 %
+wall all mean 11/36 = 30.6 %
+wall all max  11/36 = 30.6 %
+cpu 8    min  20/36 = 55.6 %
+cpu 8    mean 20/36 = 55.6 %
+cpu 8    max  20/36 = 55.6 %
+wall 8   min  23/36 = 63.9 %
+wall 8   mean 21/36 = 58.3 %
+wall 8   max  22/36 = 61.1 %
+== AXIS-001 rows
+21 {"kind": "build", "known": 1, "warnings": 1}
+== raw-in1.jsonl from zstd-15 to lzma2-5, from zstd-12 to zstd-15: wall, size
+small           24 MiB plain 1.00 frames   1 | 1.13x -11.3% | 3.66x -1.7%
+zh-docs         27 MiB plain 1.00 frames   1 | 1.08x -9.3% | 3.83x -2.8%
+wiki-text       48 MiB plain 1.00 frames   2 | 1.20x -8.1% | 4.32x -2.5%
+linux-src       48 MiB plain 1.00 frames   2 | 1.10x -7.9% | 3.70x -2.2%
+native-bin      64 MiB plain 1.00 frames   3 | 1.52x -15.5% | 2.38x -0.9%
+silesia         71 MiB plain 1.00 frames   3 | 1.06x -8.2% | 4.23x -2.3%
+bin-hard       128 MiB plain 1.00 frames   5 | 2.12x -6.3% | 2.38x -0.6%
+home           221 MiB plain 0.50 frames   8 | 1.11x -1.5% | 3.87x -0.5%
+rustup         245 MiB plain 1.00 frames   9 | 1.92x -13.9% | 2.09x -1.6%
+media          252 MiB plain 0.00 frames  10 | 1.03x -0.0% | 1.01x +0.0%
+cargo          256 MiB plain 1.00 frames  10 | 1.33x -7.5% | 3.43x -2.7%
+big            465 MiB plain 0.81 frames  16 | 1.53x -5.2% | 3.10x -0.9%
+dup-all        520 MiB plain 0.99 frames  19 | 1.66x -12.1% | 2.71x -1.9%
+ same tree cargo zstd-9 AXIS 25695988 now 25643206 wall 3.2 2.2
+ same tree cargo zstd-12 AXIS 24975436 now 24922653 wall 5.0 3.6
+ same tree cargo zstd-15 AXIS 24304494 now 24251299 wall 17.3 14.1
+ same tree cargo lzma2-5 AXIS 22483690 now 22430879 wall 23.0 21.8
+ same tree rustup zstd-9 AXIS 67561917 now 67561401 wall 2.6 2.3
+ same tree rustup zstd-12 AXIS 63717476 now 63716958 wall 5.7 4.5
+ same tree rustup zstd-15 AXIS 62684985 now 62684467 wall 11.9 10.1
+ same tree rustup lzma2-5 AXIS 53945076 now 53944565 wall 22.8 19.5
+ same tree dup-all zstd-9 AXIS 95226442 now 95167135 wall 5.7 4.7
+ same tree dup-all zstd-12 AXIS 90611982 now 90552681 wall 9.6 8.6
+ same tree dup-all zstd-15 AXIS 88888426 now 88829101 wall 26.1 23.3
+ same tree dup-all lzma2-5 AXIS 78119236 now 78059892 wall 43.3 43.2
+== raw-us2.jsonl from zstd-15 to lzma2-5, from zstd-12 to zstd-15: wall, size
+small2          23 MiB plain 0.96 frames   2 | 1.05x -9.5% | 3.53x -1.2%
+sqlite-doc      32 MiB plain 0.93 frames   2 | 1.37x +0.8% | 3.93x +3.0%
+fonts           58 MiB plain 1.00 frames   2 | 1.65x -18.1% | 2.86x +1.3%
+video2          84 MiB plain 0.00 frames   3 | 1.78x -0.2% | 3.17x -0.0%
+python         100 MiB plain 0.95 frames   4 | 2.14x -6.9% | 2.66x -1.4%
+home2          154 MiB plain 0.44 frames   6 | 1.87x -1.7% | 3.19x -0.2%
+node           173 MiB plain 1.00 frames   8 | 1.88x -16.0% | 2.85x -1.1%
