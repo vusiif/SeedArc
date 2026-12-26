@@ -40,6 +40,9 @@ struct Operands {
     bool allow_empty = false;                 // compress, snapshot; format version 2
     bool check_content = false;               // snapshot only
     bool allow_mass_delete = false;           // snapshot only
+    bool keep_latest = false;                 // consolidate (history archives)
+    std::optional<std::uint32_t> keep_last;   // consolidate (history archives)
+    bool drop_history = false;                // consolidate --keep-latest (history archives)
     std::optional<std::uint64_t> volume_size; // whatever writes an archive; format version 2
     std::optional<seedarc::experimental::Recovery> recovery; // as volume_size
     std::optional<Argument> name_encoding; // list and extract of archives of other programs

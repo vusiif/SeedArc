@@ -13,6 +13,7 @@
 #include "seedarc/solid_archive.hpp"
 #include "solid/decode.hpp"
 #include "solid/history.hpp"
+#include "solid/history_consolidate.hpp"
 #include "solid/inspect.hpp"
 #include "solid/pack.hpp"
 #include "solid/progress.hpp"
@@ -272,8 +273,7 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
         if (options.history_keep == HistoryKeep::none) {
             return std::unexpected(solid::refuse_history_consolidate());
         }
-        return std::unexpected(Error{ErrorCode::not_implemented,
-                                     "history consolidate is not implemented yet"});
+        return solid::consolidate_history_archive(*opened, output, options, std::move(stop));
     }
     if (options.history_keep != HistoryKeep::none || options.drop_history) {
         return std::unexpected(Error{

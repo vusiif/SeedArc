@@ -632,6 +632,7 @@ recover_append(const std::filesystem::path &archive);
 
 struct ConsolidateSummary {
     std::uint32_t generations_before = 0;
+    std::uint32_t generations_after = 1;
     std::uint64_t archive_bytes_before = 0;
     bool recipe_from_last = false; // the recipe is the last generation's, unchanged
     PackSummary packed;            // the new archive, as pack_tree reports it
@@ -1015,4 +1016,60 @@ struct SnapshotSummary {
 [[nodiscard]] std::expected<SnapshotSummary, Error>
 snapshot_tree(const std::filesystem::path &archive, const std::filesystem::path &folder,
               const SnapshotOptions &options = {}, std::stop_token stop = {});
+
+// ---- archive with history: erase (ADR-0035, H2) -----------------------------------------------
+using EraseOptions = RemoveOptions;
+
+struct EraseGenerationPlan {
+    std::uint32_t old_generation = 0;
+    std::optional<std::uint32_t> new_generation; // unset when action == drop
+    RemoveAction action = RemoveAction::copy;
+    std::uint64_t kept_stored_files = 0;
+    std::uint64_t erased_stored_files = 0;
+    std::uint64_t materialized_files = 0; // H3 refs materialized as real stored entries
+    bool has_note = false;
+    std::string recipe;
+};
+
+struct ErasePlan {
+    std::vector<PlanIssue> issues;
+    std::vector<EraseGenerationPlan> generations; // one per old generation, in order
+    std::uint64_t erased_stored_files = 0;
+    std::uint64_t erased_refs = 0;
+    std::uint64_t kept_stored_files = 0;
+    // Surviving paths in the new archive that still hold byte-identical content to an erased file
+    // (via H3 ref, intra-gen alias, or independent copy).
+    std::vector<std::string> same_content_survivors;
+    // New generation numbers (0-based) of surviving generations that carry a non-empty note.
+    std::vector<std::uint32_t> retained_note_generations;
+    std::uint64_t input_archive_bytes = 0;
+    [[nodiscard]] bool ok() const noexcept { return issues.empty(); }
+};
+
+struct EraseSummary {
+    std::vector<EraseGenerationPlan> generations;
+    std::uint64_t erased_stored_files = 0;
+    std::uint64_t erased_refs = 0;
+    std::vector<std::string> same_content_survivors;
+    std::vector<std::uint32_t> retained_note_generations;
+    std::uint64_t files = 0;             // latest snapshot live files
+    std::uint64_t empty_directories = 0; // latest snapshot live empty directories
+    std::uint64_t stored_files = 0;      // cumulative stored files across surviving generations
+    std::uint64_t frames = 0;
+    std::uint64_t archive_bytes = 0;
+    std::uint64_t input_archive_bytes = 0;
+    std::uint32_t volumes = 0;
+    std::string leftover;
+};
+
+[[nodiscard]] ErasePlan check_erase(const std::filesystem::path &archive,
+                                    std::span<const std::string> paths,
+                                    const std::filesystem::path &output,
+                                    std::stop_token stop = {},
+                                    const std::optional<std::string> &password = {});
+
+[[nodiscard]] std::expected<EraseSummary, Error>
+erase_from_archive(const std::filesystem::path &archive, std::span<const std::string> paths,
+                   const std::filesystem::path &output, const EraseOptions &options = {},
+                   std::stop_token stop = {});
 } // namespace seedarc::experimental

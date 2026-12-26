@@ -313,6 +313,29 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.allow_mass_delete = true;
+        } else if (is(a, "--keep-latest")) {
+            if (operands.keep_latest) {
+                error = "--keep-latest given twice";
+                return std::nullopt;
+            }
+            operands.keep_latest = true;
+        } else if (is(a, "--keep-last")) {
+            const auto *v = value(i, operands.keep_last.has_value(), "--keep-last");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            const auto n = parse_unsigned(*v);
+            if (!n || *n == 0 || *n > std::numeric_limits<std::uint32_t>::max()) {
+                error = "--keep-last requires a positive snapshot count";
+                return std::nullopt;
+            }
+            operands.keep_last = static_cast<std::uint32_t>(*n);
+        } else if (is(a, "--drop-history")) {
+            if (operands.drop_history) {
+                error = "--drop-history given twice";
+                return std::nullopt;
+            }
+            operands.drop_history = true;
         } else if (is(a, "--name-encoding")) {
             const auto *v = value(i, operands.name_encoding.has_value(), "--name-encoding");
             if (v == nullptr) {

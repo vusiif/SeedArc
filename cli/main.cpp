@@ -62,8 +62,8 @@ constexpr std::string_view help =
     "                   [--added-time now|<UTC>|off] [--jobs N|auto] [--memory-budget <bytes>]\n"
     "                   [--max-files N] [--exact-times]\n"
     "  seedarc recover <archive>\n"
-    "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe "
-    "<recipe>]\n"
+    "  seedarc consolidate <archive> -o <new-archive> [--keep-latest | --keep-last N]\n"
+    "                      [--drop-history] [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                      [--jobs N|auto] [--memory-budget <bytes>] [--max-files N]\n"
     "                      [--pad on|off] [--password-stdin]\n"
     "  seedarc splice <archive> <archive>... -o <new-archive> [--check] [--json]\n"
@@ -82,7 +82,10 @@ constexpr std::string_view help =
     "  seedarc decrypt <archive> -o <new-archive> [--password-stdin]\n"
     "  seedarc remove <archive> <path>... -o <new-archive> [--check] [--json]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
-    "  splice, split, strip, protect and remove also take [--pad on|off] [--password-stdin]\n"
+    "  seedarc erase <archive> <path>... -o <new-archive> [--check] [--json]\n"
+    "                [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  splice, split, strip, protect, remove and erase also take [--pad on|off] "
+    "[--password-stdin]\n"
     "  seedarc describe <archive> [--password-stdin]\n"
     "  seedarc list <archive> [--at <snapshot>] [--name-encoding <encoding>] [--password-stdin]\n"
     "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>] [--password-stdin]\n"
@@ -929,6 +932,13 @@ int consolidate(const Operands &o, std::stop_token stop) {
     if (const auto bad = pack_options(o, false, options, choice)) {
         return *bad;
     }
+    if (o.keep_latest) {
+        options.history_keep = HistoryKeep::latest;
+    } else if (o.keep_last) {
+        options.history_keep = HistoryKeep::last_n;
+        options.history_keep_last = *o.keep_last;
+    }
+    options.drop_history = o.drop_history;
     const auto r = with_password_in(options, o, stop, [&] {
         return consolidate_archive(o.positional.front(), *o.output, options, stop);
     });
@@ -936,8 +946,12 @@ int consolidate(const Operands &o, std::stop_token stop) {
         return report_error(r.error());
     }
     const auto &packed = r->packed;
-    std::cout << "consolidated: " << r->generations_before << " generations, "
-              << r->archive_bytes_before << " -> " << packed.archive_bytes << " bytes\n"
+    std::cout << "consolidated: " << r->generations_before;
+    if (r->generations_after > 1) {
+        std::cout << " -> " << r->generations_after;
+    }
+    std::cout << " generations, " << r->archive_bytes_before << " -> " << packed.archive_bytes
+              << " bytes\n"
               << "files: " << packed.files << ", " << packed.input_bytes << " bytes, "
               << packed.frames << " frames, " << packed.empty_directories << " empty directories\n";
     print_recipe(packed, choice, r->recipe_from_last);
@@ -1398,6 +1412,169 @@ int remove_cmd(const Operands &o, std::stop_token stop) {
     return std::cout ? 0 : 5;
 }
 
+std::string erase_generations_json(std::span<const seedarc::experimental::EraseGenerationPlan> gens) {
+    std::string out = "[";
+    for (std::size_t i = 0; i < gens.size(); ++i) {
+        const auto &g = gens[i];
+        out += (i == 0 ? "{" : ",{");
+        out += "\"old_generation\":" + std::to_string(g.old_generation) + ",\"new_generation\":";
+        out += g.new_generation ? std::to_string(*g.new_generation) : std::string{"null"};
+        out += ",\"action\":\"" + std::string{remove_action_name(g.action)} +
+               "\",\"kept_stored_files\":" + std::to_string(g.kept_stored_files) +
+               ",\"erased_stored_files\":" + std::to_string(g.erased_stored_files) +
+               ",\"materialized_files\":" + std::to_string(g.materialized_files) +
+               ",\"has_note\":" + std::string{g.has_note ? "true" : "false"} +
+               ",\"recipe\":" + json_string(g.recipe) + "}";
+    }
+    return out + "]";
+}
+
+std::string string_array_json(std::span<const std::string> items) {
+    std::string out = "[";
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        out += (i == 0 ? "" : ",") + json_string(items[i]);
+    }
+    return out + "]";
+}
+
+std::string u32_array_json(std::span<const std::uint32_t> items) {
+    std::string out = "[";
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        out += (i == 0 ? "" : ",") + std::to_string(items[i]);
+    }
+    return out + "]";
+}
+
+void print_erase_reminders(std::span<const std::string> same_content,
+                           std::span<const std::uint32_t> note_gens, bool check_only) {
+    for (const auto &p : same_content) {
+        std::cerr << "seedarc: warning: identical content still exists at another path: "
+                  << terminal_text(p) << '\n';
+    }
+    if (!note_gens.empty()) {
+        std::cerr << "seedarc: note: generation notes are kept (new snapshot";
+        if (note_gens.size() > 1) {
+            std::cerr << 's';
+        }
+        for (std::size_t i = 0; i < note_gens.size(); ++i) {
+            std::cerr << (i == 0 ? " " : ", ") << note_gens[i];
+        }
+        std::cerr << "); check whether any note mentions an erased filename\n";
+    }
+    if (!check_only) {
+        std::cerr << "seedarc: note: erase writes a new archive and cannot remove external copies "
+                     "or the old archive file; if the source folder still has the erased file(s), "
+                     "the next snapshot will store them again\n";
+    }
+}
+
+int print_erase_check(const seedarc::experimental::ErasePlan &p, bool json) {
+    if (json) {
+        std::cout << "{\"ok\":" << (p.ok() ? "true" : "false") << ",\"issues\":[";
+        for (std::size_t i = 0; i < p.issues.size(); ++i) {
+            const auto &issue = p.issues[i];
+            std::cout << (i == 0 ? "" : ",") << "{\"code\":\"" << code_name(issue.code)
+                      << "\",\"message\":" << json_string(issue.message) << '}';
+        }
+        std::cout << "],\"generations\":" << erase_generations_json(p.generations)
+                  << ",\"erased_stored_files\":" << p.erased_stored_files
+                  << ",\"erased_refs\":" << p.erased_refs
+                  << ",\"kept_stored_files\":" << p.kept_stored_files
+                  << ",\"same_content_survivors\":" << string_array_json(p.same_content_survivors)
+                  << ",\"retained_note_generations\":"
+                  << u32_array_json(p.retained_note_generations)
+                  << ",\"input_archive_bytes\":" << p.input_archive_bytes << "}\n";
+    } else if (p.ok()) {
+        std::cout << "check: ok, erasing " << p.erased_stored_files << " stored files and "
+                  << p.erased_refs << " references; keeping " << p.kept_stored_files
+                  << " stored files\n";
+        for (const auto &g : p.generations) {
+            std::cout << "snapshot " << g.old_generation << ": " << remove_action_name(g.action);
+            if (g.new_generation) {
+                std::cout << " -> snapshot " << *g.new_generation;
+            }
+            std::cout << " (" << g.kept_stored_files << " kept, " << g.erased_stored_files
+                      << " erased, " << g.materialized_files << " materialized)\n";
+        }
+        print_erase_reminders(p.same_content_survivors, p.retained_note_generations, true);
+    } else {
+        for (const auto &issue : p.issues) {
+            std::cerr << "seedarc: " << terminal_text(issue.message) << '\n';
+        }
+    }
+    if (!std::cout) {
+        return 5;
+    }
+    return p.ok() ? 0 : exit_code(p.issues.front().code);
+}
+
+int erase_cmd(const Operands &o, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    const auto chosen = archive_paths(std::span{o.positional}.subspan(1));
+    if (!chosen) {
+        return usage_error("a path to erase is not valid Unicode");
+    }
+    if (o.check_only) {
+        return print_erase_check(checked_with_password(o, stop,
+                                                       [&](const auto &password) {
+                                                           return check_erase(
+                                                               o.positional.front(), *chosen,
+                                                               first_output(o), stop, password);
+                                                       }),
+                                 o.json);
+    }
+    EraseOptions options;
+    options.jobs = o.jobs;
+    options.memory_budget = o.memory_budget;
+    options.volume_size = o.volume_size;
+    options.recovery = o.recovery;
+    const auto r = with_password_in(options, o, stop, [&] {
+        return erase_from_archive(o.positional.front(), *chosen, *o.output, options, stop);
+    });
+    if (!r) {
+        return report_error(r.error());
+    }
+    if (o.json) {
+        std::cout << "{\"generations\":" << erase_generations_json(r->generations)
+                  << ",\"erased_stored_files\":" << r->erased_stored_files
+                  << ",\"erased_refs\":" << r->erased_refs
+                  << ",\"same_content_survivors\":" << string_array_json(r->same_content_survivors)
+                  << ",\"retained_note_generations\":"
+                  << u32_array_json(r->retained_note_generations) << ",\"files\":" << r->files
+                  << ",\"empty_directories\":" << r->empty_directories
+                  << ",\"stored_files\":" << r->stored_files << ",\"frames\":" << r->frames
+                  << ",\"archive_bytes\":" << r->archive_bytes
+                  << ",\"input_archive_bytes\":" << r->input_archive_bytes
+                  << ",\"leftover\":" << json_string(r->leftover);
+        if (r->volumes != 0) {
+            std::cout << ",\"volumes\":" << r->volumes;
+        }
+        std::cout << "}\n";
+    } else {
+        std::cout << "erased: " << r->erased_stored_files << " stored files, " << r->erased_refs
+                  << " references\n"
+                  << "archive: " << r->input_archive_bytes << " -> " << r->archive_bytes
+                  << " bytes, " << r->files << " latest files, " << r->empty_directories
+                  << " latest empty directories, " << r->stored_files << " stored files, "
+                  << r->frames << " frames\n";
+        for (const auto &g : r->generations) {
+            std::cout << "snapshot " << g.old_generation << ": " << remove_action_name(g.action);
+            if (g.new_generation) {
+                std::cout << " -> snapshot " << *g.new_generation;
+            }
+            std::cout << " (" << g.kept_stored_files << " kept, " << g.erased_stored_files
+                      << " erased, " << g.materialized_files << " materialized)\n";
+        }
+        print_volumes(o, r->volumes);
+        print_erase_reminders(r->same_content_survivors, r->retained_note_generations, false);
+    }
+    if (!r->leftover.empty()) {
+        std::cerr << "seedarc: warning: the archive is complete, but " << terminal_text(r->leftover)
+                  << '\n';
+    }
+    return std::cout ? 0 : 5;
+}
+
 // An error of a command that only reads, with a word about repair when that could help.
 int report_unreadable(const fs::path &archive, const Error &error) {
     const auto code = report_error(error);
@@ -1692,6 +1869,7 @@ int run(const std::vector<Argument> &arguments) {
     const bool is_splice = is(command, "splice");
     const bool is_split = is(command, "split");
     const bool is_remove = is(command, "remove");
+    const bool is_erase = is(command, "erase");
     const bool packs = is_compress || is_append || is_snapshot || is_consolidate;
     const bool is_strip = is(command, "strip");
     const bool is_protect = is(command, "protect");
@@ -1704,7 +1882,7 @@ int run(const std::vector<Argument> &arguments) {
     const bool copies = is_slice || is_join || is_encrypt || is_decrypt;
     // Whole generations, nothing recompressed.
     const bool moves = is_splice || is_split || is_strip || is_protect;
-    if (!packs && !moves && !copies && !is_repair && !is_remove && !is_extract &&
+    if (!packs && !moves && !copies && !is_repair && !is_remove && !is_erase && !is_extract &&
         !is(command, "verify") && !is(command, "describe") && !is(command, "list") &&
         !is(command, "recover")) {
         return usage_error("unknown command or option: " + printable(command));
@@ -1716,14 +1894,16 @@ int run(const std::vector<Argument> &arguments) {
     }
     const auto count = operands->positional.size();
     if (is_snapshot ? count != 2
-        : (is_append || is_splice || is_remove) ? count < 2
-        : (is_extract || is_compress)           ? count == 0
-                                                : count != 1) {
+        : (is_append || is_splice || is_remove || is_erase) ? count < 2
+        : (is_extract || is_compress)                       ? count == 0
+                                                            : count != 1) {
         return usage_error(is_snapshot ? std::string{"snapshot requires an archive and a folder"}
                            : is_append ? std::string{"append requires an archive and an input"}
                            : is_splice ? std::string{"splice requires at least two archives"}
                            : is_remove
                                ? std::string{"remove requires an archive and at least one path"}
+                           : is_erase
+                               ? std::string{"erase requires an archive and at least one path"}
                            : is_extract  ? std::string{"extract requires an archive"}
                            : is_compress ? std::string{"compress requires an input"}
                                          : printable(command) + " requires exactly one input path");
@@ -1738,9 +1918,10 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error("snapshot updates <archive> in place and does not take -o");
     }
     if (!operands->in_place && !is_snapshot &&
-        (packs || moves || copies || is_remove || is_extract ||
+        (packs || moves || copies || is_remove || is_erase || is_extract ||
          (is_repair && !operands->check_only)) != operands->output.has_value()) {
-        return usage_error(packs || moves || copies || is_remove || is_extract || is_repair
+        return usage_error(packs || moves || copies || is_remove || is_erase || is_extract ||
+                                   is_repair
                                ? printable(command) + " requires -o <path>" +
                                      (is_repair ? " or, without it, --check" : "")
                                : printable(command) + " does not take -o");
@@ -1751,9 +1932,17 @@ int run(const std::vector<Argument> &arguments) {
     if ((operands->check_content || operands->allow_mass_delete) && !is_snapshot) {
         return usage_error("--check-content and --allow-mass-delete apply only to snapshot");
     }
-    if (operands->recovery && !packs && !moves && !is_remove) {
-        return usage_error("--recovery applies only to compress, append, consolidate, splice, "
-                           "split, protect and remove");
+    if ((operands->keep_latest || operands->keep_last || operands->drop_history) &&
+        !is_consolidate) {
+        return usage_error("--keep-latest, --keep-last and --drop-history apply only to "
+                           "consolidate");
+    }
+    if (operands->keep_latest && operands->keep_last) {
+        return usage_error("give either --keep-latest or --keep-last, not both");
+    }
+    if (operands->recovery && !packs && !moves && !is_remove && !is_erase) {
+        return usage_error("--recovery applies only to compress, append, snapshot, consolidate, "
+                           "splice, split, protect, remove and erase");
     }
     if (is_strip && operands->recovery) {
         return usage_error("strip leaves only the content; it takes no --recovery");
@@ -1763,17 +1952,19 @@ int run(const std::vector<Argument> &arguments) {
                                     : std::string{"--generations applies only to split"});
     }
     // What reads an archive and writes one: encrypted when the old one is.
-    const bool rewrites = is_append || is_snapshot || is_consolidate || moves || is_remove;
+    const bool rewrites =
+        is_append || is_snapshot || is_consolidate || moves || is_remove || is_erase;
     if (operands->pad && !is_encrypt && !rewrites && !(is_compress && operands->encrypt)) {
         return usage_error("--pad applies only to encrypt, to compress --encrypt, and to append, "
-                           "snapshot, consolidate, splice, split, strip, protect and remove");
+                           "snapshot, consolidate, splice, split, strip, protect, remove and "
+                           "erase");
     }
     if (is_slice && !operands->volume_size) {
         return usage_error("slice requires --volume-size");
     }
-    if (!packs && !moves && !is_remove && !is_slice && operands->volume_size) {
-        return usage_error("--volume-size applies only to compress, append, consolidate, splice, "
-                           "split, strip, protect, remove and slice");
+    if (!packs && !moves && !is_remove && !is_erase && !is_slice && operands->volume_size) {
+        return usage_error("--volume-size applies only to compress, append, snapshot, consolidate, "
+                           "splice, split, strip, protect, remove, erase and slice");
     }
     if (operands->in_place && operands->volume_size) {
         return usage_error("append --in-place keeps the archive's volume size");
@@ -1787,11 +1978,13 @@ int run(const std::vector<Argument> &arguments) {
     if (is_repair && operands->json) {
         return usage_error("repair prints no --json");
     }
-    if (!moves && !is_remove && !is_repair && (operands->check_only || operands->json)) {
-        return usage_error("--check and --json apply only to splice, split, strip, protect and "
-                           "remove, and --check to repair");
+    if (!moves && !is_remove && !is_erase && !is_repair &&
+        (operands->check_only || operands->json)) {
+        return usage_error("--check and --json apply only to splice, split, strip, protect, "
+                           "remove and erase, and --check to repair");
     }
-    const bool decodes = is_extract || is(command, "verify") || moves || is_remove || is_repair;
+    const bool decodes =
+        is_extract || is(command, "verify") || moves || is_remove || is_erase || is_repair;
     if (!packs && (operands->tier || operands->recipe || operands->max_files ||
                    operands->constraints.any() || operands->exact_times)) {
         return usage_error("--tier, --recipe, --max-files, --exact-times and the constraints "
@@ -1955,6 +2148,9 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (is_remove) {
         return remove_cmd(*operands, stop);
+    }
+    if (is_erase) {
+        return erase_cmd(*operands, stop);
     }
     if (is_extract && foreign) {
         return foreign_extract(*operands, input, name_encoding, stop);

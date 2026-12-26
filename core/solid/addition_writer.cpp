@@ -56,9 +56,15 @@ std::expected<void, Error> AdditionWriter::begin(const Index &from, AdditionCopy
     addition.directories = std::move(part.directories);
     addition.recovery = part.recovery;
     if (from.history) {
-        addition.deleted_files = old_addition.deleted_files;
-        addition.deleted_dirs = old_addition.deleted_dirs;
-        addition.refs = old_addition.refs;
+        if (part.override_history) {
+            addition.deleted_files = std::move(part.deleted_files);
+            addition.deleted_dirs = std::move(part.deleted_dirs);
+            addition.refs = std::move(part.refs);
+        } else {
+            addition.deleted_files = old_addition.deleted_files;
+            addition.deleted_dirs = old_addition.deleted_dirs;
+            addition.refs = old_addition.refs;
+        }
     }
     if (!part.content_only) {
         addition.added_time = old_addition.added_time;
