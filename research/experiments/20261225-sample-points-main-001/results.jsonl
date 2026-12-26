@@ -1,0 +1,18 @@
+{"way": "now: fastest, lzma2-5", "place": "india", "trees": 12, "false_equal": ["bin-hard"], "gain_off_mean": 3.3, "gain_off_worst": [7.8, "dup-all"], "within_15": "83/108", "wait_median_s": 3.3, "wait_max_s": 12.7}
+{"way": "now: fastest, lzma2-5", "place": "us", "trees": 6, "false_equal": [], "gain_off_mean": 1.56, "gain_off_worst": [3.4, "sqlite-doc"], "within_15": "46/54", "wait_median_s": 5.0, "wait_max_s": 6.8}
+{"way": "now, disagreement: 4 % smaller", "place": "india", "trees": 12, "false_equal": [], "gain_off_mean": 2.96, "gain_off_worst": [7.8, "dup-all"], "within_15": "83/108", "wait_median_s": 3.3, "wait_max_s": 12.7}
+{"way": "now, disagreement: 4 % smaller", "place": "us", "trees": 6, "false_equal": [], "gain_off_mean": 1.56, "gain_off_worst": [3.4, "sqlite-doc"], "within_15": "46/54", "wait_median_s": 5.0, "wait_max_s": 6.8}
+{"way": "fastest, lzma2-5, medium", "place": "india", "trees": 12, "false_equal": ["bin-hard"], "gain_off_mean": 3.98, "gain_off_worst": [8.6, "dup-all"], "within_15": "83/108", "wait_median_s": 8.8, "wait_max_s": 26.7}
+{"way": "fastest, lzma2-5, medium", "place": "us", "trees": 6, "false_equal": [], "gain_off_mean": 2.42, "gain_off_worst": [7.8, "sqlite-doc"], "within_15": "46/54", "wait_median_s": 11.7, "wait_max_s": 15.1}
+{"way": "fastest, medium", "place": "india", "trees": 12, "false_equal": ["bin-hard"], "gain_off_mean": 3.98, "gain_off_worst": [8.6, "dup-all"], "within_15": "83/108", "wait_median_s": 5.8, "wait_max_s": 14.3}
+{"way": "fastest, medium", "place": "us", "trees": 6, "false_equal": [], "gain_off_mean": 2.42, "gain_off_worst": [7.8, "sqlite-doc"], "within_15": "46/54", "wait_median_s": 7.0, "wait_max_s": 8.6}
+{"way": "fastest", "place": "india", "trees": 12, "false_equal": [], "gain_off_mean": 3.59, "gain_off_worst": [8.0, "bin-hard"], "within_15": "83/108", "wait_median_s": 0.2, "wait_max_s": 0.3}
+{"way": "fastest", "place": "us", "trees": 6, "false_equal": [], "gain_off_mean": 2.08, "gain_off_worst": [6.8, "fonts"], "within_15": "45/54", "wait_median_s": 0.3, "wait_max_s": 0.3}
+{"way": "zstd-6", "place": "india", "trees": 12, "false_equal": [], "gain_off_mean": 2.85, "gain_off_worst": [6.7, "rustup"], "within_15": "81/108", "wait_median_s": 0.3, "wait_max_s": 0.5}
+{"way": "zstd-6", "place": "us", "trees": 6, "false_equal": [], "gain_off_mean": 2.32, "gain_off_worst": [7.7, "fonts"], "within_15": "45/54", "wait_median_s": 0.5, "wait_max_s": 0.5}
+{"way": "zstd-9", "place": "india", "trees": 12, "false_equal": [], "gain_off_mean": 2.52, "gain_off_worst": [6.5, "bin-hard"], "within_15": "79/108", "wait_median_s": 0.5, "wait_max_s": 0.9}
+{"way": "zstd-9", "place": "us", "trees": 6, "false_equal": [], "gain_off_mean": 2.19, "gain_off_worst": [7.0, "fonts"], "within_15": "47/54", "wait_median_s": 0.6, "wait_max_s": 0.8}
+{"way": "zstd-12", "place": "india", "trees": 12, "false_equal": [], "gain_off_mean": 2.52, "gain_off_worst": [6.5, "bin-hard"], "within_15": "78/108", "wait_median_s": 1.0, "wait_max_s": 2.5}
+{"way": "zstd-12", "place": "us", "trees": 6, "false_equal": [], "gain_off_mean": 2.21, "gain_off_worst": [7.0, "fonts"], "within_15": "47/54", "wait_median_s": 1.3, "wait_max_s": 1.7}
+{"way": "fastest, faster, medium", "place": "india", "trees": 12, "false_equal": [], "gain_off_mean": 2.07, "gain_off_worst": [6.7, "bin-hard"], "within_15": "82/108", "wait_median_s": 8.1, "wait_max_s": 24.6}
+{"way": "fastest, faster, medium", "place": "us", "trees": 6, "false_equal": [], "gain_off_mean": 1.87, "gain_off_worst": [6.4, "fonts"], "within_15": "46/54", "wait_median_s": 11.4, "wait_max_s": 13.3}

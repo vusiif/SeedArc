@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "level_habit.hpp"
 #include "seedarc/error.hpp"
 #include "seedarc/solid_archive.hpp"
 
@@ -81,6 +82,9 @@ struct AppSettings {
     RuntimeConfig runtime;
     AppearanceConfig appearance;
     ShellConfig shell;
+    // The compress window starts at a place for the files and the habit (level_habit.hpp), not at
+    // the tier above.
+    bool levelByHabit = true;
 
     [[nodiscard]] bool operator==(const AppSettings &) const = default;
 };
@@ -119,6 +123,11 @@ class SettingsStore {
     [[nodiscard]] QStringList loadRecentArchives() const;
     QStringList recordRecentArchive(const QString &archivePath) const;
     void clearRecentArchives() const;
+
+    // Apart from the settings: another window may learn while this one holds older ones.
+    [[nodiscard]] std::optional<LevelHabit> loadLevelHabit() const;
+    void recordLevelHabit(const LevelHabit &habit) const;
+    void clearLevelHabit() const;
 
     // Whether the details under a progress bar were left open.
     [[nodiscard]] bool loadProgressDetails() const;

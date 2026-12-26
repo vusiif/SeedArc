@@ -30,6 +30,8 @@ class SettingsDialog final : public QDialog {
     [[nodiscard]] const AppSettings &settings() const { return settings_; }
     void setSettings(const AppSettings &settings);
     void applyColors();
+    // Whether there is a habit to forget.
+    void setHabitKnown(bool known);
 
     // 完成 stays open, at the field, while one holds something unusable.
     void accept() override;
@@ -38,6 +40,7 @@ class SettingsDialog final : public QDialog {
   signals:
     void settingsChanged(const seedarc::gui::AppSettings &settings);
     void resetRequested(); // confirmed
+    void forgetHabitRequested();
 
   private:
     QWidget *createCommon(QWidget *parent);
@@ -55,6 +58,10 @@ class SettingsDialog final : public QDialog {
     QComboBox *look_ = nullptr;
     QCheckBox *utc_ = nullptr;
     LevelField *level_ = nullptr;
+    QCheckBox *byHabit_ = nullptr;
+    QLabel *habitHint_ = nullptr;
+    QPushButton *forgetHabit_ = nullptr;
+    bool habitKnown_ = false;
     QComboBox *shellFormat_ = nullptr;
     QComboBox *memory_ = nullptr;
     QCheckBox *recheck_ = nullptr;

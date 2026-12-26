@@ -10,6 +10,8 @@ add_library(seedarc_gui_core STATIC
     src/settings_store.cpp
     src/compression_axis.hpp
     src/compression_axis.cpp
+    src/level_habit.hpp
+    src/level_habit.cpp
     src/pack_queue_model.hpp
     src/pack_queue_model.cpp
     src/operation_runner.hpp

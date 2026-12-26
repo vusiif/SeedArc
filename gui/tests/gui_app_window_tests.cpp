@@ -10,10 +10,12 @@
 #include "archive_info_dialog.hpp"
 #include "archive_view.hpp"
 #include "compress_dialog.hpp"
+#include "compression_axis.hpp"
 #include "drag_out.hpp"
 #include "form_fields.hpp"
 #include "history_strip.hpp"
 #include "home_view.hpp"
+#include "level_field.hpp"
 #include "merge_window.hpp"
 #include "motion.hpp"
 #include "operation_runner.hpp"
@@ -56,6 +58,7 @@
 #include <QSlider>
 #include <QTableView>
 #include <QTableWidget>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
 #include <QtTest/QtTest>
@@ -154,6 +157,9 @@ class GuiAppWindowTests final : public QObject {
     void testReportsTheResult();
     void droppedFilesAreCompressed();
     void compressesIntoOtherFormats();
+    void compressWindowKeepsItsHeight();
+    void axisMarksSlide();
+    void compressDialogStartsByHabit();
     void compressDialogExplains();
     void compressDialogTakesMore();
     void compressCanBeCancelled();
@@ -989,6 +995,174 @@ void GuiAppWindowTests::compressDialogTakesMore() {
     names.sort();
     QCOMPARE(names, QStringList({QStringLiteral("a.txt"), QStringLiteral("b.txt"),
                                  QStringLiteral("照片/c.txt")}));
+}
+
+// It must not grow by itself when the files are counted and tried.
+void GuiAppWindowTests::compressWindowKeepsItsHeight() {
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QFile file(directory.filePath(QStringLiteral("a.txt")));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    for (int i = 0; i < 200'000; ++i) {
+        file.write(QByteArray::number(i * 7919LL % 1'000'003) + '\n');
+    }
+    file.close();
+    CompressDialog *dialog = drop({directory.path()});
+    const int height = dialog->height();
+    auto *size = named<QSlider>(*dialog, QStringLiteral("压缩包多大"));
+    int tallest = height;
+    QTRY_VERIFY_WITH_TIMEOUT((tallest = std::max(tallest, dialog->height()),
+                              size->accessibleDescription().endsWith(QLatin1Char('B'))),
+                             60'000);
+    QTest::qWait(300);
+    QCOMPARE(std::max(tallest, dialog->height()), height);
+    QCOMPARE(dialog->height(), height);
+    dialog->reject();
+    QTRY_VERIFY(window_->findChild<CompressDialog *>() == nullptr);
+}
+
+// What moves by itself slides there; what the user takes hold of is there at once.
+void GuiAppWindowTests::axisMarksSlide() {
+    const QByteArray setting = qgetenv("SEEDARC_GUI_NO_ANIMATIONS");
+    const auto restore = qScopeGuard([&]() { qputenv("SEEDARC_GUI_NO_ANIMATIONS", setting); });
+    qputenv("SEEDARC_GUI_NO_ANIMATIONS", "0");
+    if (!seedarc::gui::animationsEnabled()) {
+        QSKIP("animations are off in Windows");
+    }
+    seedarc::gui::AxisTrack track(QStringLiteral("test"), nullptr);
+    track.setFocusPolicy(Qt::NoFocus); // no ring around the knob
+    std::vector<double> places(seedarc::gui::kAxisPointCount, 0.0);
+    places.back() = 1.0;
+    track.setPlaces(places);
+    track.resize(300, 24);
+    track.setValue(3);
+    track.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&track));
+    const auto same = [&track](const QImage &image) { return track.grab().toImage() == image; };
+    const QImage before = track.grab().toImage();
+    places[3] = 0.5;
+    track.setPlaces(places);
+    const QPoint middle(track.xOf(3), track.height() / 2);
+    QVERIFY(same(before)); // it sets out from where it was
+    QTest::qWait(500);
+    const QImage after = track.grab().toImage();
+    QVERIFY(!same(before));
+
+    places[3] = 0.0;
+    track.setPlaces(places);
+    QTest::qWait(500);
+    places[3] = 0.5;
+    track.setPlaces(places);
+    QTest::mousePress(&track, Qt::LeftButton, {}, middle);
+    QVERIFY(same(after));
+    QTest::mouseRelease(&track, Qt::LeftButton, {}, middle);
+    QCOMPARE(track.value(), 3);
+}
+
+void GuiAppWindowTests::compressDialogStartsByHabit() {
+    const SettingsStore store(temp_->filePath(QStringLiteral("settings.ini")));
+    const fs::path notes = temp_->fsChild(QStringLiteral("笔记"));
+    const fs::path photos = temp_->fsChild(QStringLiteral("照片"));
+    fs::create_directories(notes);
+    fs::create_directories(photos);
+    std::string text;
+    for (std::uint32_t i = 0, x = 1; i < 200'000; ++i) {
+        x = x * 1'664'525U + 1'013'904'223U;
+        text += "note " + std::to_string((x >> 8U) % 100'000) + "\n";
+    }
+    QVERIFY(writeUtf8Text(notes / "a.txt", text));
+    QVERIFY(writeBytes(photos / "a.jpg", makeDeterministicBytes(3'000'000, 4)));
+    const fs::path few = temp_->fsChild(QStringLiteral("便条"));
+    fs::create_directories(few);
+    QVERIFY(writeUtf8Text(few / "a.txt", text.substr(0, 9000)));
+    const auto openFor = [this](const fs::path &folder) {
+        CompressDialog *dialog = drop({fromFsPath(folder)});
+        (void)QTest::qWaitFor([&]() {
+            const auto labels = dialog->findChildren<QLabel *>();
+            return std::ranges::any_of(labels, [](const QLabel *label) {
+                return label->text().startsWith(QStringLiteral("1 个文件，共 "));
+            });
+        });
+        return dialog;
+    };
+    const auto at = [](CompressDialog *dialog) {
+        const int place = named<QSlider>(*dialog, QStringLiteral("要等多久"))->value();
+        return fromArchivePath(axisPoints()[static_cast<std::size_t>(place)].name);
+    };
+    const auto says = [](CompressDialog *dialog, const QString &start) {
+        const auto labels = dialog->findChildren<QLabel *>();
+        return std::ranges::any_of(labels, [&](const QLabel *label) {
+            return !label->isHidden() && label->text().startsWith(start);
+        });
+    };
+    const auto finish = [this](CompressDialog *dialog, bool pack) {
+        const QPointer<CompressDialog> watched(dialog);
+        button(*dialog, pack ? QStringLiteral("开始压缩") : QStringLiteral("取消"))->click();
+        QTRY_VERIFY_WITH_TIMEOUT(watched == nullptr, 30'000);
+        waitIdle();
+    };
+
+    // Nothing learned: only what the files themselves say.
+    CompressDialog *dialog = openFor(notes);
+    QVERIFY(dialog != nullptr);
+    QCOMPARE(at(dialog), QStringLiteral("medium"));
+    QVERIFY(!says(dialog, QStringLiteral("已按这些文件")));
+    // Closed without packing, nothing is learned.
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(1);
+    finish(dialog, false);
+    QVERIFY(!store.loadLevelHabit().has_value());
+
+    dialog = openFor(photos);
+    QCOMPARE(at(dialog), QStringLiteral("zstd-6"));
+    QVERIFY(says(dialog, QStringLiteral("已按这些文件")));
+    shot("compress-photos", dialog);
+    // Another format has no such points and keeps the level of the settings.
+    auto *format = named<QComboBox>(*dialog, QStringLiteral("格式"));
+    format->setCurrentIndex(format->findData(QStringLiteral("zip")));
+    QVERIFY(button(*dialog, QStringLiteral("均衡"))->isChecked());
+    format->setCurrentIndex(format->findData(QStringLiteral("tar")));
+    QVERIFY(says(dialog, QStringLiteral(".tar 只把文件")));
+    format->setCurrentIndex(format->findData(QStringLiteral("sarc")));
+    QCOMPARE(at(dialog), QStringLiteral("zstd-6"));
+    finish(dialog, true); // left where it was
+    QVERIFY(!store.loadLevelHabit().has_value());
+
+    // Moved, and there again the next time; a file added later does not take it away.
+    dialog = openFor(notes);
+    named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(2);
+    finish(dialog, true);
+    QVERIFY(store.loadLevelHabit().has_value());
+    dialog = openFor(notes);
+    QCOMPARE(at(dialog), QStringLiteral("zstd-9"));
+    QVERIFY(says(dialog, QStringLiteral("按你以前的选择")));
+    shot("compress-habit", dialog);
+    button(*dialog, QStringLiteral("均衡"))->click();
+    QVERIFY(!says(dialog, QStringLiteral("按你以前的选择")));
+    finish(dialog, false);
+
+    // Everything is quick with a small file, so where it is moved to is not learned.
+    const auto learned = store.loadLevelHabit();
+    dialog = openFor(few);
+    auto *time = named<QSlider>(*dialog, QStringLiteral("要等多久"));
+    QTRY_COMPARE(time->accessibleDescription(), QStringLiteral("都很快"));
+    QVERIFY(says(dialog, QStringLiteral("试过了")) || at(dialog) == QStringLiteral("medium"));
+    QVERIFY(!says(dialog, QStringLiteral("往慢的一边挪")));
+    shot("compress-few", dialog);
+    time->setValue(9);
+    QCOMPARE(time->accessibleDescription(), QStringLiteral("都很快"));
+    finish(dialog, true);
+    QVERIFY(store.loadLevelHabit() == learned);
+
+    // Switched off: the level of the settings.
+    AppSettings fixed = store.load();
+    fixed.levelByHabit = false;
+    fixed.compression.tierName = QStringLiteral("faster");
+    store.save(fixed);
+    window_ = std::make_unique<AppWindow>(store, false);
+    window_->show();
+    dialog = openFor(photos);
+    QCOMPARE(at(dialog), QStringLiteral("faster"));
+    finish(dialog, false);
 }
 
 void GuiAppWindowTests::compressDialogExplains() {
@@ -1988,6 +2162,9 @@ void GuiAppWindowTests::settingsAreTakenAndExplained() {
     named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(9);
     QCOMPARE(store.load().compression.tierName, QStringLiteral("smaller"));
     named<QSlider>(*dialog, QStringLiteral("要等多久"))->setValue(8);
+    QVERIFY(!store.load().levelByHabit); // a level chosen by hand is a fixed one
+    tick(QStringLiteral("压缩窗口按文件"));
+    QVERIFY(store.load().levelByHabit);
     tick(QStringLiteral("修改时间按 UTC"));
     tick(QStringLiteral("解压后再读"));
     tick(QStringLiteral("修改时间保留"));

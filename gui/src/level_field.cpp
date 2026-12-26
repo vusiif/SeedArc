@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "level_field.hpp"
 
+#include "motion.hpp"
 #include "path_utils.hpp"
 #include "theme.hpp"
 
@@ -12,6 +13,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
 
 #include <algorithm>
 #include <cmath>
@@ -23,8 +25,8 @@ namespace {
 
 constexpr int kKnob = 18;
 constexpr int kLine = 4;
+constexpr int kSlideMs = 250;
 constexpr int kLast = static_cast<int>(kAxisPointCount) - 1;
-constexpr double kWorthwhile = 0.995; // less of a gain is not worth a sentence
 
 QString timeText(double times) {
     if (times > 0.95 && times < 1.05) {
@@ -51,17 +53,58 @@ AxisTrack::AxisTrack(const QString &name, QWidget *parent) : QSlider(Qt::Horizon
     setRange(0, kLast);
     setPageStep(1);
     setCursor(Qt::PointingHandCursor);
+    slide_ = new QVariantAnimation(this);
+    slide_->setStartValue(0.0);
+    slide_->setEndValue(1.0);
+    slide_->setEasingCurve(QEasingCurve::InOutCubic);
+    connect(slide_, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        done_ = value.toDouble();
+        update();
+    });
 }
 
 void AxisTrack::setPlaces(std::vector<double> places) {
-    places_ = std::move(places);
-    update();
+    if (places != places_) {
+        glide();
+        places_ = std::move(places);
+        update();
+    }
+}
+
+void AxisTrack::glide() {
+    const int duration = isVisible() && !isSliderDown() ? animDuration(kSlideMs) : 0;
+    if (duration <= 0) {
+        slide_->stop();
+        done_ = 1;
+        return;
+    }
+    std::vector<double> now;
+    for (int value = minimum(); value <= maximum(); ++value) {
+        now.push_back(shownPlaceOf(value));
+    }
+    knobBefore_ = shownKnob();
+    before_ = std::move(now);
+    slide_->stop();
+    done_ = 0;
+    slide_->setDuration(duration);
+    slide_->start();
+}
+
+double AxisTrack::placeOf(int value) const {
+    return std::cmp_less(value, places_.size()) ? places_[static_cast<std::size_t>(value)] : 0.0;
+}
+
+double AxisTrack::shownPlaceOf(int value) const {
+    return done_ < 1 ? std::lerp(before_[static_cast<std::size_t>(value)], placeOf(value), done_)
+                     : placeOf(value);
+}
+
+double AxisTrack::shownKnob() const {
+    return done_ < 1 ? std::lerp(knobBefore_, placeOf(value()), done_) : placeOf(value());
 }
 
 int AxisTrack::xOf(int value) const {
-    const double place =
-        std::cmp_less(value, places_.size()) ? places_[static_cast<std::size_t>(value)] : 0.0;
-    return kKnob / 2 + static_cast<int>(std::lround(place * (width() - kKnob)));
+    return kKnob / 2 + static_cast<int>(std::lround(placeOf(value) * (width() - kKnob)));
 }
 
 QSize AxisTrack::sizeHint() const { return {240, kKnob + 6}; }
@@ -77,10 +120,15 @@ void AxisTrack::paintEvent(QPaintEvent * /*event*/) {
     painter.drawRoundedRect(QRectF(0, middle - kLine / 2.0, width(), kLine), kLine / 2.0,
                             kLine / 2.0);
     painter.setBrush(colors.textMuted);
+    // Whole pixels at rest, or the marks would be blurred.
+    const auto at = [this](double place) {
+        const double x = kKnob / 2.0 + place * (width() - kKnob);
+        return done_ < 1 ? x : std::round(x);
+    };
     for (int value = minimum(); value <= maximum(); ++value) {
-        painter.drawRect(QRectF(xOf(value) - 1, middle - kLine, 2, 2 * kLine));
+        painter.drawRect(QRectF(at(shownPlaceOf(value)) - 1, middle - kLine, 2, 2 * kLine));
     }
-    const QPointF knob(xOf(value()), middle);
+    const QPointF knob(at(shownKnob()), middle);
     if (hasFocus()) {
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(colors.accentFg, 1.5));
@@ -108,8 +156,11 @@ void AxisTrack::mousePressEvent(QMouseEvent *event) {
         event->ignore();
         return;
     }
+    slide_->stop(); // the hand comes first
+    done_ = 1;
     setSliderDown(true);
     follow(event);
+    update();
     event->accept();
 }
 
@@ -234,7 +285,14 @@ void LevelField::choose(std::size_t index) {
     emit changed();
 }
 
-void LevelField::setLevel(const QString &name) { choose(axisIndex(name)); }
+void LevelField::setLevel(const QString &name) {
+    const std::size_t index = axisIndex(name);
+    if (index != index_) {
+        time_->glide();
+        size_->glide();
+    }
+    choose(index);
+}
 
 QString LevelField::level() const {
     const QString name = fromArchivePath(axisPoints()[index_].name);
@@ -277,10 +335,11 @@ void LevelField::placePoints() {
         double size = points[i].size;
         if (estimate_) {
             // Those that cannot be told in advance go on as they do on the average.
-            const std::size_t known = std::min(i, kLastSizedPoint);
+            const std::size_t known = std::min(i, estimate_->last());
             size = static_cast<double>(estimate_->bytes[known]) * size / points[known].size;
         }
-        sizes.push_back(size);
+        // Slower and yet a little larger does happen with a few small files.
+        sizes.push_back(sizes.empty() ? size : std::min(size, sizes.back()));
     }
     const auto spread = [](std::vector<double> &values) {
         const auto [low, high] = std::ranges::minmax(values);
@@ -301,8 +360,18 @@ QString LevelField::sizeText() const {
         return share == 1.0 ? QStringLiteral("和均衡一样")
                             : QStringLiteral("约均衡的 %1").arg(shareText(share));
     }
-    const QString bytes = formatRoughBytes(estimate_->bytes[std::min(index_, kLastSizedPoint)]);
-    return (index_ > kLastSizedPoint ? QStringLiteral("不超过约 %1") : QStringLiteral("约 %1"))
+    const QString bytes = formatRoughBytes(estimate_->bytes[std::min(index_, estimate_->last())]);
+    if (index_ <= estimate_->last() && index_ != axisIndex({})) {
+        const auto here = static_cast<double>(estimate_->bytes[index_]);
+        const auto medium = static_cast<double>(estimate_->bytes[axisIndex({})]);
+        const double share = here / medium - 1;
+        return std::abs(share) < 0.0005
+                   ? QStringLiteral("和均衡差不多，约 %1").arg(bytes)
+                   : QStringLiteral("比均衡%1 %2，约 %3")
+                         .arg(share > 0 ? QStringLiteral("大") : QStringLiteral("小"),
+                              shareText(std::abs(share)), bytes);
+    }
+    return (index_ > estimate_->last() ? QStringLiteral("不超过约 %1") : QStringLiteral("约 %1"))
         .arg(bytes);
 }
 
@@ -311,23 +380,38 @@ QString LevelField::hintText() const {
     const auto sizeOf = [&](std::size_t i) {
         return estimate_ ? static_cast<double>(estimate_->bytes[i]) : points[i].size;
     };
-    const std::size_t last = estimate_ ? kLastSizedPoint : points.size() - 1;
+    const std::size_t last = estimate_ ? estimate_->last() : points.size() - 1;
     if (estimating_) {
         return QStringLiteral("正在试压一小部分，看看压缩包会有多大…");
     }
-    if (estimate_ && index_ <= last && sizeOf(last) > sizeOf(0) * kWorthwhile) {
-        return QStringLiteral("这些文件大多已经压缩过，选哪档大小都差不多，选快的就好。");
+    if (estimate_ && index_ <= last && sameSize(sizeOf(0), sizeOf(last))) {
+        return QStringLiteral("这些文件选哪档大小都差不多，选快的就好。");
+    }
+    // Only where it was tried: an estimate is off by more than what this is about.
+    for (std::size_t i = 0; estimate_ && estimate_->exact && index_ <= last && i < index_; ++i) {
+        if (sameSize(sizeOf(i), sizeOf(index_))) {
+            return QStringLiteral("选“%1”也差不多一样大。")
+                .arg(levelDisplayName(fromArchivePath(points[i].name))
+                         .section(QLatin1Char(' '), 0, 0));
+        }
     }
     for (std::size_t next = index_ + 1; next <= last; ++next) {
-        if (sizeOf(next) < sizeOf(index_) * kWorthwhile) {
+        if (!sameSize(sizeOf(index_), sizeOf(next))) {
             const double less = sizeOf(index_) - sizeOf(next);
             const QString share = shareText(less / sizeOf(index_));
+            if (estimate_ && estimate_->exact) {
+                return QStringLiteral("往慢的一边挪，还能再小约 %1（%2）。")
+                    .arg(formatRoughBytes(static_cast<std::uint64_t>(less)), share);
+            }
             return QStringLiteral("想再小%1，时间大约变成现在的 %2 倍。")
                 .arg(estimate_ ? QStringLiteral("约 %1（%2）")
                                      .arg(formatRoughBytes(static_cast<std::uint64_t>(less)), share)
                                : QStringLiteral("约 ") + share)
                 .arg(points[next].time / points[index_].time, 0, 'f', 1);
         }
+    }
+    if (estimate_ && estimate_->exact) {
+        return QStringLiteral("再慢也小不了多少了。");
     }
     return index_ + 1 == points.size()
                ? QStringLiteral("这是最小的一档，已经压缩过的照片、视频也会再压一遍。")
@@ -350,7 +434,9 @@ void LevelField::showPoint() {
     const QSignalBlocker quietSize(size_);
     time_->setValue(static_cast<int>(index_));
     size_->setValue(kLast - static_cast<int>(index_));
-    timeValue_->setText(timeText(axisPoints()[index_].time));
+    // How long the others take, compared, is only true of files that take a while.
+    timeValue_->setText(estimate_ && estimate_->exact ? QStringLiteral("都很快")
+                                                      : timeText(axisPoints()[index_].time));
     sizeValue_->setText(sizeText());
     time_->setAccessibleDescription(timeValue_->text());
     size_->setAccessibleDescription(sizeValue_->text());

@@ -2,6 +2,7 @@
 #include "archive_browser_model.hpp"
 #include "compression_axis.hpp"
 #include "item_fetcher.hpp"
+#include "level_habit.hpp"
 #include "pack_queue_model.hpp"
 #include "path_utils.hpp"
 #include "seedarc/error.hpp"
@@ -29,12 +30,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -93,6 +96,8 @@ class GuiModelsTests : public QObject {
     Q_OBJECT
 
   private slots:
+    void levelStartsByFilesAndHabit();
+    void levelHabitIsKept();
     void pathUtilsAndFormatters();
     void packQueueModelAsyncScanAndCoreRules();
     void packQueueModelCancelAndDestroyDuringScan();
@@ -106,6 +111,7 @@ class GuiModelsTests : public QObject {
     void largestOfAFolder();
     void axisPointsAreRecipesInOrder();
     void sizeEstimateNeverGrows();
+    void smallFilesArePackedWhole();
     void sampleTellsTheSize();
     void sizeEstimatorAnswersOnlyTheLatest();
 };
@@ -1168,20 +1174,155 @@ void GuiModelsTests::axisPointsAreRecipesInOrder() {
              QStringLiteral("较快与均衡之间 (lzma2-5)"));
 }
 
+void GuiModelsTests::levelStartsByFilesAndHabit() {
+    using namespace seedarc::gui;
+    const auto start = [](const LevelHabit &habit, double share) {
+        return fromArchivePath(axisPoints()[startingPoint(habit, share)].name);
+    };
+    // Nothing learned: medium, unless something faster is as good as the same size.
+    QCOMPARE(start({}, 0), QStringLiteral("medium"));
+    QCOMPARE(start({}, 0.5), QStringLiteral("lzma2-5"));
+    QCOMPARE(start({}, 0.95), QStringLiteral("zstd-6"));
+    QCOMPARE(start({}, 1), QStringLiteral("zstd-6"));
+    // As research/scripts/start_by_files.py says for India and these shares.
+    QCOMPARE(start({.larger = 0.07}, 0), QStringLiteral("lzma2-5"));
+    QCOMPARE(start({.larger = 0.25}, 0), QStringLiteral("zstd-9"));
+    QCOMPARE(start({.larger = 0.07}, 0.5), QStringLiteral("zstd-6"));
+
+    // The same files start where they were moved to, except at the two ends.
+    for (const double share : {0.0, 0.2, 0.4}) {
+        for (std::size_t i = 0; i < kAxisPointCount; ++i) {
+            const LevelHabit habit = learnedHabit({}, i, share);
+            QVERIFY(sanitizeLevelHabit(habit) == habit);
+            const std::size_t again = startingPoint(habit, share);
+            const std::size_t inside = std::clamp<std::size_t>(i, 1, kAxisPointCount - 2);
+            // Less than 1 % larger is no difference, so there it may be a faster one.
+            QVERIFY(again == inside || (again < inside && inside <= axisIndex({}) &&
+                                        startingPoint({}, share) == again));
+        }
+    }
+    // More compressed files never start slower; nobody starts at an end.
+    for (std::size_t i = 0; i < kAxisPointCount; ++i) {
+        const LevelHabit habit = learnedHabit({}, i, 0);
+        std::size_t before = kAxisPointCount;
+        for (int percent = 0; percent <= 100; ++percent) {
+            const std::size_t now = startingPoint(habit, percent / 100.0);
+            QVERIFY(now >= 1 && now <= kAxisPointCount - 2 && now <= before);
+            before = now;
+        }
+    }
+    // Photos do not tell how much larger is accepted, only that it is no longer to be smaller.
+    const LevelHabit fast = learnedHabit({}, axisIndex(QStringLiteral("zstd-9")), 0);
+    QCOMPARE(learnedHabit(fast, axisIndex({}), 0.95), fast);
+    const LevelHabit small = learnedHabit(fast, axisIndex(QStringLiteral("smallest")), 0.95);
+    QCOMPARE(start(small, 0), QStringLiteral("smaller"));
+    QCOMPARE(learnedHabit(small, axisIndex(QStringLiteral("faster")), 0.95), fast);
+
+    QVERIFY(!sanitizeLevelHabit({.larger = std::numeric_limits<double>::quiet_NaN()}));
+    QCOMPARE(*sanitizeLevelHabit({-3, 1e9}), (LevelHabit{0.01, 3.0}));
+}
+
+void GuiModelsTests::levelHabitIsKept() {
+    using namespace seedarc::gui;
+    const ScopedTempDir temp;
+    const QString ini = temp.filePath(QStringLiteral("settings.ini"));
+    const SettingsStore store(ini);
+    QVERIFY(store.load().levelByHabit);
+    QVERIFY(!store.loadLevelHabit().has_value());
+    const LevelHabit habit{0.125, 1.0};
+    store.recordLevelHabit(habit);
+    store.save(SettingsStore::factoryDefaults()); // leaves it alone
+    QVERIFY(store.loadLevelHabit() == std::optional(habit));
+    store.clearLevelHabit();
+    QVERIFY(!store.loadLevelHabit().has_value());
+    store.recordLevelHabit(habit);
+    store.resetToFactory();
+    QVERIFY(!store.loadLevelHabit().has_value());
+
+    // From before there was a habit: a level that had been chosen stays.
+    for (const char *tier : {"fastest", "medium"}) {
+        QSettings raw(ini, QSettings::IniFormat);
+        raw.clear();
+        raw.setValue(QStringLiteral("compression/tierName"), QString::fromLatin1(tier));
+        raw.setValue(QStringLiteral("habit/larger"), QStringLiteral("nonsense"));
+        raw.setValue(QStringLiteral("habit/slower"), 1.0);
+        raw.sync();
+        QCOMPARE(store.load().levelByHabit, std::string_view(tier) == "medium");
+        QVERIFY(!store.loadLevelHabit().has_value());
+    }
+
+    // The share is counted by name, in folders and for single files.
+    const fs::path tree = temp.fsChild(QStringLiteral("树"));
+    fs::create_directories(tree / "deep");
+    QVERIFY(writeBytes(tree / "deep" / "A.JPG", makeDeterministicBytes(6000, 1)));
+    QVERIFY(writeBytes(tree / "jpg", makeDeterministicBytes(2000, 2)));
+    const fs::path film = temp.fsChild(QStringLiteral("b.mp4"));
+    QVERIFY(writeBytes(film, makeDeterministicBytes(2000, 3)));
+    PackQueueModel queue;
+    QCOMPARE(queue.packedShare(), 0.0);
+    QCOMPARE(queue.addPaths({fromFsPath(tree), fromFsPath(film)}), 2);
+    QTRY_VERIFY(!queue.isScanning());
+    QCOMPARE(queue.packedShare(), 0.8);
+}
+
 void GuiModelsTests::sizeEstimateNeverGrows() {
     using namespace seedarc::gui;
     QCOMPARE(formatRoughBytes(7), QStringLiteral("7 B"));
-    QCOMPARE(formatRoughBytes(2'086'666), QStringLiteral("2.0 MiB"));
-    QCOMPARE(formatRoughBytes(48'600'000), QStringLiteral("46 MiB"));
-    QCOMPARE(formatRoughBytes(224'727), QStringLiteral("220 KiB"));
-    QCOMPARE(formatRoughBytes(1023 * 1024), QStringLiteral("1.0 MiB"));
-    // LZMA2 did worse on the sample than Zstd: no larger archive for a longer wait.
-    const SizeEstimate odd = sizeEstimate({1000, 1'000'000, 100'000, 50'000, 90'000});
-    QVERIFY(std::ranges::is_sorted(odd.bytes, std::greater<>()));
-    QCOMPARE(odd.bytes.front(), std::uint64_t{1000 + 491'600});
+    QCOMPARE(formatRoughBytes(2'086'666), QStringLiteral("1.99 MiB"));
+    QCOMPARE(formatRoughBytes(48'600'000), QStringLiteral("46.3 MiB"));
+    QCOMPARE(formatRoughBytes(224'727), QStringLiteral("219 KiB"));
+    QCOMPARE(formatRoughBytes(1023 * 1024), QStringLiteral("1.00 MiB"));
+    const SizeEstimate usual = sizeEstimate({1000, 1'000'000, 100'000, 50'000});
+    QVERIFY(!usual.exact);
+    QCOMPARE(usual.bytes.front(), std::uint64_t{1000 + 491'600});
+    // Slower is always smaller where something compresses: all points are told from one sample.
+    QVERIFY(std::ranges::adjacent_find(usual.bytes, std::less_equal<>()) == usual.bytes.end());
+    QCOMPARE(startingPoint({}, axisIndex({}), usual), axisIndex({}));
+    // Next to a lot of compressed files it does not matter, and the faster one is as good.
+    const SizeEstimate photos = sizeEstimate({1'000'000'000, 1'000'000, 100'000, 50'000});
+    QCOMPARE(startingPoint({}, axisIndex({}), photos), std::size_t{1});
     // Does not compress: as large as it is, not larger. Nothing to compress: what is stored.
-    QCOMPARE(sizeEstimate({7, 1000, 1000, 1200, 1200}).bytes.back(), std::uint64_t{1007});
-    QCOMPARE(sizeEstimate({7, 0, 0, 0, 0}).bytes.back(), std::uint64_t{7});
+    QCOMPARE(sizeEstimate({7, 1000, 1000, 1200}).bytes.back(), std::uint64_t{1007});
+    QCOMPARE(sizeEstimate({7, 0, 0, 0}).bytes.back(), std::uint64_t{7});
+}
+
+void GuiModelsTests::smallFilesArePackedWhole() {
+    using namespace seedarc::gui;
+    const ScopedTempDir temp;
+    const fs::path tree = temp.fsChild(QStringLiteral("小"));
+    fs::create_directories(tree);
+    std::string text;
+    for (std::uint32_t i = 0, x = 1; i < 700; ++i) {
+        x = x * 1'664'525U + 1'013'904'223U;
+        text += "line " + std::to_string(x % 1000) + "\n";
+    }
+    QVERIFY(writeUtf8Text(tree / "a.txt", text));
+    const fs::path other = temp.fsChild(QStringLiteral("b.txt"));
+    QVERIFY(writeUtf8Text(other, text.substr(0, 3000)));
+    const auto sample = sampleFiles({fromFsPath(tree), fromFsPath(other)}, {});
+    QVERIFY(sample.has_value() && sample->whole.has_value());
+    const SizeEstimate estimate = sizeEstimate(*sample);
+    QVERIFY(estimate.exact);
+    const std::vector<fs::path> inputs{tree, other};
+    for (std::size_t i = 0; i < kAxisPointCount; ++i) {
+        PackOptions options;
+        options.recipe = findLevel(axisPoints()[i].name)->recipe;
+        const fs::path archive = temp.fsChild(QString::number(i) + QStringLiteral(".sarc"));
+        const auto made = pack_tree(inputs, archive, options);
+        QVERIFY(made.has_value());
+        QCOMPARE(estimate.bytes[i], made->archive_bytes);
+    }
+
+    // Those of a real folder of 8.8 KB: medium saves 30 bytes, which is no reason to wait.
+    SizeEstimate real;
+    real.exact = true;
+    real.bytes = {5237, 5097, 5089, 4811, 4785, 4753, 4753, 4755, 4753, 4753, 4753};
+    const std::size_t faster = axisIndex(QStringLiteral("faster"));
+    QCOMPARE(startingPoint({}, axisIndex({}), real), faster);
+    // Nothing is won with a larger archive when every point is quick.
+    QCOMPARE(startingPoint({.larger = 0.25}, std::size_t{2}, real), faster);
+    const std::size_t smaller = axisIndex(QStringLiteral("smaller"));
+    QCOMPARE(startingPoint({.slower = 1.83}, smaller, real), faster);
 }
 
 void GuiModelsTests::sampleTellsTheSize() {
@@ -1203,8 +1344,8 @@ void GuiModelsTests::sampleTellsTheSize() {
     QCOMPARE(sample->packedBytes, std::uint64_t{3'000'000});
     QCOMPARE(sample->plainBytes, std::uint64_t{text.size()});
     QCOMPARE(sample->sampleBytes, std::uint64_t{16} << 20);
-    QVERIFY(sample->zstdBytes > 0 && sample->lzma2Bytes > 0);
-    QVERIFY(sample->zstdBytes < sample->sampleBytes / 2);
+    QVERIFY(sample->packedSampleBytes > 0);
+    QVERIFY(sample->packedSampleBytes < sample->sampleBytes / 2);
 
     const SizeEstimate estimate = sizeEstimate(*sample);
     PackOptions options;
@@ -1253,7 +1394,7 @@ void GuiModelsTests::sizeEstimatorAnswersOnlyTheLatest() {
         estimator.start({fromFsPath(small)});
         QTRY_COMPARE(answers, 1);
         QVERIFY(last.has_value());
-        QCOMPARE(last->bytes.front(), std::uint64_t{1000});
+        QVERIFY(last->exact && last->bytes.front() > 1000 && last->bytes.front() < 2000);
         estimator.start({fromFsPath(big)});
         estimator.cancel();
         estimator.start({fromFsPath(big)}); // left running

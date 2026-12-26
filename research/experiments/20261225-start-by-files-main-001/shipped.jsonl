@@ -1,0 +1,10 @@
+{"place": "india", "habit": 0.01, "cases": 13, "ok": 13, "broken": 0, "most_larger": 0.004, "over_1_percent": 0, "time": 0.95}
+{"place": "india", "habit": 0.03, "cases": 13, "ok": 13, "broken": 0, "most_larger": 0.055, "over_1_percent": 8, "time": 0.62}
+{"place": "india", "habit": 0.07, "cases": 13, "ok": 13, "broken": 0, "most_larger": 0.073, "over_1_percent": 12, "time": 0.51}
+{"place": "india", "habit": 0.15, "cases": 13, "ok": 11, "broken": 1, "most_larger": 0.217, "over_1_percent": 12, "time": 0.42}
+{"place": "india", "habit": 0.25, "cases": 13, "ok": 12, "broken": 2, "most_larger": 0.339, "over_1_percent": 12, "time": 0.08}
+{"place": "us", "habit": 0.01, "cases": 7, "ok": 7, "broken": 0, "most_larger": 0.049, "over_1_percent": 1, "time": 0.61}
+{"place": "us", "habit": 0.03, "cases": 7, "ok": 6, "broken": 1, "most_larger": 0.122, "over_1_percent": 4, "time": 0.36}
+{"place": "us", "habit": 0.07, "cases": 7, "ok": 7, "broken": 1, "most_larger": 0.122, "over_1_percent": 6, "time": 0.33}
+{"place": "us", "habit": 0.15, "cases": 7, "ok": 7, "broken": 0, "most_larger": 0.17, "over_1_percent": 6, "time": 0.15}
+{"place": "us", "habit": 0.25, "cases": 7, "ok": 7, "broken": 1, "most_larger": 0.326, "over_1_percent": 6, "time": 0.06}

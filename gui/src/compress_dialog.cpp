@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "compress_dialog.hpp"
 
+#include "compression_axis.hpp"
 #include "form_fields.hpp"
 #include "level_field.hpp"
 #include "pack_queue_model.hpp"
@@ -310,10 +311,14 @@ void CompressDialog::connectFields() {
     connect(folder_, &QLineEdit::textEdited, this, [this]() { folderChosen_ = true; });
     connect(name_, &QLineEdit::editingFinished, this, &CompressDialog::takeExtensionFromName);
     connect(format_, &QComboBox::currentIndexChanged, this, [this]() {
+        placeLevel();
         refresh();
         fitHeight(true); // the axes come and go
     });
-    connect(level_, &LevelField::changed, this, &CompressDialog::refresh);
+    connect(level_, &LevelField::changed, this, [this]() {
+        levelChosen_ = levelChosen_ || !placing_;
+        refresh();
+    });
     connect(limits_, &LimitFields::changed, this, &CompressDialog::refresh);
     connect(encrypt_, &QCheckBox::toggled, this, [this](bool on) {
         refresh();
@@ -329,6 +334,8 @@ void CompressDialog::connectFields() {
             [this](const std::optional<SizeEstimate> &estimate) {
                 level_->setEstimating(false);
                 level_->setEstimate(estimate);
+                estimate_ = estimate;
+                placeLevel();
                 fitHeight(false);
             });
     connect(inputs_, &PackQueueModel::queueChanged, this, &CompressDialog::showTotal);
@@ -487,7 +494,57 @@ void CompressDialog::showTotal() {
     total_->setText(inputs_->isScanning()         ? QStringLiteral("正在数有多少文件…")
                     : inputs_->anyScanTruncated() ? QStringLiteral("至少 ") + found
                                                   : found);
+    placeLevel();
     updateEstimate();
+}
+
+void CompressDialog::placeByHabit(const std::optional<LevelHabit> &learned) {
+    byHabit_ = true;
+    learned_ = learned;
+    placeLevel();
+    refresh(); // room for the note before the window is shown
+}
+
+// Other formats know the five tiers only and keep the one of the settings.
+void CompressDialog::placeLevel() {
+    if (!byHabit_ || levelChosen_ || inputs_->isScanning()) {
+        return;
+    }
+    const bool sarc = formatName() == QStringLiteral("sarc");
+    const LevelHabit habit = learned_.value_or(LevelHabit{});
+    const std::size_t guessed = startingPoint(habit, inputs_->packedShare());
+    const bool known = estimate_ && estimatedFor_ == inputs_->sourcePaths();
+    const std::size_t point = known ? startingPoint(habit, guessed, *estimate_) : guessed;
+    placedBySize_ = known && point != guessed;
+    placed_ = sarc ? fromArchivePath(axisPoints()[point].name) : QString();
+    placing_ = true;
+    level_->setLevel(sarc ? placed_ : settings_.compression.tierName);
+    placing_ = false;
+    refresh(); // it may stay at the same level for another reason
+}
+
+QString CompressDialog::placeNote() const {
+    if (levelChosen_ || placed_.isEmpty() || axisIndex(placed_) == axisIndex({}) ||
+        !seed_->text().trimmed().isEmpty()) {
+        return {};
+    }
+    if (placedBySize_ && sameSize(static_cast<double>(estimate_->bytes[axisIndex(placed_)]),
+                                  static_cast<double>(estimate_->bytes[axisIndex({})]))) {
+        return QStringLiteral("试过了，再慢也差不多一样大，先放在这里。");
+    }
+    return learned_ ? QStringLiteral("按你以前的选择和这些文件，先放在这里。")
+                    : QStringLiteral("已按这些文件，先放在快一点的位置。");
+}
+
+void CompressDialog::learnHabit() {
+    // Left where it was put, or put back there: nothing new. Nor do small files tell anything:
+    // every point is quick with them.
+    if (byHabit_ && levelChosen_ && !inputs_->isScanning() &&
+        inputs_->totalSizeBytes() > kPackedWhole && formatName() == QStringLiteral("sarc") &&
+        seed_->text().trimmed().isEmpty() && tierName() != placed_) {
+        emit habitLearned(learnedHabit(learned_.value_or(LevelHabit{}), axisIndex(tierName()),
+                                       inputs_->packedShare()));
+    }
 }
 
 // Only a .sarc has the axes the size is shown on; one estimate for the same files is enough.
@@ -496,6 +553,7 @@ void CompressDialog::updateEstimate() {
     if (paths != estimatedFor_) { // what is known is about other files
         estimator_->cancel();
         estimatedFor_.clear();
+        estimate_.reset();
         level_->setEstimate(std::nullopt);
         level_->setEstimating(false);
     }
@@ -628,7 +686,13 @@ void CompressDialog::refresh() {
     updateEstimate();
     level_->setAdjustable(!own && !plainTar,
                           own ? QStringLiteral("按 Seed 或配方") : QStringLiteral("不压缩"));
-    setHint(levelHint_, plainTar ? QStringLiteral(".tar 只把文件放到一起，不会变小。") : QString());
+    QString note = plainTar ? QStringLiteral(".tar 只把文件放到一起，不会变小。") : placeNote();
+    if (note.isEmpty() && byHabit_ && sarc) {
+        // An empty line for what it may say once the files are counted: the window must not grow
+        // by itself.
+        note = QChar(0x3000); // as high as the words
+    }
+    setHint(levelHint_, note);
 
     const CompressionResolution resolved = resolveSeed(seed);
     markInvalid(seed_, own && !resolved.valid);
@@ -698,6 +762,7 @@ void CompressDialog::start() {
         request.password = password_->text();
         request.encryptNames = format == QStringLiteral("7z") && encryptNames_->isChecked();
     }
+    learnHabit();
     emit packRequested(request);
     if (request.password) {
         wipe(*request.password);

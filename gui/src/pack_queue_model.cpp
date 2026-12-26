@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "pack_queue_model.hpp"
 
+#include "compression_axis.hpp"
 #include "path_utils.hpp"
 
 #include <QChar>
@@ -162,8 +163,8 @@ struct FindHandleGuard {
 
 void scanDirectoryPreviewImpl(const std::filesystem::path &dirPath,
                               const std::atomic_bool &cancelled, const std::atomic_bool &stopWorker,
-                              std::uint64_t &outSizeBytes, std::uint64_t &outFileCount,
-                              bool &outTruncated) {
+                              std::uint64_t &outSizeBytes, std::uint64_t &outPackedBytes,
+                              std::uint64_t &outFileCount, bool &outTruncated) {
     struct DirFrame {
         std::wstring path;
         int depth = 0;
@@ -248,6 +249,9 @@ void scanDirectoryPreviewImpl(const std::filesystem::path &dirPath,
                     (static_cast<std::uint64_t>(findData.nFileSizeHigh) << 32U) |
                     static_cast<std::uint64_t>(findData.nFileSizeLow);
                 outSizeBytes = saturatingAdd(outSizeBytes, size);
+                if (isPackedName(findData.cFileName)) {
+                    outPackedBytes = saturatingAdd(outPackedBytes, size);
+                }
             }
         } while (FindNextFileW(guard.handle, &findData) != 0);
     }
@@ -278,8 +282,8 @@ void scanDirectoryPreviewImpl(const std::filesystem::path &dirPath,
 
 void scanDirectoryPreviewImpl(const std::filesystem::path &dirPath,
                               const std::atomic_bool &cancelled, const std::atomic_bool &stopWorker,
-                              std::uint64_t &outSizeBytes, std::uint64_t &outFileCount,
-                              bool &outTruncated) {
+                              std::uint64_t &outSizeBytes, std::uint64_t &outPackedBytes,
+                              std::uint64_t &outFileCount, bool &outTruncated) {
     std::error_code rootEc;
     const auto rootStatus = std::filesystem::symlink_status(dirPath, rootEc);
     if (rootEc || std::filesystem::is_symlink(rootStatus) ||
@@ -319,6 +323,10 @@ void scanDirectoryPreviewImpl(const std::filesystem::path &dirPath,
                 if (!sizeEc) {
                     outSizeBytes =
                         saturatingAdd(outSizeBytes, static_cast<std::uint64_t>(fileSize));
+                    if (isPackedName(it->path())) {
+                        outPackedBytes =
+                            saturatingAdd(outPackedBytes, static_cast<std::uint64_t>(fileSize));
+                    }
                 }
             } else if (std::filesystem::is_directory(status)) {
                 if (it.depth() + 1 >= kMaxPreviewScanDepth) {
@@ -554,6 +562,7 @@ AddPathsResult PackQueueModel::addPathsDetailed(const QStringList &paths) {
             item.kind = PackItemKind::File;
             item.fileCount = 1;
             item.sizeBytes = probe.fileSize;
+            item.packedBytes = isPackedName(fsPath) ? probe.fileSize : 0;
             item.scanning = false;
         } else {
             item.kind = PackItemKind::Directory;
@@ -694,6 +703,16 @@ QStringList PackQueueModel::sourcePaths() const {
 
 const std::vector<PackQueueItem> &PackQueueModel::items() const noexcept { return items_; }
 
+double PackQueueModel::packedShare() const noexcept {
+    double packed = 0;
+    double all = 0;
+    for (const PackQueueItem &item : items_) {
+        packed += static_cast<double>(item.packedBytes);
+        all += static_cast<double>(item.sizeBytes);
+    }
+    return all > 0 ? packed / all : 0.0;
+}
+
 std::uint64_t PackQueueModel::totalSizeBytes() const noexcept {
     std::uint64_t total = 0;
     for (const auto &item : items_) {
@@ -770,7 +789,7 @@ void PackQueueModel::scanWorkerLoop() {
         ScanOutcome outcome;
         try {
             scanDirectoryPreviewImpl(task.dirPath, *task.cancelled, stopWorker_, outcome.sizeBytes,
-                                     outcome.fileCount, outcome.truncated);
+                                     outcome.packedBytes, outcome.fileCount, outcome.truncated);
         } catch (...) {
             outcome.truncated = true;
         }
@@ -797,6 +816,7 @@ void PackQueueModel::applyScanResult(std::uint64_t entryId, const ScanOutcome &o
     for (std::size_t i = 0; i < items_.size(); ++i) {
         if (items_[i].entryId == entryId) {
             items_[i].sizeBytes = outcome.sizeBytes;
+            items_[i].packedBytes = outcome.packedBytes;
             items_[i].fileCount = outcome.fileCount;
             items_[i].scanTruncated = outcome.truncated;
             items_[i].scanning = false;

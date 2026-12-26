@@ -6,22 +6,24 @@
 #include "seedarc/kind_probe.hpp"
 
 #include <QMetaObject>
-#include <QSet>
 #include <QThreadPool>
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <numeric>
 #include <set>
 #include <span>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -42,32 +44,20 @@ namespace {
 namespace fs = std::filesystem;
 namespace core = seedarc::experimental;
 
+constexpr unsigned kReaders = 8; // threads: most of the time goes into opening files
 constexpr std::uint64_t kWindow = 1ULL << 20;
 constexpr std::uint64_t kWindows = 16;
 constexpr std::uint64_t kSample = kWindow * kWindows;
 constexpr std::size_t kLeastCompared = 4096;
-constexpr std::size_t kMostCompared = 4000; // files
-constexpr std::size_t kMostFiles = 300'000; // more would take too long only to look
+constexpr std::uint64_t kLeastShare = 20;     // once less than 1/20 of all may be copies, enough
+constexpr std::size_t kMostCompared = 4000;   // files
+constexpr std::size_t kMostPackedWhole = 500; // files, or opening them takes too long
+constexpr std::size_t kMostFiles = 300'000;   // more would take too long only to look
 
 struct FoundFile {
     fs::path path;
     std::uint64_t size = 0;
 };
-
-// Compressed already, by the name (the list the numbers were measured with). What it misses,
-// KindProbe finds in the files the sample is taken from.
-bool isPackedName(const fs::path &path) {
-    static const QSet<QString> packed = [] {
-        const QString all = QStringLiteral(
-            "jpg jpeg png gif webp heic heif avif jxl mp3 m4a aac ogg oga opus flac wma ape mp4 "
-            "m4v mov mkv webm avi wmv flv ogv mpg mpeg ts zip 7z rar gz tgz bz2 xz txz zst lz4 br "
-            "cab docx xlsx pptx docm xlsm pptm odt ods odp epub jar apk aar war whl nupkg vsix "
-            "crx xpi woff woff2 sarc zipx msix appx");
-        const QStringList names = all.split(QLatin1Char(' '));
-        return QSet<QString>(names.begin(), names.end());
-    }();
-    return packed.contains(fromFsPath(path.extension()).mid(1).toLower());
-}
 
 // Reading it would fetch it from the network first (OneDrive and the like).
 bool isElsewhere([[maybe_unused]] const fs::path &path) {
@@ -127,39 +117,89 @@ bool readAt(std::ifstream &in, std::uint64_t offset, std::span<std::byte> out) {
     return in.gcount() == static_cast<std::streamsize>(out.size());
 }
 
+// Calls work(0) ... work(count - 1) in several threads, in no order. False when stopped or when one
+// failed; then not all were called.
+bool inParallel(std::size_t count, const std::stop_token &stop,
+                const std::function<void(std::size_t)> &work) {
+    std::atomic<std::size_t> next = 0;
+    std::atomic<bool> good = true;
+    const auto run = [&]() {
+        try {
+            for (std::size_t i = next++; i < count && good; i = next++) {
+                if (stop.stop_requested()) {
+                    good = false;
+                    return;
+                }
+                work(i);
+            }
+        } catch (const std::exception &) { // must not leave a thread
+            good = false;
+        }
+    };
+    {
+        std::vector<std::jthread> helpers;
+        const std::size_t most = std::min<std::size_t>(kReaders, count);
+        for (std::size_t i = 1; i < most; ++i) {
+            helpers.emplace_back(run);
+        }
+        run();
+    }
+    return good;
+}
+
 // Leaves out files with the same content as another: an archive holds it once. Told by the size and
-// three places in the file, which is close enough here; the largest ones first, and not for long.
+// three places in the file, which is close enough here; the largest ones first, and
+// not for long.
 bool dropCopies(std::vector<FoundFile> &files, const std::stop_token &stop) {
     std::vector<std::size_t> order(files.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     std::ranges::stable_sort(order, std::greater<>(), [&](std::size_t i) { return files[i].size; });
     const auto sizeAt = [&](std::size_t k) { return files[order[k]].size; };
-    std::set<std::pair<std::uint64_t, std::string>> seen;
-    std::vector<bool> copy(files.size());
-    std::size_t looked = 0;
-    for (std::size_t k = 0; k < order.size() && looked < kMostCompared; ++k) {
-        if (stop.stop_requested()) {
-            return false;
-        }
+    std::vector<std::size_t> compared; // largest first
+    for (std::size_t k = 0;
+         k < order.size() && compared.size() < kMostCompared && sizeAt(k) >= kLeastCompared; ++k) {
         const std::uint64_t size = sizeAt(k);
-        if (size < kLeastCompared) {
-            break;
-        }
         const bool alone =
             (k == 0 || sizeAt(k - 1) != size) && (k + 1 == order.size() || sizeAt(k + 1) != size);
-        const fs::path &path = files[order[k]].path;
-        if (alone || isElsewhere(path)) {
-            continue;
+        if (!alone) {
+            compared.push_back(order[k]);
         }
-        ++looked;
-        std::ifstream in(path, std::ios::binary);
-        std::string places(3 * kLeastCompared, '\0');
-        const auto bytes = std::as_writable_bytes(std::span(places));
-        const std::uint64_t last = size - kLeastCompared;
+    }
+    // Opening a file for the first time is slow, and many small ones hardly change the size.
+    const auto sizeOf = [&files](std::uint64_t sum, std::size_t i) { return sum + files[i].size; };
+    const std::uint64_t enough =
+        std::accumulate(order.begin(), order.end(), std::uint64_t{0}, sizeOf) / kLeastShare;
+    std::uint64_t left =
+        std::accumulate(compared.begin(), compared.end(), std::uint64_t{0}, sizeOf);
+    std::size_t worth = 0;
+    while (worth < compared.size() && left > enough) {
+        left -= files[compared[worth++]].size;
+    }
+    compared.resize(worth);
+    std::vector<std::string> places(compared.size()); // empty: not to be told
+    const bool all = inParallel(compared.size(), stop, [&](std::size_t k) {
+        const FoundFile &file = files[compared[k]];
+        if (isElsewhere(file.path)) {
+            return;
+        }
+        std::ifstream in(file.path, std::ios::binary);
+        std::string read(3 * kLeastCompared, '\0');
+        const auto bytes = std::as_writable_bytes(std::span(read));
+        const std::uint64_t last = file.size - kLeastCompared;
         if (in && readAt(in, 0, bytes.first(kLeastCompared)) &&
             readAt(in, last / 2, bytes.subspan(kLeastCompared, kLeastCompared)) &&
             readAt(in, last, bytes.last(kLeastCompared))) {
-            copy[order[k]] = !seen.emplace(size, std::move(places)).second;
+            places[k] = std::move(read);
+        }
+    });
+    if (!all) {
+        return false;
+    }
+    std::set<std::pair<std::uint64_t, std::string>> seen;
+    std::vector<bool> copy(files.size());
+    for (std::size_t k = 0; k < compared.size(); ++k) {
+        if (!places[k].empty()) {
+            copy[compared[k]] = !seen.emplace(files[compared[k]].size, std::move(places[k])).second;
         }
     }
     std::size_t i = 0;
@@ -186,61 +226,35 @@ bool isPacked(std::ifstream &in, std::uint64_t size) {
     return result && result->payload == core::kind::Payload::compressed && !result->limited;
 }
 
-// The pieces of the sample, each a file of its own below `directory`.
-class SampleWriter {
-  public:
-    explicit SampleWriter(fs::path directory) : directory_(std::move(directory)) {}
-
-    // [from, from + length) of `file`; false when it cannot be read or written.
-    bool add(const FoundFile &file, std::uint64_t from, std::uint64_t length) {
-        if (isElsewhere(file.path)) {
-            return false;
-        }
-        std::ifstream in(file.path, std::ios::binary);
-        if (!in) {
-            return false;
-        }
-        if (isPacked(in, file.size)) {
-            packed_ += length;
-            return true;
-        }
-        std::vector<std::byte> piece(static_cast<std::size_t>(length));
-        if (!readAt(in, from, piece)) {
-            return false;
-        }
-        // The extension tells packing what to put side by side.
-        QString name = QString::number(count_++).rightJustified(6, QLatin1Char('0'));
-        const QString extension = fromFsPath(file.path.extension());
-        if (extension.size() > 1 && extension.size() < 12 &&
-            std::ranges::all_of(extension.sliced(1), [](QChar c) {
-                return c.unicode() < 0x80 && c.isLetterOrNumber();
-            })) {
-            name += extension;
-        }
-        std::ofstream out(directory_ / toFsPath(name), std::ios::binary);
-        out.write(reinterpret_cast<const char *>(piece.data()),
-                  static_cast<std::streamsize>(piece.size()));
-        out.close();
-        if (!out) {
-            return false;
-        }
-        plain_ += length;
-        return true;
-    }
-
-    [[nodiscard]] std::uint64_t plain() const noexcept { return plain_; }
-    [[nodiscard]] std::uint64_t packed() const noexcept { return packed_; }
-
-  private:
-    fs::path directory_;
-    int count_ = 0;
-    std::uint64_t plain_ = 0;
-    std::uint64_t packed_ = 0;
+// [from, from + length) of a file.
+struct Piece {
+    const FoundFile *file = nullptr;
+    std::uint64_t from = 0;
+    std::uint64_t length = 0;
+    // Once read:
+    bool good = false;
+    bool packed = false; // compressed already; then without its bytes
+    std::vector<std::byte> bytes;
 };
 
+void read(Piece &piece) {
+    if (isElsewhere(piece.file->path)) {
+        return;
+    }
+    std::ifstream in(piece.file->path, std::ios::binary);
+    if (!in) {
+        return;
+    }
+    piece.packed = isPacked(in, piece.file->size);
+    if (!piece.packed) {
+        piece.bytes.resize(static_cast<std::size_t>(piece.length));
+    }
+    piece.good = piece.packed || readAt(in, piece.from, piece.bytes);
+}
+
 // Evenly spaced windows over the files put end to end.
-bool writeSample(const std::vector<FoundFile> &files, std::uint64_t total, SampleWriter &writer,
-                 const std::stop_token &stop) {
+std::vector<Piece> choosePieces(const std::vector<FoundFile> &files, std::uint64_t total) {
+    std::vector<Piece> pieces;
     const bool whole = total <= kSample;
     std::size_t next = 0;
     std::uint64_t at = 0; // where files[next] begins
@@ -253,18 +267,46 @@ bool writeSample(const std::vector<FoundFile> &files, std::uint64_t total, Sampl
         }
         std::uint64_t start = at;
         for (std::size_t j = next; j < files.size() && start < end; start += files[j++].size) {
-            if (stop.stop_requested()) {
-                return false;
-            }
             const std::uint64_t from = std::max(begin, start) - start;
             const std::uint64_t to = std::min(end - start, files[j].size);
-            (void)writer.add(files[j], from, to - from); // the others stand for it
+            pieces.push_back({.file = &files[j], .from = from, .length = to - from});
         }
     }
-    return true;
+    return pieces;
 }
 
-std::optional<std::uint64_t> packedSize(const fs::path &sample, const fs::path &archive,
+// Packing puts files of one extension side by side, so one file for each will do: writing every
+// piece on its own, and deleting it again, took longer than packing them all.
+bool writePieces(const std::vector<Piece> &pieces, const fs::path &directory) {
+    std::map<QString, std::ofstream> outs;
+    for (const Piece &piece : pieces) {
+        if (!piece.good || piece.packed) {
+            continue;
+        }
+        QString extension = fromFsPath(piece.file->path.extension()).toLower();
+        if (extension.size() < 2 || extension.size() > 11 ||
+            !std::ranges::all_of(extension.sliced(1), [](QChar c) {
+                return c.unicode() < 0x80 && c.isLetterOrNumber();
+            })) {
+            extension.clear();
+        }
+        auto it = outs.find(extension);
+        if (it == outs.end()) {
+            const QString name = QString::number(outs.size()) + extension;
+            it =
+                outs.emplace(extension, std::ofstream(directory / toFsPath(name), std::ios::binary))
+                    .first;
+        }
+        it->second.write(reinterpret_cast<const char *>(piece.bytes.data()),
+                         static_cast<std::streamsize>(piece.bytes.size()));
+    }
+    return std::ranges::all_of(outs, [](auto &out) {
+        out.second.close();
+        return static_cast<bool>(out.second);
+    });
+}
+
+std::optional<std::uint64_t> packedSize(std::span<const fs::path> inputs, const fs::path &archive,
                                         std::string_view level, const std::stop_token &stop) {
     const auto tier = findLevel(level);
     if (!tier) {
@@ -273,15 +315,56 @@ std::optional<std::uint64_t> packedSize(const fs::path &sample, const fs::path &
     core::PackOptions options;
     options.recipe = tier->recipe;
     options.jobs = 1;
-    const auto made = core::pack_tree(sample, archive, options, stop);
+    const auto made = core::pack_tree(inputs, archive, options, stop);
     return made ? std::optional(made->archive_bytes) : std::nullopt;
+}
+
+// Few and small files, as they are; nullopt when one cannot be read or it is stopped.
+std::optional<SampleResult> packWhole(const QStringList &paths, const std::stop_token &stop) {
+    std::vector<fs::path> inputs;
+    for (const QString &path : paths) {
+        inputs.push_back(toFsPath(path));
+    }
+    ItemFetcher temporary;
+    const QString place = temporary.newDirectory();
+    if (place.isEmpty()) {
+        return std::nullopt;
+    }
+    std::error_code ec;
+    if (!fs::create_directories(toFsPath(place), ec) || ec) {
+        return std::nullopt;
+    }
+    SampleResult result;
+    auto &sizes = result.whole.emplace();
+    for (std::size_t i = 0; i < sizes.size(); ++i) {
+        const fs::path archive = toFsPath(place) / (std::to_string(i) + ".sarc");
+        const auto bytes = packedSize(inputs, archive, axisPoints()[i].name, stop);
+        if (!bytes) {
+            return std::nullopt;
+        }
+        sizes[i] = *bytes;
+    }
+    return result;
 }
 
 } // namespace
 
 std::optional<SampleResult> sampleFiles(const QStringList &paths, const std::stop_token &stop) {
     auto files = findFiles(paths, stop);
-    if (!files || files->empty() || !dropCopies(*files, stop)) {
+    if (!files || files->empty()) {
+        return std::nullopt;
+    }
+    std::uint64_t all = 0;
+    for (const FoundFile &file : *files) {
+        all += file.size;
+    }
+    if (all <= kPackedWhole && files->size() <= kMostPackedWhole &&
+        std::ranges::none_of(*files, isElsewhere, &FoundFile::path)) {
+        if (auto whole = packWhole(paths, stop); whole || stop.stop_requested()) {
+            return whole;
+        }
+    }
+    if (!dropCopies(*files, stop)) {
         return std::nullopt;
     }
     SampleResult result;
@@ -309,29 +392,36 @@ std::optional<SampleResult> sampleFiles(const QStringList &paths, const std::sto
     if (!fs::create_directories(sample, ec) || ec) {
         return std::nullopt;
     }
-    SampleWriter writer(sample);
-    if (!writeSample(plain, result.plainBytes, writer, stop) ||
-        writer.plain() + writer.packed() == 0) {
+    std::vector<Piece> pieces = choosePieces(plain, result.plainBytes);
+    if (!inParallel(pieces.size(), stop, [&](std::size_t i) { read(pieces[i]); })) {
+        return std::nullopt;
+    }
+    std::uint64_t stored = 0;
+    for (const Piece &piece : pieces) {
+        if (piece.good) { // the others stand for those that are not
+            (piece.packed ? stored : result.sampleBytes) += piece.length;
+        }
+    }
+    if (stored + result.sampleBytes == 0) {
         return std::nullopt;
     }
     // The share of the sample that is compressed already is that of all of them.
-    const auto stored = static_cast<std::uint64_t>(
-        static_cast<double>(result.plainBytes) * static_cast<double>(writer.packed()) /
-        static_cast<double>(writer.plain() + writer.packed()));
+    stored = static_cast<std::uint64_t>(static_cast<double>(result.plainBytes) *
+                                        static_cast<double>(stored) /
+                                        static_cast<double>(stored + result.sampleBytes));
     result.packedBytes += stored;
     result.plainBytes -= stored;
-    result.sampleBytes = writer.plain();
     if (result.sampleBytes == 0) {
         return result;
     }
-    const auto zstd = packedSize(sample, directory / "1.sarc", "fastest", stop);
-    const auto lzma2 =
-        zstd ? packedSize(sample, directory / "2.sarc", "lzma2-5", stop) : std::nullopt;
-    if (!lzma2) {
+    if (!writePieces(pieces, sample)) {
         return std::nullopt;
     }
-    result.zstdBytes = *zstd;
-    result.lzma2Bytes = *lzma2;
+    const auto packed = packedSize({&sample, 1}, directory / "1.sarc", "fastest", stop);
+    if (!packed) {
+        return std::nullopt;
+    }
+    result.packedSampleBytes = *packed;
     return result;
 }
 
