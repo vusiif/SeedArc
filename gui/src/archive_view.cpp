@@ -461,8 +461,9 @@ void ArchiveView::present(const QString &archivePath,
     searchTimer_->stop();
     model_->setSearchFilter(QString());
     map_->setSizesMayBeMissing(foreign_);
+    historyArchive_ = !foreign_ && listing.history;
     latest_.reset();
-    history_->setSteps(historySteps(listing.files));
+    history_->setSteps(historyArchive_ ? std::vector<HistoryStep>{} : historySteps(listing.files));
     setHistoryShown(historyWanted_);
     model_->setListing(std::move(listing));
     onNavigated();
@@ -572,13 +573,19 @@ QStringList ArchiveView::pathsToExtract(const QStringList &chosen) const {
 
 void ArchiveView::setHistoryShown(bool shown) {
     historyWanted_ = shown;
-    if (!shown && isPast()) {
+    if ((!shown || historyArchive_) && isPast()) {
         history_->showStep(history_->lastStep());
         showStep(history_->lastStep());
     }
-    historyButton_->setChecked(shown);
+    const bool allowHistory = !foreign_ && !historyArchive_;
+    historyButton_->setChecked(allowHistory && shown);
+    historyButton_->setEnabled(allowHistory);
+    historyButton_->setToolTip(
+        historyArchive_
+            ? QStringLiteral("带历史的压缩包暂未适配“当时的样子”和按次筛选，请用命令行 --at 查看")
+            : QStringLiteral("历史：看以前每次添加之后的样子"));
     historyButton_->setVisible(!foreign_);
-    history_->setVisible(shown && !foreign_);
+    history_->setVisible(allowHistory && shown);
 }
 
 void ArchiveView::showStep(int step) {
@@ -957,20 +964,33 @@ void ArchiveView::updateActions() {
     extractToButton_->setEnabled(any && !running_);
     verifyAction_->setEnabled(!foreign_ && !running_);
     verifyAction_->setVisible(!foreign_);
-    const bool changeable = !running_ && !isPast();
+    const bool changeable = !running_ && !isPast() && !historyArchive_;
     for (QAction *action : {consolidateAction_, spliceAction_, splitAction_}) {
         action->setVisible(!isFixed());
         action->setEnabled(changeable);
     }
+    if (historyArchive_) {
+        const QString reason =
+            QStringLiteral("带历史的压缩包暂未适配界面修改与拆出，请使用命令行 snapshot / erase / "
+                           "consolidate / split");
+        consolidateAction_->setToolTip(reason);
+        spliceAction_->setToolTip(reason);
+        splitAction_->setToolTip(reason);
+    }
     settingsAction_->setEnabled(!running_); // the dialog would cover the button that cancels
     addButton_->setVisible(!isFixed());
     addButton_->setEnabled(changeable);
-    addButton_->setToolTip(isPast() ? QStringLiteral("正在看以前的样子，回到最新才能添加")
-                                    : QStringLiteral("把文件加进这个压缩包，也可以直接拖进来"));
+    addButton_->setToolTip(historyArchive_
+                               ? QStringLiteral("带历史的压缩包请使用命令行 seedarc snapshot 更新")
+                           : isPast() ? QStringLiteral("正在看以前的样子，回到最新才能添加")
+                                      : QStringLiteral("把文件加进这个压缩包，也可以直接拖进来"));
     removeButton_->setVisible(!isFixed());
     removeButton_->setEnabled(some && changeable && !isFixed());
-    removeButton_->setToolTip(isPast() ? QStringLiteral("正在看以前的样子，回到最新才能删除")
-                                       : QStringLiteral("从压缩包里删除选中的项（Delete）"));
+    removeButton_->setToolTip(
+        historyArchive_
+            ? QStringLiteral("带历史的压缩包请用 snapshot 记录删除，或用 erase 从全部历史抹除")
+        : isPast() ? QStringLiteral("正在看以前的样子，回到最新才能删除")
+                   : QStringLiteral("从压缩包里删除选中的项（Delete）"));
     undoAction_->setVisible(!isFixed());
     undoAction_->setEnabled(undoable_ && changeable);
     encodingCombo_->setEnabled(!running_);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "seedarc/archive_path.hpp"
 
+#include "filesystem/archive_path_internal.hpp"
 #include "filesystem/unicode_profile.hpp"
 
 #include <algorithm>
@@ -197,7 +198,65 @@ std::expected<std::string, Error> folded_key(std::string_view path, const PathLi
     }
     return key;
 }
+
+Error path_clash(std::string_view what, std::string_view x, std::string_view y) {
+    if (archive_path_less(y, x)) {
+        std::swap(x, y);
+    }
+    return unsafe(std::string{what} + ": \"" + std::string{x} + "\" and \"" + std::string{y} +
+                  "\"");
+}
 } // namespace
+
+namespace internal {
+std::expected<std::string, Error> folded_archive_path_key(std::string_view path,
+                                                          const PathLimits &limits) {
+    return folded_key(path, limits);
+}
+
+std::expected<void, Error> check_adjacent_paths(const OrderedPath &a, const OrderedPath &b) {
+    if (a.key == b.key) {
+        return std::unexpected(
+            path_clash("duplicate or case-colliding archive path", a.path, b.path));
+    }
+    // The leading components the two share: whole components equal under folding, a's last
+    // one included when a is an ancestor of b.
+    const auto n = std::min(a.key.size(), b.key.size());
+    std::size_t same = 0, shared = 0;
+    while (same < n && a.key[same] == b.key[same]) {
+        if (a.key[same] == '/') {
+            ++shared;
+        }
+        ++same;
+    }
+    if (same == a.key.size() && same < b.key.size() && b.key[same] == '/') {
+        if (!a.directory) {
+            return std::unexpected(
+                path_clash("file is also used as an archive directory", a.path, b.path));
+        }
+        ++shared;
+    }
+    if (shared == 0) {
+        return {};
+    }
+    // The same components in the original spelling: the folded key keeps every '/' where the
+    // path has it, component for component, so the prefix ends at the same slash count.
+    const auto prefix = [shared](std::string_view path) {
+        std::size_t slashes = 0;
+        for (std::size_t j = 0; j < path.size(); ++j) {
+            if (path[j] == '/' && ++slashes == shared) {
+                return path.substr(0, j);
+            }
+        }
+        return path;
+    };
+    // Named by the two spellings of the shared directory, the part that actually clashes.
+    if (const auto pa = prefix(a.path), pb = prefix(b.path); pa != pb) {
+        return std::unexpected(path_clash("duplicate or case-colliding archive path", pa, pb));
+    }
+    return {};
+}
+} // namespace internal
 
 std::expected<std::vector<std::wstring>, Error> validate_archive_path(std::string_view path,
                                                                       const PathLimits &limits) {
@@ -222,12 +281,7 @@ std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> en
     // only in case collide on every platform; '/' folds to itself. Each path is checked on its
     // own first (profile, length, at most 64 components), so nothing below grows faster than the
     // paths' own bytes: the directories the paths imply are never materialised.
-    struct Item {
-        std::string key;
-        std::string_view path;
-        bool directory = false;
-    };
-    std::vector<Item> items;
+    std::vector<internal::OrderedPath> items;
     items.reserve(entries.size());
     std::size_t used = 0;
     const auto budget = limits.max_metadata_bytes;
@@ -245,59 +299,12 @@ std::expected<void, Error> validate_manifest_paths(std::span<const PathEntry> en
     // In archive order ('/' below every other byte), a name is followed directly by everything
     // below it, and the names sharing an ancestor are contiguous. So comparing neighbours finds
     // every duplicate, every file used as a directory and every ancestor spelled two ways.
-    std::ranges::sort(items,
-                      [](const Item &a, const Item &b) { return archive_path_less(a.key, b.key); });
-    // The two spellings that clash, named in the message. Both passed the profile, which forbids
-    // '"', so quoting them is unambiguous. They are put in archive order themselves: equal keys
-    // leave the sort free to place them either way, and the message must not depend on that.
-    const auto clash = [](std::string_view what, std::string_view x, std::string_view y) {
-        if (archive_path_less(y, x)) {
-            std::swap(x, y);
-        }
-        return unsafe(std::string{what} + ": \"" + std::string{x} + "\" and \"" + std::string{y} +
-                      "\"");
-    };
+    std::ranges::sort(items, [](const internal::OrderedPath &a, const internal::OrderedPath &b) {
+        return archive_path_less(a.key, b.key);
+    });
     for (std::size_t i = 1; i < items.size(); ++i) {
-        const auto &a = items[i - 1];
-        const auto &b = items[i];
-        if (a.key == b.key) {
-            return std::unexpected(
-                clash("duplicate or case-colliding archive path", a.path, b.path));
-        }
-        // The leading components the two share: whole components equal under folding, a's last
-        // one included when a is an ancestor of b.
-        const auto n = std::min(a.key.size(), b.key.size());
-        std::size_t same = 0, shared = 0;
-        while (same < n && a.key[same] == b.key[same]) {
-            if (a.key[same] == '/') {
-                ++shared;
-            }
-            ++same;
-        }
-        if (same == a.key.size() && same < b.key.size() && b.key[same] == '/') {
-            if (!a.directory) {
-                return std::unexpected(
-                    clash("file is also used as an archive directory", a.path, b.path));
-            }
-            ++shared;
-        }
-        if (shared == 0) {
-            continue;
-        }
-        // The same components in the original spelling: the folded key keeps every '/' where the
-        // path has it, component for component, so the prefix ends at the same slash count.
-        const auto prefix = [shared](std::string_view path) {
-            std::size_t slashes = 0;
-            for (std::size_t j = 0; j < path.size(); ++j) {
-                if (path[j] == '/' && ++slashes == shared) {
-                    return path.substr(0, j);
-                }
-            }
-            return path;
-        };
-        // Named by the two spellings of the shared directory, the part that actually clashes.
-        if (const auto pa = prefix(a.path), pb = prefix(b.path); pa != pb) {
-            return std::unexpected(clash("duplicate or case-colliding archive path", pa, pb));
+        if (auto ok = internal::check_adjacent_paths(items[i - 1], items[i]); !ok) {
+            return ok;
         }
     }
     return {};

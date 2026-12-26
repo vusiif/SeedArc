@@ -160,6 +160,17 @@ struct RecoverySetting {
     std::uint64_t volume_bytes = 0;
     bool operator==(const RecoverySetting &) const = default;
 };
+// History archives (ADR-0035, H3): a whole-file reference to a real stored Entry in a strictly
+// earlier generation. Never chains to another CrossRef.
+struct CrossRef {
+    std::string path; // canonical archive path
+    std::int64_t modified = 0; // nanoseconds since 1970-01-01 UTC
+    std::uint32_t target_gen = 0;
+    std::uint32_t target_entry = 0; // 0-based index into generations[target_gen]'s stored entries
+    std::uint64_t size = 0;
+    std::uint32_t crc = 0;
+    bool operator==(const CrossRef &) const = default;
+};
 struct Addition {
     std::vector<std::string> directories; // the empty directories it brought, byte order
     std::uint64_t index_offset = 0;       // its content index record
@@ -172,10 +183,15 @@ struct Addition {
     std::string note;                       // empty: none
     RecoverySetting recovery;
     std::uint64_t recovery_bytes = 0; // between the additional record and the footer
+    // History archives (ADR-0035, content_flags == 1):
+    std::vector<std::string> deleted_files; // byte order
+    std::vector<std::string> deleted_dirs;  // byte order
+    std::vector<CrossRef> refs;             // by path, byte order
     bool operator==(const Addition &) const = default;
 };
 struct Index {
     std::uint32_t format = format_version;
+    bool history = false;                 // format version 2, feature_history (ADR-0035)
     std::vector<Generation> generations;  // at least one
     std::vector<Entry> entries;           // archive order, generation by generation
     std::vector<Frame> frames;            // by offset, generation by generation

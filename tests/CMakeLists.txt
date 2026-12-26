@@ -121,6 +121,18 @@ set_tests_properties(solid.recovery PROPERTIES TIMEOUT 1800)
 add_test(NAME solid.encryption
          COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-encryption-$<CONFIG>" encryption)
 set_tests_properties(solid.encryption PROPERTIES TIMEOUT 1800)
+
+# History archives (ADR-0035): read path, state machine, bounded-memory path check, guards.
+add_executable(seedarc_history_read_tests solid_history_read_tests.cpp)
+target_link_libraries(seedarc_history_read_tests PRIVATE SeedArc::core)
+target_include_directories(seedarc_history_read_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_history_read_tests)
+if(WIN32)
+    target_link_libraries(seedarc_history_read_tests PRIVATE psapi)
+endif()
+add_test(NAME solid.history.read
+         COMMAND seedarc_history_read_tests "${CMAKE_CURRENT_BINARY_DIR}/history-read-work-$<CONFIG>")
+set_tests_properties(solid.history.read PROPERTIES TIMEOUT 300)
 if(Python3_Interpreter_FOUND)
     add_test(NAME encryption.second_reader COMMAND "${Python3_EXECUTABLE}" -I -B
         "${CMAKE_CURRENT_SOURCE_DIR}/encryption/read_encrypted.py" check "$<TARGET_FILE:seedarc_cli>"

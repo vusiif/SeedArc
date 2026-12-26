@@ -51,6 +51,7 @@ struct Operands {
     bool encrypt = false;                                  // compress into zip or 7z
     bool encrypt_names = false;                            // compress into 7z, with --encrypt
     std::optional<std::uint64_t> max_output;               // extract only
+    std::optional<std::uint32_t> at;                       // list, extract (history archives)
     std::optional<std::vector<std::uint32_t>> generations; // split only
     bool check_only = false;                               // splice, split, remove, repair
     bool json = false;                                     // splice, split and remove

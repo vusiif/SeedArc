@@ -182,6 +182,9 @@ struct Recovery {
     bool operator==(const Recovery &) const = default;
 };
 
+// ADR-0035: retention mode for consolidate_archive on a history archive.
+enum class HistoryKeep : std::uint8_t { none, latest, last_n };
+
 struct PackOptions {
     // Canonical recipe text or a "0x" Seed value. append_tree and consolidate_archive also take
     // it empty: the archive's last generation's recipe.
@@ -241,6 +244,12 @@ struct PackOptions {
     // As EncryptOptions::padding, of what is added now. Unset: as the archive's last addition has
     // it, none for a new archive.
     std::optional<bool> padding;
+    // History archives (ADR-0035): consolidate_archive requires explicit HistoryKeep::latest or
+    // HistoryKeep::last_n on a history archive. `drop_history` (with latest) outputs a plain v2
+    // archive without feature_history.
+    HistoryKeep history_keep = HistoryKeep::none;
+    std::uint32_t history_keep_last = 0;
+    bool drop_history = false;
 };
 
 struct JobsReport {
@@ -316,6 +325,10 @@ struct GenerationDescription {
     std::uint64_t recovery_volume_size = 0;
     std::uint64_t recovery_bytes = 0;
     bool padded = false; // in an encrypted archive: its size rounded up
+    // History archives (ADR-0035): per-snapshot reference and deletion counts.
+    std::uint64_t ref_files = 0;
+    std::uint64_t deleted_files = 0;
+    std::uint64_t deleted_dirs = 0;
 };
 
 struct ArchiveDescription {
@@ -326,6 +339,11 @@ struct ArchiveDescription {
     std::uint32_t format_version = 0;
     bool experimental =
         false; // the format is not frozen: true for version 2 (ADR-0030), false for version 1
+    // History archives (ADR-0035): files/empty_directories/split_files/expanded_bytes describe the
+    // latest snapshot; stored_files and ref_files report cumulative stored and reference records.
+    bool history = false;
+    std::uint64_t stored_files = 0;
+    std::uint64_t ref_files = 0;
     std::uint32_t trailer_level = 0;
     std::string recipe; // canonical text, of the last generation (the one append continues)
     std::uint32_t recipe_seed = 0;
@@ -362,6 +380,9 @@ struct ListedFile {
     std::uint64_t size = 0;
     std::int64_t modified = 0; // nanoseconds since 1970-01-01 UTC, as recorded
     std::uint32_t generation = 0;
+    // History archives (ADR-0035): for a cross-generation reference, the generation that actually
+    // stores the file's frames; std::nullopt otherwise.
+    std::optional<std::uint32_t> source_generation;
     std::uint32_t first_frame = 0;
     std::uint32_t frames = 0; // above 1: a split file
     // Raw bytes decoded to extract this file alone: the whole of every frame holding it.
@@ -372,12 +393,22 @@ struct ArchiveListing {
     std::vector<ListedFile> files;              // archive order
     std::vector<std::string> empty_directories; // byte order
     std::uint64_t unfinished_bytes = 0;         // as ArchiveDescription
+    bool history = false;                       // ADR-0035 history archive
+    std::uint32_t snapshot_generation = 0;      // when history == true: snapshot shown
+};
+struct ListOptions {
+    std::optional<std::string> password;
+    // History archives (ADR-0035): list this snapshot (default: latest). Refused on non-history.
+    std::optional<std::uint32_t> at_generation;
 };
 // The archive's files and recorded empty directories. Like describe_archive it reads only the
 // header, the generation records and the index (every index check applies); no frame is decoded.
+// For a history archive, lists the latest snapshot by default.
 [[nodiscard]] std::expected<ArchiveListing, Error>
 list_archive(const std::filesystem::path &archive,
              const std::optional<std::string> &password = std::nullopt);
+[[nodiscard]] std::expected<ArchiveListing, Error>
+list_archive(const std::filesystem::path &archive, const ListOptions &options);
 
 struct VerifySummary {
     std::uint64_t files = 0;
@@ -471,6 +502,9 @@ struct ExtractOptions {
     // gives).
     ProgressCallback on_progress;
     std::optional<std::string> password; // as for describe_archive
+    // History archives (ADR-0035): extract or salvage as of this snapshot (default: latest).
+    // Refused on non-history archives.
+    std::optional<std::uint32_t> at_generation;
 };
 [[nodiscard]] std::expected<ExtractSummary, Error>
 extract_archive(const std::filesystem::path &archive, const std::filesystem::path &new_directory,

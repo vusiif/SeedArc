@@ -886,6 +886,11 @@ int describe(const fs::path &archive, bool password_stdin, std::stop_token stop)
             if (!g.note.empty()) {
                 std::cout << ",\"note\":" << json_string(g.note);
             }
+            if (d->history) {
+                std::cout << ",\"ref_files\":" << g.ref_files
+                          << ",\"deleted_files\":" << g.deleted_files
+                          << ",\"deleted_dirs\":" << g.deleted_dirs;
+            }
         }
         std::cout << '}';
     }
@@ -896,6 +901,10 @@ int describe(const fs::path &archive, bool password_stdin, std::stop_token stop)
               << ",\"expanded_bytes\":" << d->expanded_bytes
               << ",\"trailer_stored_bytes\":" << d->trailer_stored_bytes
               << ",\"trailer_raw_bytes\":" << d->trailer_raw_bytes;
+    if (d->history) {
+        std::cout << ",\"history\":true,\"stored_files\":" << d->stored_files
+                  << ",\"ref_files\":" << d->ref_files;
+    }
     if (d->volumes != 0) {
         std::cout << ",\"volumes\":" << d->volumes << ",\"volume_size\":" << d->volume_size;
     }
@@ -1280,9 +1289,13 @@ int report_unreadable(const fs::path &archive, const Error &error) {
     return code;
 }
 
-int list(const fs::path &archive, bool password_stdin, std::stop_token stop) {
+int list(const fs::path &archive, std::optional<std::uint32_t> at, bool password_stdin,
+         std::stop_token stop) {
     const auto l = with_password(password_stdin, stop, [&](const auto &password) {
-        return seedarc::experimental::list_archive(archive, password);
+        seedarc::experimental::ListOptions options;
+        options.password = password;
+        options.at_generation = at;
+        return seedarc::experimental::list_archive(archive, options);
     });
     if (!l) {
         return report_unreadable(archive, l.error());
@@ -1305,8 +1318,11 @@ int list(const fs::path &archive, bool password_stdin, std::stop_token stop) {
         if (stop.stop_requested()) {
             return report_error({ErrorCode::cancelled, "cancelled"});
         }
-        std::cout << f.size << '\t' << utc_text(f.modified) << '\t' << f.generation << '\t'
-                  << f.first_frame;
+        std::cout << f.size << '\t' << utc_text(f.modified) << '\t' << f.generation;
+        if (f.source_generation) {
+            std::cout << " (ref:" << *f.source_generation << ')';
+        }
+        std::cout << '\t' << f.first_frame;
         if (f.frames > 1) {
             std::cout << '-' << f.first_frame + f.frames - 1;
         }
@@ -1317,7 +1333,11 @@ int list(const fs::path &archive, bool password_stdin, std::stop_token stop) {
         std::cout << "-\t-\t-\t-\t-\t-\t" << shown(d) << "/\n";
     }
     std::cout << l->files.size() << " files, " << bytes << " bytes, " << l->empty_directories.size()
-              << " empty directories\n";
+              << " empty directories";
+    if (l->history) {
+        std::cout << ", snapshot " << l->snapshot_generation;
+    }
+    std::cout << '\n';
     return std::cout ? 0 : 5;
 }
 
@@ -1684,6 +1704,9 @@ int run(const std::vector<Argument> &arguments) {
     if (!is_extract && !is(command, "list") && operands->name_encoding) {
         return usage_error("--name-encoding applies only to list and extract");
     }
+    if (!is_extract && !is(command, "list") && operands->at) {
+        return usage_error("--at applies only to list and extract");
+    }
     const bool reads =
         is_extract || is(command, "list") || is(command, "describe") || is(command, "verify");
     if (!reads && !is_compress && !is_encrypt && !is_decrypt && !rewrites && !is_repair &&
@@ -1717,6 +1740,9 @@ int run(const std::vector<Argument> &arguments) {
         }
         foreign = *d;
     }
+    if (foreign && operands->at) {
+        return usage_error("--at applies only to SeedArc history archives");
+    }
     // An error here is the command's own to report.
     const bool encrypted = reads && !foreign && is_encrypted_archive(input).value_or(false);
     // What a damaged archive was is found out while salvaging it.
@@ -1737,7 +1763,7 @@ int run(const std::vector<Argument> &arguments) {
         name_encoding = *parsed;
     }
     const auto show = [&](std::stop_token until) {
-        return is(command, "list") ? list(input, operands->password_stdin, until)
+        return is(command, "list") ? list(input, operands->at, operands->password_stdin, until)
                                    : describe(input, operands->password_stdin, until);
     };
     const bool shows = !foreign && (is(command, "list") || is(command, "describe"));
@@ -1802,6 +1828,7 @@ int run(const std::vector<Argument> &arguments) {
         const auto &selected = *chosen;
         seedarc::experimental::ExtractOptions options;
         options.max_output_bytes = operands->max_output;
+        options.at_generation = operands->at;
         options.decode_jobs = threads;
         options.write_jobs = threads;
         options.memory_budget = operands->memory_budget;

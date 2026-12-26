@@ -427,6 +427,17 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 error = "--max-output requires a number of bytes";
                 return std::nullopt;
             }
+        } else if (is(a, "--at")) {
+            const auto *v = value(i, operands.at.has_value(), "--at");
+            if (v == nullptr) {
+                return std::nullopt;
+            }
+            const auto n = parse_unsigned(*v);
+            if (!n || *n > std::numeric_limits<std::uint32_t>::max()) {
+                error = "--at requires a snapshot number (0 or more)";
+                return std::nullopt;
+            }
+            operands.at = static_cast<std::uint32_t>(*n);
         } else if (is(a, "--")) {
             // Everything after "--" is an operand, so a path may begin with '-' (review
             // 2026-12-14 R21).

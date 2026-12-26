@@ -30,6 +30,9 @@ std::expected<void, Error> AdditionWriter::begin(const Index &from, AdditionCopy
     }
     const auto &old = from.generations[part.generation];
     const auto &old_addition = from.additions[part.generation];
+    if (index_.generations.empty()) {
+        index_.history = from.history;
+    }
     auto gen = old; // recipe and grouping
     gen.record_offset = out_.bytes_written();
     gen.first_file = static_cast<std::uint32_t>(index_.entries.size());
@@ -52,6 +55,11 @@ std::expected<void, Error> AdditionWriter::begin(const Index &from, AdditionCopy
     Addition addition;
     addition.directories = std::move(part.directories);
     addition.recovery = part.recovery;
+    if (from.history) {
+        addition.deleted_files = old_addition.deleted_files;
+        addition.deleted_dirs = old_addition.deleted_dirs;
+        addition.refs = old_addition.refs;
+    }
     if (!part.content_only) {
         addition.added_time = old_addition.added_time;
         addition.note = old_addition.note;

@@ -12,6 +12,7 @@
 #include "solid/container_v2.hpp"
 #include "solid/decode.hpp"
 #include "solid/encode.hpp"
+#include "solid/history.hpp"
 #include "solid/input_source.hpp"
 #include "solid/inspect.hpp"
 #include "solid/layout.hpp"
@@ -309,9 +310,9 @@ solid::ArchiveSink solid::sink_of(ArchiveOutput &out) {
 }
 
 bool solid::same_contents(const Index &a, const Index &b) {
-    return a.format == b.format && a.entries == b.entries && a.frames == b.frames &&
-           a.directories == b.directories && a.facts == b.facts && a.generations == b.generations &&
-           a.additions == b.additions;
+    return a.format == b.format && a.history == b.history && a.entries == b.entries &&
+           a.frames == b.frames && a.directories == b.directories && a.facts == b.facts &&
+           a.generations == b.generations && a.additions == b.additions;
 }
 
 namespace {
@@ -878,6 +879,9 @@ std::expected<AppendSummary, Error> append_tree(const std::filesystem::path &arc
 
 std::expected<solid::Recipe, Error>
 solid::check_append(const Index &before, const PackOptions &options, bool encrypted) {
+    if (before.history) {
+        return std::unexpected(refuse_history_append());
+    }
     if (before.generations.size() >= solid::max_generations) {
         return std::unexpected(Error{ErrorCode::resource_limit,
                                      "the archive already has " +

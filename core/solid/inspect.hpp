@@ -26,6 +26,8 @@ struct Pick {
 [[nodiscard]] std::expected<Pick, Error> pick(const Index &index,
                                               std::span<const std::string> paths);
 
-// The files and empty directories of `index`, as list_archive reports them.
-[[nodiscard]] std::expected<ArchiveListing, Error> listing_of(const Index &index);
+// The files and empty directories of `index`, as list_archive reports them. For a history archive,
+// defaults to the latest snapshot unless `at_generation` is given.
+[[nodiscard]] std::expected<ArchiveListing, Error>
+listing_of(const Index &index, std::optional<std::uint32_t> at_generation = std::nullopt);
 } // namespace seedarc::experimental::solid
