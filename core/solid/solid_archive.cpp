@@ -643,6 +643,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     }
     Index index;
     index.format = options.format;
+    index.history = hooks.history;
     index.trailer_level = trailer_level(*recipe); // part of the recipe (strict Seed)
     Generation gen;
     gen.recipe = *recipe;

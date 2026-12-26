@@ -55,6 +55,12 @@ constexpr std::string_view help =
     "                 [--tier <name> [constraints] | --recipe <recipe>]\n"
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "                 [--pad on|off] [--password-stdin]\n"
+    "  seedarc snapshot <archive> <folder> [--tier <name> [constraints] | --recipe <recipe>]\n"
+    "                   [--check-content] [--allow-mass-delete] [--allow-empty]\n"
+    "                   [--front-tables on|off] [--recovery <how much>] [--volume-size <size>]\n"
+    "                   [--encrypt [--pad on|off] [--password-stdin]] [--note <text>]\n"
+    "                   [--added-time now|<UTC>|off] [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "                   [--max-files N] [--exact-times]\n"
     "  seedarc recover <archive>\n"
     "  seedarc consolidate <archive> -o <new-archive> [--tier <name> [constraints] | --recipe "
     "<recipe>]\n"
@@ -78,11 +84,11 @@ constexpr std::string_view help =
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  splice, split, strip, protect and remove also take [--pad on|off] [--password-stdin]\n"
     "  seedarc describe <archive> [--password-stdin]\n"
-    "  seedarc list <archive> [--name-encoding <encoding>] [--password-stdin]\n"
+    "  seedarc list <archive> [--at <snapshot>] [--name-encoding <encoding>] [--password-stdin]\n"
     "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>] [--password-stdin]\n"
-    "  seedarc extract <archive> -o <new-directory> [--max-output <bytes>] [--no-recheck]\n"
-    "                  [--jobs N|auto] [--memory-budget <bytes>] [--name-encoding <encoding>]\n"
-    "                  [--password-stdin] [<path>...]\n"
+    "  seedarc extract <archive> -o <new-directory> [--at <snapshot>] [--max-output <bytes>]\n"
+    "                  [--no-recheck] [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "                  [--name-encoding <encoding>] [--password-stdin] [<path>...]\n"
     "  seedarc extract <archive> -o <new-directory> --salvage [--max-output <bytes>] [--jobs N]\n"
     "                  [--password-stdin]\n"
     "  seedarc --help | --version\n"
@@ -284,8 +290,14 @@ constexpr std::string_view help =
     "shown by describe. Nothing is recorded without them, so the same input gives the same\n"
     "archive. They change neither the compressed files nor the content fingerprint. consolidate\n"
     "drops the notes and times of the generations it joins.\n"
-    "--allow-empty lets compress --format sarc2 write an empty archive when the inputs hold\n"
-    "nothing, for appending to later.\n"
+    "--allow-empty lets compress --format sarc2 or snapshot write an empty archive when the inputs "
+    "hold\n"
+    "nothing, for appending or snapshotting later.\n"
+    "snapshot creates or updates a format version 2 archive with history: each snapshot records "
+    "only\n"
+    "changed files, references to unchanged/renamed files, and deletions. Deleted files remain in\n"
+    "older snapshots; before sharing, use seedarc erase to permanently remove them from all "
+    "history.\n"
     "\n"
     "Exit codes: 0 success, 1 damaged or invalid archive, 2 usage error, 3 not implemented,\n"
     "4 cancelled, 5 I/O, conflict, limit, unsupported or path error.\n"
@@ -796,6 +808,114 @@ int append(const Operands &o, std::stop_token stop) {
     print_recipe(added, choice, r->recipe_from_last);
     print_volumes(o, added.volumes, r->undo ? r->undo->old_volumes : 0);
     note_long_frames(added);
+    if (!r->leftover.empty()) {
+        std::cerr << "seedarc: warning: the archive is complete, but " << r->leftover << '\n';
+    }
+    return std::cout ? 0 : 5;
+}
+
+int snapshot(const Operands &o, std::stop_token stop) {
+    using namespace seedarc::experimental;
+    const auto &archive = o.positional[0];
+    const auto &folder = o.positional[1];
+
+    std::error_code ec;
+    const bool direct_exists =
+        fs::symlink_status(archive, ec).type() != fs::file_type::not_found && !ec;
+    ec.clear();
+    const auto vol1 = volume_path(archive, 1);
+    const bool vol1_exists =
+        !direct_exists && fs::symlink_status(vol1, ec).type() != fs::file_type::not_found && !ec;
+    const bool exists = direct_exists || vol1_exists;
+
+    SnapshotOptions options;
+    PackChoice choice;
+    if (const auto bad = pack_options(o, !exists, options.pack, choice)) {
+        return *bad;
+    }
+    options.pack.format = 2;
+    options.check_content = o.check_content;
+    options.allow_mass_delete = o.allow_mass_delete;
+    if (o.added_time_off) {
+        options.added_time_mode = SnapshotAddedTimeMode::off;
+    } else if (o.added_time && !o.added_time_now) {
+        options.added_time_mode = SnapshotAddedTimeMode::explicit_utc;
+        options.explicit_added_time = *o.added_time;
+    } else {
+        options.added_time_mode = SnapshotAddedTimeMode::now;
+    }
+    options.pack.added_time.reset();
+
+    std::expected<SnapshotSummary, Error> r =
+        std::unexpected(Error{ErrorCode::invalid_argument, "not run"});
+    if (!exists) {
+        if (o.encrypt) {
+            auto password = new_password("--encrypt", o.password_stdin, stop);
+            if (!password) {
+                return report_error(password.error());
+            }
+            options.pack.password = std::move(*password);
+            options.pack.padding = o.pad;
+        }
+        r = snapshot_tree(archive, folder, options, stop);
+        if (options.pack.password) {
+            seedarc::cli::wipe(*options.pack.password);
+        }
+    } else {
+        if (o.encrypt && !is_encrypted_archive(direct_exists ? archive : vol1).value_or(false)) {
+            return usage_error("--encrypt applies only when creating a new history archive "
+                               "(use seedarc encrypt on an existing archive)");
+        }
+        r = with_password_in(options.pack, o, stop, [&] {
+            return snapshot_tree(archive, folder, options, stop);
+        });
+    }
+    if (!r) {
+        return report_error(r.error());
+    }
+    if (r->clock_fallback) {
+        std::cerr << "seedarc: note: " << r->fallback_reason << '\n';
+    }
+    if (r->skipped_self != 0) {
+        std::cerr << "seedarc: note: skipped " << r->skipped_self
+                  << " archive file(s) inside the source folder\n";
+    }
+    for (const auto &w : r->warnings) {
+        std::cerr << "seedarc: warning: " << terminal_text(w) << '\n';
+    }
+    if (r->unchanged) {
+        std::cout << "snapshot: no changes, archive untouched (still at snapshot " << r->generation
+                  << ")\n";
+        return std::cout ? 0 : 5;
+    }
+    if (r->created) {
+        std::cout << "snapshot: created generation 0, " << r->stored_files << " files, "
+                  << r->added.input_bytes << " bytes -> " << r->added.archive_bytes << " bytes, "
+                  << r->added.frames << " frames, " << r->added_empty_dirs
+                  << " empty directories\n";
+    } else {
+        std::cout << "snapshot: generation " << r->generation << ", " << r->stored_files
+                  << " stored, " << r->ref_files << " referenced, " << r->deleted_files
+                  << " deleted (" << r->net_deleted_files << " net deleted), "
+                  << r->added_empty_dirs << " empty dirs added, " << r->deleted_empty_dirs
+                  << " empty dirs deleted\n"
+                  << "archive: " << r->old_archive_bytes << " -> " << r->added.archive_bytes
+                  << " bytes, " << r->added.frames << " new frames\n";
+        if (r->deleted_files != 0) {
+            std::cerr << "seedarc: note: deleted files remain in older snapshots; use seedarc "
+                         "erase to permanently remove them before sharing\n";
+        }
+    }
+    print_recipe(r->added, choice, r->recipe_from_last);
+    Operands vol_o = o;
+    vol_o.in_place = true;
+    print_volumes(vol_o, r->added.volumes, r->undo ? r->undo->old_volumes : 0);
+    note_long_frames(r->added);
+    if (r->created && o.encrypt) {
+        std::cout << "encrypted: contents, names and sizes"
+                  << (o.pad.value_or(false) ? ", padded" : "") << '\n';
+        note_forgotten_password();
+    }
     if (!r->leftover.empty()) {
         std::cerr << "seedarc: warning: the archive is complete, but " << r->leftover << '\n';
     }
@@ -1566,12 +1686,13 @@ int run(const std::vector<Argument> &arguments) {
     }
     const bool is_compress = is(command, "compress");
     const bool is_append = is(command, "append");
+    const bool is_snapshot = is(command, "snapshot");
     const bool is_consolidate = is(command, "consolidate");
     const bool is_extract = is(command, "extract");
     const bool is_splice = is(command, "splice");
     const bool is_split = is(command, "split");
     const bool is_remove = is(command, "remove");
-    const bool packs = is_compress || is_append || is_consolidate;
+    const bool packs = is_compress || is_append || is_snapshot || is_consolidate;
     const bool is_strip = is(command, "strip");
     const bool is_protect = is(command, "protect");
     const bool is_repair = is(command, "repair");
@@ -1594,10 +1715,12 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error(std::move(problem));
     }
     const auto count = operands->positional.size();
-    if (is_append || is_splice || is_remove ? count < 2
-        : is_extract || is_compress         ? count == 0
-                                            : count != 1) {
-        return usage_error(is_append   ? std::string{"append requires an archive and an input"}
+    if (is_snapshot ? count != 2
+        : (is_append || is_splice || is_remove) ? count < 2
+        : (is_extract || is_compress)           ? count == 0
+                                                : count != 1) {
+        return usage_error(is_snapshot ? std::string{"snapshot requires an archive and a folder"}
+                           : is_append ? std::string{"append requires an archive and an input"}
                            : is_splice ? std::string{"splice requires at least two archives"}
                            : is_remove
                                ? std::string{"remove requires an archive and at least one path"}
@@ -1611,13 +1734,22 @@ int run(const std::vector<Argument> &arguments) {
     if (operands->in_place && operands->output) {
         return usage_error("give either -o or --in-place, not both");
     }
-    if (!operands->in_place &&
+    if (is_snapshot && operands->output) {
+        return usage_error("snapshot updates <archive> in place and does not take -o");
+    }
+    if (!operands->in_place && !is_snapshot &&
         (packs || moves || copies || is_remove || is_extract ||
          (is_repair && !operands->check_only)) != operands->output.has_value()) {
         return usage_error(packs || moves || copies || is_remove || is_extract || is_repair
                                ? printable(command) + " requires -o <path>" +
                                      (is_repair ? " or, without it, --check" : "")
                                : printable(command) + " does not take -o");
+    }
+    if (operands->added_time_off && !is_snapshot) {
+        return usage_error("--added-time off applies only to snapshot");
+    }
+    if ((operands->check_content || operands->allow_mass_delete) && !is_snapshot) {
+        return usage_error("--check-content and --allow-mass-delete apply only to snapshot");
     }
     if (operands->recovery && !packs && !moves && !is_remove) {
         return usage_error("--recovery applies only to compress, append, consolidate, splice, "
@@ -1631,10 +1763,10 @@ int run(const std::vector<Argument> &arguments) {
                                     : std::string{"--generations applies only to split"});
     }
     // What reads an archive and writes one: encrypted when the old one is.
-    const bool rewrites = is_append || is_consolidate || moves || is_remove;
+    const bool rewrites = is_append || is_snapshot || is_consolidate || moves || is_remove;
     if (operands->pad && !is_encrypt && !rewrites && !(is_compress && operands->encrypt)) {
         return usage_error("--pad applies only to encrypt, to compress --encrypt, and to append, "
-                           "consolidate, splice, split, strip, protect and remove");
+                           "snapshot, consolidate, splice, split, strip, protect and remove");
     }
     if (is_slice && !operands->volume_size) {
         return usage_error("slice requires --volume-size");
@@ -1670,8 +1802,8 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error("--block, --front-tables, --note and --added-time apply only to "
                            "compress, append and consolidate");
     }
-    if (!is_compress && operands->allow_empty) {
-        return usage_error("--allow-empty applies only to compress");
+    if (!is_compress && !is_snapshot && operands->allow_empty) {
+        return usage_error("--allow-empty applies only to compress and snapshot");
     }
     if (!packs && !decodes && (operands->jobs_given || operands->memory_budget)) {
         return usage_error("--jobs and --memory-budget apply to compress, append, consolidate, "
@@ -1713,8 +1845,12 @@ int run(const std::vector<Argument> &arguments) {
         operands->password_stdin) {
         return usage_error("--password-stdin does not apply to " + printable(command));
     }
-    if (!is_compress && (operands->encrypt || operands->encrypt_names)) {
-        return usage_error("--encrypt and --encrypt-names apply only to compress");
+    if (!is_compress && !is_snapshot && (operands->encrypt || operands->encrypt_names)) {
+        return usage_error("--encrypt and --encrypt-names apply only to compress (and --encrypt "
+                           "to snapshot)");
+    }
+    if (is_snapshot && operands->encrypt_names) {
+        return usage_error("--encrypt-names applies only to 7z");
     }
     if (is_compress && operands->encrypt_names && !operands->encrypt) {
         return usage_error("--encrypt-names needs --encrypt");
@@ -1789,6 +1925,9 @@ int run(const std::vector<Argument> &arguments) {
     }
     if (is_append) {
         return append(*operands, stop);
+    }
+    if (is_snapshot) {
+        return snapshot(*operands, stop);
     }
     if (is_consolidate) {
         return consolidate(*operands, stop);

@@ -35,7 +35,11 @@ struct Operands {
     std::optional<seedarc::experimental::SmallBlocks> small_blocks; // as front_tables
     std::optional<std::string> note;          // the same three commands and version: UTF-8
     std::optional<std::int64_t> added_time;   // as note: nanoseconds since 1970-01-01 UTC
-    bool allow_empty = false;                 // compress only; format version 2
+    bool added_time_now = false;              // --added-time now
+    bool added_time_off = false;              // --added-time off (snapshot only)
+    bool allow_empty = false;                 // compress, snapshot; format version 2
+    bool check_content = false;               // snapshot only
+    bool allow_mass_delete = false;           // snapshot only
     std::optional<std::uint64_t> volume_size; // whatever writes an archive; format version 2
     std::optional<seedarc::experimental::Recovery> recovery; // as volume_size
     std::optional<Argument> name_encoding; // list and extract of archives of other programs

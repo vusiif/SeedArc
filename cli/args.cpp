@@ -278,14 +278,22 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
         } else if (is(a, "--added-time")) {
-            const auto *v = value(i, operands.added_time.has_value(), "--added-time");
+            const auto *v = value(i,
+                                  operands.added_time.has_value() || operands.added_time_off,
+                                  "--added-time");
             if (v == nullptr) {
                 return std::nullopt;
             }
-            operands.added_time = parse_utc(*v);
-            if (!operands.added_time) {
-                error = "--added-time takes now or a UTC time such as 2026-01-02T03:04:05Z";
-                return std::nullopt;
+            if (is(*v, "off")) {
+                operands.added_time_off = true;
+            } else {
+                operands.added_time = parse_utc(*v);
+                if (!operands.added_time) {
+                    error = "--added-time takes now or a UTC time such as 2026-01-02T03:04:05Z "
+                            "(or off for snapshot)";
+                    return std::nullopt;
+                }
+                operands.added_time_now = is(*v, "now");
             }
         } else if (is(a, "--allow-empty")) {
             if (operands.allow_empty) {
@@ -293,6 +301,18 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.allow_empty = true;
+        } else if (is(a, "--check-content")) {
+            if (operands.check_content) {
+                error = "--check-content given twice";
+                return std::nullopt;
+            }
+            operands.check_content = true;
+        } else if (is(a, "--allow-mass-delete")) {
+            if (operands.allow_mass_delete) {
+                error = "--allow-mass-delete given twice";
+                return std::nullopt;
+            }
+            operands.allow_mass_delete = true;
         } else if (is(a, "--name-encoding")) {
             const auto *v = value(i, operands.name_encoding.has_value(), "--name-encoding");
             if (v == nullptr) {

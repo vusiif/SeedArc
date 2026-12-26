@@ -974,4 +974,45 @@ struct RemoveSummary {
 remove_from_archive(const std::filesystem::path &archive, std::span<const std::string> paths,
                     const std::filesystem::path &output, const RemoveOptions &options = {},
                     std::stop_token stop = {});
+
+// ---- archive with history: snapshot (ADR-0035, H1 / H3 / H5) ----------------------------------
+enum class SnapshotAddedTimeMode : std::uint8_t { now, explicit_utc, off };
+
+struct SnapshotOptions {
+    // Pack settings (recipe empty: default tier for new archive, last generation's for existing).
+    // `format` is always 2; `into` must be empty.
+    PackOptions pack;
+    // Default (A2): record current UTC time in SARCAUX2 so incremental snapshots have T_prev.
+    SnapshotAddedTimeMode added_time_mode = SnapshotAddedTimeMode::now;
+    std::optional<std::int64_t> explicit_added_time; // when added_time_mode == explicit_utc
+    bool check_content = false;                      // H1: compare every file byte-for-byte
+    bool allow_mass_delete = false;                  // H2/A5: bypass >50% net deletion guard
+};
+
+struct SnapshotSummary {
+    bool created = false;   // true on generation 0 creation; false on incremental update
+    bool unchanged = false; // A3: no changes detected; archive untouched
+    std::uint32_t generation = 0;
+    bool recipe_from_last = false;
+    bool clock_fallback = false; // T_prev missing or T_prev > T_now forced full content check
+    std::string fallback_reason;
+    std::uint64_t stored_files = 0;
+    std::uint64_t ref_files = 0;
+    std::uint64_t deleted_files = 0;
+    std::uint64_t net_deleted_files = 0;
+    std::uint64_t added_empty_dirs = 0;
+    std::uint64_t deleted_empty_dirs = 0;
+    std::uint64_t skipped_self = 0;
+    PackSummary added;
+    std::uint64_t old_archive_bytes = 0;
+    std::optional<AppendUndo> undo;
+    std::string leftover;
+    std::vector<std::string> warnings;
+};
+
+// Creates a new history archive (generation 0) if `archive` does not exist, or appends an
+// incremental snapshot in place to an existing history archive. `folder` must be a directory.
+[[nodiscard]] std::expected<SnapshotSummary, Error>
+snapshot_tree(const std::filesystem::path &archive, const std::filesystem::path &folder,
+              const SnapshotOptions &options = {}, std::stop_token stop = {});
 } // namespace seedarc::experimental
