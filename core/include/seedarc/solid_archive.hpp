@@ -538,9 +538,19 @@ struct SalvageSummary {
     std::vector<std::uint32_t> unusable_volumes;
     bool end_missing = false;
     bool encrypted = false; // false: a password, if one was given, was not used
+    // History archives (ADR-0035 §7.2):
+    bool history = false;
+    std::uint32_t snapshot_generation = 0; // actual snapshot recovered
+    bool tail_uncertain = false; // archive tail damaged/truncated; later snapshots unknown
+    // Per-file warnings for files whose source predates a missing middle-generation index and were
+    // not rewritten/referenced afterwards ("may not be latest").
+    std::vector<LostFile> possibly_stale;
+    // Byte ranges of intact SARCIDX2 records whose generation number could not be determined.
+    std::vector<std::string> undetermined_records;
     [[nodiscard]] bool complete() const noexcept {
         return lost.empty() && unexplained_bytes == 0 && missing_volumes.empty() &&
-               unusable_volumes.empty() && !end_missing;
+               unusable_volumes.empty() && !end_missing && !tail_uncertain &&
+               possibly_stale.empty() && undetermined_records.empty();
     }
 };
 // `options` as for extract_archive. Fails, creating nothing, when no file or directory is found.
@@ -1064,8 +1074,7 @@ struct EraseSummary {
 
 [[nodiscard]] ErasePlan check_erase(const std::filesystem::path &archive,
                                     std::span<const std::string> paths,
-                                    const std::filesystem::path &output,
-                                    std::stop_token stop = {},
+                                    const std::filesystem::path &output, std::stop_token stop = {},
                                     const std::optional<std::string> &password = {});
 
 [[nodiscard]] std::expected<EraseSummary, Error>

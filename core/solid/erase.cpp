@@ -316,8 +316,8 @@ InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const 
         return plan;
     }
 
-    // Step 2: Determine surviving generations (drop no-op generations where S_new(k) == S_new(prev))
-    // and classify copy vs rebuild + materialization per generation.
+    // Step 2: Determine surviving generations (drop no-op generations where S_new(k) ==
+    // S_new(prev)) and classify copy vs rebuild + materialization per generation.
     plan.gen_plans.resize(G);
     std::set<PhysKey> available_phys; // physical contents already stored in earlier kept gens
     std::optional<std::uint32_t> prev_kept_old_g;
@@ -425,12 +425,12 @@ InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const 
         // Decide copy vs rebuild.
         // Note: if g > 0 has erased_stored == 0 and extra_materialized.empty(), every stored entry
         // of g is kept verbatim -> we can copy its compressed frames untouched!
-        // Subtle case: what if an earlier gen was dropped AND one of orig_stored_kept now duplicates
-        // an entry unchanged from prev_kept? In a valid history archive, a stored entry in g is
-        // either new or updated vs g-1; if g-1 was dropped only because all g-1's changes were in M,
-        // then non-M files in g-1 were unchanged from g-2, so g's non-M stored entries still
-        // differ from prev_kept (or even if identical, overwriting with a real stored entry is
-        // valid in ADR-0035 §4.1 — only no-op H3 refs are forbidden!).
+        // Subtle case: what if an earlier gen was dropped AND one of orig_stored_kept now
+        // duplicates an entry unchanged from prev_kept? In a valid history archive, a stored entry
+        // in g is either new or updated vs g-1; if g-1 was dropped only because all g-1's changes
+        // were in M, then non-M files in g-1 were unchanged from g-2, so g's non-M stored entries
+        // still differ from prev_kept (or even if identical, overwriting with a real stored entry
+        // is valid in ADR-0035 §4.1 — only no-op H3 refs are forbidden!).
         if (gp.erased_stored == 0 && extra_materialized.empty()) {
             gp.action = RemoveAction::copy;
             for (const auto &it : orig_stored_kept) {
@@ -450,7 +450,8 @@ InternalErasePlan build_erase_plan(solid::ArchiveFile &archive, std::span<const 
             plan.kept_stored_files += gp.stored_items.size();
         }
 
-        // Compute DelD_new: old empty dirs missing in cur_snap that have NO child in Put_new U D_new.
+        // Compute DelD_new: old empty dirs missing in cur_snap that have NO child in Put_new U
+        // D_new.
         if (prev_kept_old_g.has_value()) {
             std::vector<std::string_view> put_paths;
             if (gp.action == RemoveAction::copy) {
@@ -854,8 +855,8 @@ std::expected<EraseSummary, Error> erase_from_archive(const std::filesystem::pat
                 first_kept = g;
             }
             last_kept = g;
-            const auto chosen = solid::choose_recovery(options.recovery, before.additions[g].recovery,
-                                                       options.volume_size);
+            const auto chosen = solid::choose_recovery(
+                options.recovery, before.additions[g].recovery, options.volume_size);
             if (!chosen) {
                 return std::unexpected(chosen.error());
             }
@@ -870,7 +871,8 @@ std::expected<EraseSummary, Error> erase_from_archive(const std::filesystem::pat
             return options.padding.value_or(source_archive->padded(g));
         };
 
-        auto out = solid::ArchiveOutput::begin(output, options.volume_size, solid::format_version_2);
+        auto out =
+            solid::ArchiveOutput::begin(output, options.volume_size, solid::format_version_2);
         if (!out) {
             return std::unexpected(out.error());
         }
@@ -891,10 +893,10 @@ std::expected<EraseSummary, Error> erase_from_archive(const std::filesystem::pat
         new_index.trailer_level = solid::trailer_level(before.generations[*last_kept].recipe);
         solid::AdditionWriter writer{solid::sink_of(*out), new_index};
 
-        const auto decode_threads = std::clamp<std::size_t>(
-            options.jobs.value_or(
-                std::min<unsigned>(std::max(1U, std::thread::hardware_concurrency()), 8U)),
-            1, solid::max_encode_jobs);
+        const auto decode_threads =
+            std::clamp<std::size_t>(options.jobs.value_or(std::min<unsigned>(
+                                        std::max(1U, std::thread::hardware_concurrency()), 8U)),
+                                    1, solid::max_encode_jobs);
         const auto copy_decode_opts = solid::decode_options(decode_threads, options.memory_budget);
         solid::ProgressReporter progress{options.on_progress};
         const solid::VisitFile silent_visit = [](const Entry &, std::span<const std::byte>,
@@ -960,8 +962,8 @@ std::expected<EraseSummary, Error> erase_from_archive(const std::filesystem::pat
                 part.refs = std::move(resolved_refs);
                 std::vector<solid::AdditionCopy> one;
                 one.push_back(std::move(part));
-                if (auto r = writer.copy(*opened, std::move(one), silent_visit, stop,
-                                         copy_decode_opts);
+                if (auto r =
+                        writer.copy(*opened, std::move(one), silent_visit, stop, copy_decode_opts);
                     !r) {
                     return std::unexpected(r.error());
                 }
@@ -1024,9 +1026,9 @@ std::expected<EraseSummary, Error> erase_from_archive(const std::filesystem::pat
                 const auto got = solid::resolve_snapshot(reread, k);
                 if (!got || got->files.size() != want.files.size() ||
                     got->empty_directories != want.empty_directories) {
-                    return std::unexpected(Error{ErrorCode::integrity_error,
-                                                 "erase: snapshot mismatch at generation " +
-                                                     std::to_string(k)});
+                    return std::unexpected(
+                        Error{ErrorCode::integrity_error,
+                              "erase: snapshot mismatch at generation " + std::to_string(k)});
                 }
                 for (std::size_t i = 0; i < want.files.size(); ++i) {
                     const auto &gf = got->files[i];
@@ -1048,8 +1050,8 @@ std::expected<EraseSummary, Error> erase_from_archive(const std::filesystem::pat
             return std::unexpected(archive_bytes.error());
         }
 
-        const auto latest_snap =
-            solid::resolve_snapshot(new_index, static_cast<std::uint32_t>(kept_old_gens.size() - 1));
+        const auto latest_snap = solid::resolve_snapshot(
+            new_index, static_cast<std::uint32_t>(kept_old_gens.size() - 1));
         const auto public_plan = to_public_plan(&before, ip);
 
         EraseSummary s;

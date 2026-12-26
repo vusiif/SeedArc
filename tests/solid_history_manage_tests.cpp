@@ -161,8 +161,9 @@ void test_consolidate_keep_latest_and_t_prev(const fs::path &work) {
     set_mtime_unix_ns(dir / "racy.txt", t2 - 1'000'000'000LL);
     h.now_ns = t2 + 100'000'000'000LL;
     const auto after = solid::snapshot_tree_with(latest_arc, dir, opts, h);
-    check(after.has_value() && !after->unchanged && after->stored_files == 1,
-          "snapshot after consolidate --keep-latest catches racy-window edit using preserved T_prev");
+    check(
+        after.has_value() && !after->unchanged && after->stored_files == 1,
+        "snapshot after consolidate --keep-latest catches racy-window edit using preserved T_prev");
 
     // Consolidate --keep-latest --drop-history produces a plain non-history v2 archive.
     const fs::path dropped_arc = work / "cons_dropped.sarc";
@@ -191,7 +192,8 @@ void test_consolidate_keep_last_n_with_refs_and_resurrection(const fs::path &wor
     opts.check_content = true;
     solid::SnapshotHooks h;
 
-    // Gen 0: keep_a (survives), phoenix (deleted in gen 1, resurrected in gen 3 via H3 ref to gen 0!).
+    // Gen 0: keep_a (survives), phoenix (deleted in gen 1, resurrected in gen 3 via H3 ref to gen
+    // 0!).
     write_str(dir / "keep_a.txt", "keep_a_content_from_gen0");
     write_str(dir / "phoenix.txt", "phoenix_payload_deleted_then_resurrected");
     h.now_ns = t0;
@@ -211,7 +213,8 @@ void test_consolidate_keep_last_n_with_refs_and_resurrection(const fs::path &wor
     opts.pack.note = "gen2";
     check(solid::snapshot_tree_with(arc, dir, opts, h).has_value(), "kl gen 2");
 
-    // Gen 3: resurrect phoenix.txt with exact gen 0 bytes (H3 ref -> gen 0, which was ABSENT in gen 1!).
+    // Gen 3: resurrect phoenix.txt with exact gen 0 bytes (H3 ref -> gen 0, which was ABSENT in gen
+    // 1!).
     write_str(dir / "phoenix.txt", "phoenix_payload_deleted_then_resurrected");
     h.now_ns = t0 + 30'000'000'000LL;
     opts.pack.note = "gen3";
@@ -353,11 +356,11 @@ void test_erase_full_semantics(const fs::path &work) {
               "old->new generation mapping compacts no-op gen 1 cleanly");
         check(plan.generations[3].action == RemoveAction::copy,
               "old gen 3 (untouched stored files) uses frame copy without recompression");
-        // Both shared_alias.txt AND shared_ref.txt hold byte-identical content to erased shared_orig.txt!
+        // Both shared_alias.txt AND shared_ref.txt hold byte-identical content to erased
+        // shared_orig.txt!
         const bool has_alias =
             std::ranges::contains(plan.same_content_survivors, "shared_alias.txt");
-        const bool has_ref =
-            std::ranges::contains(plan.same_content_survivors, "shared_ref.txt");
+        const bool has_ref = std::ranges::contains(plan.same_content_survivors, "shared_ref.txt");
         check(has_alias && has_ref,
               "same_content_survivors lists both intra-gen alias and H3 ref paths");
         // Retained notes on new gen 0 (old 0) and new gen 2 (old 3)!
@@ -378,8 +381,10 @@ void test_erase_full_semantics(const fs::path &work) {
             const fs::path ex = work / ("er_ex_" + std::to_string(k));
             check(extract_archive(out_arc, ex, {}, eo).has_value(),
                   "extract erased archive --at " + std::to_string(k));
-            check(!fs::exists(ex / "dir_a/secret.txt"), "secret.txt absent in gen " + std::to_string(k));
-            check(!fs::exists(ex / "dir_b"), "erased dir_b itself absent in gen " + std::to_string(k));
+            check(!fs::exists(ex / "dir_a/secret.txt"),
+                  "secret.txt absent in gen " + std::to_string(k));
+            check(!fs::exists(ex / "dir_b"),
+                  "erased dir_b itself absent in gen " + std::to_string(k));
             check(!fs::exists(ex / "shared_orig.txt"),
                   "shared_orig.txt absent in gen " + std::to_string(k));
             check(read_str(ex / "shared_alias.txt") == shared_payload,
@@ -428,7 +433,7 @@ void test_erase_full_semantics(const fs::path &work) {
     // 6. Erasing everything leaves a valid 1-generation empty history archive.
     {
         const std::vector<std::string> all_targets = {
-            "dir_a", "dir_b", "shared_orig.txt", "shared_alias.txt",
+            "dir_a",          "dir_b",    "shared_orig.txt", "shared_alias.txt",
             "shared_ref.txt", "keep.txt", "extra.txt"};
         const fs::path empty_out = work / "er_all_empty.sarc";
         const auto er = erase_from_archive(arc, all_targets, empty_out);

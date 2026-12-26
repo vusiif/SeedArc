@@ -326,7 +326,8 @@ void small_block_tests(const fs::path &work) {
         const auto e = std::ranges::find(m.entries, path, &solid::Entry::path);
         return e == m.entries.end() ? UINT32_MAX : e->frame;
     };
-    for (const std::string &block : {std::string{"4MiB"}, std::string{"1MiB"}, std::string{"file"}}) {
+    for (const std::string &block :
+         {std::string{"4MiB"}, std::string{"1MiB"}, std::string{"file"}}) {
         for (const auto &[head, tail] :
              {std::pair{"solid/zstd-1/g1-r0/frame-16MiB/block-", "/dedup/x86/store"},
               std::pair{"solid/zstd-1/g4-r2/frame-16MiB/block-", ""},
@@ -417,7 +418,8 @@ void small_block_tests(const fs::path &work) {
     auto o = options_2(plain, false);
     o.small_blocks = SmallBlocks::file;
     const auto packed = pack_tree(first, base, o);
-    check(packed && packed->recipe == filed && packed->frames == 2 && packed->front_table_bytes == 0,
+    check(packed && packed->recipe == filed && packed->frames == 2 &&
+              packed->front_table_bytes == 0,
           "blocks: the option changes the recipe");
     o.format = 1;
     check_code(pack_tree(first, bad, o), ErrorCode::invalid_argument, "blocks: not in version 1");
@@ -429,7 +431,8 @@ void small_block_tests(const fs::path &work) {
     const auto as_1 = work / "v2-bl-seed1.sarc", as_2 = work / "v2-bl-seed2.sarc";
     const auto r1 = pack_tree(first, as_1, pack_options(number, 1));
     const auto r2 = pack_tree(first, as_2, options_2(number, false));
-    check(r1 && r1->recipe == plain && r2 && r2->recipe == filed && read_all(as_2) == read_all(base),
+    check(r1 && r1->recipe == plain && r2 && r2->recipe == filed &&
+              read_all(as_2) == read_all(base),
           "blocks: a Seed value means what it does in the archive's version");
     o.small_blocks = static_cast<SmallBlocks>(4);
     check_code(pack_tree(first, bad, o), ErrorCode::invalid_argument, "blocks: an unknown setting");
@@ -476,8 +479,8 @@ void small_block_tests(const fs::path &work) {
             const auto tail = solid::addition_tail(m);
             check(tail.has_value(), "blocks: crafted");
             if (tail) {
-                Bytes changed(image.begin(), image.begin() + static_cast<std::ptrdiff_t>(
-                                                                 m.trailer_offset));
+                Bytes changed(image.begin(),
+                              image.begin() + static_cast<std::ptrdiff_t>(m.trailer_offset));
                 changed.insert(changed.end(), tail->begin(), tail->end());
                 check_code(verify_bytes(changed), ErrorCode::malformed_archive,
                            "blocks: frames of another setting are refused");

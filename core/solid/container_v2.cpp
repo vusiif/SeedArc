@@ -39,9 +39,10 @@ constexpr std::uint16_t content_flag_history = 1;
 constexpr std::size_t record_head = 24;   // tag, offset, raw length, stored length
 constexpr std::size_t entry_columns = 40; // bytes per file besides its path's own
 constexpr std::size_t frame_columns = 55; // bytes per frame
-constexpr std::size_t ref_columns = 28;   // modified (8) + target_gen (4) + target_entry (4) + size (8) + crc (4)
-constexpr std::size_t place_bytes = 24;   // an earlier addition in an additional record
-constexpr std::size_t path_columns = 4;   // shared length, rest length
+constexpr std::size_t ref_columns =
+    28; // modified (8) + target_gen (4) + target_entry (4) + size (8) + crc (4)
+constexpr std::size_t place_bytes = 24; // an earlier addition in an additional record
+constexpr std::size_t path_columns = 4; // shared length, rest length
 
 Error corrupt(std::string_view what) {
     return {ErrorCode::integrity_error, "solid archive: " + std::string{what}};
@@ -272,20 +273,19 @@ std::uint64_t content_bytes(const Index &m, std::size_t g, std::uint64_t frames)
     put_strategy(start, gen.recipe, m.history ? content_flag_history : 0);
     put_grouping(start, gen.grouping);
     const auto files = std::span{m.entries}.subspan(gen.first_file, gen.end_file - gen.first_file);
-    std::uint64_t bytes = start.size() + 12 + files.size() * (entry_columns - path_columns) +
-                          frames * frame_columns +
-                          paths(files, [](const Entry &e) -> std::string_view { return e.path; }) +
-                          paths(addition.directories,
-                                [](const std::string &d) -> std::string_view { return d; });
+    std::uint64_t bytes =
+        start.size() + 12 + files.size() * (entry_columns - path_columns) + frames * frame_columns +
+        paths(files, [](const Entry &e) -> std::string_view { return e.path; }) +
+        paths(addition.directories, [](const std::string &d) -> std::string_view { return d; });
     if (m.history) {
-        bytes += 12 +
-                 paths(addition.deleted_files,
-                       [](const std::string &p) -> std::string_view { return p; }) +
-                 paths(addition.deleted_dirs,
-                       [](const std::string &d) -> std::string_view { return d; }) +
-                 paths(addition.refs,
-                       [](const CrossRef &r) -> std::string_view { return r.path; }) +
-                 addition.refs.size() * ref_columns;
+        bytes +=
+            12 +
+            paths(addition.deleted_files,
+                  [](const std::string &p) -> std::string_view { return p; }) +
+            paths(addition.deleted_dirs,
+                  [](const std::string &d) -> std::string_view { return d; }) +
+            paths(addition.refs, [](const CrossRef &r) -> std::string_view { return r.path; }) +
+            addition.refs.size() * ref_columns;
     }
     return bytes;
 }
@@ -1166,6 +1166,33 @@ bool record_intact(std::span<const std::byte> record) {
 
 bool footer_intact(std::span<const std::byte> bytes, std::uint64_t offset) {
     return read_footer(bytes, offset).has_value();
+}
+
+bool footer_has_history(std::span<const std::byte> bytes, std::uint64_t offset) {
+    const auto f = read_footer(bytes, offset);
+    return f.has_value() && f->history;
+}
+
+std::expected<LoneAuxInfo, Error> read_lone_aux_info(std::span<const std::byte> aux_record,
+                                                     std::uint64_t offset, SalvageBudget &budget) {
+    const auto raw = open_record(aux_tag, offset, aux_record, budget.metadata);
+    if (!raw) {
+        return std::unexpected(raw.error());
+    }
+    const auto aux = read_additional(*raw);
+    if (!aux) {
+        return std::unexpected(aux.error());
+    }
+    LoneAuxInfo info;
+    info.number = aux->number;
+    info.index_bytes = aux->addition.index_bytes;
+    info.index_offset =
+        offset >= aux->addition.index_bytes ? offset - aux->addition.index_bytes : 0;
+    info.before_indexes.reserve(aux->before.size());
+    for (const auto &p : aux->before) {
+        info.before_indexes.emplace_back(p.index_offset, p.index_bytes);
+    }
+    return info;
 }
 
 std::expected<FrontTable, Error> read_front_table(std::span<const std::byte> record,

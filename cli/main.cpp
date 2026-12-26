@@ -654,13 +654,27 @@ int report_salvaged(const std::expected<seedarc::experimental::SalvageSummary, E
     for (const auto &l : r->lost) {
         std::cerr << "seedarc: not saved: " << terminal_text(l.path) << " (" << l.reason << ")\n";
     }
+    for (const auto &u : r->undetermined_records) {
+        std::cerr << "seedarc: skipped record: " << terminal_text(u) << '\n';
+    }
+    for (const auto &st : r->possibly_stale) {
+        std::cerr << "seedarc: warning: " << terminal_text(st.path) << " (" << st.reason << ")\n";
+    }
+    if (r->history && r->tail_uncertain) {
+        std::cerr << "seedarc: warning: archive tail is damaged or incomplete; whether later "
+                     "snapshots existed is unknown\n";
+    }
     if (r->unexplained_bytes != 0) {
         std::cerr << "seedarc: " << r->unexplained_bytes
                   << " bytes of the archive are damaged beyond recognition; files whose names are "
                      "lost may have been there\n";
     }
-    std::cout << "salvaged: " << r->extracted.files << " files, " << r->extracted.bytes
-              << " bytes, " << r->extracted.directories << " directories; " << r->lost.size()
+    std::cout << "salvaged";
+    if (r->history) {
+        std::cout << " (snapshot " << r->snapshot_generation << ')';
+    }
+    std::cout << ": " << r->extracted.files << " files, " << r->extracted.bytes << " bytes, "
+              << r->extracted.directories << " directories; " << r->lost.size()
               << " files known to be lost\n";
     return !std::cout ? 5 : r->complete() ? 0 : 1;
 }
@@ -869,9 +883,8 @@ int snapshot(const Operands &o, std::stop_token stop) {
             return usage_error("--encrypt applies only when creating a new history archive "
                                "(use seedarc encrypt on an existing archive)");
         }
-        r = with_password_in(options.pack, o, stop, [&] {
-            return snapshot_tree(archive, folder, options, stop);
-        });
+        r = with_password_in(options.pack, o, stop,
+                             [&] { return snapshot_tree(archive, folder, options, stop); });
     }
     if (!r) {
         return report_error(r.error());
@@ -1412,7 +1425,8 @@ int remove_cmd(const Operands &o, std::stop_token stop) {
     return std::cout ? 0 : 5;
 }
 
-std::string erase_generations_json(std::span<const seedarc::experimental::EraseGenerationPlan> gens) {
+std::string
+erase_generations_json(std::span<const seedarc::experimental::EraseGenerationPlan> gens) {
     std::string out = "[";
     for (std::size_t i = 0; i < gens.size(); ++i) {
         const auto &g = gens[i];
@@ -1893,20 +1907,19 @@ int run(const std::vector<Argument> &arguments) {
         return usage_error(std::move(problem));
     }
     const auto count = operands->positional.size();
-    if (is_snapshot ? count != 2
+    if (is_snapshot                                         ? count != 2
         : (is_append || is_splice || is_remove || is_erase) ? count < 2
         : (is_extract || is_compress)                       ? count == 0
                                                             : count != 1) {
-        return usage_error(is_snapshot ? std::string{"snapshot requires an archive and a folder"}
-                           : is_append ? std::string{"append requires an archive and an input"}
-                           : is_splice ? std::string{"splice requires at least two archives"}
-                           : is_remove
-                               ? std::string{"remove requires an archive and at least one path"}
-                           : is_erase
-                               ? std::string{"erase requires an archive and at least one path"}
-                           : is_extract  ? std::string{"extract requires an archive"}
-                           : is_compress ? std::string{"compress requires an input"}
-                                         : printable(command) + " requires exactly one input path");
+        return usage_error(
+            is_snapshot   ? std::string{"snapshot requires an archive and a folder"}
+            : is_append   ? std::string{"append requires an archive and an input"}
+            : is_splice   ? std::string{"splice requires at least two archives"}
+            : is_remove   ? std::string{"remove requires an archive and at least one path"}
+            : is_erase    ? std::string{"erase requires an archive and at least one path"}
+            : is_extract  ? std::string{"extract requires an archive"}
+            : is_compress ? std::string{"compress requires an input"}
+                          : printable(command) + " requires exactly one input path");
     }
     if (operands->in_place && !is_append) {
         return usage_error("--in-place applies only to append");

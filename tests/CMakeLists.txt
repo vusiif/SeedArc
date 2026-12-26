@@ -149,6 +149,14 @@ seedarc_target_defaults(seedarc_history_manage_tests)
 add_test(NAME solid.history.manage
          COMMAND seedarc_history_manage_tests "${CMAKE_CURRENT_BINARY_DIR}/history-manage-work-$<CONFIG>")
 set_tests_properties(solid.history.manage PROPERTIES TIMEOUT 600)
+
+add_executable(seedarc_history_salvage_tests solid_history_salvage_tests.cpp)
+target_link_libraries(seedarc_history_salvage_tests PRIVATE SeedArc::core)
+target_include_directories(seedarc_history_salvage_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_history_salvage_tests)
+add_test(NAME solid.history.salvage
+         COMMAND seedarc_history_salvage_tests "${CMAKE_CURRENT_BINARY_DIR}/history-salvage-work-$<CONFIG>")
+set_tests_properties(solid.history.salvage PROPERTIES TIMEOUT 600)
 if(Python3_Interpreter_FOUND)
     add_test(NAME encryption.second_reader COMMAND "${Python3_EXECUTABLE}" -I -B
         "${CMAKE_CURRENT_SOURCE_DIR}/encryption/read_encrypted.py" check "$<TARGET_FILE:seedarc_cli>"

@@ -278,8 +278,7 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
         } else if (is(a, "--added-time")) {
-            const auto *v = value(i,
-                                  operands.added_time.has_value() || operands.added_time_off,
+            const auto *v = value(i, operands.added_time.has_value() || operands.added_time_off,
                                   "--added-time");
             if (v == nullptr) {
                 return std::nullopt;

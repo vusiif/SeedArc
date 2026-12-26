@@ -245,8 +245,7 @@ pack_rebuilt_generation(ArchiveFile &src, bool encrypted, const std::filesystem:
         const auto tree = target.parent_path() /
                           std::filesystem::path{std::u8string{name->begin(), name->end()}} /
                           std::filesystem::path{extraction::Staging::nested_name};
-        auto listing =
-            list_input(std::span{&tree, 1}, &out.identity(), max_archive_files, stop);
+        auto listing = list_input(std::span{&tree, 1}, &out.identity(), max_archive_files, stop);
         if (!listing) {
             return std::unexpected(listing.error());
         }
@@ -364,16 +363,16 @@ consolidate_history_archive(OpenedArchive &opened, const std::filesystem::path &
             return std::unexpected(r.error());
         }
 
-        const auto decode_threads = std::clamp<std::size_t>(
-            options.jobs.value_or(
-                std::min<unsigned>(std::max(1U, std::thread::hardware_concurrency()), 8U)),
-            1, max_encode_jobs);
+        const auto decode_threads =
+            std::clamp<std::size_t>(options.jobs.value_or(std::min<unsigned>(
+                                        std::max(1U, std::thread::hardware_concurrency()), 8U)),
+                                    1, max_encode_jobs);
 
         Index new_index;
         new_index.format = format_version_2;
         new_index.history = keep_history;
-        new_index.trailer_level = trailer_level(keep_n == 1 ? *gen0_recipe
-                                                            : before.generations.back().recipe);
+        new_index.trailer_level =
+            trailer_level(keep_n == 1 ? *gen0_recipe : before.generations.back().recipe);
 
         AdditionWriter writer{sink_of(*out), new_index};
         ProgressReporter progress{options.on_progress};
@@ -384,9 +383,11 @@ consolidate_history_archive(OpenedArchive &opened, const std::filesystem::path &
         std::map<PhysKey, NewLoc> phys_to_new;
         // Also track by (size, crc) -> list of (old_global_entry, NewLoc) in new gen 0 for
         // cross-phys identical content matches if needed.
-        std::map<std::pair<std::uint64_t, std::uint32_t>, std::vector<std::pair<std::uint32_t, NewLoc>>>
+        std::map<std::pair<std::uint64_t, std::uint32_t>,
+                 std::vector<std::pair<std::uint32_t, NewLoc>>>
             gen0_by_size_crc;
-        // For each kept generation old_g > base_old, map old 0-based entry_idx -> new 0-based entry_idx.
+        // For each kept generation old_g > base_old, map old 0-based entry_idx -> new 0-based
+        // entry_idx.
         std::vector<std::vector<std::uint32_t>> old_entry_to_new(G);
 
         // ---- Step 1: Build new generation 0 from snapshot `base_old` -------------------------
@@ -538,8 +539,8 @@ consolidate_history_archive(OpenedArchive &opened, const std::filesystem::path &
                         remapped_refs.push_back(std::move(nr));
                     } else {
                         // Resurrected file whose content was dropped before base_old: materialize!
-                        materialized.push_back(RebuildItem{r.path, r.modified, t_global, pk,
-                                                           std::nullopt});
+                        materialized.push_back(
+                            RebuildItem{r.path, r.modified, t_global, pk, std::nullopt});
                     }
                 }
             }
@@ -584,9 +585,9 @@ consolidate_history_archive(OpenedArchive &opened, const std::filesystem::path &
                 for (std::uint32_t i = 0; i < old_nfiles; ++i) {
                     const auto ge = old_gen.first_file + i;
                     const auto &oe = before.entries[ge];
-                    items.push_back(RebuildItem{
-                        oe.path, oe.modified, ge, PhysKey{old_g, oe.frame, oe.frame_offset, oe.size},
-                        i});
+                    items.push_back(RebuildItem{oe.path, oe.modified, ge,
+                                                PhysKey{old_g, oe.frame, oe.frame_offset, oe.size},
+                                                i});
                 }
                 std::ranges::sort(items, {}, &RebuildItem::path);
                 std::ranges::sort(remapped_refs, {}, &CrossRef::path);
@@ -671,27 +672,26 @@ consolidate_history_archive(OpenedArchive &opened, const std::filesystem::path &
                 const auto new_snap = resolve_snapshot(reread, k);
                 if (!old_snap || !new_snap || old_snap->files.size() != new_snap->files.size() ||
                     old_snap->empty_directories != new_snap->empty_directories) {
-                    return std::unexpected(Error{ErrorCode::integrity_error,
-                                                 "consolidate: snapshot mismatch at generation " +
-                                                     std::to_string(k)});
+                    return std::unexpected(
+                        Error{ErrorCode::integrity_error,
+                              "consolidate: snapshot mismatch at generation " + std::to_string(k)});
                 }
                 for (std::size_t i = 0; i < old_snap->files.size(); ++i) {
                     const auto &o = old_snap->files[i];
                     const auto &n = new_snap->files[i];
                     if (o.path != n.path || o.size != n.size || o.crc != n.crc ||
                         o.modified != n.modified) {
-                        return std::unexpected(
-                            Error{ErrorCode::integrity_error,
-                                  "consolidate: file mismatch at generation " + std::to_string(k) +
-                                      ": " + std::string{o.path}});
+                        return std::unexpected(Error{ErrorCode::integrity_error,
+                                                     "consolidate: file mismatch at generation " +
+                                                         std::to_string(k) + ": " +
+                                                         std::string{o.path}});
                     }
                 }
             }
             return {};
         };
 
-        const auto archive_bytes =
-            finish_archive(*out, new_index, before_commit, progress, stop);
+        const auto archive_bytes = finish_archive(*out, new_index, before_commit, progress, stop);
         if (!archive_bytes) {
             return std::unexpected(archive_bytes.error());
         }

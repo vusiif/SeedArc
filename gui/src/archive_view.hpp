@@ -197,7 +197,8 @@ class ArchiveView final : public QWidget {
     QStringList outer_;
     QString outermostPath_;
     bool foreign_ = false;
-    bool historyArchive_ = false; // ADR-0035: history archive guard before GUI at_generation support
+    bool historyArchive_ =
+        false; // ADR-0035: history archive guard before GUI at_generation support
     bool running_ = false;
     bool undoable_ = false;
     bool previewWanted_ = true;

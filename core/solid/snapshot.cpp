@@ -56,8 +56,8 @@ using solid::CrossRef;
 using solid::Index;
 
 constexpr std::int64_t racy_window_ns = 3'000'000'000LL; // 3 s (covers FAT/exFAT 2 s granularity)
-constexpr std::uint64_t large_replace_warn_bytes = std::uint64_t{4} << 20;      // 4 MiB
-constexpr std::uint64_t large_accum_warn_bytes = std::uint64_t{16} << 20;       // 16 MiB
+constexpr std::uint64_t large_replace_warn_bytes = std::uint64_t{4} << 20; // 4 MiB
+constexpr std::uint64_t large_accum_warn_bytes = std::uint64_t{16} << 20;  // 16 MiB
 constexpr std::uint32_t gen_soft_warn = 900;
 constexpr std::uint32_t gen_strong_warn = 1000;
 
@@ -109,8 +109,8 @@ bool path_inside_dir(const std::filesystem::path &candidate, const std::filesyst
     return ci != c.end();
 }
 
-std::expected<std::optional<std::int64_t>, Error>
-resolve_added_time(const SnapshotOptions &options, std::int64_t t_now) {
+std::expected<std::optional<std::int64_t>, Error> resolve_added_time(const SnapshotOptions &options,
+                                                                     std::int64_t t_now) {
     switch (options.added_time_mode) {
     case SnapshotAddedTimeMode::now:
         return t_now;
@@ -373,9 +373,10 @@ solid::ArchiveSink plain_sink(AppendFile &file, const std::filesystem::path &pat
 
 class SealedSnapshotSink {
   public:
-    static std::expected<SealedSnapshotSink, Error>
-    make(AppendFile &file, const solid::EncryptedArchive &before, bool padded,
-         const solid::RecoverySetting &recovery) {
+    static std::expected<SealedSnapshotSink, Error> make(AppendFile &file,
+                                                         const solid::EncryptedArchive &before,
+                                                         bool padded,
+                                                         const solid::RecoverySetting &recovery) {
         auto e = before.continue_with(
             [&file](std::span<const std::byte> bytes) { return file.append(bytes); },
             codec::random_bytes);
@@ -443,10 +444,10 @@ std::expected<VolumeContents, Error> volume_contents(const std::filesystem::path
     return VolumeContents{std::move(*a), size, std::move(ends)};
 }
 
-// Validates common options for incremental snapshot (everything except check_append's history block).
-std::expected<solid::Recipe, Error> check_snapshot_options(const Index &before,
-                                                           const PackOptions &options,
-                                                           bool encrypted) {
+// Validates common options for incremental snapshot (everything except check_append's history
+// block).
+std::expected<solid::Recipe, Error>
+check_snapshot_options(const Index &before, const PackOptions &options, bool encrypted) {
     if (!before.history || before.format != solid::format_version_2) {
         return std::unexpected(Error{ErrorCode::unsupported_feature,
                                      "snapshot requires a format version 2 history archive (use "
@@ -500,8 +501,8 @@ struct PlannedDelta {
     std::uint64_t net_deleted_files = 0;
     std::vector<std::string> warnings;
 
-    solid::Listing full_listing;           // keeps InputTree alive for TOCTOU + encoding
-    std::vector<InputEntry> stored_files;  // subset to compress & store in this generation
+    solid::Listing full_listing;          // keeps InputTree alive for TOCTOU + encoding
+    std::vector<InputEntry> stored_files; // subset to compress & store in this generation
     std::vector<std::uint32_t> stored_owner;
     std::vector<std::size_t> ref_disk_indices; // indices into full_listing.files for TOCTOU check
     std::vector<CrossRef> refs;
@@ -527,8 +528,9 @@ plan_incremental(solid::ArchiveFile &archive_file, const std::filesystem::path &
 
     // Step 1: Enumerate `folder`. Any scan / open / stat / symlink / permission error immediately
     // fails the whole snapshot without touching the archive (ADR-0035 §5.1 #1).
-    auto listing = solid::list_input(std::span{&folder, 1}, skip_ids.empty() ? nullptr : &skip_ids[0],
-                                     options.pack.max_files, stop);
+    auto listing =
+        solid::list_input(std::span{&folder, 1}, skip_ids.empty() ? nullptr : &skip_ids[0],
+                          options.pack.max_files, stop);
     if (!listing) {
         return std::unexpected(listing.error());
     }
@@ -593,8 +595,7 @@ plan_incremental(solid::ArchiveFile &archive_file, const std::filesystem::path &
     if (!t_prev.has_value()) {
         force_check_content = true;
         plan.clock_fallback = true;
-        plan.fallback_reason =
-            "previous snapshot has no added_time; checking all file contents";
+        plan.fallback_reason = "previous snapshot has no added_time; checking all file contents";
     } else if (*t_prev > t_now) {
         force_check_content = true;
         plan.clock_fallback = true;
@@ -602,11 +603,10 @@ plan_incremental(solid::ArchiveFile &archive_file, const std::filesystem::path &
                                "(clock moved backwards); checking all file contents";
     }
     const std::int64_t racy_cutoff =
-        t_prev.has_value()
-            ? (*t_prev > std::numeric_limits<std::int64_t>::min() + racy_window_ns
-                   ? *t_prev - racy_window_ns
-                   : std::numeric_limits<std::int64_t>::min())
-            : std::numeric_limits<std::int64_t>::min();
+        t_prev.has_value() ? (*t_prev > std::numeric_limits<std::int64_t>::min() + racy_window_ns
+                                  ? *t_prev - racy_window_ns
+                                  : std::numeric_limits<std::int64_t>::min())
+                           : std::numeric_limits<std::int64_t>::min();
 
     // Build H3 candidate lookup by size over all earlier stored entries (earliest gen, smallest
     // entry_idx first; deduplicated per physical (gen, frame, frame_offset, size)).
@@ -711,8 +711,7 @@ plan_incremental(solid::ArchiveFile &archive_file, const std::filesystem::path &
     if (need_decode) {
         const auto decode_threads =
             std::clamp<std::size_t>(options.pack.jobs.value_or(1), 1, solid::max_decode_jobs);
-        const auto decode_opts =
-            solid::decode_options(decode_threads, options.pack.memory_budget);
+        const auto decode_opts = solid::decode_options(decode_threads, options.pack.memory_budget);
         const auto *first_entry = before.entries.data();
         auto visited = solid::visit_files(
             archive_file,
@@ -874,8 +873,8 @@ plan_incremental(solid::ArchiveFile &archive_file, const std::filesystem::path &
     const auto has_child_in_delta = [&](const std::string &d) {
         const std::string prefix = d + "/";
         const auto check_entries = [&]() {
-            const auto it = std::ranges::lower_bound(plan.stored_files, prefix, {},
-                                                     &InputEntry::path);
+            const auto it =
+                std::ranges::lower_bound(plan.stored_files, prefix, {}, &InputEntry::path);
             return it != plan.stored_files.end() && it->path.starts_with(prefix);
         };
         const auto check_refs = [&]() {
@@ -919,12 +918,12 @@ plan_incremental(solid::ArchiveFile &archive_file, const std::filesystem::path &
     if (!options.allow_mass_delete && prev_files.size() >= 10 &&
         plan.net_deleted_files * 2 > prev_files.size()) {
         const auto pct = (plan.net_deleted_files * 100) / prev_files.size();
-        return std::unexpected(Error{
-            ErrorCode::invalid_argument,
-            "mass deletion refused: " + std::to_string(plan.net_deleted_files) + " of " +
-                std::to_string(prev_files.size()) + " live files (" + std::to_string(pct) +
-                "%) would be deleted; verify the folder is mounted and intact, or retry with "
-                "--allow-mass-delete"});
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument,
+                  "mass deletion refused: " + std::to_string(plan.net_deleted_files) + " of " +
+                      std::to_string(prev_files.size()) + " live files (" + std::to_string(pct) +
+                      "%) would be deleted; verify the folder is mounted and intact, or retry with "
+                      "--allow-mass-delete"});
     }
 
     // Step 9: Check 1024-gen warnings (H4 / A5) and large-file re-storage notices (H5 / A5).
@@ -995,10 +994,10 @@ std::expected<void, Error> recheck_sources_toctou(const PlannedDelta &plan,
 // deltas (`directories`, `deleted_files`, `deleted_dirs`, `refs`).
 std::expected<solid::Index, Error>
 prepare_next_index(const Index &before, const solid::Recipe &recipe, bool from_last,
-                   const PlannedDelta &plan, const PackOptions &pack_opts,
-                   solid::TreeFiles &source, std::stop_token stop) {
-    const auto recovery = solid::choose_recovery(pack_opts.recovery, before.additions.back().recovery,
-                                                 pack_opts.volume_size);
+                   const PlannedDelta &plan, const PackOptions &pack_opts, solid::TreeFiles &source,
+                   std::stop_token stop) {
+    const auto recovery = solid::choose_recovery(
+        pack_opts.recovery, before.additions.back().recovery, pack_opts.volume_size);
     if (!recovery) {
         return std::unexpected(recovery.error());
     }
@@ -1046,8 +1045,9 @@ prepare_next_index(const Index &before, const solid::Recipe &recipe, bool from_l
     const auto &last_gen = before.generations.back();
     const bool keep_grouping =
         from_last && last_gen.first_file != last_gen.end_file && !plan.stored_files.empty();
-    active_gen.grouping = keep_grouping ? last_gen.grouping
-                                        : solid::grouping_of(recipe, plan.stored_files, *store_flags);
+    active_gen.grouping = keep_grouping
+                              ? last_gen.grouping
+                              : solid::grouping_of(recipe, plan.stored_files, *store_flags);
     for (std::size_t i = 0; i < plan.stored_files.size(); ++i) {
         index.entries[active_gen.first_file + i].group =
             (!store_flags->empty() && (*store_flags)[i] != 0)
@@ -1086,7 +1086,8 @@ PackSummary make_gen_summary(const Index &index, const solid::Generation &gen,
     return s;
 }
 
-// Incremental snapshot on a volume history archive (appends new volumes only; old volumes untouched).
+// Incremental snapshot on a volume history archive (appends new volumes only; old volumes
+// untouched).
 std::expected<SnapshotSummary, Error>
 snapshot_volumes_impl(const std::filesystem::path &archive, const std::filesystem::path &folder,
                       const SnapshotOptions &options, const solid::SnapshotHooks &hooks,
@@ -1224,13 +1225,14 @@ snapshot_volumes_impl(const std::filesystem::path &archive, const std::filesyste
             return std::unexpected(reread.error());
         }
         if (reread->size != *bytes || reread->ends.size() != index->additions.size() ||
-            (reread->archive.plain && !solid::same_contents(reread->archive.plain->index, *index))) {
+            (reread->archive.plain &&
+             !solid::same_contents(reread->archive.plain->index, *index))) {
             return std::unexpected(Error{ErrorCode::integrity_error, "written index differs"});
         }
         undo.new_fingerprint = reread->ends.back().fingerprint;
-        return solid::Appended{
-            std::move(*jobs), *bytes,
-            opened->locked ? std::optional{out->recovery_bytes()} : std::nullopt};
+        return solid::Appended{std::move(*jobs), *bytes,
+                               opened->locked ? std::optional{out->recovery_bytes()}
+                                              : std::nullopt};
     };
 
     auto written = write_vol();
@@ -1398,8 +1400,7 @@ snapshot_single_file(const std::filesystem::path &path, const std::filesystem::p
 
     std::optional<SealedSnapshotSink> sealed;
     if (opened) {
-        const bool padded =
-            pack_opts.padding.value_or(opened->padded(before.additions.size() - 1));
+        const bool padded = pack_opts.padding.value_or(opened->padded(before.additions.size() - 1));
         auto made = SealedSnapshotSink::make(*file, opened->locked->archive, padded,
                                              index->additions.back().recovery);
         if (!made) {
@@ -1468,10 +1469,9 @@ snapshot_single_file(const std::filesystem::path &path, const std::filesystem::p
     s.added_empty_dirs = plan->added_dirs.size();
     s.deleted_empty_dirs = plan->deleted_dirs.size();
     s.skipped_self = plan->skipped_self;
-    s.added = make_gen_summary(
-        *index, index->generations.back(), options.pack.recipe, plan->stored_input_bytes,
-        file->size(), std::move(*jobs),
-        sealed ? std::optional{sealed->recovery_bytes()} : std::nullopt);
+    s.added = make_gen_summary(*index, index->generations.back(), options.pack.recipe,
+                               plan->stored_input_bytes, file->size(), std::move(*jobs),
+                               sealed ? std::optional{sealed->recovery_bytes()} : std::nullopt);
     s.old_archive_bytes = undo.old_bytes;
     s.undo = undo;
     s.leftover = std::move(leftover);
@@ -1481,10 +1481,11 @@ snapshot_single_file(const std::filesystem::path &path, const std::filesystem::p
 } // namespace
 
 namespace solid {
-std::expected<SnapshotSummary, Error>
-snapshot_tree_with(const std::filesystem::path &archive, const std::filesystem::path &folder,
-                   const SnapshotOptions &options, const SnapshotHooks &hooks,
-                   std::stop_token stop) {
+std::expected<SnapshotSummary, Error> snapshot_tree_with(const std::filesystem::path &archive,
+                                                         const std::filesystem::path &folder,
+                                                         const SnapshotOptions &options,
+                                                         const SnapshotHooks &hooks,
+                                                         std::stop_token stop) {
     try {
         const auto abs_archive = absolute_path(archive);
         if (!abs_archive) {
@@ -1558,8 +1559,7 @@ snapshot_tree_with(const std::filesystem::path &archive, const std::filesystem::
         s.added = std::move(*packed);
         return s;
     } catch (const std::bad_alloc &) {
-        return std::unexpected(
-            Error{ErrorCode::resource_limit, "out of memory creating snapshot"});
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory creating snapshot"});
     }
 }
 } // namespace solid

@@ -308,8 +308,7 @@ void test_22_snapshots_roundtrip_and_determinism(const fs::path &work) {
     {
         const auto r = take_snap("g4 case rename");
         if (r) {
-            check(r->stored_files == 0 && r->ref_files == 1,
-                  "g4 case-only rename uses H3 ref");
+            check(r->stored_files == 0 && r->ref_files == 1, "g4 case-only rename uses H3 ref");
         }
     }
 
@@ -403,8 +402,8 @@ void test_h1_change_detection_and_t_prev_security(const fs::path &work) {
     write_str(folder / "old.txt", "AAAAAA");
     write_str(folder / "near.txt", "BBBBBB");
     write_str(folder / "touch.txt", "CCCCCC");
-    set_mtime_unix_ns(folder / "old.txt", t_base - 10'000'000'000LL);   // T0 - 10s (outside 3s)
-    set_mtime_unix_ns(folder / "near.txt", t_base - 1'500'000'000LL);  // T0 - 1.5s (inside 3s!)
+    set_mtime_unix_ns(folder / "old.txt", t_base - 10'000'000'000LL); // T0 - 10s (outside 3s)
+    set_mtime_unix_ns(folder / "near.txt", t_base - 1'500'000'000LL); // T0 - 1.5s (inside 3s!)
     set_mtime_unix_ns(folder / "touch.txt", t_base - 10'000'000'000LL);
 
     auto opts = fast_opts();
@@ -429,7 +428,7 @@ void test_h1_change_detection_and_t_prev_security(const fs::path &work) {
     write_str(folder / "near.txt", "BBXXBB");
     set_mtime_unix_ns(folder / "near.txt", t_base - 1'500'000'000LL); // unchanged mtime inside 3s
     write_str(folder / "old.txt", "AAXXAA");
-    set_mtime_unix_ns(folder / "old.txt", t_base - 10'000'000'000LL); // unchanged mtime outside 3s
+    set_mtime_unix_ns(folder / "old.txt", t_base - 10'000'000'000LL);  // unchanged mtime outside 3s
     set_mtime_unix_ns(folder / "touch.txt", t_base + 5'000'000'000LL); // mtime changed, same bytes
 
     hooks.now_ns = t_base + 20'000'000'000LL;
@@ -475,7 +474,8 @@ void test_h1_change_detection_and_t_prev_security(const fs::path &work) {
         }
     }
 
-    // 5. Stripped archive (missing T_prev) with a future-mtime file still forces full content check!
+    // 5. Stripped archive (missing T_prev) with a future-mtime file still forces full content
+    // check!
     {
         const fs::path stripped = work / "h1_stripped.sarc";
         check(strip_archive(arc, stripped, StripOptions{}).has_value(), "strip h1 archive");
@@ -487,8 +487,9 @@ void test_h1_change_detection_and_t_prev_security(const fs::path &work) {
         const auto r = solid::snapshot_tree_with(stripped, folder, opts, hooks);
         check(r.has_value(), "snapshot after strip");
         if (r) {
-            check(r->clock_fallback && r->stored_files == 2,
-                  "missing T_prev after strip forces full content check (both old.txt & future.txt)");
+            check(
+                r->clock_fallback && r->stored_files == 2,
+                "missing T_prev after strip forces full content check (both old.txt & future.txt)");
         }
     }
 
@@ -510,7 +511,8 @@ void test_h1_change_detection_and_t_prev_security(const fs::path &work) {
 }
 
 void test_read_error_self_exclusion_toctou_mass_delete_and_crc_collision(const fs::path &work) {
-    // 1. Unreadable/locked file fails snapshot and NEVER deletes (Windows exclusive lock / Linux chmod).
+    // 1. Unreadable/locked file fails snapshot and NEVER deletes (Windows exclusive lock / Linux
+    // chmod).
     {
         const fs::path dir = work / "lock_dir";
         const fs::path arc = work / "lock.sarc";
@@ -528,7 +530,8 @@ void test_read_error_self_exclusion_toctou_mass_delete_and_crc_collision(const f
         const auto r = snapshot_tree(arc, dir, opts);
         CloseHandle(h);
         check(!r.has_value(), "locked file causes snapshot to fail");
-        check(read_str(arc) == before_bytes, "failed snapshot leaves archive byte-for-byte unchanged");
+        check(read_str(arc) == before_bytes,
+              "failed snapshot leaves archive byte-for-byte unchanged");
 #else
         if (geteuid() != 0) {
             check(chmod((dir / "secret.txt").c_str(), 0) == 0, "chmod 000 secret.txt");
@@ -711,8 +714,8 @@ void test_read_error_self_exclusion_toctou_mass_delete_and_crc_collision(const f
 
 int main(int argc, char *argv[]) {
     try {
-        const fs::path work = argc > 1 ? fs::path{argv[1]}
-                                       : fs::temp_directory_path() / "seedarc-history-snap-test";
+        const fs::path work =
+            argc > 1 ? fs::path{argv[1]} : fs::temp_directory_path() / "seedarc-history-snap-test";
         std::error_code ec;
         fs::remove_all(work, ec);
         fs::create_directories(work);

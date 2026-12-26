@@ -276,9 +276,9 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
         return solid::consolidate_history_archive(*opened, output, options, std::move(stop));
     }
     if (options.history_keep != HistoryKeep::none || options.drop_history) {
-        return std::unexpected(Error{
-            ErrorCode::invalid_argument,
-            "--keep-latest, --keep-last and --drop-history apply only to history archives"});
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument,
+                  "--keep-latest, --keep-last and --drop-history apply only to history archives"});
     }
     if (auto ok = solid::check_encryption_options(opened->locked != nullptr, options.password,
                                                   options.padding);

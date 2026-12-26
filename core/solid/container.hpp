@@ -163,7 +163,7 @@ struct RecoverySetting {
 // History archives (ADR-0035, H3): a whole-file reference to a real stored Entry in a strictly
 // earlier generation. Never chains to another CrossRef.
 struct CrossRef {
-    std::string path; // canonical archive path
+    std::string path;          // canonical archive path
     std::int64_t modified = 0; // nanoseconds since 1970-01-01 UTC
     std::uint32_t target_gen = 0;
     std::uint32_t target_entry = 0; // 0-based index into generations[target_gen]'s stored entries

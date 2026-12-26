@@ -21,8 +21,8 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>
 #include <psapi.h>
+#include <windows.h>
 #endif
 
 #include <algorithm>
@@ -163,9 +163,9 @@ BuiltArchive build_history_archive(std::span<const GenSpec> gens, bool history =
             if (raw_frame.empty()) {
                 raw_frame.push_back(std::byte{0}); // 1-byte raw floor for all-empty-files frame
             }
-            const auto packed = codec::compress_solid_codec(
-                recipe.fields.codec, recipe.fields.level, raw_frame, recipe.fields.extreme,
-                solid::dict_size(recipe.fields));
+            const auto packed =
+                codec::compress_solid_codec(recipe.fields.codec, recipe.fields.level, raw_frame,
+                                            recipe.fields.extreme, solid::dict_size(recipe.fields));
             check(packed.has_value(), "compress_solid_codec in test helper");
             solid::Frame frame;
             frame.offset = out.size();
@@ -338,12 +338,9 @@ void test_multigen_read_extract_and_ops(const fs::path &work) {
     //   5: swap_item
     GenSpec g0;
     g0.files = {
-        {"a.txt", a_v0, t0, false},
-        {"dir/keep.txt", keep_body, t0, false},
-        {"dir/sub.txt", sub_body, t0, false},
-        {"dup1.txt", dup_body, t0, false},
-        {"dup2.txt", dup_body, t0, true},
-        {"swap_item", swap_v0, t0, false},
+        {"a.txt", a_v0, t0, false},           {"dir/keep.txt", keep_body, t0, false},
+        {"dir/sub.txt", sub_body, t0, false}, {"dup1.txt", dup_body, t0, false},
+        {"dup2.txt", dup_body, t0, true},     {"swap_item", swap_v0, t0, false},
     };
     g0.dirs = {"empty_a", "empty_b"};
     g0.added_time = t0;
@@ -512,8 +509,7 @@ void test_multigen_read_extract_and_ops(const fs::path &work) {
         check(read_str(work / "extract_g1/moved/keep.txt") == keep_body, "gen 1 H3 renamed keep");
         check(!fs::exists(work / "extract_g1/dir/sub.txt"), "gen 1 dir/sub.txt deleted");
         check(fs::is_directory(work / "extract_g1/swap_item"), "gen 1 swap_item is empty dir");
-        check(fs::is_directory(work / "extract_g1/empty_b/nested"),
-              "gen 1 empty_b/nested exists");
+        check(fs::is_directory(work / "extract_g1/empty_b/nested"), "gen 1 empty_b/nested exists");
 
         check(read_str(work / "extract_g2/MOVED/Keep.txt") == keep_body,
               "gen 2 case-only rename H3 ref");
@@ -670,9 +666,8 @@ void test_multigen_read_extract_and_ops(const fs::path &work) {
                     auto opened = solid::open_with_password(enc_pr_out, "secret-history-pw");
                     check(opened.has_value(), "open encrypted+protected archive");
                     if (opened) {
-                        const auto inner_footer =
-                            solid::reader_of(opened->file)(opened->file.size - solid::footer_v2_bytes,
-                                                           solid::footer_v2_bytes);
+                        const auto inner_footer = solid::reader_of(opened->file)(
+                            opened->file.size - solid::footer_v2_bytes, solid::footer_v2_bytes);
                         check(inner_footer.has_value(), "read inner plaintext footer");
                         if (inner_footer) {
                             solid::Reader r{*inner_footer, 24};
@@ -884,10 +879,11 @@ void test_dos_1024_gens_and_deep_paths() {
         check(ok.has_value(), "long & deep 60-level path history check succeeds");
         if (rss_before > 0 && rss_after > rss_before) {
             const auto growth = rss_after - rss_before;
-            // Naive expansion of 60 levels would grow by > 200 MiB; bounded set grows by ~10-20 MiB.
-            check(growth < total_path_bytes * 8,
-                  "deep-path memory stays bounded (growth " + std::to_string(growth) +
-                      " vs raw paths " + std::to_string(total_path_bytes) + ")");
+            // Naive expansion of 60 levels would grow by > 200 MiB; bounded set grows by ~10-20
+            // MiB.
+            check(growth < total_path_bytes * 8, "deep-path memory stays bounded (growth " +
+                                                     std::to_string(growth) + " vs raw paths " +
+                                                     std::to_string(total_path_bytes) + ")");
         }
     }
 }

@@ -141,8 +141,7 @@ std::expected<void, Error> insert_ordered(OrderedSet &ordered,
             // An explicit empty directory added in THIS same generation cannot have a child in
             // this generation; one from an earlier generation is implicitly emptied.
             if (prev->added_gen == gen) {
-                return std::unexpected(
-                    malformed("a listed empty directory has entries below it"));
+                return std::unexpected(malformed("a listed empty directory has entries below it"));
             }
             live_dirs.erase(prev->path);
             ordered.erase(prev);
@@ -251,8 +250,8 @@ std::expected<void, Error> check_history_index(Index &m) {
             // and reject no-op references.
             for (const auto &r : r_span) {
                 if (r.target_gen >= g) {
-                    return std::unexpected(
-                        malformed("cross-generation reference does not target an earlier snapshot"));
+                    return std::unexpected(malformed(
+                        "cross-generation reference does not target an earlier snapshot"));
                 }
                 const auto &tgen = m.generations[r.target_gen];
                 const auto tnfiles = tgen.end_file - tgen.first_file;
@@ -332,8 +331,8 @@ std::expected<void, Error> check_history_index(Index &m) {
             // Rule 6 & 7 (insert phase — Put_g first: F_g then R_g).
             for (std::uint32_t i = 0; i < f_span.size(); ++i) {
                 const auto &e = f_span[i];
-                const LiveFile lf{e.path, e.size, e.modified, g, g, i, gen.first_file + i, e.crc,
-                                  false};
+                const LiveFile lf{e.path, e.size, e.modified, g, g, i, gen.first_file + i,
+                                  e.crc,  false};
                 if (const auto it = live_files.find(e.path); it != live_files.end()) {
                     it->second = lf; // exact same live path overwritten; already in `ordered`
                 } else {
@@ -345,8 +344,8 @@ std::expected<void, Error> check_history_index(Index &m) {
             }
             for (const auto &r : r_span) {
                 const auto global = m.generations[r.target_gen].first_file + r.target_entry;
-                const LiveFile lf{r.path, r.size, r.modified, g, r.target_gen, r.target_entry,
-                                  global, r.crc, true};
+                const LiveFile lf{r.path,         r.size, r.modified, g,   r.target_gen,
+                                  r.target_entry, global, r.crc,      true};
                 if (const auto it = live_files.find(r.path); it != live_files.end()) {
                     it->second = lf;
                 } else {
@@ -360,8 +359,7 @@ std::expected<void, Error> check_history_index(Index &m) {
             // Rule 6 & 7 (insert phase — D_g): explicit new empty directories.
             for (const auto &d : d_span) {
                 if (live_dirs.contains(d)) {
-                    return std::unexpected(
-                        malformed("a listed empty directory is already live"));
+                    return std::unexpected(malformed("a listed empty directory is already live"));
                 }
                 if (auto ok = insert_ordered(ordered, live_dirs, d, true, g); !ok) {
                     return ok;
@@ -409,15 +407,14 @@ std::expected<SnapshotView, Error> resolve_snapshot(const Index &m, std::uint32_
                 const auto &e = m.entries[global];
                 clear_ancestor_empty_dirs(live_dirs, e.path);
                 live_files.insert_or_assign(
-                    e.path,
-                    LiveFile{e.path, e.size, e.modified, g, g, i, global, e.crc, false});
+                    e.path, LiveFile{e.path, e.size, e.modified, g, g, i, global, e.crc, false});
             }
             for (const auto &r : add.refs) {
                 const auto global = m.generations[r.target_gen].first_file + r.target_entry;
                 clear_ancestor_empty_dirs(live_dirs, r.path);
-                live_files.insert_or_assign(r.path, LiveFile{r.path, r.size, r.modified, g,
-                                                             r.target_gen, r.target_entry, global,
-                                                             r.crc, true});
+                live_files.insert_or_assign(r.path,
+                                            LiveFile{r.path, r.size, r.modified, g, r.target_gen,
+                                                     r.target_entry, global, r.crc, true});
             }
             for (const auto &d : add.directories) {
                 clear_ancestor_empty_dirs(live_dirs, d);

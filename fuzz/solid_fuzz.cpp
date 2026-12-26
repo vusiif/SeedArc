@@ -5,6 +5,7 @@
 #include "archive_properties.hpp"
 #include "solid/addition_writer.hpp"
 #include "solid/decode.hpp"
+#include "solid/history.hpp"
 #include "solid/inspect.hpp"
 #include "solid/pack.hpp"
 #include "solid/recovery.hpp"
@@ -81,13 +82,22 @@ void split_property(std::span<const std::byte> bytes, const solid::Index &m) {
 void split_property_2(solid::ArchiveFile &archive, std::span<const std::byte> bytes) {
     const auto &m = archive.index;
     std::vector<solid::AdditionCopy> parts;
-    for (std::uint32_t g = 0; g < m.generations.size(); ++g) {
-        if ((std::to_integer<unsigned>(bytes[(g * 13 + 5) % bytes.size()]) & 1U) != 0) {
+    if (m.history) {
+        // ADR-0035 §6.4: history archives only support strict prefix splits 0..N-1.
+        const auto keep =
+            (std::to_integer<unsigned>(bytes[bytes.size() / 3]) % m.generations.size()) + 1;
+        for (std::uint32_t g = 0; g < keep; ++g) {
             parts.push_back({g, m.additions[g].directories});
         }
-    }
-    if (parts.empty()) {
-        parts.push_back({0, m.additions[0].directories});
+    } else {
+        for (std::uint32_t g = 0; g < m.generations.size(); ++g) {
+            if ((std::to_integer<unsigned>(bytes[(g * 13 + 5) % bytes.size()]) & 1U) != 0) {
+                parts.push_back({g, m.additions[g].directories});
+            }
+        }
+        if (parts.empty()) {
+            parts.push_back({0, m.additions[0].directories});
+        }
     }
     const bool all = parts.size() == m.generations.size();
     const bool bare = (std::to_integer<unsigned>(bytes[bytes.size() / 2]) & 1U) != 0;
@@ -210,7 +220,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     // Review 2026-12-14 R29: an accepted index always lists (sizes are bounded above).
     const auto listed = solid::listing_of(m);
     require(listed.has_value());
-    {
+    if (m.history) {
+        const auto snap =
+            solid::resolve_snapshot(m, static_cast<std::uint32_t>(m.generations.size() - 1));
+        require(snap.has_value());
+        require(listed->history && listed->files.size() == snap->files.size() &&
+                listed->empty_directories == snap->empty_directories);
+        for (const auto &f : listed->files) {
+            require(f.decode_bytes >= f.size);
+        }
+    } else {
         require(listed->files.size() == m.entries.size() &&
                 listed->empty_directories.size() == m.directories.size());
         for (std::size_t i = 0; i < m.entries.size(); ++i) {
