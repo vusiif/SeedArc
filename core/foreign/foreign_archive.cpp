@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <new>
@@ -649,7 +650,8 @@ std::expected<void, Error> with_stream(ForeignFormat format, FileInStream *file,
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "cannot start the decompression thread"});
         }
-        {
+        std::exception_ptr thrown;
+        try {
             ComRef<ISequentialInStream, PeekInStream> peek(new PeekInStream(pipe_in));
             result = body(*peek, outer);
             if (result && to_end) {
@@ -671,11 +673,16 @@ std::expected<void, Error> with_stream(ForeignFormat format, FileInStream *file,
                     }
                 }
             }
+        } catch (...) {
+            thrown = std::current_exception(); // out of memory: only after the thread has ended
         }
         // The last reference to the pipe's in-stream: its destructor calls CloseRead_CallOnce,
         // which lets the writer finish if the reading stopped early. It must run only once.
         pipe_in.Release();
         writer.join();
+        if (thrown) {
+            std::rethrow_exception(thrown);
+        }
     }
     auto checked = to_end ? check_archive(*archive, format, run) : std::expected<void, Error>{};
     (*archive)->Close();
@@ -1263,21 +1270,29 @@ extract_once(const std::filesystem::path &archive, const std::filesystem::path &
         return std::unexpected(staging.error());
     }
     foreign::OutputTree tree(std::move(*staging), stop);
-    if (options.propagate_zone_identifier) {
-        tree.set_zone_identifier(foreign::archive_zone_identifier(archive));
-    }
     Run run{Run::Mode::extract, options.limits, stop};
     run.password = &options.password;
     run.name_encoding = name_encoding;
     run.tree = &tree;
     run.selection = std::move(*selection);
     run.progress = &progress;
-    auto layers = foreign::read_all(archive, run);
+    std::expected<ForeignLayers, Error> layers;
     std::expected<void, Error> r;
-    if (!layers) {
-        r = std::unexpected(layers.error());
-    } else {
-        r = tree.publish(options.recheck_contents, &progress);
+    try {
+        if (options.propagate_zone_identifier) {
+            tree.set_zone_identifier(foreign::archive_zone_identifier(archive));
+        }
+        layers = foreign::read_all(archive, run);
+        if (!layers) {
+            r = std::unexpected(layers.error());
+        } else {
+            r = tree.publish(options.recheck_contents, &progress);
+        }
+    } catch (const std::bad_alloc &) { // what was written goes below
+        r = std::unexpected(foreign::out_of_memory());
+    } catch (...) {
+        (void)tree.rollback();
+        throw;
     }
     if (!r) {
         auto e = r.error();

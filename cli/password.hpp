@@ -21,6 +21,7 @@ void wipe(std::string &s) noexcept;
 [[nodiscard]] std::optional<std::string> ask_password(std::string_view prompt,
                                                       std::stop_token stop);
 
-// The first line of standard input, without its line end; nullopt if the input is empty.
-[[nodiscard]] std::optional<std::string> password_from_stdin();
+// The first line of standard input, without its line end; nullopt if the input is empty or once
+// `stop` is requested, also while nothing has arrived yet.
+[[nodiscard]] std::optional<std::string> password_from_stdin(std::stop_token stop);
 } // namespace seedarc::cli

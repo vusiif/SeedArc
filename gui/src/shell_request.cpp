@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringDecoder>
@@ -232,16 +233,18 @@ QString freeOutputPath(const OutputPlace &place, const QString &extension) {
 }
 
 QStringList withoutFollowingVolumes(const QStringList &archives) {
-    QSet<QString> sets;
+    // Any volume opens the whole set: the first one if it is there, else the first in the list.
+    QHash<QString, QString> chosen;
     for (const QString &archive : archives) {
-        if (const auto volume = volumeOf(archive); volume && volume->first) {
-            sets.insert(volume->set);
+        if (const auto volume = volumeOf(archive);
+            volume && (volume->first || !chosen.contains(volume->set))) {
+            chosen.insert(volume->set, archive);
         }
     }
     QStringList out;
     for (const QString &archive : archives) {
         const auto volume = volumeOf(archive);
-        if (!volume || volume->first || !sets.contains(volume->set)) {
+        if (!volume || chosen.value(volume->set) == archive) {
             out.push_back(archive);
         }
     }

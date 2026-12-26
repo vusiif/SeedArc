@@ -94,13 +94,15 @@ void describe(Taken &taken, const seedarc::Error &error, bool withPassword) {
     }
 }
 
+QString overOwnLimit() { return QStringLiteral("解出来会超过设置里的“一次最多解压出多少”。"); }
+
 // From an archive of another program: the core passes the mark of the web on itself.
 Taken takeOutForeign(const TakeRequest &request, const QString &directory,
                      const std::stop_token &stop,
                      const std::function<void(std::uint64_t, std::uint64_t)> &progress) {
     using namespace seedarc::experimental;
-    // Not every format tells the size beforehand, so a limit takes the place of a question: the
-    // free space, and what .sarc files are refused for here (expansion_is_suspicious).
+    // Not every format tells the size beforehand, so a limit takes the place of a question. Cap
+    // it by the free space, the user's output limit, and the same expansion rule as for .sarc.
     std::error_code ec;
     const auto archiveBytes = fs::file_size(toFsPath(request.archive), ec);
     std::uint64_t limit = expansion_warn_min_bytes;
@@ -116,7 +118,8 @@ Taken takeOutForeign(const TakeRequest &request, const QString &directory,
     }
     ForeignExtractOptions options;
     options.paths = archivePaths(request.paths);
-    options.limits.max_output_bytes = limit;
+    options.limits.max_output_bytes =
+        std::min(limit, request.runtime.maxOutputBytes.value_or(limit));
     options.name_encoding = request.nameEncoding;
     if (request.password) {
         options.password = request.password->toUtf8().toStdString();
@@ -135,7 +138,10 @@ Taken takeOutForeign(const TakeRequest &request, const QString &directory,
             taken.problem = message;
         } else {
             describe(taken, done.error(), request.password.has_value());
-            if (done.error().code == seedarc::ErrorCode::resource_limit) {
+            if (request.runtime.maxOutputBytes && *request.runtime.maxOutputBytes < limit &&
+                done.error().code == seedarc::ErrorCode::resource_limit) {
+                taken.problem = overOwnLimit();
+            } else if (done.error().code == seedarc::ErrorCode::resource_limit) {
                 taken.problem += QStringLiteral("\n确定需要时请用“解压”。");
             }
         }
@@ -155,7 +161,10 @@ Taken takeOutOwn(const TakeRequest &request, const QString &directory, std::stop
     options.decode_jobs = runtime.extractJobs.value_or(defaultParallelJobs());
     options.write_jobs = 1;
     options.memory_budget = runtime.memoryBudgetBytes;
+    options.max_output_bytes = runtime.maxOutputBytes;
+    bool planned = false; // the user's limit is checked before
     options.on_plan = [&](std::uint64_t output, std::uint64_t archiveBytes) {
+        planned = true;
         const QStorageInfo disk(QFileInfo(directory).path());
         if (expansion_is_suspicious(output, archiveBytes)) {
             refused = QStringLiteral("解出来有 %1，比压缩包大得多。确定需要时请用“解压”。")
@@ -175,7 +184,11 @@ Taken takeOutOwn(const TakeRequest &request, const QString &directory, std::stop
         extract_archive(toFsPath(request.archive), target, paths, options, stop.get_token());
     Taken taken;
     if (!done) {
-        if (refused.isEmpty()) {
+        if (!planned && runtime.maxOutputBytes &&
+            done.error().code == seedarc::ErrorCode::resource_limit) {
+            taken.problem = overOwnLimit();
+            taken.details = QString::fromStdString(done.error().message);
+        } else if (refused.isEmpty()) {
             describe(taken, done.error(), false);
         } else {
             taken.problem = refused;

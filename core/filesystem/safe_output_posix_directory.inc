@@ -20,11 +20,14 @@ SafeOutputDirectory::open_existing(const std::filesystem::path &path) {
         const auto component =
             native.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
         const bool trailing = end == native.size() - 1;
-        if (component.empty() || component == "." || component == ".." || component.size() > 255 ||
-            components.size() + 1 > 64) {
-            return std::unexpected(Error{ErrorCode::unsafe_path, "unsafe output root component"});
+        if (component != ".") {
+            if (component.empty() || component == ".." || component.size() > 255 ||
+                components.size() + 1 > 64) {
+                return std::unexpected(
+                    Error{ErrorCode::unsafe_path, "unsafe output root component"});
+            }
+            components.push_back(component);
         }
-        components.push_back(component);
         if (end == std::string::npos || trailing) {
             break;
         }

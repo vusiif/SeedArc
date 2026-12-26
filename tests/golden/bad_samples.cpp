@@ -17,6 +17,7 @@
 
 #include <array>
 #include <sstream>
+#include <stdexcept>
 
 #if defined(_WIN32) || defined(__linux__)
 namespace {
@@ -74,6 +75,9 @@ std::vector<char> base_archive(const fs::path &work) {
     check(packed && packed->files == 4 && packed->frames == 4 && packed->split_files == 2 &&
               packed->empty_directories == 2,
           "base archive: 4 files, 4 frames, a split file and its alias, 2 empty directories");
+    if (!packed) { // every sample is made from it
+        throw std::runtime_error("cannot make the base archive: " + packed.error().message);
+    }
     return read_all(out);
 }
 

@@ -2,6 +2,7 @@
 // Single files out of an archive (ItemFetcher) and what the preview makes of them.
 #include "item_fetcher.hpp"
 #include "preview_pane.hpp"
+#include "take_out.hpp"
 #include "test_support.hpp"
 #include "thumbnail_loader.hpp"
 
@@ -56,6 +57,8 @@ class GuiPreviewTests final : public QObject {
     void cleanup();
 
     void takesOneFileOut();
+    void takeOutHonorsOutputLimit_data();
+    void takeOutHonorsOutputLimit();
     void onlyTheLastRequestAnswers();
     void cacheStaysWithinItsLimit();
     void changingTheArchiveDropsFiles();
@@ -145,6 +148,40 @@ void GuiPreviewTests::takesOneFileOut() {
         QCOMPARE(fetched.last()[2].toByteArray(), QByteArray("alpha"));
     }
     QVERIFY(QDir(root_).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden));
+}
+
+void GuiPreviewTests::takeOutHonorsOutputLimit_data() {
+    QTest::addColumn<bool>("foreign");
+    QTest::newRow("sarc") << false;
+    QTest::newRow("zip") << true;
+}
+
+void GuiPreviewTests::takeOutHonorsOutputLimit() {
+    QFETCH(bool, foreign);
+    const QByteArray expected = foreign ? QByteArray("hello\n") : QByteArray("alpha");
+    const auto size = static_cast<std::uint64_t>(expected.size());
+    const QString item = QStringLiteral("a.txt");
+    TakeRequest request;
+    request.archive = foreign ? QStringLiteral(SEEDARC_FOREIGN_FIXTURES_DIR "/tree.zip") : archive_;
+    request.paths = {item};
+    request.foreign = foreign;
+    const auto progress = [](std::uint64_t, std::uint64_t) {};
+
+    request.runtime.maxOutputBytes = size;
+    const QString allowed = temp_->filePath(QStringLiteral("allowed"));
+    std::stop_source allowStop;
+    const Taken taken = takeOut(request, allowed, allowStop, progress);
+    QVERIFY2(taken.problem.isEmpty(), qPrintable(taken.problem));
+    QCOMPARE(taken.bytes, size);
+    QCOMPARE(contents(QDir(allowed).filePath(item)), expected);
+
+    request.runtime.maxOutputBytes = size - 1;
+    const QString refused = temp_->filePath(QStringLiteral("refused"));
+    std::stop_source refuseStop;
+    const Taken rejection = takeOut(request, refused, refuseStop, progress);
+    QVERIFY(!rejection.problem.isEmpty());
+    QCOMPARE(rejection.bytes, std::uint64_t{0});
+    QVERIFY(!QFileInfo::exists(refused));
 }
 
 void GuiPreviewTests::onlyTheLastRequestAnswers() {

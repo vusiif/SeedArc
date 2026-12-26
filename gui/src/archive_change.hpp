@@ -38,16 +38,23 @@ struct FileStamp {
 // the last reference to it.
 struct WaitingArchive;
 
+struct ChangeConfirmation {
+    enum class Kind { replace, remove };
+    Kind kind;
+    FileStamp archive;
+    QStringList paths; // sorted same-name files or the selected paths to remove
+
+    bool operator==(const ChangeConfirmation &) const = default;
+};
+
 struct ChangeRequest {
     QString archive;
     QStringList inputs; // files and folders, each stored under its own name
     QString into;       // the archive's folder they go to; empty: the top
-    // Files of the archive that have the same names go; otherwise they are only reported.
-    bool replaceSameNames = false;
-    // Instead of adding: paths of the archive to remove, a folder with everything in it. Until
-    // `removeConfirmed` this only reports what would happen.
+    // Instead of adding: paths of the archive to remove, a folder with everything in it.
     QStringList remove;
-    bool removeConfirmed = false;
+    // The confirmation returned by preflight, if the user accepted it.
+    std::optional<ChangeConfirmation> confirmed;
     // Instead of adding: everything compressed again, as one generation (section 7).
     struct Recompression {
         bool keepRecipe = true; // the last generation's; else `compression`
@@ -70,7 +77,7 @@ struct ChangeUndo {
 };
 
 struct ChangeOutcome {
-    QStringList sameNames; // not empty: they are in the archive already, and nothing was done
+    std::optional<ChangeConfirmation> confirmation; // preflight only; nothing was changed
     std::uint64_t added = 0;
     std::uint64_t replaced = 0;
     std::uint64_t removed = 0;

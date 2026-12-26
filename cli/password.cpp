@@ -2,8 +2,10 @@
 // See password.hpp.
 #include "password.hpp"
 
+#include <chrono>
 #include <iostream>
 #include <iterator>
+#include <thread>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -39,24 +41,25 @@ bool stdin_is_terminal() noexcept {
     return GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode) != 0;
 }
 
-std::optional<std::string> ask_password(std::string_view prompt, std::stop_token stop) {
-    const HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
-    DWORD mode = 0;
-    if (!GetConsoleMode(in, &mode) || stop.stop_requested()) {
-        return std::nullopt;
-    }
-    std::cerr << prompt << std::flush;
-    SetConsoleMode(in, (mode & ~static_cast<DWORD>(ENABLE_ECHO_INPUT)) | ENABLE_LINE_INPUT |
-                           ENABLE_PROCESSED_INPUT);
+namespace {
+// One line from the console, as UTF-8.
+std::optional<std::string> console_line(HANDLE in, const std::stop_token &stop) {
     std::wstring line;
     line.reserve(reserve);
     wchar_t buffer[64];
     bool ended = false;
     while (!ended && !stop.stop_requested()) {
         DWORD got = 0;
-        // Ctrl+C ends the read (the cancellation handler, when one is installed, requests stop).
-        if (!ReadConsoleW(in, buffer, static_cast<DWORD>(std::size(buffer)), &got, nullptr) ||
-            got == 0) {
+        SetLastError(ERROR_SUCCESS);
+        const BOOL read =
+            ReadConsoleW(in, buffer, static_cast<DWORD>(std::size(buffer)), &got, nullptr);
+        if (!read || got == 0) {
+            // Ctrl+C ends the read; the handler that requests stop runs on a thread of its own and
+            // may come later.
+            const bool interrupted = GetLastError() == ERROR_OPERATION_ABORTED;
+            for (int i = 0; interrupted && !stop.stop_requested() && i < 200; ++i) {
+                Sleep(10);
+            }
             break;
         }
         for (DWORD i = 0; i < got && !ended; ++i) {
@@ -68,8 +71,6 @@ std::optional<std::string> ask_password(std::string_view prompt, std::stop_token
         }
     }
     SecureZeroMemory(buffer, sizeof(buffer));
-    SetConsoleMode(in, mode);
-    std::cerr << '\n';
     std::optional<std::string> out;
     if (ended && !stop.stop_requested()) {
         out.emplace();
@@ -89,7 +90,61 @@ std::optional<std::string> ask_password(std::string_view prompt, std::stop_token
     wipe_chars(line);
     return out;
 }
+
+// One byte of standard input: false at its end, on an error or once `stop` is requested. An empty
+// pipe is asked again and again, since a read of it could not be cancelled.
+bool read_byte(HANDLE in, bool pipe, const std::stop_token &stop, char &c) {
+    while (pipe && !stop.stop_requested()) {
+        DWORD waiting = 0;
+        if (!PeekNamedPipe(in, nullptr, 0, nullptr, &waiting, nullptr) || waiting != 0) {
+            break; // the read tells the end of the pipe
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    DWORD got = 0;
+    return !stop.stop_requested() && ReadFile(in, &c, 1, &got, nullptr) && got == 1;
+}
+} // namespace
+
+std::optional<std::string> ask_password(std::string_view prompt, std::stop_token stop) {
+    const HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD mode = 0;
+    if (!GetConsoleMode(in, &mode) || stop.stop_requested()) {
+        return std::nullopt;
+    }
+    std::cerr << prompt << std::flush;
+    SetConsoleMode(in, (mode & ~static_cast<DWORD>(ENABLE_ECHO_INPUT)) | ENABLE_LINE_INPUT |
+                           ENABLE_PROCESSED_INPUT);
+    auto line = console_line(in, stop);
+    SetConsoleMode(in, mode);
+    std::cerr << '\n';
+    return line;
+}
 #else
+namespace {
+// One byte of standard input: false at its end, on an error or once `stop` is requested. Polled,
+// so a cancellation (SIGINT is received by a waiting thread, see console.hpp) ends the wait
+// instead of leaving read() blocked until something arrives.
+bool read_byte(const std::stop_token &stop, char &c) {
+    while (!stop.stop_requested()) {
+        pollfd p{STDIN_FILENO, POLLIN, 0};
+        const int ready = poll(&p, 1, 200);
+        if (ready < 0 && errno != EINTR) {
+            return false;
+        }
+        if (ready <= 0) {
+            continue;
+        }
+        const auto got = read(STDIN_FILENO, &c, 1);
+        if (got < 0 && (errno == EINTR || errno == EAGAIN)) {
+            continue;
+        }
+        return got == 1;
+    }
+    return false;
+}
+} // namespace
+
 bool stdin_is_terminal() noexcept { return isatty(STDIN_FILENO) != 0; }
 
 std::optional<std::string> ask_password(std::string_view prompt, std::stop_token stop) {
@@ -104,31 +159,12 @@ std::optional<std::string> ask_password(std::string_view prompt, std::stop_token
     std::string line;
     line.reserve(reserve);
     bool ended = false;
-    // Polled, so a cancellation (SIGINT is received by a waiting thread, see console.hpp) ends
-    // the prompt instead of leaving read() blocked until Enter.
-    while (!ended && !stop.stop_requested()) {
-        pollfd p{STDIN_FILENO, POLLIN, 0};
-        const int ready = poll(&p, 1, 200);
-        if (ready < 0 && errno != EINTR) {
-            break;
-        }
-        if (ready <= 0) {
-            continue;
-        }
-        char c = 0;
-        const auto got = read(STDIN_FILENO, &c, 1);
-        if (got < 0 && errno == EINTR) {
-            continue;
-        }
-        if (got != 1) {
-            break; // end of input or an error
-        }
+    for (char c = 0; !ended && read_byte(stop, c); c = 0) {
         if (c == '\n') {
             ended = true;
         } else {
             line.push_back(c);
         }
-        c = 0;
     }
     tcsetattr(STDIN_FILENO, TCSAFLUSH, &old);
     std::cerr << '\n';
@@ -142,10 +178,30 @@ std::optional<std::string> ask_password(std::string_view prompt, std::stop_token
 }
 #endif
 
-std::optional<std::string> password_from_stdin() {
+std::optional<std::string> password_from_stdin(std::stop_token stop) {
+#ifdef _WIN32
+    const HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    if (stdin_is_terminal()) {
+        return console_line(in, stop);
+    }
+    const auto next = [in, pipe = GetFileType(in) == FILE_TYPE_PIPE, &stop](char &c) {
+        return read_byte(in, pipe, stop, c);
+    };
+#else
+    const auto next = [&stop](char &c) { return read_byte(stop, c); };
+#endif
     std::string line;
     line.reserve(reserve);
-    if (!std::getline(std::cin, line) && line.empty()) {
+    bool ended = false;
+    for (char c = 0; !ended && next(c); c = 0) {
+        if (c == '\n') {
+            ended = true;
+        } else {
+            line.push_back(c);
+        }
+    }
+    if (stop.stop_requested() || (!ended && line.empty())) {
+        wipe_chars(line);
         return std::nullopt;
     }
     if (!line.empty() && line.back() == '\r') {

@@ -7,7 +7,8 @@ param(
     [string]$BuildDir = "$PSScriptRoot/../build/msvc-vs2026-gui-release",
     [string]$OutputDir = "$PSScriptRoot/../build/installer",
     [string]$QtRoot = $env:SEEDARC_QT_ROOT,
-    [string]$Iscc = "$env:ProgramFiles/Inno Setup 7/ISCC.exe"
+    [string]$Iscc = "$env:ProgramFiles/Inno Setup 7/ISCC.exe",
+    [switch]$Overwrite # an installer of this version that is there already
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/..").Path
@@ -19,6 +20,13 @@ $byAction = @{}
 foreach ($match in $clsids) { $byAction[$match.Groups[2].Value] = $match.Groups[1].Value }
 if (-not $version -or $byAction.Count -ne 4) { throw 'Cannot read the version or the CLSIDs.' }
 
+# It may be the published one, which cannot be made again byte for byte.
+if ((Test-Path "$OutputDir/SeedArc-$version-x64-setup.exe") -and -not $Overwrite) {
+    throw "SeedArc-$version-x64-setup.exe is there already. Pass another -OutputDir, or -Overwrite."
+}
+$built = "$(& "$BuildDir/cli/Release/seedarc.exe" --version)"
+if ($built -ne "SeedArc $version") { throw "The build is '$built', not SeedArc ${version}: build it again." }
+
 # The runtime of the newest toolset, whatever edition of Visual Studio it belongs to.
 $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
 $crt = & $vswhere -products * -prerelease -find 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT' |
@@ -26,6 +34,7 @@ $crt = & $vswhere -products * -prerelease -find 'VC\Redist\MSVC\*\x64\Microsoft.
 if (-not $crt) { throw 'The Visual C++ redistributable files were not found.' }
 
 $stage = "$OutputDir/stage"
+if ((Test-Path "$stage/*") -and -not (Test-Path "$stage/seedarc_gui.exe")) { throw "$stage is not from this script." }
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force "$stage/platforms", "$stage/imageformats", "$stage/licenses" | Out-Null
 

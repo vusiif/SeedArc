@@ -99,6 +99,7 @@ void QuickWindow::createPage() {
     if (isExtraction(action_) && paths_.size() > 1) {
         for (const QString &path : paths_) {
             archiveBytes_ += static_cast<quint64>(std::max<qint64>(QFileInfo(path).size(), 1));
+            allBytes_ += static_cast<double>(archiveBytes_.back());
         }
         overallText_ = makeTextLabel(this, "secondary");
         layout->addWidget(overallText_);
@@ -215,15 +216,10 @@ void QuickWindow::showProgress(seedarc::experimental::ProgressPhase phase, quint
         const double share = phase == seedarc::experimental::ProgressPhase::checking
                                  ? kDecodingShare + (1 - kDecodingShare) * ratio
                                  : kDecodingShare * ratio;
-        double all = 0;
-        double before = 0;
-        for (qsizetype i = 0; i < archiveBytes_.size(); ++i) {
-            const auto bytes = static_cast<double>(archiveBytes_[i]);
-            all += bytes;
-            before += i < archiveIndex_ ? bytes : i == archiveIndex_ ? bytes * share : 0;
-        }
+        const double before =
+            doneBytes_ + share * static_cast<double>(archiveBytes_.value(archiveIndex_));
         overall_->setValue(
-            std::max(overall_->value(), static_cast<int>(before / all * kProgressScale)));
+            std::max(overall_->value(), static_cast<int>(before / allBytes_ * kProgressScale)));
     }
 }
 
@@ -397,6 +393,7 @@ void QuickWindow::startExtract() { runner_->startExtract(extract_); }
 
 void QuickWindow::nextArchive() {
     forgetPassword();
+    doneBytes_ += static_cast<double>(archiveBytes_.value(archiveIndex_));
     ++archiveIndex_;
     if (archiveIndex_ >= paths_.size() || cancelled_) {
         finish();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Ctrl+C at a password prompt gives the terminal its echo back. Runs the CLI on a terminal of its
-// own. Arguments: the CLI, an archive whose names are encrypted, a directory that does not exist.
+// Ctrl+C at a password prompt gives the terminal its echo back; there and while --password-stdin
+// waits for an empty pipe it ends the CLI with exit code 4. Runs the CLI on a terminal of its own.
+// Arguments: the CLI, an archive whose names are encrypted, a directory that does not exist.
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -69,7 +70,50 @@ bool interrupted_prompt(std::vector<std::string> command) {
     close(master);
     std::printf("%s: asked %d, ended %d, exited by itself %d, echo restored %d\n",
                 command[1].c_str(), asked, ended, WIFEXITED(status), restored);
-    return asked && ended && WIFEXITED(status) && restored;
+    return asked && ended && WIFEXITED(status) && WEXITSTATUS(status) == 4 && restored;
+}
+
+bool interrupted_stdin(std::vector<std::string> command) {
+    std::vector<char *> arguments;
+    for (auto &a : command) {
+        arguments.push_back(a.data());
+    }
+    arguments.push_back(nullptr);
+    // Until the CLI has blocked the signal it just ends by it; then it is tried again.
+    for (auto wait = 1s; wait <= 16s; wait *= 2) {
+        int ends[2];
+        if (pipe(ends) != 0) {
+            return false;
+        }
+        const pid_t child = fork();
+        if (child == 0) {
+            dup2(ends[0], 0);
+            close(ends[0]);
+            close(ends[1]);
+            execv(arguments[0], arguments.data());
+            _exit(127);
+        }
+        int status = 0;
+        std::this_thread::sleep_for(wait);
+        const bool waits = waitpid(child, &status, WNOHANG) == 0;
+        bool ended = false;
+        if (waits) {
+            kill(child, SIGINT);
+            ended = soon([&] { return waitpid(child, &status, WNOHANG) == child; });
+            if (!ended) {
+                kill(child, SIGKILL);
+                waitpid(child, &status, 0);
+            }
+        }
+        close(ends[0]);
+        close(ends[1]);
+        std::printf("%s from a pipe: waited %d, ended %d, status %d\n", command[1].c_str(), waits,
+                    ended, status);
+        if (!waits || !ended || WIFEXITED(status)) {
+            return waits && ended && WEXITSTATUS(status) == 4;
+        }
+    }
+    return false;
 }
 } // namespace
 
@@ -79,5 +123,9 @@ int main(int argc, char **argv) {
     }
     const bool list = interrupted_prompt({argv[1], "list", argv[2]});
     const bool extract = interrupted_prompt({argv[1], "extract", argv[2], "-o", argv[3]});
-    return list && extract ? 0 : 1;
+    const bool piped = interrupted_stdin({argv[1], "list", argv[2], "--password-stdin"});
+    const bool encrypts =
+        interrupted_stdin({argv[1], "compress", argv[2], "-o", std::string{argv[3]} + ".zip",
+                           "--encrypt", "--password-stdin"});
+    return list && extract && piped && encrypts ? 0 : 1;
 }

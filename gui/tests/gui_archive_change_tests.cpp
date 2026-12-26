@@ -28,6 +28,7 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <memory>
 
 using namespace seedarc::gui;
@@ -49,6 +50,9 @@ class GuiArchiveChangeTests final : public QObject {
 
     void addsBelowAFolder();
     void sameNamesAreReportedThenReplaced();
+    void replacingAsksAgainWhenArchiveChanges();
+    void replacingAsksAgainWhenSameNamesChange();
+    void replacingLastGenerationKeepsItsRecipe();
     void everythingReplaced();
     void savesAsAnother();
     void badRequestsChangeNothing();
@@ -61,12 +65,14 @@ class GuiArchiveChangeTests final : public QObject {
     void withoutTheBinItStaysBeside();
     void fullDiskChangesNothing();
     void endedAfterTheReplacementKeepsBoth();
+    void laterReplacementDoesNotGetAnUndo();
     void undoNeedsBothFilesUntouched();
     void failedUndoCanBeTriedAgain();
     void realRecycleBin();
 
     void removesAndGoesBack();
     void removingReportsFirst();
+    void removingAsksAgainWhenArchiveChanges();
     void badRemovalsChangeNothing();
     void failedRemovalsChangeNothing();
 
@@ -79,6 +85,7 @@ class GuiArchiveChangeTests final : public QObject {
     void historyFollowsChanges();
     void droppedFilesAreAdded();
     void windowAsksAboutSameNames();
+    void windowRechecksRecycleAfterRefreshedConfirmation();
     void windowAsksWithoutRecycleBin();
     void droppedArchiveIsAsked();
     void otherFormatsCannotBeAddedTo();
@@ -97,7 +104,6 @@ class GuiArchiveChangeTests final : public QObject {
         ChangeRequest r;
         r.archive = archive_;
         r.remove = paths;
-        r.removeConfirmed = true;
         return r;
     }
     [[nodiscard]] std::expected<ChangeOutcome, seedarc::Error>
@@ -206,12 +212,12 @@ void GuiArchiveChangeTests::sameNamesAreReportedThenReplaced() {
     QVERIFY(writeUtf8Text(toFsPath(upper), "upper a"));
     ChangeRequest r = request({upper, folder_});
     const auto asked = add(r, system());
-    QVERIFY(asked.has_value());
-    QCOMPARE(asked->sameNames, QStringList{QStringLiteral("a.txt")}); // as the archive spells it
+    QVERIFY(asked && asked->confirmation);
+    QCOMPARE(asked->confirmation->paths, QStringList{QStringLiteral("a.txt")});
     QVERIFY(readBytes(toFsPath(archive_)) == before_);
     QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
 
-    r.replaceSameNames = true;
+    r.confirmed = asked->confirmation;
     const auto done = add(r, system());
     QVERIFY2(done.has_value(), done ? "" : done.error().message.c_str());
     QCOMPARE(done->replaced, std::uint64_t{1});
@@ -224,11 +230,76 @@ void GuiArchiveChangeTests::sameNamesAreReportedThenReplaced() {
     QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
 }
 
+void GuiArchiveChangeTests::replacingAsksAgainWhenArchiveChanges() {
+    ChangeRequest r = request({input_});
+    const auto asked = add(r, system());
+    QVERIFY(asked && asked->confirmation);
+    QVERIFY(add(request({folder_}), system()).has_value());
+    const auto current = readBytes(toFsPath(archive_));
+    QVERIFY(current.has_value());
+
+    r.confirmed = asked->confirmation;
+    const auto refreshed = add(r, system());
+    QVERIFY(refreshed && refreshed->confirmation);
+    QCOMPARE(refreshed->confirmation->paths, asked->confirmation->paths);
+    QVERIFY(refreshed->confirmation->archive != asked->confirmation->archive);
+    QVERIFY(readBytes(toFsPath(archive_)) == current);
+
+    r.confirmed = refreshed->confirmation;
+    const auto done = add(r, system());
+    QVERIFY(done.has_value());
+    QCOMPARE(done->replaced, std::uint64_t{1});
+}
+
+void GuiArchiveChangeTests::replacingAsksAgainWhenSameNamesChange() {
+    const QString photos = temp_->filePath(QStringLiteral("in/照片"));
+    QVERIFY(writeUtf8Text(toFsPath(photos) / "extra.txt", "extra"));
+    ChangeRequest r = request({input_, photos});
+    const auto asked = add(r, system());
+    QVERIFY(asked && asked->confirmation);
+    QCOMPARE(asked->confirmation->paths, QStringList{QStringLiteral("a.txt")});
+    QVERIFY(writeUtf8Text(toFsPath(photos) / "b.txt", "new b"));
+
+    r.confirmed = asked->confirmation;
+    const auto refreshed = add(r, system());
+    QVERIFY(refreshed && refreshed->confirmation);
+    const QStringList names{QStringLiteral("a.txt"), QStringLiteral("照片/b.txt")};
+    QCOMPARE(refreshed->confirmation->paths, names);
+    QVERIFY(readBytes(toFsPath(archive_)) == before_);
+}
+
+void GuiArchiveChangeTests::replacingLastGenerationKeepsItsRecipe() {
+    using namespace seedarc::experimental;
+    const QString tail = temp_->filePath(QStringLiteral("in/tail.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(tail), "old tail"));
+    const QString two = temp_->filePath(QStringLiteral("work/two.sarc"));
+    PackOptions options;
+    options.recipe = "solid/zstd-3/g1-r0/frame-32MiB/dedup";
+    QVERIFY(append_tree(toFsPath(archive_), toFsPath(tail), toFsPath(two), options).has_value());
+    QVERIFY(windowsChangeSystem().move(archive_, temp_->filePath(QStringLiteral("original.sarc"))));
+    QVERIFY(windowsChangeSystem().move(two, archive_));
+
+    QVERIFY(writeUtf8Text(toFsPath(tail), "new tail"));
+    ChangeRequest r = request({tail});
+    const auto asked = add(r, system());
+    QVERIFY(asked && asked->confirmation);
+    r.confirmed = asked->confirmation;
+    const auto done = add(r, system());
+    QVERIFY2(done.has_value(), done ? "" : done.error().message.c_str());
+    QCOMPARE(done->replaced, std::uint64_t{1});
+    const auto result = describe_archive(toFsPath(archive_));
+    QVERIFY(result.has_value());
+    QCOMPARE(result->generations.size(), std::size_t{2});
+    QCOMPARE(result->generations.back().recipe, options.recipe);
+}
+
 void GuiArchiveChangeTests::everythingReplaced() {
     const QString photos = temp_->filePath(QStringLiteral("in/照片"));
     QVERIFY(writeUtf8Text(toFsPath(photos) / "b.txt", "new b"));
     ChangeRequest r = request({input_, photos});
-    r.replaceSameNames = true;
+    const auto asked = add(r, system());
+    QVERIFY(asked && asked->confirmation);
+    r.confirmed = asked->confirmation;
     const auto done = add(r, system());
     QVERIFY2(done.has_value(), done ? "" : done.error().message.c_str());
     QCOMPARE(done->replaced, std::uint64_t{2});
@@ -403,7 +474,9 @@ void GuiArchiveChangeTests::fullDiskChangesNothing() {
     s.freeBytes = [this](const QString &) { return std::optional<std::uint64_t>(before_.size()); };
     // Enough for one copy; replacing needs two for a while.
     ChangeRequest r = request({input_});
-    r.replaceSameNames = true;
+    const auto asked = add(r, s);
+    QVERIFY(asked && asked->confirmation);
+    r.confirmed = asked->confirmation;
     const auto done = add(r, s);
     QVERIFY(!done.has_value());
     QVERIFY(QString::fromStdString(done.error().message).contains(QStringLiteral("空间不够")));
@@ -424,6 +497,28 @@ void GuiArchiveChangeTests::endedAfterTheReplacementKeepsBoth() {
     };
     QVERIFY(add(request({folder_}), s).has_value());
     QVERIFY(looked);
+}
+
+void GuiArchiveChangeTests::laterReplacementDoesNotGetAnUndo() {
+    const QString later = temp_->filePath(QStringLiteral("later.sarc"));
+    const QString savedChange = temp_->filePath(QStringLiteral("saved-change.sarc"));
+    QVERIFY(writeBytes(toFsPath(later), before_));
+    ChangeSystem s = system();
+    bool replaced = false;
+    s.recycle = [&, recycle = s.recycle](const QString &backup) {
+        auto place = recycle(backup);
+        if (place) {
+            replaced = windowsChangeSystem().replace(archive_, later, savedChange) == 0;
+        }
+        return place;
+    };
+
+    const auto done = add(request({folder_}), s);
+    QVERIFY(done.has_value());
+    QVERIFY(replaced);
+    QVERIFY(readBytes(toFsPath(archive_)) == before_);
+    QCOMPARE(contents(savedChange).size(), std::size_t{4});
+    QVERIFY(!done->undo.has_value());
 }
 
 void GuiArchiveChangeTests::undoNeedsBothFilesUntouched() {
@@ -510,8 +605,11 @@ void GuiArchiveChangeTests::removesAndGoesBack() {
     // Two generations, and from both of them.
     QVERIFY(add(request({folder_}, QStringLiteral("照片")), system()).has_value());
     const auto both = readBytes(toFsPath(archive_));
-    const auto done = removeFromArchive(
-        removal({QStringLiteral("a.txt"), QStringLiteral("照片/旅行/d")}), {}, {}, system());
+    ChangeRequest r = removal({QStringLiteral("a.txt"), QStringLiteral("照片/旅行/d")});
+    const auto asked = removeFromArchive(r, {}, {}, system());
+    QVERIFY(asked && asked->confirmation);
+    r.confirmed = asked->confirmation;
+    const auto done = removeFromArchive(r, {}, {}, system());
     QVERIFY2(done.has_value(), done ? "" : done.error().message.c_str());
     QCOMPARE(done->removed, std::uint64_t{2});
     QVERIFY(!done->plan.has_value());
@@ -525,20 +623,42 @@ void GuiArchiveChangeTests::removesAndGoesBack() {
 
     ChangeRequest other = removal({QStringLiteral("a.txt")});
     other.saveAs = temp_->filePath(QStringLiteral("work/另存.sarc"));
+    const auto otherAsked = removeFromArchive(other, {}, {}, system());
+    QVERIFY(otherAsked && otherAsked->confirmation);
+    other.confirmed = otherAsked->confirmation;
     QVERIFY(removeFromArchive(other, {}, {}, system()).has_value());
     QVERIFY(readBytes(toFsPath(archive_)) == both);
     QCOMPARE(contents(other.saveAs).size(), std::size_t{3});
 }
 
 void GuiArchiveChangeTests::removingReportsFirst() {
-    ChangeRequest r = removal({QStringLiteral("照片")});
-    r.removeConfirmed = false;
+    const ChangeRequest r = removal({QStringLiteral("照片")});
     const auto asked = removeFromArchive(r, {}, {}, system());
     QVERIFY(asked.has_value() && asked->plan.has_value());
     QCOMPARE(asked->plan->removed_files, std::uint64_t{1});
     QCOMPARE(asked->plan->removed_bytes, std::uint64_t{5});
     QVERIFY(readBytes(toFsPath(archive_)) == before_);
     QCOMPARE(present(), QStringList{QStringLiteral("备份.sarc")});
+}
+
+void GuiArchiveChangeTests::removingAsksAgainWhenArchiveChanges() {
+    ChangeRequest r = removal({QStringLiteral("a.txt")});
+    const auto asked = removeFromArchive(r, {}, {}, system());
+    QVERIFY(asked && asked->plan && asked->confirmation);
+    QVERIFY(add(request({folder_}), system()).has_value());
+    const auto current = readBytes(toFsPath(archive_));
+    QVERIFY(current.has_value());
+
+    r.confirmed = asked->confirmation;
+    const auto refreshed = removeFromArchive(r, {}, {}, system());
+    QVERIFY(refreshed && refreshed->plan && refreshed->confirmation);
+    QCOMPARE(refreshed->plan->removed_files, std::uint64_t{1});
+    QVERIFY(readBytes(toFsPath(archive_)) == current);
+
+    r.confirmed = refreshed->confirmation;
+    const auto done = removeFromArchive(r, {}, {}, system());
+    QVERIFY(done.has_value());
+    QCOMPARE(done->removed, std::uint64_t{1});
 }
 
 void GuiArchiveChangeTests::badRemovalsChangeNothing() {
@@ -555,7 +675,10 @@ void GuiArchiveChangeTests::badRemovalsChangeNothing() {
 }
 
 void GuiArchiveChangeTests::failedRemovalsChangeNothing() {
-    const ChangeRequest r = removal({QStringLiteral("a.txt")});
+    ChangeRequest r = removal({QStringLiteral("a.txt")});
+    const auto asked = removeFromArchive(r, {}, {}, system());
+    QVERIFY(asked && asked->confirmation);
+    r.confirmed = asked->confirmation;
     const auto same = [this]() {
         return readBytes(toFsPath(archive_)) == before_ &&
                present() == QStringList{QStringLiteral("备份.sarc")};
@@ -890,6 +1013,39 @@ void GuiArchiveChangeTests::windowAsksAboutSameNames() {
     press(*window, QStringLiteral("替换"));
     auto *banner = window->findChild<TaskBanner *>();
     QTRY_VERIFY_WITH_TIMEOUT(banner->text().contains(QStringLiteral("换掉了同名的")), 30'000);
+    QVERIFY(contents(archive_).at(QStringLiteral("a.txt")) == bytesOf("new a"));
+}
+
+void GuiArchiveChangeTests::windowRechecksRecycleAfterRefreshedConfirmation() {
+    const auto window = openWindow(archive_);
+    QVERIFY(window != nullptr);
+    ChangeSystem s = system();
+    s.recycles = [limit = before_.size()](const QString &, std::uint64_t bytes) {
+        return bytes <= limit;
+    };
+    window->setChangeSystem(s);
+    drop(*window, {input_});
+    QTRY_VERIFY_WITH_TIMEOUT(
+        std::ranges::any_of(window->findChildren<QMessageBox *>(),
+                            [](const QMessageBox *box) {
+                                return box->isVisible() &&
+                                       box->windowTitle() == QStringLiteral("包里已经有同名的文件");
+                            }),
+        30'000);
+
+    QVERIFY(add(request({folder_}), system()).has_value());
+    const auto updated = readBytes(toFsPath(archive_));
+    QVERIFY(updated && updated->size() > before_.size());
+    press(*window, QStringLiteral("替换")); // the old confirmation causes a fresh preflight
+    press(*window, QStringLiteral("替换")); // the new archive is too large for the recycle bin
+    QTRY_VERIFY_WITH_TIMEOUT(!window->isBusy(), 30'000);
+    QVERIFY(readBytes(toFsPath(archive_)) == updated);
+    press(*window, QStringLiteral("修改并留下旧包"));
+
+    const QString old = QStringLiteral("备份（修改前）.sarc");
+    auto *banner = window->findChild<TaskBanner *>();
+    QTRY_VERIFY_WITH_TIMEOUT(banner->text().contains(old), 30'000);
+    QVERIFY(readBytes(temp_->fsChild(QStringLiteral("work/") + old)) == updated);
     QVERIFY(contents(archive_).at(QStringLiteral("a.txt")) == bytesOf("new a"));
 }
 

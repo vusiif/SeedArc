@@ -20,6 +20,12 @@
 #include <utility>
 #include <vector>
 
+#ifdef __linux__
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace seedarc::experimental::solid {
 namespace {
 // Callers keep offset + size within a.size (every range comes from checked index fields).
@@ -50,11 +56,42 @@ std::expected<std::vector<std::byte>, Error> read_at(ArchiveFile &a, std::uint64
 }
 
 std::expected<ArchiveFile, Error> read_index(ArchiveFile a);
+
+#ifdef __linux__
+// Opens `path` only if it is a regular file: opening a FIFO waits for a writer, where nothing can
+// cancel it. The file checked is the one read, through its descriptor's name in /proc.
+std::expected<void, Error> open_regular(std::ifstream &stream, const std::filesystem::path &path) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    if (fd < 0) {
+        return std::unexpected(Error{ErrorCode::io_error, "cannot open the archive"});
+    }
+    struct Close {
+        int fd;
+        ~Close() { ::close(fd); }
+    } const close{fd};
+    struct stat status{};
+    if (::fstat(fd, &status) != 0 || !S_ISREG(status.st_mode)) {
+        return std::unexpected(Error{ErrorCode::io_error, "the archive is not a regular file"});
+    }
+    stream.open("/proc/self/fd/" + std::to_string(fd), std::ios::binary);
+    if (!stream) { // no /proc
+        stream.clear();
+        stream.open(path, std::ios::binary);
+    }
+    return {};
+}
+#endif
 } // namespace
 
 std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path) {
     ArchiveFile a;
+#ifdef __linux__
+    if (auto opened = open_regular(a.stream, path); !opened) {
+        return std::unexpected(opened.error());
+    }
+#else
     a.stream.open(path, std::ios::binary);
+#endif
     if (!a.stream) {
         return std::unexpected(Error{ErrorCode::io_error, "cannot open the archive"});
     }

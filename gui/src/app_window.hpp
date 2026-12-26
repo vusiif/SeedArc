@@ -116,13 +116,15 @@ class AppWindow final : public FramelessWindow {
     void addToOpen(const QStringList &paths, const QString &into);
     void removeFromOpen(const QStringList &paths);
     [[nodiscard]] bool beginChange(); // resets change_; false when nothing can be changed now
-    void recompress();                // asks how
+    [[nodiscard]] bool isCurrentChange(quint64 sequence) const;
+    void recompress(); // asks how
     void askWaiting(const ChangeOutcome &outcome);
-    void askRemove(const seedarc::experimental::RemovePlan &plan);
+    void askRemove(const seedarc::experimental::RemovePlan &plan,
+                   const ChangeConfirmation &confirmation);
     void startOrAsk(); // about the recycle bin first, if need be
     void startChange();
     void askWithoutRecycleBin();
-    void askSameNames(const QStringList &names);
+    void askSameNames(const ChangeConfirmation &confirmation);
     void onChanged(const ChangeOutcome &outcome);
     void undoLastChange();
     // Reads the open archive again, stays in `folder` and then says `text`.
@@ -230,6 +232,7 @@ class AppWindow final : public FramelessWindow {
     QString previewPath_; // wanted by the pane; empty: nothing
 
     ChangeRequest change_;
+    quint64 changeSequence_ = 0;
     std::optional<ChangeUndo> undo_; // the last change, of whichever archive
     bool undoing_ = false;
     struct Reload {

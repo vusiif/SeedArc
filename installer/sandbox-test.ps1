@@ -13,6 +13,15 @@ param(
 $ErrorActionPreference = 'Stop'
 if (Get-Process WindowsSandbox* -ErrorAction SilentlyContinue) { throw 'A sandbox is already running.' }
 $in = "$OutputDir/in"; $out = "$OutputDir/out"
+# Before anything is cleared: they may lie in there.
+$Installer = (Resolve-Path $Installer).Path
+if ($Previous) { $Previous = (Resolve-Path $Previous).Path }
+foreach ($directory in $in, $out) {
+    $full = [IO.Path]::GetFullPath($directory, $PWD.Path) + [IO.Path]::DirectorySeparatorChar
+    if ("$Installer".StartsWith($full, 'OrdinalIgnoreCase') -or "$Previous".StartsWith($full, 'OrdinalIgnoreCase')) {
+        throw "$directory is cleared first: move the installer out of it."
+    }
+}
 foreach ($directory in $in, $out) {
     if (Test-Path $directory) { Remove-Item $directory -Recurse -Force }
     New-Item -ItemType Directory -Force $directory | Out-Null

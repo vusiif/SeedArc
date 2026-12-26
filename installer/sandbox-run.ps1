@@ -171,6 +171,41 @@ try {
     Uninstall $app
     Compare-Registry 'registry as before the installation' $clean
 
+    # ---- What the user had before stays: a PATH entry, a shortcut, another program's files.
+    function Get-UserPath { (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames') }
+    $link = "$([Environment]::GetFolderPath('Desktop'))\SeedArc.lnk"
+    $theirs = "C:\before;$app;C:\after"
+    foreach ($tasks in '', 'path') {
+        Set-ItemProperty HKCU:\Environment Path $theirs -Type ExpandString
+        [void](Install '/CURRENTUSER' $tasks); $installed = Get-UserPath
+        [void](Install '/CURRENTUSER' ''); $again = Get-UserPath
+        Uninstall $app
+        Test-That "the user's PATH entry stays (tasks: $tasks)" ($installed -eq $theirs -and $again -eq $theirs -and (Get-UserPath) -eq $theirs) "$installed | $again | $(Get-UserPath)"
+    }
+    Set-ItemProperty HKCU:\Environment Path '%USERPROFILE%\tools;C:\other' -Type ExpandString
+
+    [void](Install '/CURRENTUSER' 'desktop'); $made = Test-Path $link
+    [void](Install '/CURRENTUSER' '')
+    Test-That 'the desktop shortcut goes with its task' ($made -and -not (Test-Path $link)) "made=$made"
+    [void](Install '/CURRENTUSER' 'desktop')
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($link); $shortcut.TargetPath = "$env:SystemRoot\notepad.exe"; $shortcut.Save()
+    [void](Install '/CURRENTUSER' '')
+    Test-That 'a shortcut to something else stays' (Test-Path $link)
+    Remove-Item $link -ErrorAction SilentlyContinue
+    Uninstall $app
+
+    mkdir C:\t\theirs | Out-Null; 'theirs' | Set-Content C:\t\theirs\msvcp140.dll
+    $code = Install '/CURRENTUSER /DIR=C:\t\theirs' ''
+    Test-That "another program's folder is refused" ($code -ne 0 -and @(Get-ChildItem C:\t\theirs).Count -eq 1 -and (Get-Content C:\t\theirs\msvcp140.dll) -eq 'theirs') "code=$code"
+    mkdir C:\t\notes | Out-Null; 'mine' | Set-Content C:\t\notes\note.txt
+    $code = Install '/CURRENTUSER /DIR=C:\t\notes' ''
+    Test-That 'a folder with other files is accepted' ($code -eq 0 -and (Test-Path C:\t\notes\seedarc_gui.exe)) "code=$code"
+    [void](Start-Process C:\t\notes\unins000.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru); Start-Sleep 2
+    Test-That 'and keeps them' ((Get-Content C:\t\notes\note.txt) -eq 'mine' -and -not (Test-Path C:\t\notes\seedarc_gui.exe))
+    # The key itself stays: the program's own settings are below it.
+    Test-That "the installer's note on PATH is gone" ($null -eq (Get-ItemProperty HKCU:\Software\SeedArc -ErrorAction SilentlyContinue).PathEntry)
+
     # ---- Over an older version, with its window open: the tasks chosen then stay.
     if (Test-Path C:\in\previous.exe) {
         $silent = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER'
@@ -192,6 +227,7 @@ try {
         $listed = @(Get-ItemProperty $uninstallKey | Where-Object DisplayName -like 'SeedArc*')
         Test-That 'listed once among the installed programs' ($listed.Count -eq 1 -and "SeedArc $($listed[0].DisplayVersion)" -eq $new) "$($listed.DisplayName -join ' ; ')"
         $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+        # Versions up to 1.1.2 did not note whose the entry is; with their task it is ours.
         Test-That 'PATH extended once' ($path -eq "%USERPROFILE%\tools;C:\other;$app") $path
         Get-Process seedarc_gui -ErrorAction SilentlyContinue | Stop-Process
         New-Data 'C:\t\upgraded'

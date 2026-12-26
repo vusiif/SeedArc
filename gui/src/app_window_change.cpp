@@ -159,10 +159,15 @@ bool AppWindow::beginChange() {
         return false;
     }
     change_ = {};
+    ++changeSequence_;
     change_.archive = archivePath_;
     change_.into = archive_->currentFolder();
     change_.runtime = settings_.runtime;
     return true;
+}
+
+bool AppWindow::isCurrentChange(quint64 sequence) const {
+    return !closing_ && sequence == changeSequence_ && change_.archive == archivePath_;
 }
 
 void AppWindow::addToOpen(const QStringList &paths, const QString &into) {
@@ -214,7 +219,13 @@ void AppWindow::askWaiting(const ChangeOutcome &outcome) {
     box->setEscapeButton(no);
     styleThemedMessageBox(box, no);
     change_.waiting = outcome.waiting; // its file goes with this
-    connect(box, &QMessageBox::finished, this, [this, box, go]() {
+    connect(box, &QMessageBox::finished, this, [this, box, go, sequence = changeSequence_]() {
+        if (!isCurrentChange(sequence)) {
+            if (sequence == changeSequence_) {
+                change_.waiting.reset(); // another archive was opened; the file goes now
+            }
+            return;
+        }
         if (box->clickedButton() == go) {
             startChange();
         } else {
@@ -225,12 +236,13 @@ void AppWindow::askWaiting(const ChangeOutcome &outcome) {
     box->open();
 }
 
-void AppWindow::askRemove(const seedarc::experimental::RemovePlan &plan) {
+void AppWindow::askRemove(const seedarc::experimental::RemovePlan &plan,
+                          const ChangeConfirmation &confirmation) {
+    const QStringList &paths = confirmation.paths;
     const QString what =
-        change_.remove.size() == 1
-            ? QStringLiteral("从压缩包删除“%1”？")
-                  .arg(change_.remove.first().section(QLatin1Char('/'), -1))
-            : QStringLiteral("从压缩包删除选中的 %1 项？").arg(change_.remove.size());
+        paths.size() == 1
+            ? QStringLiteral("从压缩包删除“%1”？").arg(paths.first().section(QLatin1Char('/'), -1))
+            : QStringLiteral("从压缩包删除选中的 %1 项？").arg(paths.size());
     QString why = plan.removed_files == 0 ? QStringLiteral("里面没有文件。")
                                           : QStringLiteral("共 %1 个文件，%2。")
                                                 .arg(plan.removed_files)
@@ -254,18 +266,21 @@ void AppWindow::askRemove(const seedarc::experimental::RemovePlan &plan) {
     box->setDefaultButton(no);
     box->setEscapeButton(no);
     styleThemedMessageBox(box, nullptr, go);
-    connect(box, &QMessageBox::finished, this, [this, box, go]() {
-        if (box->clickedButton() == go) {
-            change_.removeConfirmed = true;
-            startOrAsk();
-        }
-    });
+    connect(box, &QMessageBox::finished, this,
+            [this, box, go, confirmation, sequence = changeSequence_]() {
+                if (isCurrentChange(sequence) && box->clickedButton() == go) {
+                    change_.confirmed = confirmation;
+                    startOrAsk();
+                }
+            });
     box->open();
 }
 
 void AppWindow::startOrAsk() {
     const auto now = fileStamp(change_.archive);
-    if (now && !runner_->changeSystem().recycles(change_.archive, now->size)) {
+    const bool answered = change_.keepOldBeside || !change_.saveAs.isEmpty();
+    if (!answered && now && (!change_.confirmed || change_.confirmed->archive == *now) &&
+        !runner_->changeSystem().recycles(change_.archive, now->size)) {
         askWithoutRecycleBin();
     } else {
         startChange();
@@ -273,7 +288,7 @@ void AppWindow::startOrAsk() {
 }
 
 void AppWindow::startChange() {
-    if (closing_ || runner_->isRunning() || change_.archive != archivePath_) {
+    if (runner_->isRunning() || !isCurrentChange(changeSequence_)) {
         return; // something else was begun while a question stood
     }
     undoing_ = false;
@@ -292,44 +307,55 @@ void AppWindow::askWithoutRecycleBin() {
     QPushButton *no = box->addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
     box->setEscapeButton(no);
     styleThemedMessageBox(box, save);
-    connect(box, &QMessageBox::finished, this, [this, box, save, keep]() {
-        if (box->clickedButton() == keep) {
-            change_.keepOldBeside = true;
-            startChange();
-        } else if (box->clickedButton() == save) {
-            const QString path = QFileDialog::getSaveFileName(
-                this, QStringLiteral("另存为新的压缩包"), QFileInfo(archivePath_).path(),
-                QStringLiteral("SeedArc 压缩包 (*.sarc)"), nullptr,
-                QFileDialog::DontConfirmOverwrite); // existing files are refused
-            if (!path.isEmpty()) {
-                change_.saveAs = path;
-                startChange();
-            }
-        }
-    });
+    connect(box, &QMessageBox::finished, this,
+            [this, box, save, keep, sequence = changeSequence_]() {
+                if (!isCurrentChange(sequence)) {
+                    return;
+                }
+                if (box->clickedButton() == keep) {
+                    change_.keepOldBeside = true;
+                    startChange();
+                } else if (box->clickedButton() == save) {
+                    const QString path = QFileDialog::getSaveFileName(
+                        this, QStringLiteral("另存为新的压缩包"), QFileInfo(archivePath_).path(),
+                        QStringLiteral("SeedArc 压缩包 (*.sarc)"), nullptr,
+                        QFileDialog::DontConfirmOverwrite); // existing files are refused
+                    if (!path.isEmpty() && isCurrentChange(sequence)) {
+                        change_.saveAs = path;
+                        startChange();
+                    }
+                }
+            });
     box->open();
 }
 
-void AppWindow::askSameNames(const QStringList &names) {
+void AppWindow::askSameNames(const ChangeConfirmation &confirmation) {
+    const QStringList &names = confirmation.paths;
     constexpr qsizetype shown = 8;
     QString list = names.first(std::min(names.size(), shown)).join(QLatin1Char('\n'));
     if (names.size() > shown) {
         list += QStringLiteral("\n…… 共 %1 个").arg(names.size());
     }
     QMessageBox *box =
-        question(QStringLiteral("包里已经有同名的文件"),
-                 QStringLiteral("包里已经有同名的文件，要用新的替换吗？\n\n") + list);
-    QPushButton *go = box->addButton(QStringLiteral("替换"), QMessageBox::AcceptRole);
+        names.isEmpty()
+            ? question(QStringLiteral("添加清单已变化"),
+                       QStringLiteral("现在没有同名文件了，要继续添加吗？"))
+            : question(QStringLiteral("包里已经有同名的文件"),
+                       QStringLiteral("包里已经有同名的文件，要用新的替换吗？\n\n") + list);
+    QPushButton *go =
+        box->addButton(names.isEmpty() ? QStringLiteral("继续添加") : QStringLiteral("替换"),
+                       QMessageBox::AcceptRole);
     QPushButton *no = box->addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
     box->setDefaultButton(no);
     box->setEscapeButton(no);
     styleThemedMessageBox(box, go);
-    connect(box, &QMessageBox::finished, this, [this, box, go]() {
-        if (box->clickedButton() == go) {
-            change_.replaceSameNames = true;
-            startChange();
-        }
-    });
+    connect(box, &QMessageBox::finished, this,
+            [this, box, go, confirmation, sequence = changeSequence_]() {
+                if (isCurrentChange(sequence) && box->clickedButton() == go) {
+                    change_.confirmed = confirmation;
+                    startOrAsk(); // the archive may have grown since
+                }
+            });
     box->open();
 }
 
@@ -337,12 +363,12 @@ void AppWindow::onChanged(const ChangeOutcome &outcome) {
     if (closing_) {
         return;
     }
-    if (!outcome.sameNames.isEmpty()) {
-        askSameNames(outcome.sameNames);
-        return;
-    }
-    if (outcome.plan) {
-        askRemove(*outcome.plan);
+    if (outcome.confirmation) {
+        if (outcome.plan) {
+            askRemove(*outcome.plan, *outcome.confirmation);
+        } else {
+            askSameNames(*outcome.confirmation);
+        }
         return;
     }
     if (outcome.waiting) {

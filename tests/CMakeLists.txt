@@ -67,6 +67,15 @@ seedarc_target_defaults(seedarc_foreign_tests)
 add_test(NAME foreign.archives COMMAND seedarc_foreign_tests "${CMAKE_CURRENT_SOURCE_DIR}/foreign/fixtures"
     "${CMAKE_CURRENT_BINARY_DIR}/foreign-work-$<CONFIG>")
 set_tests_properties(foreign.archives PROPERTIES TIMEOUT 120)
+# It replaces operator new, which ThreadSanitizer defines itself.
+if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
+    add_executable(seedarc_foreign_alloc_tests foreign_alloc_tests.cpp)
+    target_link_libraries(seedarc_foreign_alloc_tests PRIVATE SeedArc::core)
+    seedarc_target_defaults(seedarc_foreign_alloc_tests)
+    add_test(NAME foreign.out_of_memory COMMAND seedarc_foreign_alloc_tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/foreign/fixtures" "${CMAKE_CURRENT_BINARY_DIR}/foreign-alloc-$<CONFIG>")
+    set_tests_properties(foreign.out_of_memory PROPERTIES TIMEOUT 600)
+endif()
 
 # The codec boundary (internal header): block encode / decode, limits and errors; in memory only.
 add_executable(seedarc_codec_tests codec_tests.cpp)
@@ -121,12 +130,12 @@ else()
 endif()
 
 # The CLI on the solid recipe format (docs/core-port-plan.md P3): usage, round trips through every
-# tier, refusals; posix_refusals (links, shared output directories) on Linux only.
+# tier, refusals; the POSIX path and refusal cases run on Linux only.
 set(cli_cases help short_help help_command version missing unknown extra search benchmark usage
     missing_archive round_trip tiers old_tiers generations splice remove constraints times_frames
     foreign)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND cli_cases posix_refusals)
+    list(APPEND cli_cases posix_input_path posix_output_path posix_refusals posix_fifo)
 endif()
 foreach(case IN LISTS cli_cases)
     add_test(NAME cli.${case}
@@ -154,6 +163,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         "${CMAKE_CURRENT_SOURCE_DIR}/foreign/fixtures/enc-headers.7z"
         "${CMAKE_CURRENT_BINARY_DIR}/cli-prompt-out-$<CONFIG>")
     set_tests_properties(cli.password_prompt PROPERTIES TIMEOUT 300)
+elseif(WIN32)
+    add_executable(seedarc_cli_stdin_tests cli_stdin_windows_tests.cpp)
+    target_link_options(seedarc_cli_stdin_tests PRIVATE $<$<BOOL:${MINGW}>:-municode>)
+    seedarc_target_defaults(seedarc_cli_stdin_tests)
+    add_test(NAME cli.password_stdin COMMAND seedarc_cli_stdin_tests "$<TARGET_FILE:seedarc_cli>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/foreign/fixtures/enc-headers.7z")
+    set_tests_properties(cli.password_stdin PROPERTIES TIMEOUT 300)
 endif()
 
 # Golden samples of the frozen format version 1 (ADR-0017 item 6, tests/golden/golden.py):

@@ -306,6 +306,11 @@ void GuiShellTests::outputNames() {
     const QStringList set{QStringLiteral("C:/v.part2.rar"), QStringLiteral("C:/v.part1.rar"),
                           QStringLiteral("C:/w.part2.rar"), QStringLiteral("C:/z.zip")};
     QCOMPARE(withoutFollowingVolumes(set), (QStringList{set[1], set[2], set[3]}));
+    // Without its first volume a set is still one archive; another folder's is another one.
+    const QStringList later{QStringLiteral("C:/v.part3.rar"), QStringLiteral("C:/V.PART2.rar"),
+                            QStringLiteral("C:/x/v.part2.rar"), QStringLiteral("C:/w.part2.rar")};
+    QCOMPARE(withoutFollowingVolumes(later), (QStringList{later[0], later[2], later[3]}));
+    QCOMPARE(withoutFollowingVolumes({later[1]}), QStringList{later[1]});
 }
 
 void GuiShellTests::compressSingleFileAndRename() {

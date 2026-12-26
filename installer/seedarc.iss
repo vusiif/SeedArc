@@ -99,6 +99,8 @@ Root: HKA; Subkey: "Software\Classes\{#ProgId}\shell\open\command"; ValueType: s
 ; Two commands per class: compressing for the first two classes, extracting for archives.
 #define Verb(int i) (i < 4 ? 2 : 0) + i % 2
 #define I
+#define FindHandle
+#define FindResult
 
 ; ---- The COM server behind the menu: one class per command.
 #sub ComClass
@@ -134,6 +136,7 @@ Root: HKA; Subkey: "Software\Classes\{#Key(I / 2)}\shell\{#Verbs[Verb(I)]}"; Fla
 [Code]
 const
   SarcKey = 'Software\Classes\.sarc';
+  OwnKey = 'Software\SeedArc';
   UserEnvironment = 'Environment';
   MachineEnvironment = 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment';
 
@@ -165,13 +168,15 @@ begin
     Result := UserEnvironment;
 end;
 
-// Adds {app} to PATH or takes it out; every other entry keeps its text and place.
-procedure ChangePath(Add: Boolean);
+// Adds Dir to PATH or takes it out; every other entry keeps its text and place. True if PATH was
+// changed.
+function ChangePath(Dir: String; Add: Boolean): Boolean;
 var
   Old, Rest, Entry, Kept: String;
   Position: Integer;
   Found: Boolean;
 begin
+  Result := False;
   if not RegQueryStringValue(HKA, EnvironmentKey, 'Path', Old) then begin
     // No value, or one that cannot be read as text: only the first may be replaced.
     if RegValueExists(HKA, EnvironmentKey, 'Path') then
@@ -186,7 +191,7 @@ begin
     if Position = 0 then
       Position := Length(Rest) + 1;
     Entry := Copy(Rest, 1, Position - 1);
-    if CompareText(RemoveBackslashUnlessRoot(Entry), ExpandConstant('{app}')) = 0 then
+    if CompareText(RemoveBackslashUnlessRoot(Entry), Dir) = 0 then
       Found := True
     else
       Kept := Kept + Copy(Rest, 1, Position);
@@ -195,31 +200,137 @@ begin
   if Add and not Found then begin
     if (Old <> '') and (Old[Length(Old)] <> ';') then
       Old := Old + ';';
-    RegWriteExpandStringValue(HKA, EnvironmentKey, 'Path', Old + ExpandConstant('{app}'));
+    Result := RegWriteExpandStringValue(HKA, EnvironmentKey, 'Path', Old + Dir);
   end else if not Add and Found then begin
     // Ours was the last entry: the separator in front of it was added with it.
     if (Old[Length(Old)] <> ';') and (Kept <> '') and (Kept[Length(Kept)] = ';') then
       Delete(Kept, Length(Kept), 1);
     if Kept = '' then
-      RegDeleteValue(HKA, EnvironmentKey, 'Path')
+      Result := RegDeleteValue(HKA, EnvironmentKey, 'Path')
     else
-      RegWriteExpandStringValue(HKA, EnvironmentKey, 'Path', Kept);
+      Result := RegWriteExpandStringValue(HKA, EnvironmentKey, 'Path', Kept);
   end;
+end;
+
+// The tasks of the installation this one replaces, as ",menu,path,"; read before Setup writes
+// its own.
+var
+  PreviousTasks: String;
+
+procedure ReadPreviousTasks;
+begin
+  if not RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Copy(SetupSetting("AppId"), 2)}_is1',
+      'Inno Setup: Selected Tasks', PreviousTasks) then
+    PreviousTasks := '';
+  PreviousTasks := ',' + PreviousTasks + ',';
+end;
+
+// OwnKey's PathEntry is the PATH entry Setup added, or empty when it added none: an entry the user
+// had before stays theirs. Versions up to 1.1.2 did not note it. With their "path" task the entry
+// counts as ours; without it they took every one out, so one that is there now is the user's.
+procedure UpdatePath(Wanted: Boolean);
+var
+  Ours, App: String;
+begin
+  App := ExpandConstant('{app}');
+  if not RegQueryStringValue(HKA, OwnKey, 'PathEntry', Ours) then begin
+    Ours := '';
+    if Pos(',path,', PreviousTasks) > 0 then
+      Ours := App;
+  end;
+  if (Ours <> '') and (not Wanted or (CompareText(Ours, App) <> 0)) then begin
+    ChangePath(Ours, False);
+    Ours := '';
+  end;
+  if Wanted and ChangePath(App, True) then
+    Ours := App;
+  RegWriteStringValue(HKA, OwnKey, 'PathEntry', Ours);
+end;
+
+// The desktop shortcut of an earlier installation, if it still starts this program.
+procedure RemoveDesktopShortcut;
+var
+  Link: String;
+  Shell: Variant;
+begin
+  Link := ExpandConstant('{autodesktop}\SeedArc.lnk');
+  if (Pos(',desktop,', PreviousTasks) = 0) or not FileExists(Link) then
+    exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    if CompareText(Shell.CreateShortcut(Link).TargetPath, ExpandConstant('{app}\{#AppExe}')) = 0 then
+      DeleteFile(Link);
+  except
+    Log('The desktop shortcut was left: ' + GetExceptionMessage);
+  end;
+end;
+
+#sub CheckClash
+  if FileExists(Dir + '\{#FindGetFileName(FindHandle)}') then
+    Result := '{#FindGetFileName(FindHandle)}';
+#endsub
+// A file of another program that Setup would replace in Dir and the uninstaller then delete, or
+// empty. Where one of our programs is, the folder is ours.
+function Clash(Dir: String): String;
+begin
+  Result := '';
+  if FileExists(Dir + '\seedarc_gui.exe') or FileExists(Dir + '\seedarc_shell.exe') or
+    FileExists(Dir + '\seedarc.exe') then
+    exit;
+  if FileExists(Dir + '\platforms\qwindows.dll') then
+    Result := 'platforms\qwindows.dll';
+#for {FindHandle = FindResult = FindFirst(StageDir + "\*", 0); FindResult; FindResult = FindNext(FindHandle)} CheckClash
+end;
+
+function ClashMessage: String;
+begin
+  Result := Clash(RemoveBackslashUnlessRoot(WizardDirValue));
+  if Result <> '' then
+    Result := '这个文件夹里有别的程序的文件（' + Result + '），装进去会把它盖掉。请换一个文件夹。';
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Message: String;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and not WizardSilent then begin
+    Message := ClashMessage;
+    if Message <> '' then begin
+      MsgBox(Message, mbError, MB_OK);
+      Result := False;
+    end;
+  end;
+end;
+
+// Asked again here for a silent installation, which stops.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := ClashMessage;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssInstall then
+    ReadPreviousTasks;
   if CurStep = ssPostInstall then begin
     if not WizardIsTaskSelected('assoc') then
       ReleaseSarc;
-    ChangePath(WizardIsTaskSelected('path'));
+    if not WizardIsTaskSelected('desktop') then
+      RemoveDesktopShortcut;
+    UpdatePath(WizardIsTaskSelected('path'));
   end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Ours: String;
 begin
   if CurUninstallStep = usPostUninstall then begin
     ReleaseSarc;
-    ChangePath(False);
+    if RegQueryStringValue(HKA, OwnKey, 'PathEntry', Ours) and (Ours <> '') then
+      ChangePath(Ours, False);
+    RegDeleteValue(HKA, OwnKey, 'PathEntry');
+    RegDeleteKeyIfEmpty(HKA, OwnKey);
   end;
 end;

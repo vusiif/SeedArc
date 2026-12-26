@@ -883,6 +883,46 @@ elseif(CASE STREQUAL "old_tiers")
     endforeach()
     expect_no_leftovers()
     file(REMOVE_RECURSE "${work}")
+elseif(CASE STREQUAL "posix_input_path")
+    fresh_work(posix-input-path)
+    file(MAKE_DIRECTORY "${work}/real/sub")
+    file(WRITE "${work}/real/note.txt" "chosen contents")
+    file(WRITE "${work}/note.txt" "different contents")
+    file(CREATE_LINK "${work}/real/sub" "${work}/shortcut" SYMBOLIC)
+    # The parent is real/, because the operating system looks through the shortcut first.
+    expect_cli(0 "compressed:" ""
+        compress "${work}/shortcut/../note.txt" -o "${work}/notes.sarc" --tier fastest)
+    expect_cli(0 "extracted:" "" extract "${work}/notes.sarc" -o "${work}/restored")
+    file(READ "${work}/restored/note.txt" restored)
+    if(NOT restored STREQUAL "chosen contents")
+        message(FATAL_ERROR "${CASE}: the archive did not contain the selected file")
+    endif()
+    # A shortcut is still refused when it is the selected input itself.
+    foreach(suffix IN ITEMS "/" "/.")
+        expect_cli(5 "" "symbolic link"
+            compress "${work}/shortcut${suffix}" -o "${work}/shortcut.sarc" --tier fastest)
+    endforeach()
+    if(EXISTS "${work}/shortcut.sarc")
+        message(FATAL_ERROR "${CASE}: a selected symbolic link produced an archive")
+    endif()
+    # A folder is stored under its own name, not under one made from the text of the path.
+    expect_cli(0 "compressed:" "" compress "${work}/shortcut/.." "${work}/note.txt"
+        -o "${work}/parent.sarc" --tier fastest)
+    expect_cli(0 "extracted:" "" extract "${work}/parent.sarc" -o "${work}/parent")
+    if(NOT EXISTS "${work}/parent/real/note.txt")
+        message(FATAL_ERROR "${CASE}: the folder did not keep its name")
+    endif()
+    expect_no_leftovers()
+    file(REMOVE_RECURSE "${work}")
+elseif(CASE STREQUAL "posix_output_path")
+    fresh_work(posix-output-path)
+    make_tree("${work}/in")
+    expect_cli(0 "compressed:" ""
+        compress "${work}/in" -o "${work}/./tree.sarc" --tier fastest)
+    expect_cli(0 "extracted:" "" extract "${work}/tree.sarc" -o "${work}/./restored")
+    expect_same_tree("${work}/in" "${work}/restored")
+    expect_no_leftovers()
+    file(REMOVE_RECURSE "${work}")
 elseif(CASE STREQUAL "posix_refusals")
     # Linux (ADR-0004): links in the input and shared output directories are refused with exit
     # code 5 and leave nothing behind.
@@ -902,6 +942,27 @@ elseif(CASE STREQUAL "posix_refusals")
     if(NOT produced STREQUAL "in;ok.sarc;shared")
         message(FATAL_ERROR "${CASE}: unexpected output: ${produced}")
     endif()
+    file(REMOVE_RECURSE "${work}")
+elseif(CASE STREQUAL "posix_fifo")
+    # A FIFO without a writer is refused, not waited for; a link to an archive is followed.
+    fresh_work(posix-fifo)
+    make_tree("${work}/in")
+    expect_cli(0 "compressed:" "" compress "${work}/in" -o "${work}/ok.sarc" --tier fastest)
+    file(CREATE_LINK "${work}/ok.sarc" "${work}/link.sarc" SYMBOLIC)
+    expect_cli(0 "verified:" "" verify "${work}/link.sarc")
+    execute_process(COMMAND mkfifo "${work}/pipe.sarc" COMMAND_ERROR_IS_FATAL ANY)
+    foreach(arguments IN ITEMS "list;${work}/pipe.sarc" "verify;${work}/pipe.sarc"
+            "describe;${work}/pipe.sarc" "extract;${work}/pipe.sarc;-o;${work}/out"
+            "append;${work}/pipe.sarc;${work}/in;-o;${work}/new.sarc"
+            "remove;${work}/pipe.sarc;a;-o;${work}/new.sarc"
+            "splice;${work}/ok.sarc;${work}/pipe.sarc;-o;${work}/new.sarc")
+        execute_process(COMMAND "${SEEDARC_CLI}" ${arguments} RESULT_VARIABLE code TIMEOUT 60
+            OUTPUT_QUIET ERROR_QUIET)
+        if(NOT code EQUAL 5)
+            message(FATAL_ERROR "${CASE}: ${arguments}: expected exit code 5, got: ${code}")
+        endif()
+    endforeach()
+    expect_no_leftovers()
     file(REMOVE_RECURSE "${work}")
 else()
     message(FATAL_ERROR "Unknown CLI test case: ${CASE}")

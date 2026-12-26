@@ -120,6 +120,8 @@ class QuickWindow final : public QWidget {
     // Several archives: all of them, by the size of their files, over the bar of this one.
     QLabel *overallText_ = nullptr;
     QProgressBar *overall_ = nullptr;
+    double allBytes_ = 0;  // of all archives
+    double doneBytes_ = 0; // of those before archiveIndex_
     QList<quint64> archiveBytes_;
     ProgressDetails *details_ = nullptr;
     QPushButton *detailsButton_ = nullptr;

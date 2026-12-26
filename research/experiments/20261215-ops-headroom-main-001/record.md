@@ -62,7 +62,7 @@
 
 ### 6.1 完整性与重复噪声
 - `python -I -B analyze.py results/india/raw.jsonl --json-out results/india/summary.json` 退出码 **0**。
-- `build` 退出码 0、警告 0；`end.failures` 为空；全部 **625 / 625** 条 `eval` 行 `compress.exit == 0`、`verify_exit == 0` 且字节有效；Part P 全部 **210 / 210** 对重复运行的归档字节逐字节一致。
+- `build` 退出码 0、警告 0；`end.failures` 为空；全部 **625 / 625** 条 `eval` 行 `compress.exit == 0`、`verify_exit == 0` 且字节有效；Part P 全部 **210 / 210** 对重复运行的归档长度一致（2026-12-26 更正：原写“逐字节一致”，但脚本只比较了长度，没有比较内容）。
 - Part P 重复测量噪声（`max/min`，210 对）：中位 **1.0257×**，最大 **1.3249×**，超 5% 计 57 对，超 10% 计 18 对（所有达标的时间余量均在 11.97%–71.79%）。
 
 ### 6.2 每棵树预登记判定总表

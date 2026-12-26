@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新于 2026-12-26。**最新已发布版本为 v1.1.2**（`14048dc`），当前 v1 审查基线为 `8718d4e`。12 月 26 日全项目审查（REV-1226）的 19 条已逐条核实，全部属实，**由外部执行者修，待领取**。来修的人直接看[第 8 节](#8-rev-1226-整改任务交给外部修)，背景见[完整报告](docs/review_results/SeedArc_全项目审查_2026-12-26.md)。
+更新于 2026-12-26。**最新已发布版本为 v1.1.2**（`14048dc`），v1 审查基线为 `8718d4e`。12 月 26 日全项目审查（REV-1226）的 19 条全部属实，**18 条已修并验收；B6 等用户决定**。结果见[第 8 节](#8-rev-1226-整改结果)，背景见[完整报告](docs/review_results/SeedArc_全项目审查_2026-12-26.md)。
 
 12 月 24 日已完成界面重做（GUI-006）的三个阶段、双轴选档（AXIS-001）和进度详细信息（PROG-001），并发布 v1.1.0。基线 `a37d47a` 的 [REV-V1-1224 审查](docs/review_results/SeedArc_v1全面审查报告_2026-12-24.md)有部分发现经复核调整。五处确认问题随 v1.1.1 修复，另六条 Medium 随 v1.1.2 修复，逐条结论见 [STATUS.md](STATUS.md) 的 REV-V1-1224 行和[核实记录](docs/review_results/SeedArc_v1审查核实_2026-12-24.md)。
 
@@ -12,7 +12,7 @@
 
 ## 0. 五分钟上手
 
-1. 读 [AGENTS.md](AGENTS.md)、[STATUS.md](STATUS.md) 和[第 8 节的整改任务](#8-rev-1226-整改任务交给外部修)。接手界面任务时再读[界面重做计划](docs/gui-redesign-plan.md)第 1、2、6 节和第 7 节的“第三阶段”，界面原型见 [HTML 原型](docs/ui-prototypes/index.html)的“合一”。
+1. 读 [AGENTS.md](AGENTS.md)、[STATUS.md](STATUS.md) 和[第 8 节的整改结果](#8-rev-1226-整改结果)。接手界面任务时再读[界面重做计划](docs/gui-redesign-plan.md)第 1、2、6 节和第 7 节的“第三阶段”，界面原型见 [HTML 原型](docs/ui-prototypes/index.html)的“合一”。
 2. 用 `git log -5 --oneline` 和 `git status --short --branch` 确认当前检出和工作区。`8718d4e` 是本轮审查基线，后续修改以实际 Git 状态为准。
 3. 核对 `docs/users_idea/` 两份原稿的 SHA256 是否仍是 `368ad5b9…`、`550dd2ba…`（2026-12-26 复核，与 STATUS 的已读快照一致）。变了先读新内容。
 4. 构建与测试使用已有的 `build/msvc-vs2026-gui-release`。新检出先设置下列环境变量，再运行 `cmake --preset msvc-vs2026-gui-release` 配置。
@@ -24,7 +24,7 @@ $env:PATH = "$env:SEEDARC_QT_ROOT\bin;$env:PATH"
 cmake --build build/msvc-vs2026-gui-release --config Release --parallel 4
 ```
 
-该基线的 GUI Release 构建注册 52 项测试。使用普通 Windows 用户权限从同一个 CTest 进程运行全套，避免不同批次同时写入 GUI 日志。
+GUI Release 构建现在注册 54 项测试。使用普通 Windows 用户权限从同一个 CTest 进程运行全套，避免不同批次同时写入 GUI 日志。
 
 ```powershell
 ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-on-failure --no-tests=error
@@ -136,98 +136,41 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
 - [精简审查](docs/review_results/SeedArc_代码与体积精简审查报告_2026-12-18.md)第 3、4 批大重构须用户先拍板。`rules.json` 预编译已否决，不要再提；zstd 旧格式暂缓。
 - M4 / M5 / M6 与遗留清理（旧留出集、WSL 旧目录、远端旧分支 `gui-ui1` / `gui-ui1b`）见 STATUS；清理须用户同意。
 
-## 8. REV-1226 整改任务（交给外部修）
+## 8. REV-1226 整改结果
 
-**现状（2026-12-26）**：[审查报告](docs/review_results/SeedArc_全项目审查_2026-12-26.md)的 19 条已由 v1 会话逐条对照 `8718d4e` 的代码核实，**全部属实**，代码一行未改。用户决定由外部执行者来修。本节的轻重和补充以核实结果为准，报告提供背景和更多源码位置。
+**现状（2026-12-26）**：[审查报告](docs/review_results/SeedArc_全项目审查_2026-12-26.md)的 19 条里，A1–A12 和 B1–B5、B7 已修；B6 等用户决定。Codex 做了 A1、A4、A8 和 A2 的大半，额度用完后由 v1 会话审查、补完并验收。每条原来的位置、复现和要求见 `git show 70e0a1d:HANDOFF.md` 第 8 节。
 
-### 8.1 开工前
+### 8.1 改了什么
 
-- 先按第 0 节核对环境和用户原稿，在 [STATUS.md](STATUS.md) 的 REV-1226-FIX 行登记负责人和写入范围。规矩见第 5 节。
-- **不提交、不推送、不发版**，除非用户明确说。工作区里 `HANDOFF.md`、`STATUS.md` 和审查报告是还没提交的文档，不要丢弃。
-- **不要动**：v2 的检出和分支、`docs/users_idea/`、`third_party/unrarun`、已发布的安装包、归档格式 v1。改公共 C++ 接口（`core/include/seedarc/`）先说明影响。
-- **打包一律加 `-OutputDir <新建的单独目录>`**，A12 修好之前默认输出会覆盖本地已发布的 1.1.2。安装器只在 Windows Sandbox 里测，不要在用户电脑上安装。
-- 修每条之前先写出会失败的测试，再改代码。不为通过测试而放宽安全检查。
-
-### 8.2 要修的 12 条（建议按这个顺序）
-
-“已复现”指 v1 会话用真实程序跑出来过；“只看了代码”的，动手时先复现。
-
-**A1. Linux 会压进错的文件，且不报错（已复现，比报告的 P3 严重）**
-- 位置：`core/filesystem/input_tree_posix.cpp:263` 的 `lexically_normal()`；输出侧在 `core/filesystem/safe_output_posix_directory.inc:23`。
-- 复现输入：`mkdir -p real/sub; echo right > real/x.txt; echo wrong > x.txt; ln -s real/sub link; seedarc compress link/../x.txt -o l.sarc`。退出码 0，解出来是 `wrong`，而 `cat link/../x.txt` 是 `right`。
-- 复现输出：`-o ./o.sarc` 和 `-o ./d` 都报 `unsafe output root component`，去掉 `./` 就正常。
-- 要求：输入按系统的规则解析 `..`；输入对象本身是链接时仍然拒绝；存进包里的名字不变。输出接受 `.` 分量，`..` 和符号链接仍然拒绝，逐级 `O_NOFOLLOW` 保留。
-
-**A2. 确认之后内容可能已经变了（只看了代码）**
-- 位置：`gui/src/app_window_change.cpp:259`、`:329` 只存一个布尔值；`gui/src/archive_change.cpp` 第二次运行重新读包。撤销凭据在 `archive_change.cpp:223`，是旧包进回收站**之后**才读的。
-- 影响：确认框开着时别的程序改了包，点确认后按新内容执行，不再问。旧包仍会保留，所以不会彻底丢数据。撤销可能指向别人写的那一版。
-- 要求：确认绑定当时的文件标识和展示过的清单，变了就重新预检、重新问。撤销绑定本次换上去的那个文件，路径上已是别的文件就不提供撤销。
-
-**A3. 安装器会删掉用户自己加的 PATH 项（只看了代码）**
-- 位置：`installer/seedarc.iss:169` 的 `ChangePath`，`:215`、`:223` 调用。
-- 影响：PATH 里原本就有安装目录时，没勾“加入 PATH”的安装以及卸载都会删掉它。这个选项默认不勾。
-- 要求：只删安装器自己加的。要考虑从 1.1.2 及更早版本升级：旧版没有留下记录，规则定下来后写进注释。沙盒测三种情况：原先就有、取消勾选、卸载。
-
-**A4. 同名替换后换了压缩方式（已用命令行走同样步骤复现）**
-- 位置：`gui/src/archive_change.cpp` 的 `addToArchive`，先 `remove_from_archive` 再用空配方 `append_tree`。
-- 复现：第一代用 `fastest`，第二代用 `smallest`，删掉第二代的全部文件再 `append`，新的一代变成 `fastest`。
-- 要求：开始时记下原来最后一代的配方，追加时明确传入（ADR-0025 第 2 节）。
-
-**A5. 内存不足时进程直接崩溃（解压侧已复现）**
-- 位置：`core/foreign/foreign_archive.cpp:638` 启动线程后还会分配（`new PeekInStream`、`:656` 的 `sink`）；`core/foreign/create.cpp:746` 同样写法，创建侧没有复现。
-- 复现：用 `ulimit -v` 从 8000 到 90000 每次加 1000 KiB，解压一个 50 个随机文件的 `.tar.gz`，83 次里 1 次退出码 134，`terminate called without an active exception`。
-- 要求：正常、取消、异常三条路都先放掉管道读端，再等线程结束；报 `resource_limit`，不留临时文件。`pipe_in` 声明在线程之前，光换成 `std::jthread` 会先等线程、后放读端，可能死等。
-
-**A6. 输入密码时取消不对（两处都在 Linux 复现；审查方在 Windows 复现了第一处）**
-- `--password-stdin`：`cli/password.cpp:148` 的 `std::getline` 收不到取消。标准输入一直不给内容时，Ctrl+C 之后仍卡着。
-- 密码提示：`cli/main.cpp:840` 返回空以后沿用之前的密码错误，退出码 2，应为 4。
-- 要求：两处取消都是退出码 4；没有密码的 EOF 仍是参数错误；密码用完清零的做法不能退步。Windows 的管道、控制台、文件三种标准输入都要能用。`tests/cli_prompt_posix_tests.cpp` 加上退出码断言，样本用 `tests/foreign/fixtures/enc-headers.7z`。压缩时的 `--encrypt` 也会读密码，一并检查。
-
-**A7. Linux 命名管道会卡死（`verify`、`describe` 已复现）**
-- 位置：`core/solid/decode.cpp:57`。
-- 复现：`mkfifo p.sarc; seedarc verify p.sarc`，Ctrl+C 也停不下来。`list` 正常（退出码 5）。`extract` 及 `append`、`splice` 等同样读归档的命令没有试。
-- 要求：不阻塞地打开，在同一个描述符上确认是普通文件；普通归档（含经符号链接打开的）照旧能读。
-
-**A8. 预览、双击、拖出不理会解压上限（只看了代码）**
-- 位置：`gui/src/take_out.cpp:119`（外来格式）、`:158`（`.sarc`）。
-- 要求：外来格式取用户上限和内部上限中较小的一个；`.sarc` 把上限传给核心。报告说漏传 `recheckContents`：这里一直会复核，**没有安全问题**，不必改成可以关掉。
-
-**A9. 同一套 RAR 分卷解压两次（只看了代码）**
-- 位置：`gui/src/shell_request.cpp:234`。只选了后面两卷、没选第一卷时出现。
-- 要求：同一套只留一个；单独选中一卷仍能解压；不同文件夹、不同名字的卷互不影响。用 `vol.part*.rar` 样本测。
-
-**A10. 重装时取消桌面快捷方式，旧的还在（只看了代码）**
-- 位置：`installer/seedarc.iss:73`。只删指向本程序的快捷方式，沙盒里测。
-
-**A11. 装进别的软件的文件夹会覆盖同名 DLL（只看了代码）**
-- 位置：`installer/seedarc.iss:69` 的 `ignoreversion`，卸载时可能把这些文件一并删掉。
-- 要求：目标文件夹不空、又不是 SeedArc 原来的安装目录时，拒绝或明确警告。从旧版升级和静默安装必须照常。
-
-**A12. 重新打包默认覆盖已发布的安装包（代码确认）**
-- 位置：`installer/build.ps1`。已有同名安装包就停下，除非明确要求覆盖；同时核对构建目录里程序的版本和 `CMakeLists.txt` 一致。**不要自行改版本号**，下个版本由用户定。
-
-### 8.3 影响小的 7 条（可以顺手做）
-
-| 编号 | 问题 | 处理 |
+| 编号 | 改法 | 测试 |
 | --- | --- | --- |
-| B1 | `msvc-fuzz` 和 `clang-linux-fuzz` 预设漏了 `seedarc_fuzz_foreign` | 补进 `CMakePresets.json`，`docs/testing.md` 的“五个目标”同步改 |
-| B2 | README 没写要先设 `VCPKG_ROOT`、VS 2026 预设要 CMake 4.2；`docs/development.md` 7.4 节仍说 Linux 只支持 ASCII 名字 | 照实改，后者以 ADR-0005 为准 |
-| B3 | `research/experiments/20261215-ops-headroom-main-001/record.md:65` 写“逐字节一致”，脚本只比了长度 | 改成“长度一致”，注明更正日期，不改原始数据 |
-| B4 | 坏样本工具在基础包失败后继续跑（`tests/golden/bad_samples.cpp:346`） | 基础包失败就带原因退出。审查方见过段错误，v1 会话没能触发 |
-| B5 | `sandbox-test.ps1` 清空 `in`、`out`，`build.ps1` 清空 `stage` | 至少防住安装包本身就放在 `in` 或 `out` 里被删 |
-| B6 | 外来包里重复的文件夹记录会合并，ADR-0023 写的是拒绝 | 已复现，没有丢数据，后一条的时间生效。**先问用户**：改成拒绝可能让现在能解的包解不开，也可以改 ADR |
-| B7 | 批量解压每次刷新进度都遍历整个队列（`gui/src/quick_window.cpp` 的 `showProgress`） | 影响很小，预先算好总量即可 |
+| A1 Linux 压错文件、`./` 输出被拒 | 输入按系统的规则解析 `..`，本身是链接的输入仍拒绝；输出接受 `.` 分量，`..` 和链接仍拒绝 | `cli.posix_input_path`、`cli.posix_output_path` |
+| A2 确认之后包变了 | 确认绑定包的文件标识和展示过的清单，变了重新问；撤销只认本次换上去的文件 | `gui.archive_change` |
+| A3 安装器删掉用户的 PATH 项 | `Software\SeedArc` 的 `PathEntry` 记下安装器自己加的那一项，只删它。1.1.2 及更早没有记录：当时勾了“加入 PATH”就算安装器加的 | 沙盒 |
+| A4 替换后压缩方式变了 | 开始时记下最后一代的配方，追加时传入 | `gui.archive_change` |
+| A5 内存不足时崩溃 | 解压和创建两侧都先放掉管道读端，再等线程，再报 `resource_limit`；解压中途抛异常也清掉临时文件夹（这一处是新测试查出来的，报告里没有） | `foreign.out_of_memory` |
+| A6 密码输入取消不对 | `--password-stdin` 可以取消，两处取消都是退出码 4 | `cli.password_prompt`（Linux）、`cli.password_stdin`（Windows） |
+| A7 命名管道卡死 | 不阻塞地打开，确认是普通文件再读；七个读归档的命令都试了 | `cli.posix_fifo` |
+| A8 预览、双击、拖出不理会上限 | 用户上限传进去，超过时说明是设置里的上限 | `gui.preview` |
+| A9 同一套分卷解压两次 | 没选第一卷时，每套只留一个 | `gui.shell` |
+| A10 取消桌面快捷方式后还在 | 重装时删掉，只删指向本程序的 | 沙盒 |
+| A11 盖掉别的软件的 DLL | 目标文件夹里有会被盖掉的同名文件、又不是 SeedArc 的目录，就不装；静默安装以退出码 7 停下 | 沙盒 |
+| A12 打包覆盖已发布的安装包 | 已有同名安装包就停下，要覆盖须加 `-Overwrite`；核对命令行程序的版本（界面和右键程序里没有版本字样，查不了） | 实际运行 |
+| B1–B5、B7 | 模糊测试预设补上 `seedarc_fuzz_foreign`；README 和开发文档照实改；实验记录更正为“长度一致”；坏样本工具在基础包失败时带原因退出；安装包放在会被清空的目录里就停下；批量解压预先算好总量 | 现有测试 |
 
-### 8.4 验收
+**B6 要用户定**：外来包里重复的文件夹记录现在会合并，ADR-0023 写的是拒绝。建议保持合并、改 ADR：没有丢数据，改成拒绝会让现在能解的包解不开。
 
-- Windows：MSVC GUI Release 0 警告，CTest 全过（现在 52 项，加测试后会变多）。
-- A1、A5、A6、A7 改到 Linux：GCC Release、Clang ASan+UBSan、TSan 全过，无报告。快照做法见第 4 节。
-- 金样本必须逐字节不变；外来格式的样本照常能解。
-- A3、A10、A11：用 `installer/sandbox-test.ps1` 跑全套，并从 1.1.2 升级。`upgrade` 一项要求两个版本号不同，版本号没变时必报 FAIL，要在结果里说明。
-- 交回时逐条写：改了哪里、加了什么测试、修之前测试是否失败、实际跑了什么、没跑什么及原因。
+### 8.2 验收
 
-### 8.5 还没验证的
+- **Windows**：MSVC GUI Release 0 警告，CTest 54/54。之后只改了测试代码，重编后又跑了 `foreign` 和 `cli` 的 25 项，全过。
+- **Linux**（WSL）：GCC Release 50/50，Clang ASan+UBSan 50/50、无报告。TSan 49 项：48 项通过，`codec.boundary` 在三套同时跑时被 60 秒上限截停，单独重跑 18 秒通过。`foreign.out_of_memory` 自己替换 `operator new`，和 TSan 冲突，只在 TSan 构建里不编。
+- **模糊测试**：`clang-linux-fuzz` 六个目标都能编；`foreign` 跑了 121 秒、23 654 个输入，没有崩溃。
+- **沙盒**：同一套脚本 52 项通过，包括从已发布的 1.1.2 升级。唯一的 FAIL 是 `upgrade`，它要求两个版本号不同，而版本号没改。已发布的 1.1.2 安装包没变（`f2b2dfcc…`）。
+- **修之前会失败**：`foreign.out_of_memory` 换回旧代码验过，进程崩溃并留下临时文件夹。A1、A6、A7 修之前用真实程序复现过。其余的测试没有拿旧代码反过来验。
 
-- A3、A10、A11 本来要在沙盒实测，2026-12-26 三次都是没跑完就关了，原因没查明。当时空闲内存约 4 GB。以前的情况见第 6 节。
-- 审查方当时跑过的：Windows GUI Release 构建成功；全量 CTest 50/52，`gui.shell` 和 `gui.preview` 因日志被占用失败，单独重跑通过；Inno 7 在单独目录编译成功，已发布的安装包没变。详见[动态验证](docs/review_results/SeedArc_全项目审查_2026-12-26.md#动态验证)。
-- v1 会话的 Linux 实测用的是 GCC Release 程序，其核心和命令行代码与 `8718d4e` 相同。
+### 8.3 还没验证的，和新发现的
+
+- **7-Zip 编码器里有一处数据竞争，原来就有**：TSan 报 `LzFind.c:168` 写、`LzmaEnc.c:2192` 读同一个 `result`。`foreign.archives` 连跑 100 次，`70e0a1d` 出现 29 次，现在 32 次，所以 TSan 全套有时会因它失败。读代码看影响很小：收尾时还会再查一次读取错误。没有修，要修得给 7-Zip 加补丁，先问用户。
+- 7-Zip 有些**很小的**内存分配失败时会直接结束进程（例如 `CHandler::SetProperties`），那是上游的写法。测试因此只让 4 KiB 以上的分配失败。
+- `msvc-fuzz` 预设没有编；CLion 诊断没有跑；安装向导里“换一个文件夹”的提示框没有人工看过，沙盒里走的是静默安装。
+- 沙盒偶尔第一次启动几秒就退出，过十几秒重试就好。这次 WSL 开着、空闲内存 9 GB，也能跑完。

@@ -33,6 +33,7 @@
 #include <array>
 #include <cctype>
 #include <cstring>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -752,12 +753,23 @@ std::expected<void, Error> write_compressed_tar(const ForeignLayers &format, int
         return std::unexpected(
             Error{ErrorCode::resource_limit, "cannot start the compression thread"});
     }
-    auto compressed = compress_stream(format.outer, level, threads, pipe_in, unknown_size,
-                                      std::nullopt, out, run);
+    std::expected<void, Error> compressed;
+    std::exception_ptr thrown;
+    try {
+        compressed = compress_stream(format.outer, level, threads, pipe_in, unknown_size,
+                                     std::nullopt, out, run);
+    } catch (const std::bad_alloc &) {
+        compressed = std::unexpected(Error{ErrorCode::resource_limit, "out of memory"});
+    } catch (...) {
+        thrown = std::current_exception(); // only after the thread has ended
+    }
     // The last reference to the in-stream: its destructor closes the reading side once, which
     // ends the writer if the compression stopped early.
     pipe_in.Release();
     writer.join();
+    if (thrown) {
+        std::rethrow_exception(thrown);
+    }
     // A compression failure first: closing the pipe then made the tar writer fail too. A tar
     // failure (an input that changed) records its cause, which the compressor reports as well.
     if (!compressed) {

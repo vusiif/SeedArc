@@ -260,15 +260,27 @@ std::expected<InputTree, Error> InputTree::open(const std::filesystem::path &inp
     if (ec || absolute.empty()) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid input path"});
     }
-    auto native = absolute.lexically_normal().native();
-    while (native.size() > 1 && native.back() == '/') {
+    // Preserve intermediate components for the kernel to resolve in order. Trim a terminal
+    // slash or dot so selecting a directory link with either suffix still rejects the link.
+    auto native = absolute.native();
+    while (native.size() > 1 && (native.back() == '/' || native.ends_with("/."))) {
         native.pop_back();
     }
     if (native.find('\0') != std::string::npos) {
         return std::unexpected(Error{ErrorCode::invalid_argument, "invalid input path"});
     }
-    const auto separator = native.find_last_of('/');
-    auto name = separator == std::string::npos ? native : native.substr(separator + 1);
+    // The lexical form determines the archive label only. It must never select the input. What a
+    // final ".." names is known only after the links before it.
+    auto label = native.ends_with("/..") ? std::filesystem::canonical(native, ec).native()
+                                         : absolute.lexically_normal().native();
+    if (ec) {
+        return std::unexpected(Error{ErrorCode::io_error, "cannot resolve the input path"});
+    }
+    while (label.size() > 1 && label.back() == '/') {
+        label.pop_back();
+    }
+    const auto separator = label.find_last_of('/');
+    auto name = separator == std::string::npos ? label : label.substr(separator + 1);
     // The path the user typed may pass through links; the input object itself may not be one.
     // An O_PATH descriptor identifies the object without opening it (no side effects on devices).
     const Fd probe{::open(native.c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC)};

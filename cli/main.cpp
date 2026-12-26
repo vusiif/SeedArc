@@ -275,7 +275,13 @@ void print_recipe(const seedarc::experimental::PackSummary &packed, const PackCh
 // asked twice on the terminal (echo off), which must agree. Never from the arguments.
 std::expected<std::string, Error> new_password(bool from_stdin, std::stop_token stop) {
     if (from_stdin) {
-        auto password = seedarc::cli::password_from_stdin();
+        auto password = seedarc::cli::password_from_stdin(stop);
+        if (stop.stop_requested()) {
+            if (password) {
+                seedarc::cli::wipe(*password);
+            }
+            return std::unexpected(Error{ErrorCode::cancelled, "cancelled"});
+        }
         if (!password || password->empty()) {
             if (password) {
                 seedarc::cli::wipe(*password);
@@ -820,8 +826,14 @@ auto with_password(bool from_stdin, std::stop_token stop, Attempt attempt)
     -> decltype(attempt(std::optional<std::string>{})) {
     using Result = decltype(attempt(std::optional<std::string>{}));
     std::optional<std::string> password;
+    const auto cancelled = [] {
+        return Result{std::unexpected(seedarc::Error{seedarc::ErrorCode::cancelled, "cancelled"})};
+    };
     if (from_stdin) {
-        password = seedarc::cli::password_from_stdin();
+        password = seedarc::cli::password_from_stdin(stop);
+        if (!password && stop.stop_requested()) {
+            return cancelled();
+        }
         if (!password) {
             return Result{std::unexpected(
                 seedarc::Error{seedarc::ErrorCode::invalid_argument,
@@ -838,6 +850,9 @@ auto with_password(bool from_stdin, std::stop_token stop, Attempt attempt)
             std::cerr << "seedarc: wrong password\n";
         }
         password = seedarc::cli::ask_password("password: ", stop);
+        if (!password && stop.stop_requested()) {
+            return cancelled();
+        }
         if (!password) {
             break;
         }

@@ -205,9 +205,9 @@ std::expected<void, Error> putInPlace(const QString &target, const FileStamp &ex
                        .arg(nameOf(target), nameOf(backup)));
 }
 
-// The replaced archive at `backup` goes to the recycle bin; `out` tells where it is now.
-void putAway(const QString &archive, const QString &backup, const FileStamp &stamp, bool keep,
-             const ChangeSystem &system, ChangeOutcome &out) {
+// The replaced archive at `backup` goes to the recycle bin, or stays beside the archive.
+QString putAway(const QString &backup, const FileStamp &stamp, bool keep,
+                const ChangeSystem &system, ChangeOutcome &out) {
     QString place = backup;
     if (!keep) {
         if (const auto recycled = system.recycle(backup)) {
@@ -218,10 +218,7 @@ void putAway(const QString &archive, const QString &backup, const FileStamp &sta
     if (place == backup) {
         out.leftBeside = nameOf(backup);
     }
-    const auto now = fileStamp(archive);
-    if (now && !place.isEmpty() && fileStamp(place) == stamp) {
-        out.undo = ChangeUndo{archive, *now, place, stamp};
-    }
+    return place;
 }
 
 std::expected<FileStamp, Error> beginChange(const ChangeRequest &request) {
@@ -289,6 +286,9 @@ std::expected<ChangeOutcome, Error> finishChange(const ChangeRequest &request,
     if (backup.isEmpty() || !fresh.stamp()) {
         return failure(ErrorCode::io_error, QStringLiteral("替换不了原来的压缩包，它没有变。"));
     }
+    // ReplaceFileW gives the target the replacement file's ID. Keep that identity through the
+    // recycle operation, which can take long enough for the archive to change again.
+    const FileStamp installed = *fresh.stamp();
     if (auto placed = putInPlace(request.archive, before, fresh.path(), backup, system); !placed) {
         if (fileStamp(request.archive) == before) {
             return std::unexpected(placed.error()); // all as it was; `fresh` goes
@@ -305,7 +305,10 @@ std::expected<ChangeOutcome, Error> finishChange(const ChangeRequest &request,
         return std::unexpected(placed.error());
     }
     fresh.release();
-    putAway(request.archive, backup, before, request.keepOldBeside, system, out);
+    const QString place = putAway(backup, before, request.keepOldBeside, system, out);
+    if (fileStamp(request.archive) == installed && !place.isEmpty() && fileStamp(place) == before) {
+        out.undo = ChangeUndo{request.archive, installed, place, before};
+    }
     return out;
 }
 
@@ -342,11 +345,6 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
     if (!before) {
         return std::unexpected(before.error());
     }
-    const std::uint64_t copies = request.replaceSameNames ? 2 : 1;
-    if (auto ok = checkSpace(request, system, copies * before->size); !ok) {
-        return std::unexpected(ok.error());
-    }
-
     const auto adding = pathsToAdd(inputs, request.into, request.runtime.maxFiles, stop);
     if (!adding) {
         return std::unexpected(adding.error());
@@ -357,6 +355,7 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
     }
     ChangeOutcome out;
     std::vector<std::string> same;
+    QStringList sameNames;
     {
         QHash<QString, const std::string *> held;
         for (const ListedFile &file : listing->files) {
@@ -365,14 +364,21 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
         for (const QString &path : *adding) {
             if (const std::string *there = held.take(key(path))) {
                 same.push_back(*there);
-                out.sameNames += fromArchivePath(*there);
+                sameNames += fromArchivePath(*there);
             }
         }
     }
-    if (!same.empty() && !request.replaceSameNames) {
+    sameNames.sort();
+    ChangeConfirmation confirmation{ChangeConfirmation::Kind::replace, *before,
+                                    std::move(sameNames)};
+    if ((!same.empty() || request.confirmed) && request.confirmed != confirmation) {
+        out.confirmation = std::move(confirmation);
         return out;
     }
-    out.sameNames.clear();
+    const std::uint64_t copies = same.empty() ? 1 : 2;
+    if (auto ok = checkSpace(request, system, copies * before->size); !ok) {
+        return std::unexpected(ok.error());
+    }
 
     PackOptions options;
     options.jobs = request.runtime.packJobs;
@@ -389,18 +395,22 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
     if (fresh.path().isEmpty()) {
         return failure(ErrorCode::output_conflict, QStringLiteral("找不到可用的临时文件名。"));
     }
-    if (!same.empty() && same.size() == listing->files.size()) {
-        // Every file is replaced: a new archive, since one without files cannot be written.
-        if (!listing->empty_directories.empty()) {
-            return failure(ErrorCode::unsupported_feature,
-                           QStringLiteral("包里的文件会全部换掉，只剩空文件夹，这种情况还做不了。"
-                                          "请压缩成新的包。"));
-        }
+    const bool replaceAll = !same.empty() && same.size() == listing->files.size();
+    if (replaceAll && !listing->empty_directories.empty()) {
+        return failure(ErrorCode::unsupported_feature,
+                       QStringLiteral("包里的文件会全部换掉，只剩空文件夹，这种情况还做不了。"
+                                      "请压缩成新的包。"));
+    }
+    if (!same.empty()) {
+        // Removing the replaced entries can drop the original last generation.
         const auto description = describe_archive(archive);
         if (!description) {
             return std::unexpected(description.error());
         }
         options.recipe = description->generations.back().recipe;
+    }
+    if (replaceAll) {
+        // Every file is replaced: a new archive, since one without files cannot be written.
         const auto packed = pack_tree(sources, toFsPath(fresh.path()), options, stop);
         if (!packed) {
             return std::unexpected(packed.error());
@@ -469,7 +479,9 @@ removeFromArchive(const ChangeRequest &request,
         return std::unexpected(ok.error());
     }
     ChangeOutcome out;
-    if (!request.removeConfirmed) {
+    ChangeConfirmation confirmation{ChangeConfirmation::Kind::remove, *before, request.remove};
+    if (request.confirmed != confirmation) {
+        out.confirmation = std::move(confirmation);
         out.plan = std::move(plan);
         return out;
     }
@@ -579,8 +591,7 @@ std::expected<ChangeOutcome, Error> undoChange(const ChangeUndo &undo, const Cha
             toFsPath(info.absolutePath() + QStringLiteral("/$I") + info.fileName().sliced(2)), ec);
     }
     ChangeOutcome out;
-    putAway(undo.archive, backup, undo.now, false, system, out);
-    out.undo.reset(); // one step back is all there is
+    putAway(backup, undo.now, false, system, out);
     return out;
 }
 
