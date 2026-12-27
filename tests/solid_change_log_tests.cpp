@@ -860,7 +860,7 @@ void bad_data_tests(const fs::path &work) {
     expect_open_fails(splice_raw_item4(base, make_valid_item4(1, 0, 1, 0, 0, 1, 0, {{1, 2, "d"}})),
                       "target files > entry file_count", ErrorCode::malformed_archive);
     // 9. Illegal paths & control characters.
-    for (const std::string bad_path :
+    for (const std::string &bad_path :
          {std::string{}, std::string{"../up"}, std::string{"/abs"}, std::string{"a//b"},
           std::string{"a/"}, std::string{"CON"}, std::string{"\xc0\xaf"},
           std::string{"a\x01"

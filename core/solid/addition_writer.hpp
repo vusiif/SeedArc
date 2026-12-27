@@ -29,7 +29,7 @@ struct AdditionCopy {
     // Plain format version 2 archives (ADR-0037): default false so split/splice/strip drop logs.
     bool keep_change_log = false;
     bool drop_added_time = false; // strip --only-log: drop item 1 and item 4, keep note/tables
-    std::optional<ChangeLog> override_change_log; // remove: write planned change log
+    std::optional<ChangeLog> override_change_log{}; // remove: write planned change log
     // History archives (ADR-0035): when true, override deleted_files / deleted_dirs / refs instead
     // of copying the source addition's lists verbatim (used by consolidate --keep-last N & erase).
     bool override_history = false;
