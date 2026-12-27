@@ -1051,8 +1051,11 @@ struct SnapshotOptions {
     // Default (A2): record current UTC time in SARCAUX2 so incremental snapshots have T_prev.
     SnapshotAddedTimeMode added_time_mode = SnapshotAddedTimeMode::now;
     std::optional<std::int64_t> explicit_added_time; // when added_time_mode == explicit_utc
-    bool check_content = false;                      // H1: compare every file byte-for-byte
-    bool allow_mass_delete = false;                  // H2/A5: bypass >50% net deletion guard
+    // H1: compare every file with the last snapshot byte for byte. When false, a file whose size
+    // and modification time are as recorded (and older than that snapshot) is taken as unchanged
+    // without reading it: faster, but it misses changed files that carry a fixed time.
+    bool check_content = true;
+    bool allow_mass_delete = false; // H2/A5: bypass >50% net deletion guard
 };
 
 struct SnapshotSummary {
@@ -1060,7 +1063,8 @@ struct SnapshotSummary {
     bool unchanged = false; // A3: no changes detected; archive untouched
     std::uint32_t generation = 0;
     bool recipe_from_last = false;
-    bool clock_fallback = false; // T_prev missing or T_prev > T_now forced full content check
+    // check_content was false, but T_prev missing or T_prev > T_now forced the full check.
+    bool clock_fallback = false;
     std::string fallback_reason;
     std::uint64_t stored_files = 0;
     std::uint64_t ref_files = 0;

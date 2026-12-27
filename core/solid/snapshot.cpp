@@ -40,6 +40,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -592,7 +593,9 @@ plan_incremental(solid::ArchiveFile &archive_file, const std::filesystem::path &
     // Step 2: Check T_prev & clock rollback / missing fallback (ADR-0035 §5.1 #3).
     bool force_check_content = options.check_content;
     const auto t_prev = before.additions.back().added_time;
-    if (!t_prev.has_value()) {
+    if (options.check_content) {
+        // Everything is compared anyway.
+    } else if (!t_prev.has_value()) {
         force_check_content = true;
         plan.clock_fallback = true;
         plan.fallback_reason = "previous snapshot has no added_time; checking all file contents";
@@ -710,7 +713,9 @@ plan_incremental(solid::ArchiveFile &archive_file, const std::filesystem::path &
     // Step 4: Batched single-decode-per-frame literal byte-for-byte comparison (ADR-0035 §5.2).
     if (need_decode) {
         const auto decode_threads =
-            std::clamp<std::size_t>(options.pack.jobs.value_or(1), 1, solid::max_decode_jobs);
+            std::clamp<std::size_t>(options.pack.jobs.value_or(std::min<unsigned>(
+                                        std::max(1U, std::thread::hardware_concurrency()), 8U)),
+                                    1, solid::max_decode_jobs);
         const auto decode_opts = solid::decode_options(decode_threads, options.pack.memory_budget);
         const auto *first_entry = before.entries.data();
         auto visited = solid::visit_files(

@@ -9,6 +9,9 @@
 #include "solid/volumes.hpp"
 #include "solid_test_support.hpp"
 
+#include <chrono>
+#include <thread>
+
 namespace solid_test {
 #if defined(_WIN32) || defined(__linux__)
 namespace {
@@ -38,6 +41,20 @@ template <class T>
 bool ok(const std::expected<T, seedarc::Error> &r, const std::string &description) {
     check(r.has_value(), description + " (got " + message(r) + ")");
     return r.has_value();
+}
+
+// Waits up to five seconds for another program (a virus scanner) that still has a file open. A file
+// this test itself left open stays, and the last try throws.
+void remove_tree(const fs::path &dir) {
+    std::error_code ec;
+    for (int n = 0; n < 50; ++n) {
+        fs::remove_all(dir, ec);
+        if (!ec) {
+            return;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    fs::remove_all(dir);
 }
 
 Files contents(const fs::path &dir) {
@@ -461,14 +478,14 @@ void volume_repair_tests(const fs::path &work) {
     const auto all = contents(set);
     const auto count = static_cast<std::uint32_t>(all.size());
     const auto restore = [&] {
-        fs::remove_all(set);
+        remove_tree(set);
         for (const auto &[name, bytes] : all) {
             write_all(set / name, bytes);
         }
     };
     const auto out = work / "out";
     const auto attempt = [&](const std::string &what, std::uint32_t left, std::size_t expected) {
-        fs::remove_all(out);
+        remove_tree(out);
         const auto r = repair_archive(part(left), out);
         if (!ok(r, "volume repair: " + what)) {
             return;
@@ -503,7 +520,7 @@ void volume_repair_tests(const fs::path &work) {
     for (const auto n : {1U, 2U, 3U}) {
         fs::remove(part(n));
     }
-    fs::remove_all(out);
+    remove_tree(out);
     check_code(repair_archive(part(4), out), ErrorCode::integrity_error,
                "volume repair: three lost of two");
     check(!fs::exists(out), "volume repair: a refusal makes no folder");
@@ -548,7 +565,7 @@ void volume_repair_tests(const fs::path &work) {
     restore();
     fs::remove(part(2));
     fs::remove(part(3));
-    fs::remove_all(out);
+    remove_tree(out);
     for (int kind = 0; kind < 4; ++kind) {
         WriteFaults f;
         f.fail_flush = kind == 0;

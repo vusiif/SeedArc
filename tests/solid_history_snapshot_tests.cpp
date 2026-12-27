@@ -8,7 +8,7 @@
 //   --added-time across --jobs;
 // - H1 mtime/size & T_prev: mtime-only edit -> H3 ref (earliest gen smallest entry_idx); mixed
 //   --exact-times vs default 100 ns; T_prev - 3s racy window catches same-mtime same-size edit;
-//   outside window skipped by default & caught by --check-content; future --added-time refused;
+//   outside window caught by default & skipped by --trust-times; future --added-time refused;
 //   clock rollback (T_prev > T_now) forces full content check; stripped/missing T_prev forces full
 //   content check even with future-mtime files; unreadable/locked file fails snapshot and never
 //   deletes; self-exclusion for single-file and volume archives inside folder; TOCTOU mutation
@@ -406,7 +406,10 @@ void test_h1_change_detection_and_t_prev_security(const fs::path &work) {
     set_mtime_unix_ns(folder / "near.txt", t_base - 1'500'000'000LL); // T0 - 1.5s (inside 3s!)
     set_mtime_unix_ns(folder / "touch.txt", t_base - 10'000'000'000LL);
 
+    // Sections 2 to 6 are about the fast way, except 3; sections 3 and 7 about the default.
     auto opts = fast_opts();
+    check(opts.check_content, "contents are compared by default");
+    opts.check_content = false;
     solid::SnapshotHooks hooks;
     hooks.now_ns = t_base;
     check(solid::snapshot_tree_with(arc, folder, opts, hooks).has_value(), "h1 gen 0");
@@ -434,7 +437,7 @@ void test_h1_change_detection_and_t_prev_security(const fs::path &work) {
     hooks.now_ns = t_base + 20'000'000'000LL;
     {
         const auto r = solid::snapshot_tree_with(arc, folder, opts, hooks);
-        check(r.has_value(), "h1 gen 1 default scan");
+        check(r.has_value(), "h1 gen 1 --trust-times");
         if (r) {
             check(r->stored_files == 1, "racy-window near.txt detected & stored, old.txt skipped");
             check(r->ref_files == 1, "mtime-only touch.txt became H3 ref (not re-stored)");
@@ -443,22 +446,21 @@ void test_h1_change_detection_and_t_prev_security(const fs::path &work) {
         check(ex.has_value(), "extract h1 gen 1");
         check(read_str(work / "h1_g1/near.txt") == "BBXXBB", "near.txt edit captured");
         check(read_str(work / "h1_g1/old.txt") == "AAAAAA",
-              "outside-window backdated old.txt skipped without --check-content");
+              "outside-window backdated old.txt skipped with --trust-times");
     }
 
-    // 3. --check-content catches outside-window old.txt!
+    // 3. The default catches outside-window old.txt!
     {
-        auto cc = opts;
-        cc.check_content = true;
+        const auto cc = fast_opts();
         hooks.now_ns = t_base + 30'000'000'000LL;
         const auto r = solid::snapshot_tree_with(arc, folder, cc, hooks);
-        check(r.has_value(), "h1 gen 2 --check-content");
+        check(r.has_value(), "h1 gen 2 default");
         if (r) {
             check(r->stored_files == 1 && r->ref_files == 0,
-                  "--check-content catches backdated old.txt");
+                  "the default catches backdated old.txt");
         }
         check(extract_archive(arc, work / "h1_g2").has_value(), "extract h1 gen 2");
-        check(read_str(work / "h1_g2/old.txt") == "AAXXAA", "old.txt updated by --check-content");
+        check(read_str(work / "h1_g2/old.txt") == "AAXXAA", "old.txt updated by default");
     }
 
     // 4. Clock rollback (T_prev > T_now) forces automatic full content check!
@@ -507,6 +509,48 @@ void test_h1_change_detection_and_t_prev_security(const fs::path &work) {
         const auto r = solid::snapshot_tree_with(mix_arc, folder, opts, hooks);
         check(r.has_value() && r->unchanged,
               "default 100 ns snapshot after --exact-times sees unchanged files as unchanged");
+    }
+
+    // 7. Two releases from different folders with one fixed file time: the default stores what
+    //    changed and nothing else, on any number of threads, without a note about the clock.
+    const auto release = [&](const char *name, std::string_view app) {
+        fs::path dir = work / name;
+        fs::create_directories(dir / "lib");
+        write_str(dir / "app.bin", app);
+        write_str(dir / "same.txt", "unchanged");
+        write_str(dir / "lib/big.txt", std::string(100'000, 'x'));
+        for (const auto *f : {"app.bin", "same.txt", "lib/big.txt"}) {
+            set_mtime_unix_ns(dir / f, t_base - 86'400'000'000'000LL);
+        }
+        return dir;
+    };
+    const auto one = release("rel_1", "version AAAA");
+    const auto two = release("rel_2", "version BBBB");
+    std::string first;
+    for (const auto jobs : {std::optional<std::uint32_t>{1}, std::optional<std::uint32_t>{4},
+                            std::optional<std::uint32_t>{}}) {
+        const auto tag = jobs ? std::to_string(*jobs) : std::string{"auto"};
+        const fs::path rel = work / ("rel_" + tag + ".sarc");
+        auto o = fast_opts();
+        o.pack.jobs = jobs;
+        hooks.now_ns = t_base;
+        check(solid::snapshot_tree_with(rel, one, o, hooks).has_value(), "release 1");
+        hooks.now_ns = t_base + 1'000'000'000LL;
+        const auto r = solid::snapshot_tree_with(rel, two, o, hooks);
+        check(r && r->stored_files == 1 && r->ref_files == 0 && !r->clock_fallback,
+              "only the changed file of release 2 is stored");
+        const fs::path out = work / ("rel_out_" + tag);
+        check(extract_archive(rel, out).has_value(), "extract release 2");
+        check(read_str(out / "app.bin") == "version BBBB", "release 2 has its own app.bin");
+        hooks.now_ns = t_base - 1'000'000'000LL; // before the last snapshot
+        const auto again = solid::snapshot_tree_with(rel, two, o, hooks);
+        check(again && again->unchanged && !again->clock_fallback,
+              "the same release again is no change, and the clock does not matter");
+        const auto bytes = read_str(rel);
+        if (first.empty()) {
+            first = bytes;
+        }
+        check(bytes == first, "the archive does not depend on the number of threads");
     }
 }
 

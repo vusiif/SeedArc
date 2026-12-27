@@ -24,7 +24,8 @@ class AppendFile {
     // Opens a regular file that has one name and is not reached through a link. Windows: while it
     // is open nobody else can write, rename or delete it, readers are let in. Linux: an advisory
     // lock (flock), which only keeps out programs that ask for it. A file this cannot be done to
-    // is unsupported_feature; one that is in use is io_error.
+    // is unsupported_feature; one that is in use is io_error, on Windows after waiting about 3 s
+    // for the other program to let go.
     [[nodiscard]] static std::expected<AppendFile, Error> open(const std::filesystem::path &path);
     // The identity of the file at `path`, without keeping it open.
     [[nodiscard]] static std::expected<ObjectId, Error>
