@@ -161,6 +161,10 @@ void QuickWindow::createPage() {
 void QuickWindow::connectRunner() {
     connect(runner_, &OperationRunner::progressChanged, this, &QuickWindow::showProgress);
     connect(runner_, &OperationRunner::progressDetailed, details_, &ProgressDetails::setProgress);
+    connect(runner_, &OperationRunner::outputRenamed, this, [this](const QString &path) {
+        (runner_->currentOperation() == OperationKind::Pack ? pack_.outputArchive
+                                                            : extract_.targetDir) = path;
+    });
     connect(runner_, &OperationRunner::expansionConfirmationRequired, this,
             &QuickWindow::onExpansionPrompt);
     connect(runner_, &OperationRunner::detectFinished, this, [this](const QString &, bool foreign) {
@@ -332,6 +336,9 @@ void QuickWindow::startPack() {
     clock_.start();
     elapsedTimer_->start();
     present();
+    pack_.nextOutput = [place = place_, extension = extension_]() {
+        return freeOutputPath(place, extension);
+    };
     runner_->startPack(pack_);
 }
 
@@ -398,7 +405,12 @@ void QuickWindow::startNextArchive() {
     runner_->startDetect(archive);
 }
 
-void QuickWindow::startExtract() { runner_->startExtract(extract_); }
+void QuickWindow::startExtract() {
+    extract_.nextOutput = [place = place_, extension = extension_]() {
+        return freeOutputPath(place, extension);
+    };
+    runner_->startExtract(extract_);
+}
 
 void QuickWindow::nextArchive() {
     forgetPassword();
@@ -438,7 +450,8 @@ void QuickWindow::askPassword(bool wrong) {
 
 void QuickWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QString &title,
                            const QString &message) {
-    // The name was free when it was picked and is taken now: take the next one. Other conflicts
+    // The name was free when it was picked and taken when the work began: take the next one (taken
+    // later, the finished output gets it: PackRequest::nextOutput). Other conflicts
     // (between the selected items) leave the output absent.
     const QString output = kind == OperationKind::Pack ? pack_.outputArchive : extract_.targetDir;
     if (code == seedarc::ErrorCode::output_conflict && kind != OperationKind::Detect &&

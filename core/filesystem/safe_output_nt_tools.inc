@@ -144,6 +144,32 @@ std::expected<void, Error> rename_in_place_no_replace(HANDLE file, const std::ws
     return {};
 }
 
+// The same, going on to the names `next` gives while `name` is taken; `name` is then the one it
+// got. `admit`: whether a name of that many units may be used.
+template <typename Admit>
+std::expected<void, Error> rename_to_free_name(HANDLE file, std::wstring &name,
+                                               const NextName &next, const Admit &admit) {
+    for (int n = 0;; ++n) {
+        auto renamed = rename_in_place_no_replace(file, name);
+        if (renamed || renamed.error().code != ErrorCode::output_conflict) {
+            return renamed;
+        }
+        const auto other =
+            n < internal::max_next_names ? internal::ask_next_name(next) : std::nullopt;
+        if (!other) {
+            return std::unexpected(internal::name_taken());
+        }
+        auto valid = leaf(*other);
+        if (!valid) {
+            return std::unexpected(valid.error());
+        }
+        if (auto admitted = admit(valid->size()); !admitted) {
+            return admitted;
+        }
+        name = std::move(*valid);
+    }
+}
+
 bool transient_sharing_failure(DWORD code) noexcept {
     return code == ERROR_ACCESS_DENIED || code == ERROR_SHARING_VIOLATION;
 }

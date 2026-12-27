@@ -687,6 +687,7 @@ int main(int argc, char **argv) {
                 remove_tests(work);
                 format_2_tests(work);
                 move_2_tests(work);
+                name_taken_tests(work);
                 input_file_tests(work);
                 input_names_tests(work);
                 progress_tests(work);

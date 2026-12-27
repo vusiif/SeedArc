@@ -248,6 +248,12 @@ SafeOutputDirectory::create_staging_child(std::string_view final_basename) const
     return SafeOutputDirectory{std::move(*staged)};
 }
 
+void SafeOutputDirectory::set_next_name(NextName next) {
+    if (impl_) {
+        impl_->next_name = std::move(next);
+    }
+}
+
 std::optional<std::string> SafeOutputDirectory::staging_name() const {
     if (!impl_ || impl_->discarded || impl_->staged_name.empty()) {
         return std::nullopt;
@@ -279,9 +285,26 @@ std::expected<void, Error> SafeOutputDirectory::commit_staged() {
     if (!names_us(impl_->name)) {
         return std::unexpected(staged_changed("staging directory was moved or replaced"));
     }
-    if (::renameat2(parent, impl_->name.c_str(), parent, impl_->staged_name.c_str(),
-                    RENAME_NOREPLACE) != 0) {
+    // The paths below were budgeted with this many bytes for the name (create_staging_child).
+    const auto budgeted = std::max(impl_->staged_name.size(), temporary_name_units);
+    for (int n = 0; ::renameat2(parent, impl_->name.c_str(), parent, impl_->staged_name.c_str(),
+                                RENAME_NOREPLACE) != 0;
+         ++n) {
         const auto code = errno;
+        if (code == EEXIST) {
+            auto other = next_free_name(n, impl_->next_name,
+                                        [&](std::size_t units) -> std::expected<void, Error> {
+                                            if (units > budgeted) {
+                                                return std::unexpected(internal::name_taken());
+                                            }
+                                            return {};
+                                        });
+            if (!other) {
+                return std::unexpected(other.error());
+            }
+            impl_->staged_name = std::move(*other);
+            continue;
+        }
         if (code == EINVAL || code == ENOSYS) {
             return std::unexpected(Error{ErrorCode::unsupported_feature,
                                          "file system does not support RENAME_NOREPLACE"});

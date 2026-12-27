@@ -4,12 +4,15 @@
 // Internal to libseedarc and its tests; not installed and not part of the public API.
 
 #include "seedarc/error.hpp"
+#include "seedarc/safe_output.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
 #include <limits>
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace seedarc::experimental::internal {
@@ -23,6 +26,12 @@ namespace seedarc::experimental::internal {
 // True only for a canonical volume GUID root such as "\\?\Volume{...}\". A drive letter created by
 // SUBST or a redirected device resolves to a longer path and is rejected as an output root.
 [[nodiscard]] bool is_volume_guid_root(std::wstring_view final_path) noexcept;
+
+// How often one output may ask for another name before it gives up.
+inline constexpr int max_next_names = 100;
+[[nodiscard]] Error name_taken();
+// What `next` answers; nullopt also when it is not set or throws.
+[[nodiscard]] std::optional<std::string> ask_next_name(const NextName &next) noexcept;
 
 // Test seam for write_new_file failure paths. Production code never installs faults; the hook is
 // thread-local and consulted only by the thread that installed it.

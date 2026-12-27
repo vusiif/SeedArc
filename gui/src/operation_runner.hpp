@@ -43,6 +43,9 @@ struct OperationProgress {
 struct PackRequest {
     QStringList inputPaths;
     QString outputArchive;
+    // Another free path in the same folder, for when outputArchive is taken by the time the
+    // archive is finished; empty: none. Unset: that is a failure. Runs on the worker's thread.
+    std::function<QString()> nextOutput;
     CompressionConfig compression;
     RuntimeConfig runtime;
     // ADR-0023 phase 4: write an archive of another program (zip, 7z, tar.*, gz ...) instead of a
@@ -58,6 +61,7 @@ struct PackRequest {
 struct ExtractRequest {
     QString archivePath;
     QString targetDir;
+    std::function<QString()> nextOutput; // as PackRequest::nextOutput, for targetDir
     QStringList selectedArchivePaths;
     RuntimeConfig runtime;
     // ADR-0023 / ADR-0024: an archive of another program (zip, 7z, tar, RAR...). No jobs or
@@ -187,6 +191,9 @@ class OperationRunner : public QObject {
     void progressDetailed(const seedarc::gui::OperationProgress &progress);
     void expansionConfirmationRequired(quint64 promptId, quint64 outputBytes, quint64 archiveBytes);
 
+    // The output's name was taken meanwhile and nextOutput gave this path. Before the signal that
+    // ends the operation; the last one is where the output is.
+    void outputRenamed(const QString &path);
     void packFinished(const seedarc::experimental::PackSummary &summary);
     void extractFinished(const seedarc::experimental::ExtractSummary &summary);
     void verifyFinished(const seedarc::experimental::VerifySummary &summary);
@@ -228,6 +235,8 @@ class OperationRunner : public QObject {
     void joinWorker() noexcept;
 
     [[nodiscard]] seedarc::experimental::ProgressCallback makeProgressCallback(std::uint64_t opId);
+    [[nodiscard]] seedarc::experimental::NextName makeNextName(std::uint64_t opId,
+                                                               std::function<QString()> next);
 
     template <typename EmitFn>
     void finishOnUiThread(std::uint64_t opId, bool cancelWinsOnFinish, EmitFn &&emitOutcome);
