@@ -3,6 +3,7 @@
 
 #include "codec/solid.hpp"
 #include "filesystem/unicode_profile.hpp"
+#include "seedarc/archive_path.hpp"
 #include "seedarc/crc32c.hpp"
 #include "seedarc/solid_archive.hpp"
 #include "solid/history.hpp"
@@ -33,6 +34,11 @@ constexpr std::uint32_t aux_has_tables = 1;
 constexpr std::uint16_t item_added_time = 1;
 constexpr std::uint16_t item_note = 2;
 constexpr std::uint16_t item_recovery = 3;
+constexpr std::uint16_t item_change_log = 4;
+constexpr std::uint8_t change_log_flag_has_time = 1;
+constexpr std::size_t change_log_head_bytes = 10;
+constexpr std::size_t change_log_entry_head_bytes = 20;
+constexpr std::size_t change_log_target_head_bytes = 7;
 constexpr std::uint64_t feature_recovery = 1;
 constexpr std::uint64_t feature_history = std::uint64_t{1} << 1;
 constexpr std::uint16_t content_flag_history = 1;
@@ -297,6 +303,7 @@ codec::Sha256Digest fingerprint(const codec::Sha256Digest &before, View raw) {
 struct Budgets {
     std::uint64_t metadata = max_metadata_raw;
     std::uint64_t paths = max_path_bytes_total;
+    std::uint64_t change_log = max_change_log_archive_bytes;
     std::uint64_t file_bytes = std::numeric_limits<std::uint64_t>::max();
 };
 
@@ -575,6 +582,176 @@ void put_item(Bytes &out, std::uint16_t type, View data) {
     add(out, data);
 }
 
+Bytes encode_change_log(const ChangeLog &log) {
+    Bytes out;
+    out.reserve(static_cast<std::size_t>(change_log_bytes(log)));
+    put(out, log.removed_files_from_here, 4);
+    put(out, log.omitted_entries, 4);
+    put(out, log.entries.size(), 2);
+    for (const auto &entry : log.entries) {
+        put(out, static_cast<std::uint8_t>(entry.kind), 1);
+        put(out, entry.time ? change_log_flag_has_time : 0, 1);
+        put(out, entry.time ? static_cast<std::uint64_t>(*entry.time) : 0, 8);
+        put(out, entry.file_count, 4);
+        put(out, entry.empty_dir_count, 4);
+        put(out, entry.targets.size(), 2);
+        for (const auto &t : entry.targets) {
+            put(out, static_cast<std::uint8_t>(t.kind), 1);
+            put(out, t.files, 4);
+            put(out, t.path.size(), 2);
+            add(out, std::as_bytes(std::span{t.path}));
+        }
+    }
+    return out;
+}
+
+std::expected<ChangeLog, Error> read_change_log(View data, std::uint64_t &budget) {
+    const auto bad = [](std::string_view what) { return std::unexpected(malformed(what)); };
+    if (data.size() > max_change_log_addition_bytes) {
+        return std::unexpected(too_large("a change log exceeds 256 KiB"));
+    }
+    if (data.size() > budget) {
+        return std::unexpected(too_large("the archive's change logs exceed 4 MiB"));
+    }
+    budget -= data.size();
+    Reader r{data, 0};
+    if (left(r) < change_log_head_bytes) {
+        return bad("bad change log");
+    }
+    const auto removed_here = r.get(4), omitted = r.get(4), count = r.get(2);
+    if (!removed_here || !omitted || !count) {
+        return bad("bad change log");
+    }
+    if (*removed_here == 0 && *omitted == 0 && *count == 0) {
+        return bad("empty change log item");
+    }
+    if (*removed_here > max_archive_files) {
+        return bad("change log removed file count exceeds archive limit");
+    }
+    if (*count > max_change_log_entries) {
+        return std::unexpected(too_large("too many change log entries in one addition"));
+    }
+    if (*count > left(r) / change_log_entry_head_bytes) {
+        return bad("truncated change log");
+    }
+    ChangeLog out;
+    out.removed_files_from_here = static_cast<std::uint32_t>(*removed_here);
+    out.omitted_entries = static_cast<std::uint32_t>(*omitted);
+    out.entries.reserve(static_cast<std::size_t>(*count));
+    for (std::uint64_t i = 0; i < *count; ++i) {
+        if (left(r) < change_log_entry_head_bytes) {
+            return bad("truncated change log entry");
+        }
+        const auto kind = r.get(1), flags = r.get(1), time = r.get(8), files = r.get(4),
+                   dirs = r.get(4), names = r.get(2);
+        if (!kind || !flags || !time || !files || !dirs || !names) {
+            return bad("truncated change log entry");
+        }
+        if (*kind == 0) {
+            return bad("invalid change log entry kind");
+        }
+        if (*kind > static_cast<std::uint8_t>(ChangeLogKind::replaced)) {
+            return std::unexpected(unsupported("unknown change log entry kind"));
+        }
+        if ((*flags & ~std::uint64_t{change_log_flag_has_time}) != 0) {
+            return std::unexpected(unsupported("unknown flags in a change log entry"));
+        }
+        const bool has_time = (*flags & change_log_flag_has_time) != 0;
+        if (!has_time && *time != 0) {
+            return bad("change log entry time set without has-time flag");
+        }
+        if (*files == 0 && *dirs == 0) {
+            return bad("change log entry removes nothing");
+        }
+        if (*files > max_archive_files || *dirs > max_archive_files ||
+            *files + *dirs > max_archive_files) {
+            return bad("change log entry counts exceed archive limit");
+        }
+        if (*names == 0) {
+            return bad("change log entry lists no names");
+        }
+        if (*names > max_change_log_targets) {
+            return std::unexpected(too_large("too many names in a change log entry"));
+        }
+        if (*names > left(r) / (change_log_target_head_bytes + 1)) {
+            return bad("truncated change log target list");
+        }
+        ChangeLogEntry entry;
+        entry.kind = static_cast<ChangeLogKind>(*kind);
+        if (has_time) {
+            entry.time = static_cast<std::int64_t>(*time);
+        }
+        entry.file_count = static_cast<std::uint32_t>(*files);
+        entry.empty_dir_count = static_cast<std::uint32_t>(*dirs);
+        entry.targets.reserve(static_cast<std::size_t>(*names));
+        std::uint64_t listed_path_bytes = 0;
+        std::uint64_t listed_files = 0;
+        std::uint64_t listed_empty_dirs = 0;
+        std::set<std::string_view> seen_paths;
+        for (std::uint64_t j = 0; j < *names; ++j) {
+            if (left(r) < change_log_target_head_bytes) {
+                return bad("truncated change log target");
+            }
+            const auto t_kind = r.get(1), t_files = r.get(4), t_len = r.get(2);
+            if (!t_kind || !t_files || !t_len) {
+                return bad("truncated change log target");
+            }
+            if (*t_kind > static_cast<std::uint8_t>(ChangeLogTargetKind::directory)) {
+                return std::unexpected(unsupported("unknown change log target kind"));
+            }
+            if (*t_len == 0 || *t_len > max_path_bytes || *t_len > left(r)) {
+                return bad("bad change log target path length");
+            }
+            if (*t_len > max_change_log_target_bytes - listed_path_bytes) {
+                return std::unexpected(too_large("change log target paths exceed 16 KiB"));
+            }
+            listed_path_bytes += *t_len;
+            const std::string_view path{reinterpret_cast<const char *>(data.data() + r.at),
+                                        static_cast<std::size_t>(*t_len)};
+            r.at += static_cast<std::size_t>(*t_len);
+            if (auto ok = validate_archive_path(path); !ok) {
+                return std::unexpected(ok.error());
+            }
+            if (!entry.targets.empty() && entry.targets.back().path >= path) {
+                return bad("change log target names are not strictly increasing");
+            }
+            // Outermost paths only: no target may lie below an earlier listed target.
+            for (std::size_t pos = path.find('/'); pos != std::string_view::npos;
+                 pos = path.find('/', pos + 1)) {
+                if (seen_paths.contains(path.substr(0, pos))) {
+                    return bad("nested target paths in a change log entry");
+                }
+            }
+            const auto kind_enum = static_cast<ChangeLogTargetKind>(*t_kind);
+            if (kind_enum == ChangeLogTargetKind::file) {
+                if (*t_files != 1) {
+                    return bad("change log file target must count exactly one file");
+                }
+            } else if (*t_files == 0) {
+                ++listed_empty_dirs;
+            }
+            if (*t_files > entry.file_count - listed_files) {
+                return bad("change log target file counts exceed entry total");
+            }
+            listed_files += *t_files;
+            ChangeLogTarget target;
+            target.kind = kind_enum;
+            target.files = static_cast<std::uint32_t>(*t_files);
+            target.path.assign(path);
+            entry.targets.push_back(std::move(target));
+            seen_paths.insert(path);
+        }
+        if (listed_empty_dirs > entry.empty_dir_count) {
+            return bad("change log target empty directory count exceeds entry total");
+        }
+        out.entries.push_back(std::move(entry));
+    }
+    if (r.at != data.size()) {
+        return bad("trailing bytes in a change log");
+    }
+    return out;
+}
+
 Bytes additional(const Index &m, std::size_t g) {
     const auto &a = m.additions[g];
     const auto &gen = m.generations[g];
@@ -593,7 +770,10 @@ Bytes additional(const Index &m, std::size_t g) {
         put(out, b.aux_bytes, 4);
     }
     const bool protects = a.recovery.kind != Recovery::Kind::none;
-    put(out, (a.added_time ? 1 : 0) + (a.note.empty() ? 0 : 1) + (protects ? 1 : 0), 2);
+    const bool has_log = !a.change_log.empty();
+    put(out,
+        (a.added_time ? 1 : 0) + (a.note.empty() ? 0 : 1) + (protects ? 1 : 0) + (has_log ? 1 : 0),
+        2);
     if (a.added_time) {
         Bytes time;
         put(time, static_cast<std::uint64_t>(*a.added_time), 8);
@@ -610,10 +790,13 @@ Bytes additional(const Index &m, std::size_t g) {
         put(setting, a.recovery.volume_bytes, 8);
         put_item(out, item_recovery, setting);
     }
+    if (has_log) {
+        put_item(out, item_change_log, encode_change_log(a.change_log));
+    }
     return out;
 }
 
-std::expected<Aux, Error> read_additional(View raw) {
+std::expected<Aux, Error> read_additional(View raw, std::uint64_t &change_log_budget) {
     const auto bad = [] { return std::unexpected(malformed("bad additional record")); };
     Aux out;
     auto &a = out.addition;
@@ -691,6 +874,12 @@ std::expected<Aux, Error> read_additional(View raw) {
             }
             a.recovery = {static_cast<Recovery::Kind>(*kind), static_cast<std::uint16_t>(*value),
                           *volume};
+        } else if (*type == item_change_log) {
+            auto log = read_change_log(data, change_log_budget);
+            if (!log) {
+                return std::unexpected(log.error());
+            }
+            a.change_log = std::move(*log);
         } else {
             return std::unexpected(unsupported("unknown item in an additional record"));
         }
@@ -807,6 +996,25 @@ std::expected<void, Error> check_content_size(const Index &index, std::uint64_t 
 
 bool valid_note(std::string_view note) {
     return note.size() <= max_note_bytes && internal::unicode::decode_utf8(note).has_value();
+}
+
+std::uint64_t change_log_entry_bytes(const ChangeLogEntry &entry) noexcept {
+    std::uint64_t bytes = change_log_entry_head_bytes;
+    for (const auto &t : entry.targets) {
+        bytes += change_log_target_head_bytes + t.path.size();
+    }
+    return bytes;
+}
+
+std::uint64_t change_log_bytes(const ChangeLog &log) noexcept {
+    if (log.empty()) {
+        return 0;
+    }
+    std::uint64_t bytes = change_log_head_bytes;
+    for (const auto &entry : log.entries) {
+        bytes += change_log_entry_bytes(entry);
+    }
+    return bytes;
 }
 
 std::array<std::byte, header_bytes> header_v2() { return header_with(flag_experimental); }
@@ -956,7 +1164,11 @@ std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size
         }
         m.trailer_raw_bytes += raw->size();
         m.trailer_stored_bytes += bytes->size();
-        return read_additional(*raw);
+        auto aux = read_additional(*raw, budgets.change_log);
+        if (aux && m.history && !aux->addition.change_log.empty()) {
+            return std::unexpected(malformed("a history archive cannot hold a change log"));
+        }
+        return aux;
     };
     // The last footer and additional record say where the others are.
     const auto last_at = size - footer_v2_bytes;
@@ -1062,6 +1274,12 @@ std::expected<Index, Error> read_index_v2(const ReadAt &read, std::uint64_t size
         }
         if (m.frames.size() - frames_before != frames) {
             return std::unexpected(malformed("bad frame count"));
+        }
+        if (std::uint64_t{m.generations[g].end_file - m.generations[g].first_file} +
+                m.additions[g].change_log.removed_files_from_here >
+            max_archive_files) {
+            return std::unexpected(
+                malformed("change log removed file count exceeds archive limit"));
         }
         start = footer_at + footer_v2_bytes;
     }
@@ -1188,7 +1406,7 @@ std::expected<LoneAuxInfo, Error> read_lone_aux_info(std::span<const std::byte> 
     if (!raw) {
         return std::unexpected(raw.error());
     }
-    const auto aux = read_additional(*raw);
+    const auto aux = read_additional(*raw, budget.change_log);
     if (!aux) {
         return std::unexpected(aux.error());
     }
@@ -1330,7 +1548,7 @@ std::expected<Index, Error> read_lone_addition(std::span<const std::byte> record
         if (!extra) {
             return std::unexpected(extra.error());
         }
-        auto aux = read_additional(*extra);
+        auto aux = read_additional(*extra, budget.change_log);
         if (!aux) {
             return std::unexpected(aux.error());
         }

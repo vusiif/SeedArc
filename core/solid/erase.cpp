@@ -950,6 +950,10 @@ std::expected<EraseSummary, Error> erase_from_archive(const std::filesystem::pat
             return std::unexpected(Error{ErrorCode::invalid_argument,
                                          "memory_budget_percent must be between 1 and 100"});
         }
+        if (options.change_log) {
+            return std::unexpected(Error{ErrorCode::unsupported_feature,
+                                         "history archives do not support change logs"});
+        }
         if (stop.stop_requested()) {
             return std::unexpected(Error{ErrorCode::cancelled, "erase cancelled"});
         }

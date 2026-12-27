@@ -191,6 +191,14 @@ elseif(CASE STREQUAL "usage")
     expect_cli(2 "" "--max-output applies only to extract" remove a x.txt -o out --max-output 10)
     expect_cli(2 "" "--no-recheck applies only to extract" remove a x.txt -o out --no-recheck)
     expect_cli(2 "" "--jobs must be 1 to 16, or auto" remove a x.txt -o out --jobs 0)
+    # ADR-0037: change log CLI usage errors.
+    expect_cli(2 "" "--log applies only to remove" verify a --log)
+    expect_cli(2 "" "--log given twice" remove a x.txt -o out --log --log)
+    expect_cli(2 "" "--only-log applies only to strip" verify a --only-log)
+    expect_cli(2 "" "--only-log given twice" strip a -o out --only-log --only-log)
+    expect_cli(2 "" "--added-time with remove requires --log" remove a x.txt -o out --added-time now)
+    expect_cli(2 "" "--added-time with remove requires --log" remove a x.txt -o out --added-time off)
+    expect_cli(2 "" "--check does not apply to describe" describe a --check)
     expect_cli(2 "" "give either --tier or --recipe, not both"
         append archive input -o out --tier medium --recipe solid/zstd-3/g1-r0/frame-whole)
     expect_cli(2 "" "verify requires exactly one input path" verify)
@@ -683,6 +691,90 @@ elseif(CASE STREQUAL "format_2")
     if(EXISTS "${work}/d.sarc" OR EXISTS "${work}/d.zip")
         message(FATAL_ERROR "${CASE}: a refusal wrote an archive")
     endif()
+elseif(CASE STREQUAL "change_log")
+    # ADR-0037: remove --log, --added-time, strip --only-log, describe output & sanitization,
+    # and refusals on format v1 and history archives.
+    fresh_work(change-log)
+    make_tree("${work}/in")
+    set(rlo_name "r‮l.txt")
+    file(WRITE "${work}/in/${rlo_name}" "bidi control in name")
+    expect_cli(0 "compressed: 7 files" "" compress "${work}/in" -o "${work}/a.sarc"
+        --format sarc2 --tier fastest --front-tables on --note "keep-me"
+        --added-time 2026-01-02T03:04:05Z --recovery 5%)
+
+    # remove --log with default current time:
+    expect_cli(0 "removed: 1 files" "" remove "${work}/a.sarc" "${rlo_name}" -o "${work}/b.sarc" --log)
+    expect_cli(0 "\"removed_files_from_here\":1" "" describe "${work}/b.sarc")
+    # Control character U+202E in deleted path must be escaped in describe JSON!
+    string(FIND "${cli_stdout}" "r\\u202el.txt" esc_pos)
+    if(esc_pos EQUAL -1)
+        message(FATAL_ERROR "${CASE}: describe did not escape U+202E in change log: ${cli_stdout}")
+    endif()
+    string(JSON cl_time GET "${cli_stdout}" generations 0 change_log 0 time)
+    string(LENGTH "${cl_time}" digits)
+    if(NOT digits EQUAL 19)
+        message(FATAL_ERROR "${CASE}: default remove --log time unexpected: ${cl_time}")
+    endif()
+    # describe --json alias gives identical output:
+    set(desc_default "${cli_stdout}")
+    expect_cli(0 "\"removed_files_from_here\":1" "" describe "${work}/b.sarc" --json)
+    if(NOT cli_stdout STREQUAL desc_default)
+        message(FATAL_ERROR "${CASE}: describe --json differs from describe")
+    endif()
+
+    # remove --log with explicit UTC time and with --added-time off:
+    expect_cli(0 "removed: 2 files" "" remove "${work}/b.sarc" a -o "${work}/c.sarc"
+        --log --added-time 2026-06-01T12:00:00Z)
+    expect_cli(0 "removed: 1 files" "" remove "${work}/c.sarc" c/copy.txt -o "${work}/d.sarc"
+        --log --added-time off)
+    expect_cli(0 "\"removed_files_from_here\":4" "" describe "${work}/d.sarc")
+    string(JSON cl_len LENGTH "${cli_stdout}" generations 0 change_log)
+    string(JSON e1_kind GET "${cli_stdout}" generations 0 change_log 1 targets 0 kind)
+    string(JSON e1_files GET "${cli_stdout}" generations 0 change_log 1 targets 0 files)
+    string(JSON e1_time GET "${cli_stdout}" generations 0 change_log 1 time)
+    if(NOT cl_len EQUAL 3 OR NOT e1_kind STREQUAL "directory" OR NOT e1_files EQUAL 2
+       OR NOT e1_time STREQUAL "1780315200000000000")
+        message(FATAL_ERROR "${CASE}: unexpected change log JSON: ${cli_stdout}")
+    endif()
+    string(JSON e2_has_time ERROR_VARIABLE e2_err TYPE "${cli_stdout}" generations 0 change_log 2 time)
+    if(NOT e2_err)
+        message(FATAL_ERROR "${CASE}: --added-time off recorded a time: ${cli_stdout}")
+    endif()
+
+    # strip --only-log: drops change log and added_time, keeps note, front_tables, recovery!
+    expect_cli(0 "check: ok, 1 generations" "" strip "${work}/d.sarc" -o "${work}/cleared.sarc"
+        --only-log --check)
+    expect_cli(0 "stripped: 1 generations" "" strip "${work}/d.sarc" -o "${work}/cleared.sarc"
+        --only-log)
+    expect_cli(0 "\"note\":\"keep-me\"" "" describe "${work}/cleared.sarc")
+    if(cli_stdout MATCHES "change_log|removed_files_from_here|added_time")
+        message(FATAL_ERROR "${CASE}: strip --only-log kept change log or added_time: ${cli_stdout}")
+    endif()
+    string(JSON ft GET "${cli_stdout}" generations 0 front_tables)
+    string(JSON rec GET "${cli_stdout}" generations 0 recovery)
+    if(NOT ft STREQUAL "ON" OR NOT rec STREQUAL "5%")
+        message(FATAL_ERROR "${CASE}: strip --only-log dropped front_tables or recovery: ${cli_stdout}")
+    endif()
+    expect_cli(0 "verified: 3 files" "" verify "${work}/cleared.sarc")
+
+    # Refusals on format v1 and history archives:
+    expect_cli(0 "compressed:" "" compress "${work}/in" -o "${work}/v1.sarc" --tier fastest)
+    expect_cli(5 "" "format version 2" remove "${work}/v1.sarc" empty -o "${work}/x1.sarc" --log)
+    expect_cli(5 "" "format version 2" remove "${work}/v1.sarc" empty -o "${work}/x1.sarc" --log --check)
+    expect_cli(5 "" "format version 2" strip "${work}/v1.sarc" -o "${work}/x2.sarc" --only-log)
+    expect_cli(5 "" "format version 2" strip "${work}/v1.sarc" -o "${work}/x2.sarc" --only-log --check)
+
+    expect_cli(0 "snapshot: created" "" snapshot "${work}/hist.sarc" "${work}/in" --tier fastest)
+    expect_cli(5 "" "history" remove "${work}/hist.sarc" empty -o "${work}/x3.sarc" --log)
+    expect_cli(5 "" "history" strip "${work}/hist.sarc" -o "${work}/x4.sarc" --only-log)
+    expect_cli(5 "" "history" strip "${work}/hist.sarc" -o "${work}/x4.sarc" --only-log --check)
+    foreach(bad IN ITEMS x1.sarc x2.sarc x3.sarc x4.sarc)
+        if(EXISTS "${work}/${bad}")
+            message(FATAL_ERROR "${CASE}: refused command wrote ${bad}")
+        endif()
+    endforeach()
+    expect_no_leftovers()
+    file(REMOVE_RECURSE "${work}")
 elseif(CASE STREQUAL "encryption")
     # ADR-0034: encrypt, decrypt, a new password, and what is refused.
     fresh_work(encryption)

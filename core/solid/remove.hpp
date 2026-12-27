@@ -8,8 +8,11 @@
 
 #include "seedarc/solid_archive.hpp"
 #include "solid/container.hpp"
+#include "solid/container_v2.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -34,6 +37,21 @@ struct RemovalSelection {
     std::uint64_t copied_frame_bytes = 0;
 };
 
+struct ChangeLogPlan {
+    std::vector<ChangeLog> logs; // one per surviving generation, in new-generation order
+    bool dropped = false;        // new entry could not fit archive_limit even after evictions
+    std::uint32_t omitted = 0;   // earlier entries omitted during this operation
+};
+
 [[nodiscard]] RemovalSelection plan_removal(const Index &index, std::span<const std::string> paths);
+
+// Computes surviving generations' change logs for a version 2 plain archive removal (ADR-0037):
+// merges dropped generations' logs in chronological order, optionally appends the new entry to the
+// last surviving generation and increments removed_files_from_here on each affected surviving
+// generation, and enforces per-entry, per-addition and archive-wide limits.
+[[nodiscard]] ChangeLogPlan
+plan_change_logs(const Index &index, const RemovalSelection &sel,
+                 std::span<const std::string> paths, const std::optional<ChangeLogRecord> &record,
+                 std::size_t archive_limit = max_change_log_archive_bytes);
 
 } // namespace seedarc::experimental::solid

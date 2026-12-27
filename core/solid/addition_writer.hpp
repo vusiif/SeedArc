@@ -23,9 +23,13 @@ namespace seedarc::experimental::solid {
 struct AdditionCopy {
     std::uint32_t generation = 0;
     std::vector<std::string> directories;
-    bool content_only = false;  // without its note, time and front tables
+    bool content_only = false;  // without its note, time, front tables and change log
     RecoverySetting recovery{}; // of the copy, whatever the addition had
     bool padded = false;        // when the new archive is encrypted
+    // Plain format version 2 archives (ADR-0037): default false so split/splice/strip drop logs.
+    bool keep_change_log = false;
+    bool drop_added_time = false; // strip --only-log: drop item 1 and item 4, keep note/tables
+    std::optional<ChangeLog> override_change_log{}; // remove: write planned change log
     // History archives (ADR-0035): when true, override deleted_files / deleted_dirs / refs instead
     // of copying the source addition's lists verbatim (used by consolidate --keep-last N & erase).
     bool override_history = false;

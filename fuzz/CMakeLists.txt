@@ -28,6 +28,8 @@
 # holding a compressed text frame and a store_group (0xff) frame with a PNG and its dedup alias,
 # an empty file and an empty directory.
 # core-v2-block-file.sarc (ADR-0032, 2026-12-25): seed mapping revision 7, --block file.
+# core-v2-change-log.sarc (ADR-0037, 2026-12-27): two-generation v2 archive with item type 4
+# change log (removed_files_from_here on gen 0, directory removal entry on gen 1).
 # core-v2-volumes*.bin (ADR-0031, 2026-12-25): volumes one after another, as the target reads them:
 # three additions in three volumes; the same without the second; the first of two, which cuts its
 # frame.

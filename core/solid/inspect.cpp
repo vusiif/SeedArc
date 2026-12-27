@@ -146,6 +146,10 @@ describe_archive(const std::filesystem::path &archive, const std::optional<std::
                 gd.deleted_dirs = added.deleted_dirs.size();
                 d.stored_files += gd.files;
                 d.ref_files += gd.ref_files;
+            } else {
+                gd.removed_files_from_here = added.change_log.removed_files_from_here;
+                gd.omitted_change_log_entries = added.change_log.omitted_entries;
+                gd.change_log = added.change_log.entries;
             }
         }
         d.generations.push_back(std::move(gd));
