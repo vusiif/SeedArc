@@ -252,6 +252,23 @@ void remove_new_directory(int parent, const std::string &name, dev_t device) noe
     }
 }
 
+// The name to try after `n` others were taken; name_taken() when there is none. `admit`: whether
+// a name of that many bytes may be used.
+template <typename Admit>
+std::expected<std::string, Error> next_free_name(int n, const NextName &next, const Admit &admit) {
+    const auto other = n < internal::max_next_names ? internal::ask_next_name(next) : std::nullopt;
+    if (!other) {
+        return std::unexpected(internal::name_taken());
+    }
+    auto valid = leaf(*other);
+    if (valid) {
+        if (auto admitted = admit(valid->size()); !admitted) {
+            return std::unexpected(admitted.error());
+        }
+    }
+    return valid;
+}
+
 // Publishes an O_TMPFILE without replacement. AT_EMPTY_PATH needs CAP_DAC_READ_SEARCH before
 // Linux 6.10; the fallback links through procfs (verified to be procfs, not a mounted lookalike).
 int link_temporary(int file, int directory, const std::string &name, bool force_proc) {

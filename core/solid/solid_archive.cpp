@@ -593,6 +593,10 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     if (!recipe) {
         return std::unexpected(recipe.error());
     }
+    if (options.next_name && options.volume_size) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "an archive in volumes cannot take another name"});
+    }
     ProgressReporter progress{options.on_progress};
     progress.begin(ProgressPhase::preparing, 0);
     // The output first, which the enumeration below leaves out by identity when it lies inside
@@ -600,6 +604,9 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     auto out = ArchiveOutput::begin(output, options.volume_size, options.format);
     if (!out) {
         return std::unexpected(out.error());
+    }
+    if (options.next_name) {
+        out->set_next_name(options.next_name);
     }
     if (auto ok = check_max_files(options.max_files); !ok) {
         return std::unexpected(ok.error());

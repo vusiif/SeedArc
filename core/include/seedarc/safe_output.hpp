@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -36,6 +37,11 @@ struct ObjectId {
 
     bool operator==(const ObjectId &) const = default;
 };
+
+// Another name in the same directory for an output whose name something else took while it was
+// written (UTF-8, one component); nullopt: there is none, and the output fails with
+// output_conflict. Called on the thread that publishes, again when that name is taken too.
+using NextName = std::function<std::optional<std::string>()>;
 
 class SafeOutputFile;
 
@@ -75,6 +81,9 @@ class SafeOutputDirectory {
 
     // Only for a directory from create_staging_child(); every handle below it must be closed.
     [[nodiscard]] std::expected<void, Error> commit_staged();
+    // For the same directory, before that: what to do when the name is taken by then. Unset:
+    // output_conflict.
+    void set_next_name(NextName next);
 
     // The temporary basename (".seedarc-<hex>.tmp", ASCII) of a staging directory that has not
     // been committed, so its tree can be read by path in the meantime; otherwise nullopt.
@@ -157,6 +166,8 @@ class SafeOutputFile {
     // is written at commit, before the time is set. Elsewhere unsupported_feature.
     [[nodiscard]] std::expected<void, Error>
     set_zone_identifier(std::span<const std::byte> contents);
+    // What commit() does when the name is taken by then. Unset: output_conflict.
+    void set_next_name(NextName next);
     [[nodiscard]] std::expected<void, Error> commit(std::uint64_t expected_size,
                                                     std::stop_token stop = {});
 

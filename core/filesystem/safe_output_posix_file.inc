@@ -90,6 +90,12 @@ std::expected<void, Error> SafeOutputFile::set_zone_identifier(std::span<const s
         Error{ErrorCode::unsupported_feature, "Zone.Identifier streams exist only on Windows"});
 }
 
+void SafeOutputFile::set_next_name(NextName next) {
+    if (impl_) {
+        impl_->next_name = std::move(next);
+    }
+}
+
 std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
                                                   std::stop_token stop) {
     if (!impl_ || impl_->finished) {
@@ -180,9 +186,20 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
         }
     }
     const int directory = impl_->directory->fd.get();
-    if (link_temporary(file, directory, impl_->final_name,
-                       faults != nullptr && faults->force_proc_link) != 0) {
+    for (int n = 0; link_temporary(file, directory, impl_->final_name,
+                                   faults != nullptr && faults->force_proc_link) != 0;
+         ++n) {
         const auto code = errno;
+        if (code == EEXIST) {
+            auto other = next_free_name(n, impl_->next_name, [&](std::size_t units) {
+                return impl_->directory->admit(units, false);
+            });
+            if (!other) {
+                return impl_->fail(other.error());
+            }
+            impl_->final_name = std::move(*other);
+            continue;
+        }
         if (code == ENOENT || code == EPERM || code == ENOTSUP) {
             return impl_->fail(Error{ErrorCode::unsupported_feature,
                                      "cannot publish an O_TMPFILE here (linkat with "

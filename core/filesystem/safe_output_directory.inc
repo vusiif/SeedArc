@@ -231,6 +231,16 @@ SafeOutputDirectory::create_staging_child(std::string_view final_basename) const
 #endif
 }
 
+void SafeOutputDirectory::set_next_name(NextName next) {
+#ifdef _WIN32
+    if (impl_) {
+        impl_->next_name = std::move(next);
+    }
+#else
+    (void)next;
+#endif
+}
+
 std::optional<std::string> SafeOutputDirectory::staging_name() const {
 #ifdef _WIN32
     if (!impl_ || impl_->discarded || impl_->staged_name.empty() || impl_->temporary.empty()) {
@@ -256,7 +266,11 @@ std::expected<void, Error> SafeOutputDirectory::commit_staged() {
     // by contract, but indexers and scanners briefly open freshly written files, so a sharing
     // failure is retried for a bounded time (about 3 s) before it is reported.
     for (int attempt = 0;; ++attempt) {
-        const auto renamed = rename_in_place_no_replace(impl_->handle.get(), impl_->staged_name);
+        // A name longer than the one the tree was budgeted with can take paths past
+        // max_output_path_units by less than one name, which still leaves them below NT's limit.
+        const auto renamed = rename_to_free_name(
+            impl_->handle.get(), impl_->staged_name, impl_->next_name,
+            [&](std::size_t units) { return impl_->parent->admit(units, true); });
         if (renamed) {
             impl_->staged_name.clear();
             impl_->temporary.clear();

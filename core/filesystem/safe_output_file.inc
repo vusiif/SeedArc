@@ -163,6 +163,16 @@ SafeOutputFile::set_zone_identifier(std::span<const std::byte> contents) {
 #endif
 }
 
+void SafeOutputFile::set_next_name(NextName next) {
+#ifdef _WIN32
+    if (impl_) {
+        impl_->next_name = std::move(next);
+    }
+#else
+    (void)next;
+#endif
+}
+
 std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
                                                   std::stop_token stop) {
 #ifdef _WIN32
@@ -247,7 +257,10 @@ std::expected<void, Error> SafeOutputFile::commit(std::uint64_t expected_size,
             return impl_->fail(win_error("set modification time"));
         }
     }
-    if (const auto renamed = rename_in_place_no_replace(file, impl_->final_name); !renamed) {
+    if (const auto renamed = rename_to_free_name(
+            file, impl_->final_name, impl_->next_name,
+            [&](std::size_t units) { return impl_->directory->admit(units, false); });
+        !renamed) {
         return impl_->fail(renamed.error());
     }
     impl_->file.retain();

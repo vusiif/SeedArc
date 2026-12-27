@@ -1262,6 +1262,7 @@ extract_once(const std::filesystem::path &archive, const std::filesystem::path &
     if (!staging) {
         return std::unexpected(staging.error());
     }
+    staging->set_next_name(options.next_name);
     foreign::OutputTree tree(std::move(*staging), stop);
     if (options.propagate_zone_identifier) {
         tree.set_zone_identifier(foreign::archive_zone_identifier(archive));

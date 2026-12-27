@@ -151,6 +151,7 @@ std::expected<void, Error> extraction::extract_picked(const std::filesystem::pat
     if (!staging_dir) {
         return std::unexpected(staging_dir.error());
     }
+    staging_dir->set_next_name(options.next_name);
     Staging staging{std::move(*staging_dir), stop};
     auto r = stage(staging, a, p, options, s, progress, output, stop);
     if (r) {

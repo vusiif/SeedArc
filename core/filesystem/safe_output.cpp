@@ -83,6 +83,20 @@ bool is_volume_guid_root(std::wstring_view final_path) noexcept {
     return true;
 }
 
+Error name_taken() {
+    return {ErrorCode::output_conflict,
+            "something else took the output's name while it was being written; nothing was "
+            "replaced"};
+}
+
+std::optional<std::string> ask_next_name(const NextName &next) noexcept {
+    try {
+        return next ? next() : std::nullopt;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
 #ifdef _WIN32
 Error win_error(std::string stage, DWORD code) {
     const bool conflict = code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS;
@@ -171,6 +185,7 @@ struct SafeOutputDirectory::Impl {
     bool discarded = false;
     std::wstring staged_name; // final name of a staging directory until commit_staged()
     std::wstring temporary;   // its temporary name (".seedarc-<hex>.tmp") until then
+    NextName next_name;       // when staged_name is taken
 
     Impl(Handle h, std::shared_ptr<Impl> p, std::uint64_t vol, std::size_t d, std::size_t units,
          bool own)
@@ -197,6 +212,7 @@ struct SafeOutputFile::Impl {
     bool prefix_written = true;           // false between reserve_prefix() and write_prefix()
     std::optional<std::int64_t> modified; // FILETIME ticks to set at commit
     std::vector<std::byte> zone;          // Zone.Identifier stream to write at commit, if any
+    NextName next_name;                   // when final_name is taken
 
     Impl(std::shared_ptr<SafeOutputDirectory::Impl> parent, Handle handle, std::wstring temporary,
          std::wstring name, const ObjectId &identity)

@@ -48,7 +48,7 @@ void AppWindow::onFailed(OperationKind kind, seedarc::ErrorCode code, const QStr
     if (kind == OperationKind::Extract && code == seedarc::ErrorCode::output_conflict &&
         renames_ < kMaxRenames && fsPathExists(extract_.targetDir)) {
         ++renames_;
-        const QString next = freeOutputPath(extractPlace_, QString());
+        const QString next = extract_.nextOutput();
         if (!next.isEmpty()) {
             extract_.targetDir = next;
             startExtract();

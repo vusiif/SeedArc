@@ -130,6 +130,7 @@ class GuiControllerTests : public QObject {
     void foreignPasswordsAndRefusals();
     void foreignLegacyNames();
     void foreignPackRoundTrips();
+    void takenNameKeepsTheFinishedOutput();
 };
 
 void GuiControllerTests::roundTripChineseTreeAndSelectiveExtract() {
@@ -3296,6 +3297,74 @@ void GuiControllerTests::foreignPackRoundTrips() {
     }
     QVERIFY(!hasSeedarcTempLeftovers(toFsPath(work.path())));
 }
+
+// Something takes the output's name while it is written: the finished output gets the next name and
+// the work is not done again.
+void GuiControllerTests::takenNameKeepsTheFinishedOutput() {
+    ScopedTempDir temp;
+    QVERIFY(temp.isValid());
+    const QString source = temp.filePath(QStringLiteral("源.bin"));
+    QVERIFY(writeBytes(toFsPath(source), makeDeterministicBytes(24U << 20U, 5)));
+    const seedarc::experimental::ForeignLayers zip{seedarc::experimental::ForeignFormat::zip,
+                                                   std::nullopt};
+    OperationRunner runner;
+    int n = 0;
+    // Runs `start` until the name was taken in time: the test may be too late on a busy machine.
+    const auto race = [&](bool directory, const auto &start) -> QString {
+        for (int attempt = 0; attempt < 10; ++attempt) {
+            const QString first = temp.filePath(QStringLiteral("出%1").arg(++n));
+            const QString second = first + QStringLiteral(" (2)");
+            QStringList renamed;
+            const auto connection =
+                QObject::connect(&runner, &OperationRunner::outputRenamed, &runner,
+                                 [&](const QString &path) { renamed += path; });
+            OperationWaiter waiter(runner);
+            bool taken = false;
+            waiter.onProgress = [&](ProgressPhase phase, quint64, quint64) {
+                if (taken || phase == ProgressPhase::preparing || fs::exists(toFsPath(first))) {
+                    return;
+                }
+                taken = directory ? fs::create_directory(toFsPath(first))
+                                  : writeUtf8Text(toFsPath(first), "theirs");
+            };
+            const bool ended = start(first, [second]() { return second; }) && waiter.wait();
+            QObject::disconnect(connection);
+            if (!ended || waiter.failure || waiter.terminalCount != 1 ||
+                waiter.runningHistory != std::vector<bool>{true, false}) {
+                return {};
+            }
+            if (renamed.isEmpty()) {
+                continue;
+            }
+            const bool theirs =
+                directory ? fs::is_empty(toFsPath(first)) : fs::file_size(toFsPath(first)) == 6;
+            return theirs && renamed == QStringList{second} ? second : QString();
+        }
+        return {};
+    };
+    for (const bool foreign : {false, true}) {
+        const QString archive = race(false, [&](const QString &out, std::function<QString()> next) {
+            PackRequest request = makePackReq(source, out, QStringLiteral("fastest"));
+            request.nextOutput = std::move(next);
+            if (foreign) {
+                request.foreignFormat = zip;
+            }
+            return runner.startPack(request);
+        });
+        QVERIFY2(!archive.isEmpty(), foreign ? "zip" : "pack");
+        const QString folder = race(true, [&](const QString &out, std::function<QString()> next) {
+            ExtractRequest request = makeExtractReq(archive, out);
+            request.nextOutput = std::move(next);
+            request.foreign = foreign;
+            return runner.startExtract(request);
+        });
+        QVERIFY2(!folder.isEmpty(), foreign ? "unzip" : "extract");
+        QVERIFY(readBytes(toFsPath(folder) / toFsPath(QStringLiteral("源.bin"))) ==
+                readBytes(toFsPath(source)));
+    }
+    QVERIFY(!hasSeedarcTempLeftovers(toFsPath(temp.path())));
+}
+
 QTEST_GUILESS_MAIN(GuiControllerTests)
 
 #include "gui_controller_tests.moc"

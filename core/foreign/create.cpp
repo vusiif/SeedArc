@@ -922,6 +922,7 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
     if (!out) {
         return std::unexpected(out.error());
     }
+    out->set_next_name(options.next_name);
     solid::ProgressReporter progress(options.on_progress);
     progress.begin(ProgressPhase::preparing, 0);
     auto listing = solid::list_input(inputs, &out->identity(), options.max_files, stop);

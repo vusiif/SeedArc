@@ -17,11 +17,12 @@
 
 | 分支 | 工作目录 | 最新提交 | 状态 |
 | --- | --- | --- | --- |
-| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，已推送 |
+| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，都已推送；12-28 合入 `try/name-taken`，未推送 |
 | `try/axis-default` | 主目录 | 代码止于 `3a093a0`，其后只有本文件 | 2026-12-26 已合进 `v2`（两次） |
 | `try/history` | 已删，分支还在 | `7b8e17f` | 2026-12-26 已合进 `v2` |
 | `try/change-log` | 已删，分支还在 | `7fff1d5` | 2026-12-27 已合进 `v2` |
 | `try/snapshot-content` | 已删，分支还在 | `ab1167b` | 2026-12-27 已合进 `v2` |
+| `try/name-taken` | `../SeedArc-v2-name-taken` | 看 `git log` | 名字中途被占时换名；2026-12-28 已合进 `v2`，未推送 |
 | `try/mcp` | `../SeedArc-v2-mcp` | `4ea137d` | 未合并 |
 | `try/mixed-recipes` | `../SeedArc-v2-mixed-recipes` | `201f61d` | 已收口，加了复核记录，未合并 |
 
@@ -118,6 +119,15 @@
 | 冻结格式 v2 | 之前要做长时间模糊测试、断电测试、CLion 检查、加密的安全审查和金样本，再由用户单独批准 |
 
 其余特色见 [v2 计划](docs/v2-plan.md)第 7 节。
+
+**名字中途被占（2026-12-27，`try/name-taken`）**：压缩或解压写到一半，输出名被别的程序占去时，界面把做好的结果直接改用下一个空名字，不再重做；命令行仍以失败退出，报错写明原因。都不覆盖。分卷不支持换名。设计见 [ADR-0002](docs/decisions/0002-m2-store-archive-constraints.md) 第 2 节，测试在 `tests/solid_name_taken_tests.cpp` 和 `gui.controller`。Windows 含界面全套 67/67；Linux（us2）普通版和内存检查版也过了，见下。
+
+**服务器上的测试（2026-12-27 开始，用户同意上传；源码包 `source.zip` 的 SHA-256 前八位 `271fef4c`）**：脚本、回执和任务编号在主目录 `build/srv1/`（不进 Git），编号另见其中的 `tasks.txt`。
+
+- us2（`20261227T110631Z-ee2d2bb6`，已取回）：香港用的模糊测试程序已编好（0 警告）。GCC 14 Release 61 项中 60 过、1 跳过（`encryption.second_reader`）。ASan + UBSan 第一次 `foreign.archives` 失败，任务退出码 1：运行脚本漏了 `ASAN_OPTIONS` 里的 `allocator_may_return_null=1`，机器内存小，测试申请 4 GiB 时被 ASan 直接中止。补上后用同一份程序在 us2 单跑这一项，通过；其余 59 项过、1 项跳过。编译警告 3 条：两条在测试代码，一条在 `third_party/unrarun`。
+- rocky9（`20261227T105613Z-f7543aa1`，运行中）：`solid`、`encrypted`、`foreign` 的 libFuzzer，各 8 小时。`foreign` 在 19:29 和 19:40 各停过一次并自动续跑：很小的 zst 声称内容有 835 / 973 MB，`detect_foreign_archive` 固定用默认上限（单块 1 GiB），照数申请，超过了这次给 libFuzzer 的 `-rss_limit_mb=700`。在设计的上限以内，不是越界或崩溃；所以这个任务最后退出码会是 1，要逐个看 `found-*`，不能只看退出码。下次跑 `foreign` 加 `-malloc_limit_mb=1100`。
+- 香港（`20261227T110823Z-c9774be1`，用 `hk-long-task` 的客户端）：`path`、`recipe`、`frame`、`x86` 的 libFuzzer，依次各 2 小时。用户 2026-12-27 说香港现在没有网站，可以用。
+- 结束后取回结果，`merged-*` 里的新输入经用户同意再收进 `fuzz/corpus/`。
 
 ## 6. 用 agy 派活
 

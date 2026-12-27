@@ -261,6 +261,9 @@ struct PackOptions {
     // fingerprint. Unset: none for a new archive, else as the archive's last addition has.
     // Kind::volumes needs an archive in volumes, and at least that many volumes' worth of space.
     std::optional<Recovery> recovery;
+    // pack_tree, not with volume_size (invalid_argument): the finished archive gets this name when
+    // something else took the output's meanwhile. Unset: that is an output_conflict.
+    NextName next_name;
     // pack_tree: an input without files or directories gives an empty archive, not an error.
     bool allow_empty = false;
     // pack_tree, format version 2: the archive encrypted with this password (ADR-0034), otherwise
@@ -532,6 +535,8 @@ struct ExtractOptions {
     // Optional; see ProgressCallback (phases decoding then checking, total = the bytes on_plan
     // gives).
     ProgressCallback on_progress;
+    // extract_archive: as PackOptions::next_name, for the new directory.
+    NextName next_name;
     std::optional<std::string> password; // as for describe_archive
     // History archives (ADR-0035): extract or salvage as of this snapshot (default: latest).
     // Refused on non-history archives.

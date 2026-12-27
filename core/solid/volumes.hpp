@@ -166,6 +166,9 @@ class ArchiveOutput {
     [[nodiscard]] static std::expected<ArchiveOutput, Error>
     continue_after(const VolumeSet &before);
 
+    // Of a single file only: SafeOutputFile::set_next_name.
+    void set_next_name(NextName next) { files_.front().set_next_name(std::move(next)); }
+
     // The first temporary, for leaving it out when it lies inside the input.
     [[nodiscard]] const ObjectId &identity() const noexcept { return files_.front().identity(); }
     // From here on the archive goes out encrypted (ADR-0034), before its first byte; append() and

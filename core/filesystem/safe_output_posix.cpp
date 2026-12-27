@@ -49,6 +49,7 @@ struct SafeOutputDirectory::Impl {
     bool private_tree = false; // a staging directory or below it
     std::string name;          // current name in the parent (created directories)
     std::string staged_name;   // final name of a staging directory until commit_staged()
+    NextName next_name;        // when staged_name is taken
     ObjectId id;
 
     [[nodiscard]] std::expected<void, Error> admit(std::size_t units, bool directory) const {
@@ -86,6 +87,7 @@ struct SafeOutputFile::Impl {
     bool prefix_written = true;
     std::optional<std::int64_t> modified; // nanoseconds since 1970 to set at commit
     bool executable = false;              // execute bits to add at commit
+    NextName next_name;                   // when final_name is taken
 
     // The temporary has no name, so it disappears when the descriptor closes. The explicit step
     // releases its space right away; if that fails the error says so.

@@ -283,6 +283,10 @@ void AppWindow::connectRunner() {
                 banner_->setProgress(phaseText(phase, runner_->currentOperation()), done, total);
             });
     connect(runner_, &OperationRunner::progressDetailed, banner_, &TaskBanner::setDetails);
+    connect(runner_, &OperationRunner::outputRenamed, this, [this](const QString &path) {
+        (runner_->currentOperation() == OperationKind::Pack ? pack_.outputArchive
+                                                            : extract_.targetDir) = path;
+    });
     connect(runner_, &OperationRunner::expansionConfirmationRequired, this,
             &AppWindow::onExpansionPrompt);
     connect(runner_, &OperationRunner::operationFailed, this, &AppWindow::onFailed);
@@ -588,20 +592,24 @@ void AppWindow::startPack(const PackRequest &request) {
         return; // the dialog does not let it come to this
     }
     pack_ = request;
+    const QFileInfo output(QDir::fromNativeSeparators(pack_.outputArchive));
+    const QString stem = stripArchiveExtension(output.fileName());
+    pack_.nextOutput = [place = OutputPlace{output.absolutePath(), stem},
+                        extension = output.fileName().sliced(stem.size())]() {
+        return freeOutputPath(place, extension);
+    };
     renames_ = 0;
     runner_->startPack(pack_);
 }
 
-// The name was free when it was chosen and is taken now: the next one.
+// The name was free when it was chosen and taken when the work began: the next one. (Taken later,
+// the finished archive gets the next one: PackRequest::nextOutput.)
 bool AppWindow::packUnderNextName() {
     if (renames_ >= kMaxRenames || !fsPathExists(pack_.outputArchive)) {
         return false;
     }
     ++renames_;
-    const QFileInfo taken(QDir::fromNativeSeparators(pack_.outputArchive));
-    const QString stem = stripArchiveExtension(taken.fileName());
-    const QString next =
-        freeOutputPath({taken.absolutePath(), stem}, taken.fileName().sliced(stem.size()));
+    const QString next = pack_.nextOutput();
     if (next.isEmpty()) {
         return false;
     }
@@ -644,7 +652,8 @@ void AppWindow::extract(const QStringList &paths, const QString &directory) {
     extract_.foreign = foreign_;
     extract_.nameEncoding = nameEncoding_;
     extract_.selectedArchivePaths = paths;
-    extract_.targetDir = freeOutputPath(extractPlace_, QString());
+    extract_.nextOutput = [place = extractPlace_]() { return freeOutputPath(place, QString()); };
+    extract_.targetDir = extract_.nextOutput();
     if (extract_.targetDir.isEmpty()) {
         showProblem(QStringLiteral("没有解压"),
                     QStringLiteral("同名的文件夹太多，找不到可用的新名字。请换一个位置。"));

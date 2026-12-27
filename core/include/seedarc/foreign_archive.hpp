@@ -175,6 +175,7 @@ struct ForeignExtractOptions {
     // A compressed tar with names in a legacy encoding, name_encoding automatic: the names are
     // known only once it is decoded, so it is read again and phase decoding starts over once.
     ProgressCallback on_progress;
+    NextName next_name; // as ExtractOptions::next_name
 };
 
 struct ForeignExtractSummary {
@@ -262,6 +263,7 @@ struct ForeignCreateOptions {
     // Optional; see ProgressCallback (solid_archive.hpp). Phase preparing (listing the input,
     // total 0), then encoding: the input files' bytes read, out of their listed sizes.
     ProgressCallback on_progress;
+    NextName next_name; // as PackOptions::next_name
     // zip and 7z only (invalid_argument for the other formats): encrypt with AES-256 under this
     // password (UTF-8, not empty; never stored or logged). zip uses WinZip's AES scheme, which
     // leaves names, sizes and times readable, and takes printable ASCII of at most 99 characters
