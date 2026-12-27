@@ -318,6 +318,12 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 return std::nullopt;
             }
             operands.check_content = true;
+        } else if (is(a, "--trust-times")) {
+            if (operands.trust_times) {
+                error = "--trust-times given twice";
+                return std::nullopt;
+            }
+            operands.trust_times = true;
         } else if (is(a, "--allow-mass-delete")) {
             if (operands.allow_mass_delete) {
                 error = "--allow-mass-delete given twice";

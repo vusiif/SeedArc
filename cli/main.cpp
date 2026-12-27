@@ -57,7 +57,7 @@ constexpr std::string_view help =
     "                 [--jobs N|auto] [--memory-budget <bytes>] [--max-files N] [--exact-times]\n"
     "                 [--pad on|off] [--password-stdin]\n"
     "  seedarc snapshot <archive> <folder> [--tier <name> [constraints] | --recipe <recipe>]\n"
-    "                   [--check-content] [--allow-mass-delete] [--allow-empty]\n"
+    "                   [--trust-times] [--allow-mass-delete] [--allow-empty]\n"
     "                   [--front-tables on|off] [--recovery <how much>] [--volume-size <size>]\n"
     "                   [--encrypt [--pad on|off] [--password-stdin]] [--note <text>]\n"
     "                   [--added-time now|<UTC>|off] [--jobs N|auto] [--memory-budget <bytes>]\n"
@@ -305,6 +305,10 @@ constexpr std::string_view help =
     "changed files, references to unchanged/renamed files, and deletions. Deleted files remain in\n"
     "older snapshots; before sharing, use seedarc erase to permanently remove them from all "
     "history.\n"
+    "The contents of all files are compared with the last snapshot (--check-content says the\n"
+    "same). --trust-times takes a file with the recorded size and modification time as unchanged\n"
+    "without reading it: faster, but wrong for files that keep a time after a change, as\n"
+    "releases built with one fixed file time do.\n"
     "\n"
     "Exit codes: 0 success, 1 damaged or invalid archive, 2 usage error, 3 not implemented,\n"
     "4 cancelled, 5 I/O, conflict, limit, unsupported or path error.\n"
@@ -860,7 +864,7 @@ int snapshot(const Operands &o, std::stop_token stop) {
         return *bad;
     }
     options.pack.format = 2;
-    options.check_content = o.check_content;
+    options.check_content = !o.trust_times;
     options.allow_mass_delete = o.allow_mass_delete;
     if (o.added_time_off) {
         options.added_time_mode = SnapshotAddedTimeMode::off;
@@ -2026,8 +2030,13 @@ int run(const std::vector<Argument> &arguments) {
     if (operands->added_time_off && !is_snapshot && !(is_remove && operands->log)) {
         return usage_error("--added-time off applies only to snapshot and remove --log");
     }
-    if ((operands->check_content || operands->allow_mass_delete) && !is_snapshot) {
-        return usage_error("--check-content and --allow-mass-delete apply only to snapshot");
+    if ((operands->check_content || operands->trust_times || operands->allow_mass_delete) &&
+        !is_snapshot) {
+        return usage_error("--check-content, --trust-times and --allow-mass-delete apply only to "
+                           "snapshot");
+    }
+    if (operands->check_content && operands->trust_times) {
+        return usage_error("--check-content and --trust-times contradict each other");
     }
     if ((operands->keep_latest || operands->keep_last || operands->drop_history) &&
         !is_consolidate) {

@@ -40,7 +40,8 @@ struct Operands {
     bool log = false;                         // remove --log (format version 2 plain)
     bool only_log = false;                    // strip --only-log (format version 2 plain)
     bool allow_empty = false;                 // compress, snapshot; format version 2
-    bool check_content = false;               // snapshot only
+    bool check_content = false;               // snapshot only; the default, said aloud
+    bool trust_times = false;                 // snapshot only
     bool allow_mass_delete = false;           // snapshot only
     bool keep_latest = false;                 // consolidate (history archives)
     std::optional<std::uint32_t> keep_last;   // consolidate (history archives)
