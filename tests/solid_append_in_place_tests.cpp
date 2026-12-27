@@ -10,7 +10,12 @@
 #include <chrono>
 #include <thread>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -378,12 +383,51 @@ void interruption_tests(const fs::path &work) {
               read_all(s.archive) == torn && marked(s),
           "a damaged old archive is left alone");
 }
+
+#ifdef _WIN32
+// Another program has the archive open, as a virus scanner has a file that was just written.
+void in_use_tests(const fs::path &work) {
+    write_all(work / "used" / "in" / "a.txt", text("first ", 500));
+    write_all(work / "used" / "more" / "b.txt", text("second ", 500));
+    const auto archive = work / "used" / "a.sarc";
+    check(pack_tree(work / "used" / "in", archive, options_2()).has_value(), "in use: pack");
+    const auto before = read_all(archive);
+    const auto hold = [&] {
+        const HANDLE h = CreateFileW(archive.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                     OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        check(h != INVALID_HANDLE_VALUE, "in use: hold the archive");
+        return h;
+    };
+    const auto append = [&] {
+        return append_in_place(archive, std::vector{work / "used" / "more"}, options_2());
+    };
+    HANDLE held = hold();
+    const auto refused = append();
+    CloseHandle(held);
+    check_code(refused, ErrorCode::io_error, "in use: held all the time");
+    check(read_all(archive) == before && !fs::exists(solid::marker_path(archive)),
+          "in use: a refusal changes nothing");
+
+    held = hold();
+    std::jthread release{[held] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        CloseHandle(held);
+    }};
+    const auto done = append();
+    check(done.has_value(), "in use: let go after a moment");
+    check(verify_archive(archive).has_value() && read_all(archive).size() > before.size(),
+          "in use: appended after waiting");
+}
+#endif
 } // namespace
 
 void append_in_place_tests(const fs::path &work) {
     same_bytes_tests(work);
     failure_tests(work);
     interruption_tests(work);
+#ifdef _WIN32
+    in_use_tests(work);
+#endif
 }
 #endif
 } // namespace solid_test

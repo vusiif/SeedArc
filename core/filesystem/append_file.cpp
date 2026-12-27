@@ -21,6 +21,12 @@
 namespace seedarc::experimental::internal {
 namespace {
 constexpr std::size_t io_piece = std::size_t{1} << 20;
+#ifdef _WIN32
+// A virus scanner or indexer often opens a file that was just written, for a moment: about 3 s,
+// as SafeOutputDirectory::commit_staged() waits.
+constexpr int open_retries = 30;
+constexpr DWORD open_retry_ms = 100;
+#endif
 
 Error cannot_grow(std::string why) {
     return {ErrorCode::unsupported_feature, "this file cannot be appended to in place: " + why};
@@ -138,14 +144,27 @@ struct AppendFile::Impl {
 
 #ifdef _WIN32
 std::expected<AppendFile, Error> AppendFile::open(const std::filesystem::path &path) {
-    Handle file{CreateFileW(path.c_str(), GENERIC_READ | FILE_WRITE_DATA, FILE_SHARE_READ, nullptr,
-                            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
-                            nullptr)};
+    // Nothing has been read yet, so whatever happens to the file meanwhile is seen afterwards.
+    HANDLE opened = INVALID_HANDLE_VALUE;
+    DWORD code = ERROR_SUCCESS;
+    bool in_use = false;
+    for (int n = 0;; ++n) {
+        opened = CreateFileW(path.c_str(), GENERIC_READ | FILE_WRITE_DATA, FILE_SHARE_READ, nullptr,
+                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT,
+                             nullptr);
+        code = opened == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+        in_use = code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION;
+        if (!in_use || n == open_retries) {
+            break;
+        }
+        Sleep(open_retry_ms);
+    }
+    Handle file{opened};
     if (!file.valid()) {
-        const auto code = GetLastError();
-        if (code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION) {
-            return std::unexpected(
-                Error{ErrorCode::io_error, "the archive is in use by another program"});
+        if (in_use) {
+            return std::unexpected(Error{ErrorCode::io_error,
+                                         "the archive is in use by another program (a virus "
+                                         "scanner, perhaps); try again in a moment"});
         }
         if (code == ERROR_ACCESS_DENIED || code == ERROR_WRITE_PROTECT) {
             return std::unexpected(cannot_grow("it is read-only or access is denied"));
