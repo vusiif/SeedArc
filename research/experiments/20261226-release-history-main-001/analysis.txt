@@ -1,0 +1,16 @@
+installers       49136747
+separate .sarc   40339528
+history          15319839 38.0% of separate
+all at once      15319328
+1.0.0 separate 10091989 added 10092017 100.0%
+1.1.0 separate 10074592 added 1737267 17.2%
+1.1.1 separate 10085627 added 1748742 17.3%
+1.1.2 separate 10087320 added 1741813 17.3%
+1.0.0 -> 1.1.0 same files 26 same bytes 80.2% changed 3 new 0 gone 0 zstd alone 3000552 patch 986155
+1.1.0 -> 1.1.1 same files 26 same bytes 80.1% changed 3 new 2 gone 0 zstd alone 3001902 patch 427259
+1.1.1 -> 1.1.2 same files 29 same bytes 80.2% changed 2 new 0 gone 0 zstd alone 3003380 patch 499826
+added in all 5227822 changed files by zstd alone 9005834 patch 1913240 patch/added 36.6%
+1.0.0 same True packed again identical {'sarc': True, 'sarc2': True}
+1.1.0 same True packed again identical {'sarc': True, 'sarc2': True}
+1.1.1 same True packed again identical {'sarc': True, 'sarc2': True}
+1.1.2 same True packed again identical {'sarc': True, 'sarc2': True}
