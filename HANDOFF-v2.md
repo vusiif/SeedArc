@@ -17,12 +17,13 @@
 
 | 分支 | 工作目录 | 最新提交 | 状态 |
 | --- | --- | --- | --- |
-| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，12-28 合入 `try/name-taken`，都已推送 |
+| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，12-28 合入 `try/name-taken`，都已推送；同日合入 `try/7z-empty-lists`，未推送 |
 | `try/axis-default` | 主目录 | 代码止于 `3a093a0`，其后只有本文件 | 2026-12-26 已合进 `v2`（两次） |
 | `try/history` | 已删，分支还在 | `7b8e17f` | 2026-12-26 已合进 `v2` |
 | `try/change-log` | 已删，分支还在 | `7fff1d5` | 2026-12-27 已合进 `v2` |
 | `try/snapshot-content` | 已删，分支还在 | `ab1167b` | 2026-12-27 已合进 `v2` |
 | `try/name-taken` | `../SeedArc-v2-name-taken` | 看 `git log` | 名字中途被占时换名；2026-12-28 已合进 `v2` |
+| `try/7z-empty-lists` | `../SeedArc-v2-name-taken`（从 `v2` 接着开） | 看 `git status` | 7-Zip 补丁 0009；2026-12-28 已合进 `v2` |
 | `try/mcp` | `../SeedArc-v2-mcp` | `4ea137d` | 未合并 |
 | `try/mixed-recipes` | `../SeedArc-v2-mixed-recipes` | `201f61d` | 已收口，加了复核记录，未合并 |
 
@@ -125,8 +126,8 @@
 **服务器上的测试（2026-12-27 开始，用户同意上传；源码包 `source.zip` 的 SHA-256 前八位 `271fef4c`）**：脚本、回执和任务编号在主目录 `build/srv1/`（不进 Git），编号另见其中的 `tasks.txt`。
 
 - us2（`20261227T110631Z-ee2d2bb6`，已取回）：香港用的模糊测试程序已编好（0 警告）。GCC 14 Release 61 项中 60 过、1 跳过（`encryption.second_reader`）。ASan + UBSan 第一次 `foreign.archives` 失败，任务退出码 1：运行脚本漏了 `ASAN_OPTIONS` 里的 `allocator_may_return_null=1`，机器内存小，测试申请 4 GiB 时被 ASan 直接中止。补上后用同一份程序在 us2 单跑这一项，通过；其余 59 项过、1 项跳过。编译警告 3 条：两条在测试代码，一条在 `third_party/unrarun`。
-- rocky9（`20261227T105613Z-f7543aa1`，运行中）：`solid`、`encrypted`、`foreign` 的 libFuzzer，各 8 小时。`foreign` 在 19:29 和 19:40 各停过一次并自动续跑：很小的 zst 声称内容有 835 / 973 MB，`detect_foreign_archive` 固定用默认上限（单块 1 GiB），照数申请，超过了这次给 libFuzzer 的 `-rss_limit_mb=700`。在设计的上限以内，不是越界或崩溃；所以这个任务最后退出码会是 1，要逐个看 `found-*`，不能只看退出码。下次跑 `foreign` 加 `-malloc_limit_mb=1100`。
-- 香港（`20261227T110823Z-c9774be1`，用 `hk-long-task` 的客户端）：`path`、`recipe`、`frame`、`x86` 的 libFuzzer，依次各 2 小时。用户 2026-12-27 说香港现在没有网站，可以用。
+- rocky9（`20261227T105613Z-f7543aa1`，运行中）：`solid`、`encrypted`、`foreign` 的 libFuzzer，原定各 8 小时。**`foreign` 停满脚本规定的 20 次，22:53 提前结束，只跑了约 4 小时，要重跑**（上传前先问用户）。19 次是单次申请 738 MB 到 1.06 GB 内存，超过了这次给 libFuzzer 的 `-rss_limit_mb=700`：`detect_foreign_archive` 固定用默认上限（单块 1 GiB），在设计的上限以内。重跑时加 `-malloc_limit_mb=1100`。1 次是 UBSan 报 7-Zip 的 `7zIn.cpp` 对空列表取首元素的引用，不读写内存；已在 `try/7z-empty-lists` 用补丁 0009 改掉，坏包收进 `fuzz/corpus/foreign/7z-empty-digest-list.7z`。这个任务最后退出码会是 1，要看 `found-*`，不能只看退出码。
+- 香港（`20261227T110823Z-c9774be1`，`hk-long-task` 已并入 `long-task`，用 `--host hk1`）：`path`、`recipe`、`frame`、`x86` 的 libFuzzer，依次各 2 小时。用户 2026-12-27 说香港现在没有网站，可以用。
 - 结束后取回结果，`merged-*` 里的新输入经用户同意再收进 `fuzz/corpus/`。
 
 ## 6. 用 agy 派活
@@ -171,7 +172,7 @@
 - **界面版**：先设 `SEEDARC_QT_ROOT`，再编 `build/msvc-vs2026-gui-release`，加 `-- /m:2`；跑测试要设 `QT_QPA_FONTDIR` 为系统字体目录。
 - **别的分支要编界面**：用 `git archive` 导出到临时目录再编，不要动那边的工作目录。
 - **改文字**：`build/ed.py` 的 `edit(路径, [(旧, 新)])` 保留换行符。`STATUS.md` 是 CRLF。
-- **Linux 复核**：`in-long-task` skill，旧任务包在 `build/in8/`。工具链目录 `20261123T123105Z-d5596074` 不要清理。第四台服务器 Rocky 9 只用来编译和测试，不计时。
+- **Linux 复核**：`long-task` skill 加 `--host in1`（`in-long-task` 已并入），旧任务包在 `build/in8/`。工具链目录 `20261123T123105Z-d5596074` 不要清理。第四台服务器 Rocky 9 只用来编译和测试，不计时。
 - 多行脚本传给 ssh、WSL 之前读 `shell-traps` skill；超时按 `soft-timeout` skill。
 - `tests/solid_format_2_tests.cpp` 原来就没有排过格式，不要顺手整理。
 - CLion 的 MCP 一直连不上，IDE 检查没有做过。

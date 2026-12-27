@@ -47,7 +47,8 @@
 # for RAR 5, unrarun, from a scratch
 # file: detect, list, extract with small limits; corpus/foreign holds an empty zip and an empty tar,
 # zip-aes-ntfs-time-1601.zip (found by the fuzzer on 2026-12-19: a 1601 NTFS time overflowed the
-# FILETIME conversion),
+# FILETIME conversion), 7z-empty-digest-list.7z (found on 2026-12-27: a list of no digests, patch
+# 0009 of third_party/7zip),
 # and the fixtures of tests/foreign (make_fixtures.py, 7-Zip, WinRAR) are its seeds too.
 # encrypted (ADR-0034, 2026-12-25): encrypted archives, volumes of them, and plain archives that the
 # target seals itself, damages as the input says, repairs and salvages; its password is "fuzz", and
