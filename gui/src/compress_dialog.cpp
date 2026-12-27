@@ -306,10 +306,14 @@ void CompressDialog::connectFields() {
     for (QLineEdit *edit : {name_, folder_, seed_, password_, again_}) {
         connect(edit, &QLineEdit::textChanged, this, &CompressDialog::refresh);
     }
-    connect(name_, &QLineEdit::textEdited, this, [this]() { nameChosen_ = true; });
+    connect(name_, &QLineEdit::textEdited, this, [this]() {
+        nameChosen_ = true;
+        encryptionDrop_ = EncryptionDrop::None;
+    });
     connect(folder_, &QLineEdit::textEdited, this, [this]() { folderChosen_ = true; });
     connect(name_, &QLineEdit::editingFinished, this, &CompressDialog::takeExtensionFromName);
     connect(format_, &QComboBox::currentIndexChanged, this, [this]() {
+        encryptionDrop_ = EncryptionDrop::None;
         refresh();
         fitHeight(true); // the axes come and go
     });
@@ -535,8 +539,13 @@ void CompressDialog::takeExtensionFromName() {
     const QString stem = stripArchiveExtension(name);
     const int format = format_->findData(name.sliced(stem.size()).mid(1).toLower());
     if (stem != name && !stem.isEmpty() && format >= 0) {
+        const bool wasEncrypted = canEncrypt() && encrypt_->isChecked();
         name_->setText(stem);
         format_->setCurrentIndex(format);
+        if (wasEncrypted && !canEncrypt()) {
+            encryptionDrop_ = EncryptionDrop::StopNextStart;
+            refresh();
+        }
     }
 }
 
@@ -660,8 +669,14 @@ void CompressDialog::refresh() {
 
     const FormProblem found = problem();
     QString text = found.text;
+    bool wrong = found.wrong;
     if (text.isEmpty() && busy_) {
         text = QStringLiteral("正在做别的，等它做完再开始。");
+    } else if (text.isEmpty() && encryptionDrop_ != EncryptionDrop::None) {
+        text = QStringLiteral("所选格式（.%1）不支持加密，已取消加密。确认不加密后再点一次“开始"
+                              "压缩”。")
+                   .arg(format);
+        wrong = true;
     } else if (text.isEmpty()) {
         const QString output = fileNameOf(outputPath());
         if (output != name + QLatin1Char('.') + format) {
@@ -670,13 +685,18 @@ void CompressDialog::refresh() {
             text = QStringLiteral("选中的是整个盘，旁边放不下压缩包，请看看要保存到哪里。");
         }
     }
-    setHint(hint_, text, found.wrong);
+    setHint(hint_, text, wrong);
     start_->setEnabled(found.text.isEmpty() && !busy_);
     fitHeight(false);
 }
 
 void CompressDialog::start() {
     takeExtensionFromName();
+    if (encryptionDrop_ == EncryptionDrop::StopNextStart) {
+        encryptionDrop_ = EncryptionDrop::Shown;
+        refresh();
+        return;
+    }
     refresh(); // the folder may have changed since
     if (!start_->isEnabled()) {
         return;

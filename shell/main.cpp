@@ -15,7 +15,9 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <filesystem>
+#include <memory>
 #include <new>
 #include <string>
 #include <string_view>
@@ -33,9 +35,14 @@ constexpr std::size_t kMaxListBytes = 32U * 1024U * 1024U;
 // COM starts the server with -Embedding and asks for an object at once. Without a client it must
 // not stay: it would keep an update from replacing the file.
 constexpr UINT kIdleMilliseconds = 30'000;
+constexpr UINT_PTR kIdleTimerId = 1;
 constexpr UINT kErrorMessage = WM_APP + 1; // lParam: std::wstring *, owned by the message
+constexpr wchar_t kMessageWindowClass[] = L"SeedArcShellMessageWindow";
 
 DWORD g_mainThread = 0;
+HWND g_window = nullptr;
+std::deque<std::wstring> g_errors;
+bool g_showingError = false;
 
 void addServerReference() { CoAddRefServerProcess(); }
 
@@ -45,14 +52,55 @@ void releaseServerReference() {
     }
 }
 
-// Shown after Drop has returned: Explorer waits for Drop.
+// Shown after Drop has returned: Explorer waits for Drop. Delivered to a message-only window so
+// that a running MessageBoxW modal loop dispatches incoming errors instead of dropping thread
+// messages.
 void reportLater(std::wstring text) {
+    if (g_window == nullptr) {
+        return;
+    }
     auto *owned = new std::wstring(std::move(text));
     addServerReference();
-    if (PostThreadMessageW(g_mainThread, kErrorMessage, 0, reinterpret_cast<LPARAM>(owned)) == 0) {
+    if (PostMessageW(g_window, kErrorMessage, 0, reinterpret_cast<LPARAM>(owned)) == 0) {
         delete owned;
         releaseServerReference();
     }
+}
+
+LRESULT CALLBACK messageWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == kErrorMessage) {
+        const std::unique_ptr<std::wstring> text(reinterpret_cast<std::wstring *>(lParam));
+        if (text == nullptr) {
+            releaseServerReference();
+            return 0;
+        }
+        try {
+            g_errors.push_back(std::move(*text));
+        } catch (...) {
+            releaseServerReference();
+            return 0;
+        }
+        if (g_showingError) {
+            return 0;
+        }
+        g_showingError = true;
+        while (!g_errors.empty()) {
+            std::wstring current = std::move(g_errors.front());
+            g_errors.pop_front();
+            MessageBoxW(nullptr, current.c_str(), L"SeedArc",
+                        MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+            releaseServerReference();
+        }
+        g_showingError = false;
+        return 0;
+    }
+    if (message == WM_TIMER && wParam == kIdleTimerId) {
+        // Ends the server unless a client holds an object.
+        addServerReference();
+        releaseServerReference();
+        return 0;
+    }
+    return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
 std::wstring withSystemError(std::wstring text, DWORD error) {
@@ -307,6 +355,21 @@ class VerbFactory final : public IClassFactory {
 };
 
 int serve() {
+    const HINSTANCE instance = GetModuleHandleW(nullptr);
+    WNDCLASSW windowClass{};
+    windowClass.lpfnWndProc = messageWindowProc;
+    windowClass.hInstance = instance;
+    windowClass.lpszClassName = kMessageWindowClass;
+    if (RegisterClassW(&windowClass) == 0) {
+        return 1;
+    }
+    g_window = CreateWindowExW(0, kMessageWindowClass, nullptr, 0, 0, 0, 0, 0, HWND_MESSAGE,
+                               nullptr, instance, nullptr);
+    if (g_window == nullptr) {
+        UnregisterClassW(kMessageWindowClass, instance);
+        return 1;
+    }
+
     std::array<VerbFactory, kShellVerbs.size()> factories{
         VerbFactory(kShellVerbs[0].action), VerbFactory(kShellVerbs[1].action),
         VerbFactory(kShellVerbs[2].action), VerbFactory(kShellVerbs[3].action)};
@@ -321,27 +384,23 @@ int serve() {
     }
 
     if (SUCCEEDED(result)) {
-        const UINT_PTR idle = SetTimer(nullptr, 0, kIdleMilliseconds, nullptr);
+        SetTimer(g_window, kIdleTimerId, kIdleMilliseconds, nullptr);
         MSG message{};
         while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-            if (message.hwnd == nullptr && message.message == kErrorMessage) {
-                const auto *text = reinterpret_cast<const std::wstring *>(message.lParam);
-                MessageBoxW(nullptr, text->c_str(), L"SeedArc",
-                            MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
-                delete text;
-                releaseServerReference();
-            } else if (message.hwnd == nullptr && message.message == WM_TIMER &&
-                       message.wParam == idle) {
-                // Ends the server unless a client holds an object.
-                addServerReference();
-                releaseServerReference();
-            } else {
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
-            }
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
         }
-        KillTimer(nullptr, idle);
+        KillTimer(g_window, kIdleTimerId);
     }
+    MSG leftover{};
+    while (PeekMessageW(&leftover, g_window, kErrorMessage, kErrorMessage, PM_REMOVE) != 0) {
+        delete reinterpret_cast<std::wstring *>(leftover.lParam);
+        releaseServerReference();
+    }
+    g_errors.clear();
+    DestroyWindow(g_window);
+    g_window = nullptr;
+    UnregisterClassW(kMessageWindowClass, instance);
     for (const DWORD cookie : cookies) {
         if (cookie != 0) {
             CoRevokeClassObject(cookie);

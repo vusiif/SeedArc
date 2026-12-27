@@ -37,11 +37,18 @@ bool interrupted_prompt(std::vector<std::string> command) {
     const int master = posix_openpt(O_RDWR | O_NOCTTY);
     if (master < 0 || grantpt(master) != 0 || unlockpt(master) != 0) {
         std::perror("terminal");
+        if (master >= 0) {
+            close(master);
+        }
         return false;
     }
     const int terminal = open(ptsname(master), O_RDWR | O_NOCTTY);
     if (terminal < 0 || !echoes(terminal)) {
         std::perror("terminal");
+        if (terminal >= 0) {
+            close(terminal);
+        }
+        close(master);
         return false;
     }
     std::vector<char *> arguments;
@@ -50,15 +57,25 @@ bool interrupted_prompt(std::vector<std::string> command) {
     }
     arguments.push_back(nullptr);
     const pid_t child = fork();
+    if (child < 0) {
+        std::perror("fork");
+        close(terminal);
+        close(master);
+        return false;
+    }
     if (child == 0) {
         dup2(terminal, 0);
         dup2(terminal, 1);
         dup2(terminal, 2);
+        close(master);
+        if (terminal > 2) {
+            close(terminal);
+        }
         execv(arguments[0], arguments.data());
         _exit(127);
     }
     int status = 0;
-    const bool asked = child > 0 && soon([&] { return !echoes(terminal); });
+    const bool asked = soon([&] { return !echoes(terminal); });
     kill(child, SIGINT);
     const bool ended = soon([&] { return waitpid(child, &status, WNOHANG) == child; });
     if (!ended) {
@@ -86,6 +103,12 @@ bool interrupted_stdin(std::vector<std::string> command) {
             return false;
         }
         const pid_t child = fork();
+        if (child < 0) {
+            std::perror("fork");
+            close(ends[0]);
+            close(ends[1]);
+            return false;
+        }
         if (child == 0) {
             dup2(ends[0], 0);
             close(ends[0]);

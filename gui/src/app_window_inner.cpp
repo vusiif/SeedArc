@@ -71,7 +71,11 @@ void AppWindow::leaveTo(std::size_t level) {
     if (closing_ || runner_->isRunning() || level >= outer_.size()) {
         return;
     }
-    stopOpening();
+    previewPath_.clear();
+    stopOpening(false);
+    if (std::exchange(previewId_, 0) != 0) {
+        fetcher_->cancel();
+    }
     forgetPassword();
     QStringList directories{innerDirectory_};
     for (std::size_t i = level + 1; i < outer_.size(); ++i) {

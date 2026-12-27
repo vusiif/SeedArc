@@ -150,16 +150,19 @@ void AppWindow::takeOutAndOpen(const QString &path, bool inside) {
     }
 }
 
-void AppWindow::stopOpening() {
+void AppWindow::stopOpening(bool resumePreview) {
     if (std::exchange(openId_, 0) != 0) {
         fetcher_->cancel();
         banner_->endTask();
-        fetchPreview();
+        if (resumePreview) {
+            fetchPreview();
+        }
     }
 }
 
 void AppWindow::fetchPreview() {
-    if (previewPath_.isEmpty() || openId_ != 0 || closing_) {
+    if (previewPath_.isEmpty() || openId_ != 0 || closing_ || runner_->isRunning() ||
+        archivePath_.isEmpty()) {
         return;
     }
     FetchRequest request = fetchRequest(previewPath_);

@@ -481,8 +481,12 @@ void AppWindow::showHome() {
     }
     forgetPassword();
     nameEncoding_ = ForeignNameEncoding::automatic;
-    stopOpening();
+    previewPath_.clear();
     archivePath_.clear();
+    stopOpening(false);
+    if (std::exchange(previewId_, 0) != 0) {
+        fetcher_->cancel();
+    }
     crossfade(stack_, stack_->rect(), [this]() {
         fetcher_->setArchive({});
         thumbnails_->forgetArchive();
@@ -676,7 +680,10 @@ void AppWindow::onRunningChanged(bool running) {
     home_->setRunning(running);
     if (running) {
         thumbnails_->pause();
-        stopOpening();
+        stopOpening(false);
+        if (std::exchange(previewId_, 0) != 0) {
+            fetcher_->cancel();
+        }
         dragShown_ = false;
         const OperationKind kind = runner_->currentOperation();
         const QString file =
@@ -705,6 +712,7 @@ void AppWindow::onRunningChanged(bool running) {
         return;
     }
     thumbnails_->resume();
+    fetchPreview();
 }
 
 // ---- window -----------------------------------------------------------------------------------

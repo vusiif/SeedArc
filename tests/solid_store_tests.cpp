@@ -491,6 +491,129 @@ void routing_and_format_tests(const fs::path &work) {
         }
     }
 }
+
+void all_alias_store_frame_tests(const fs::path &work) {
+    // REV-1227 H1: two identical stored files where the alias opens a new store_group frame
+    // containing zero non-alias members (raw == 0). The frame must emit 1 zero byte (stored ==
+    // raw == 1) rather than 0 bytes across pack, append, consolidate, and remove.
+    const std::string rev6 = "solid/zstd-3/g1-r0/frame-16MiB/dedup/x86/store";
+    const auto dup_blob = make_zstd_like(9U << 20, 701); // 9 MiB * 2 > 16 MiB frame limit
+
+    const auto src = work / "alias-store-src";
+    write_all(src / "a.zst", dup_blob);
+    write_all(src / "b.zst", dup_blob);
+    write_all(src / "drop.txt", text("extra compressible file ", 100));
+
+    // 1. compress (pack_tree)
+    const auto packed = work / "alias-store-pack.sarc";
+    check(pack_tree(src, packed, pack_options(rev6, 2u)).has_value(),
+          "alias-store: pack_tree succeeds");
+    const auto packed_out = work / "alias-store-pack-out";
+    check(verify_archive(packed).has_value() && extract_archive(packed, packed_out).has_value(),
+          "alias-store: pack_tree verify + extract");
+    check_same_tree(snapshot(packed_out), snapshot(src), "alias-store: pack_tree exact bytes");
+
+    // 2. remove (rebuilds gen 0 leaving only the two identical 9 MiB stored files)
+    const auto removed = work / "alias-store-removed.sarc";
+    const std::vector<std::string> drop_paths{"drop.txt"};
+    check(remove_from_archive(packed, drop_paths, removed).has_value(),
+          "alias-store: remove_from_archive succeeds");
+    const auto removed_out = work / "alias-store-removed-out";
+    check(verify_archive(removed).has_value() && extract_archive(removed, removed_out).has_value(),
+          "alias-store: remove verify + extract");
+    const auto expected_two = [&] {
+        auto snap = snapshot(src);
+        snap.erase("drop.txt");
+        return snap;
+    }();
+    check_same_tree(snapshot(removed_out), expected_two, "alias-store: remove exact bytes");
+
+    // 3. append (appends a directory with two identical 9 MiB stored files onto an existing
+    // archive)
+    const auto base_dir = work / "alias-store-base";
+    write_all(base_dir / "seed.txt", text("base ", 20));
+    const auto base_arc = work / "alias-store-base.sarc";
+    check(pack_tree(base_dir, base_arc, pack_options(rev6, 1u)).has_value(),
+          "alias-store: base pack");
+    const auto add_dir = work / "alias-store-add";
+    write_all(add_dir / "x.zst", dup_blob);
+    write_all(add_dir / "y.zst", dup_blob);
+    const auto appended = work / "alias-store-appended.sarc";
+    check(append_tree(base_arc, add_dir, appended, pack_options(rev6, 2u)).has_value(),
+          "alias-store: append_tree succeeds");
+    const auto appended_out = work / "alias-store-appended-out";
+    check(verify_archive(appended).has_value() &&
+              extract_archive(appended, appended_out).has_value(),
+          "alias-store: append verify + extract");
+
+    // 4. consolidate (repacks all generations into one rev6 generation with the same layout)
+    const auto consolidated = work / "alias-store-consolidated.sarc";
+    check(consolidate_archive(appended, consolidated, pack_options(rev6, 2u)).has_value(),
+          "alias-store: consolidate_archive succeeds");
+    const auto consolidated_out = work / "alias-store-consolidated-out";
+    check(verify_archive(consolidated).has_value() &&
+              extract_archive(consolidated, consolidated_out).has_value(),
+          "alias-store: consolidate verify + extract");
+    check_same_tree(snapshot(consolidated_out), snapshot(appended_out),
+                    "alias-store: consolidate exact bytes");
+
+    // 5. Default medium tier (32 MiB frame) with two identical 18 MiB stored files.
+    const auto medium = find_tier("medium");
+    check(medium.has_value(), "alias-store: medium tier exists");
+    if (medium) {
+        const auto med_src = work / "alias-store-medium-src";
+        const auto med_blob = make_zstd_like(18U << 20, 702);
+        write_all(med_src / "first.zst", med_blob);
+        write_all(med_src / "second.zst", med_blob);
+        const auto med_arc = work / "alias-store-medium.sarc";
+        check(
+            pack_tree(med_src, med_arc, pack_options(std::string{medium->recipe}, 2u)).has_value(),
+            "alias-store: default medium tier succeeds");
+        const auto med_out = work / "alias-store-medium-out";
+        check(verify_archive(med_arc).has_value() && extract_archive(med_arc, med_out).has_value(),
+              "alias-store: medium verify + extract");
+        check_same_tree(snapshot(med_out), snapshot(med_src), "alias-store: medium exact bytes");
+    }
+}
+
+void directory_cache_owner_tests(const fs::path &work) {
+    // REV-1227 H2 defense-in-depth: reusing one DirectoryCache across two different InputTrees
+    // with matching relative subdirectory names must reset the cache instead of opening from the
+    // wrong tree.
+    const auto dir_a = work / "cache-owner-a";
+    const auto dir_b = work / "cache-owner-b";
+    write_all(dir_a / "sub" / "a.txt", text("tree A ", 4));
+    write_all(dir_b / "sub" / "b.txt", text("tree B ", 4));
+    auto tree_a = internal::InputTree::open(dir_a);
+    auto tree_b = internal::InputTree::open(dir_b);
+    check(tree_a.has_value() && tree_b.has_value(), "cache-owner: open both trees");
+    if (!tree_a || !tree_b) {
+        return;
+    }
+    internal::InputLimits lim;
+    auto list_a = tree_a->enumerate(lim, nullptr, {});
+    auto list_b = tree_b->enumerate(lim, nullptr, {});
+    const auto first_file =
+        [](const std::vector<internal::InputEntry> &entries) -> const internal::InputEntry * {
+        for (const auto &e : entries) {
+            if (!e.directory) {
+                return &e;
+            }
+        }
+        return nullptr;
+    };
+    const auto *ea = list_a ? first_file(*list_a) : nullptr;
+    const auto *eb = list_b ? first_file(*list_b) : nullptr;
+    check(ea != nullptr && eb != nullptr, "cache-owner: enumerate both trees");
+    if (ea == nullptr || eb == nullptr) {
+        return;
+    }
+    internal::DirectoryCache shared_cache;
+    auto fa = tree_a->open_file(*ea, &shared_cache);
+    auto fb = tree_b->open_file(*eb, &shared_cache);
+    check(fa.has_value(), "cache-owner: open from tree A");
+    check(fb.has_value(), "cache-owner: open from tree B with reused cache");
+}
 #endif
 } // namespace
 
@@ -499,6 +622,8 @@ void store_tests([[maybe_unused]] const fs::path &work) {
     read_at_tests(work);
     changed_after_probe_tests(work);
     routing_and_format_tests(work);
+    all_alias_store_frame_tests(work);
+    directory_cache_owner_tests(work);
 #endif
 }
 } // namespace solid_test

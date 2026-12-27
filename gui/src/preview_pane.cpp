@@ -65,13 +65,27 @@ QImage readImage(QFile &file, int side, QString &problem) {
     reader.setAutoTransform(true);
     const QString format = QString::fromLatin1(reader.format());
     const QSize size = reader.size();
+    const auto exceedsAllocationLimit = [&]() {
+        const int mbLimit = QImageReader::allocationLimit();
+        if (mbLimit <= 0 || reader.supportsOption(QImageIOHandler::ScaledSize)) {
+            return false;
+        }
+        const QImage::Format imageFmt = reader.imageFormat();
+        const int bits = imageFmt == QImage::Format_Invalid
+                             ? 32
+                             : QImage::toPixelFormat(imageFmt).bitsPerPixel();
+        const qint64 bytesPerPixel = std::max<qint64>(4, (bits + 7) / 8);
+        const qint64 pixels = qint64{size.width()} * size.height();
+        const qint64 limitBytes = qint64{mbLimit} << 20;
+        return pixels > limitBytes / bytesPerPixel;
+    };
     QImage image;
     if (!readableImages().contains(format)) {
         problem = QStringLiteral("这种图片暂时不能预览，可以用默认程序打开。");
     } else if (!size.isValid() || size.isEmpty()) {
         problem = QStringLiteral("图片读不出来，可能已损坏。");
     } else if (file.size() > kImageFileBytes ||
-               qint64{size.width()} * size.height() > kImagePixels) {
+               qint64{size.width()} * size.height() > kImagePixels || exceedsAllocationLimit()) {
         problem = QStringLiteral("图片太大，不在这里预览。");
     } else {
         if (size.width() > side || size.height() > side) {
@@ -81,7 +95,11 @@ QImage readImage(QFile &file, int side, QString &problem) {
         }
         if (!reader.read(&image) || image.isNull()) {
             image = {};
-            problem = QStringLiteral("图片读不出来，可能已损坏。");
+            const bool overLimit = reader.error() == QImageReader::InvalidDataError &&
+                                   reader.errorString().contains(QStringLiteral("allocation limit"),
+                                                                 Qt::CaseInsensitive);
+            problem = overLimit ? QStringLiteral("图片太大，不在这里预览。")
+                                : QStringLiteral("图片读不出来，可能已损坏。");
         }
     }
     return image;

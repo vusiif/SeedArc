@@ -14,6 +14,7 @@
 #include "form_fields.hpp"
 #include "history_strip.hpp"
 #include "home_view.hpp"
+#include "item_fetcher.hpp"
 #include "merge_window.hpp"
 #include "motion.hpp"
 #include "operation_runner.hpp"
@@ -155,9 +156,11 @@ class GuiAppWindowTests final : public QObject {
     void droppedFilesAreCompressed();
     void compressesIntoOtherFormats();
     void compressDialogExplains();
+    void compressDialogStopsOnEncryptionDrop();
     void compressDialogTakesMore();
     void compressCanBeCancelled();
     void selectedFilesArePreviewed();
+    void previewWaitsWhileOperationRuns();
     void spaceMapShowsTheSameFiles();
     void spaceMapOfManyFiles();
     void spaceMapByKeyboard();
@@ -1052,6 +1055,93 @@ void GuiAppWindowTests::compressDialogExplains() {
     QCOMPARE(QFileInfo(temp_->filePath(QStringLiteral("好.sarc"))).size(), qint64{10});
 }
 
+void GuiAppWindowTests::compressDialogStopsOnEncryptionDrop() {
+    const QString file = temp_->filePath(QStringLiteral("secret.txt"));
+    QVERIFY(writeUtf8Text(toFsPath(file), "top secret"));
+    const auto prepareEncrypted = [&](CompressDialog &dialog) {
+        dialog.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dialog));
+        button(dialog, QStringLiteral("更多选项"))->click();
+        auto *encrypt = dialog.findChild<QCheckBox *>();
+        for (QCheckBox *box : dialog.findChildren<QCheckBox *>()) {
+            if (box->text() == QStringLiteral("用密码加密")) {
+                encrypt = box;
+                break;
+            }
+        }
+        QVERIFY(encrypt != nullptr);
+        encrypt->setChecked(true);
+        QList<QLineEdit *> passwords;
+        for (QLineEdit *edit : dialog.findChildren<QLineEdit *>()) {
+            if (edit->echoMode() == QLineEdit::Password && edit->isVisible()) {
+                passwords += edit;
+            }
+        }
+        QCOMPARE(passwords.size(), 2);
+        passwords[0]->setText(QStringLiteral("secret"));
+        passwords[1]->setText(QStringLiteral("secret"));
+        QVERIFY(button(dialog, QStringLiteral("开始压缩"))->isEnabled());
+    };
+    const auto says = [](const CompressDialog &dialog, const QString &text) {
+        QCoreApplication::processEvents();
+        return std::ranges::any_of(dialog.findChildren<QLabel *>(), [&](const QLabel *label) {
+            return label->isVisible() && label->text().contains(text);
+        });
+    };
+
+    // Path 1: pressing Enter directly in the name field after typing a non-encrypting extension.
+    {
+        CompressDialog dialog({file}, AppSettings{}, nullptr, QStringLiteral("zip"));
+        prepareEncrypted(dialog);
+        QSignalSpy spy(&dialog, &CompressDialog::packRequested);
+        auto *name = named<QLineEdit>(dialog, QStringLiteral("名称"));
+        auto *go = button(dialog, QStringLiteral("开始压缩"));
+        name->setFocus();
+        name->selectAll();
+        QTest::keyClicks(name, QStringLiteral("backup.sarc"));
+        QTest::keyClick(name, Qt::Key_Return);
+        QCoreApplication::processEvents();
+        QCOMPARE(spy.size(), 0);
+        QVERIFY(dialog.isVisible());
+        QVERIFY(says(dialog, QStringLiteral("不支持加密")));
+        QCOMPARE(named<QComboBox>(dialog, QStringLiteral("格式"))->currentData().toString(),
+                 QStringLiteral("sarc"));
+        // A second explicit click proceeds unencrypted.
+        go->click();
+        QCOMPARE(spy.size(), 1);
+        const auto req = spy[0][0].value<PackRequest>();
+        QVERIFY(!req.password.has_value());
+        QVERIFY(req.outputArchive.endsWith(QStringLiteral("backup.sarc")));
+    }
+
+    // Path 2: clicking "开始压缩" directly from the name field (focus loss fires editingFinished
+    // before clicked).
+    {
+        CompressDialog dialog({file}, AppSettings{}, nullptr, QStringLiteral("zip"));
+        prepareEncrypted(dialog);
+        QSignalSpy spy(&dialog, &CompressDialog::packRequested);
+        auto *name = named<QLineEdit>(dialog, QStringLiteral("名称"));
+        auto *go = button(dialog, QStringLiteral("开始压缩"));
+        name->setFocus();
+        name->selectAll();
+        QTest::keyClicks(name, QStringLiteral("plain.sarc"));
+        QTest::mouseClick(go, Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QCOMPARE(spy.size(), 0);
+        QVERIFY(dialog.isVisible());
+        QVERIFY(says(dialog, QStringLiteral("不支持加密")));
+        // Switching back to an encrypting format restores encryption without blocking again.
+        auto *formats = named<QComboBox>(dialog, QStringLiteral("格式"));
+        formats->setCurrentIndex(formats->findData(QStringLiteral("7z")));
+        QCoreApplication::processEvents();
+        go->click();
+        QCOMPARE(spy.size(), 1);
+        const auto req = spy[0][0].value<PackRequest>();
+        QCOMPARE(req.password, std::optional<QString>(QStringLiteral("secret")));
+        QVERIFY(req.outputArchive.endsWith(QStringLiteral("plain.7z")));
+    }
+}
+
 void GuiAppWindowTests::compressCanBeCancelled() {
     const fs::path file = temp_->fsChild(QStringLiteral("big.bin"));
     QVERIFY(writeBytes(file, makeDeterministicBytes(48 * 1024 * 1024, 11)));
@@ -1106,6 +1196,40 @@ void GuiAppWindowTests::selectedFilesArePreviewed() {
     QVERIFY(!SettingsStore(temp_->filePath(QStringLiteral("settings.ini")))
                  .load()
                  .appearance.previewPane);
+}
+
+void GuiAppWindowTests::previewWaitsWhileOperationRuns() {
+    open(sarc_);
+    auto *pane = window_->findChild<PreviewPane *>();
+    auto *runner = window_->findChild<OperationRunner *>();
+    auto *fetcher = window_->findChild<ItemFetcher *>();
+    QVERIFY(pane != nullptr && runner != nullptr && fetcher != nullptr);
+
+    // Start a real background pack on runner_ that stays busy long enough to test preview gating.
+    const fs::path big = temp_->fsChild(QStringLiteral("slow.bin"));
+    QVERIFY(writeBytes(big, makeDeterministicBytes(48 * 1024 * 1024, 29)));
+    int fetchedWhileRunning = 0;
+    connect(fetcher, &ItemFetcher::fetched, this, [&]() {
+        if (runner->isRunning()) {
+            ++fetchedWhileRunning;
+        }
+    });
+    PackRequest slow =
+        makePackReq(fromFsPath(big), temp_->filePath(QStringLiteral("slow.sarc")), "smallest");
+    QVERIFY(runner->startPack(slow));
+    QVERIFY(runner->isRunning());
+
+    // Selecting a previewable file while runner_ is active must wait until runner_ stops.
+    table()->selectRow(static_cast<int>(names().indexOf(QStringLiteral("说明.txt"))));
+    QTest::qWait(400);
+    QCOMPARE(fetchedWhileRunning, 0);
+
+    // Once the background operation stops, the pending preview is fetched automatically.
+    runner->cancel();
+    waitIdle();
+    auto *text = pane->findChild<QPlainTextEdit *>();
+    QTRY_VERIFY_WITH_TIMEOUT(text->isVisible(), 60'000);
+    QCOMPARE(text->toPlainText(), QStringLiteral("说明.txt"));
 }
 
 namespace {

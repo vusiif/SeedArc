@@ -71,6 +71,7 @@ class GuiPreviewTests final : public QObject {
 
     void kindsByName();
     void imagesAreReadWithinLimits();
+    void largePngSaysTooLargeNotDamaged();
     void textIsDecoded();
     void paneAsksOnlyWhenItShould();
 
@@ -683,6 +684,42 @@ void GuiPreviewTests::imagesAreReadWithinLimits() {
     const Preview preview = load(bomb);
     QVERIFY(preview.image.isNull());
     QCOMPARE(preview.problem, QStringLiteral("图片太大，不在这里预览。"));
+}
+
+void GuiPreviewTests::largePngSaysTooLargeNotDamaged() {
+    const auto save = [this](const QString &name, const QSize &size, QImage::Format fmt,
+                             const char *codec) {
+        QImage image(size, fmt);
+        image.fill(0);
+        const QString path = temp_->filePath(name);
+        return image.save(path, codec) ? path : QString();
+    };
+    const QString colorPng =
+        save(QStringLiteral("color.png"), {8000, 9000}, QImage::Format_RGB32, "PNG");
+    const QString grayPng =
+        save(QStringLiteral("gray.png"), {8000, 9000}, QImage::Format_Grayscale8, "PNG");
+    const QString okPng = save(QStringLiteral("ok.png"), {7000, 9000}, QImage::Format_RGB32, "PNG");
+    const QString okJpg =
+        save(QStringLiteral("ok.jpg"), {9000, 9000}, QImage::Format_Grayscale8, "JPG");
+    QVERIFY(!colorPng.isEmpty() && !grayPng.isEmpty() && !okPng.isEmpty() && !okJpg.isEmpty());
+
+    // REV-1227 M10: PNGs above Qt's 256 MB decode limit report "too large", not "damaged".
+    const Preview color = loadPreview(colorPng, PreviewKind::image);
+    QVERIFY(color.image.isNull());
+    QCOMPARE(color.problem, QStringLiteral("图片太大，不在这里预览。"));
+
+    const Preview gray = loadPreview(grayPng, PreviewKind::image);
+    QVERIFY(gray.image.isNull());
+    QCOMPARE(gray.problem, QStringLiteral("图片太大，不在这里预览。"));
+
+    // 7000x9000 PNG and 9000x9000 JPG must still preview normally.
+    const Preview okP = loadPreview(okPng, PreviewKind::image);
+    QVERIFY2(!okP.image.isNull(), qPrintable(okP.problem));
+    QCOMPARE(okP.problem, QString());
+
+    const Preview okJ = loadPreview(okJpg, PreviewKind::image);
+    QVERIFY2(!okJ.image.isNull(), qPrintable(okJ.problem));
+    QCOMPARE(okJ.problem, QString());
 }
 
 void GuiPreviewTests::textIsDecoded() {

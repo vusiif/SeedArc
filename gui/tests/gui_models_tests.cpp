@@ -108,6 +108,7 @@ class GuiModelsTests : public QObject {
     void sizeEstimateNeverGrows();
     void sampleTellsTheSize();
     void sizeEstimatorAnswersOnlyTheLatest();
+    void itemsUnderDeduplicatesNestedAndStaysLinear();
 };
 
 namespace {
@@ -1262,6 +1263,80 @@ void GuiModelsTests::sizeEstimatorAnswersOnlyTheLatest() {
     QCoreApplication::processEvents();
     QCOMPARE(answers, 1);
     QVERIFY(ownDirectories() <= before); // no sample is left behind
+}
+
+void GuiModelsTests::itemsUnderDeduplicatesNestedAndStaysLinear() {
+    ArchiveBrowserModel model;
+    ArchiveListing listing;
+    // Nested folder + file selection (as produced by Ctrl+A in search mode).
+    for (const char *path : {"cat/cat1.txt", "cat/sub/cat2.txt", "dog/a.txt"}) {
+        ListedFile f;
+        f.path = path;
+        f.size = 10;
+        f.frames = 1;
+        listing.files.push_back(f);
+    }
+    // Name collisions: existing "dup (2).txt" alongside two "dup.txt" entries in different folders.
+    for (const char *path : {"p1/dup.txt", "p2/dup (2).txt", "p3/dup.txt"}) {
+        ListedFile f;
+        f.path = path;
+        f.size = 10;
+        f.frames = 1;
+        listing.files.push_back(f);
+    }
+    // 4000 same-named files across folders (quadratic in old code: ~3.1 s; linear: < 0.2 s).
+    QStringList manyPaths;
+    manyPaths.reserve(4000);
+    for (int i = 0; i < 4000; ++i) {
+        ListedFile f;
+        f.path = "many/d" + std::to_string(i) + "/same.txt";
+        f.size = 1;
+        f.frames = 1;
+        listing.files.push_back(f);
+        manyPaths += QString::fromStdString(f.path);
+    }
+    model.setListing(listing);
+
+    // Selecting folder "cat", subfolder "cat/sub", and files inside them must emit each file once.
+    const QStringList nested{QStringLiteral("cat"), QStringLiteral("cat/cat1.txt"),
+                             QStringLiteral("cat/sub"), QStringLiteral("cat/sub/cat2.txt")};
+    const auto items = model.itemsUnder(nested);
+    QStringList itemFiles;
+    for (const auto &item : items) {
+        if (!item.folder) {
+            itemFiles += item.path;
+        }
+    }
+    itemFiles.sort();
+    QCOMPARE(itemFiles,
+             QStringList({QStringLiteral("cat/cat1.txt"), QStringLiteral("cat/sub/cat2.txt")}));
+    QStringList onlyFiles = model.filesUnder(nested);
+    onlyFiles.sort();
+    QCOMPARE(onlyFiles, itemFiles);
+
+    // Collision numbering must skip already-taken "dup (2).txt".
+    const auto collided =
+        model.itemsUnder({QStringLiteral("p1/dup.txt"), QStringLiteral("p2/dup (2).txt"),
+                          QStringLiteral("p3/dup.txt")});
+    QCOMPARE(collided.size(), std::size_t{3});
+    QSet<QString> foldedNames;
+    for (const auto &item : collided) {
+        foldedNames.insert(item.name.toCaseFolded());
+    }
+    QCOMPARE(foldedNames.size(), 3);
+
+    // Linear performance and uniqueness for 4000 same-named files.
+    QElapsedTimer timer;
+    timer.start();
+    const auto many = model.itemsUnder(manyPaths);
+    const qint64 elapsedMs = timer.elapsed();
+    QCOMPARE(many.size(), std::size_t{4000});
+    QVERIFY2(elapsedMs < 1000, qPrintable(QStringLiteral("itemsUnder took %1 ms").arg(elapsedMs)));
+    QSet<QString> uniqueMany;
+    for (const auto &item : many) {
+        uniqueMany.insert(item.name.toCaseFolded());
+    }
+    QCOMPARE(uniqueMany.size(), 4000);
 }
 
 QTEST_GUILESS_MAIN(GuiModelsTests)

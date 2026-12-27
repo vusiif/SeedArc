@@ -152,7 +152,7 @@ class AppWindow final : public FramelessWindow {
     [[nodiscard]] bool canChange() const;
     // Next to the file the user opened, also for an archive inside it.
     [[nodiscard]] QString placeBeside() const;
-    void stopOpening();
+    void stopOpening(bool resumePreview = true);
     void fetchPreview();
     [[nodiscard]] TakeRequest thumbnailSource() const;
     void onFetched(quint64 id, const QString &localPath, const QVariant &prepared);

@@ -149,6 +149,11 @@ HRESULT password_for(Run &run, BSTR *password) {
         run.fail(Error{ErrorCode::invalid_argument, std::string{foreign_password_needed}});
         return E_ABORT;
     }
+    if ((*run.password)->find('\0') != std::string::npos) {
+        run.fail(
+            Error{ErrorCode::invalid_argument, "the password cannot contain a null character"});
+        return E_ABORT;
+    }
     const auto wide = to_wide(**run.password);
     *password = ::SysAllocString(wide.c_str());
     if (*password == nullptr) {
@@ -1030,6 +1035,11 @@ with_decoder_cap(const Run &run, const std::function<std::expected<void, Error>(
 }
 
 std::expected<ForeignLayers, Error> read_all(const std::filesystem::path &path, Run &run) {
+    if (run.password != nullptr && run.password->has_value() &&
+        (*run.password)->find('\0') != std::string::npos) {
+        return std::unexpected(
+            Error{ErrorCode::invalid_argument, "the password cannot contain a null character"});
+    }
     ForeignLayers layers{};
     if (auto r = with_decoder_cap(run,
                                   [&]() -> std::expected<void, Error> {

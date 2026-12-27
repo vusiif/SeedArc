@@ -418,6 +418,7 @@ std::expected<std::vector<InputEntry>, Error> InputTree::enumerate(const InputLi
 }
 
 struct DirectoryCache::Impl {
+    const void *owner = nullptr;     // opaque InputTree::Impl identity
     std::vector<std::wstring> names; // the first names.size() components of the last file
     std::vector<Handle> handles;     // handles[k]: the directory names[0..k]
 };
@@ -459,6 +460,13 @@ std::expected<InputFile, Error> InputTree::open_file(const InputEntry &entry,
     std::size_t reused = 0;
     if (cache != nullptr) {
         auto &held = *cache->impl_;
+        if (held.owner != impl_.get()) {
+            held.names.clear();
+            while (!held.handles.empty()) {
+                held.handles.pop_back();
+            }
+            held.owner = impl_.get();
+        }
         while (reused < held.names.size() && reused < depth &&
                held.names[reused] == entry.components[reused]) {
             ++reused;

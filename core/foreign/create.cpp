@@ -200,15 +200,15 @@ class ItemsCallback final : public IArchiveUpdateCallback,
 
   public:
     ItemsCallback(Create &run, const solid::Listing &listing, const std::vector<Item> &items)
-        : run_(run), listing_(listing), items_(items) {}
+        : run_(run), listing_(listing), items_(items), caches_(listing.trees.size()) {}
 
   private:
     ~ItemsCallback() = default;
     Create &run_;
     const solid::Listing &listing_;
     const std::vector<Item> &items_;
-    std::mutex open_mutex_; // the directory cache serves one open at a time
-    internal::DirectoryCache cache_;
+    std::mutex open_mutex_; // the directory caches serve one open at a time
+    std::vector<internal::DirectoryCache> caches_;
 };
 
 Z7_COM7F_IMF(ItemsCallback::SetTotal(UInt64)) { return S_OK; }
@@ -303,7 +303,8 @@ Z7_COM7F_IMF(ItemsCallback::GetStream(UInt32 index, ISequentialInStream **inStre
             std::unexpected(Error{ErrorCode::io_error, "not opened"});
         {
             std::lock_guard lock(open_mutex_);
-            file = listing_.trees[listing_.owner[item.file]].open_file(entry, &cache_);
+            const auto owner = listing_.owner[item.file];
+            file = listing_.trees[owner].open_file(entry, &caches_[owner]);
         }
         if (!file) {
             run_.fail(file.error());
@@ -920,6 +921,10 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
         if (!seven && options.encrypt_names) {
             return std::unexpected(
                 Error{ErrorCode::invalid_argument, "only a 7z archive can encrypt its file names"});
+        }
+        if (seven && password.find('\0') != std::string::npos) {
+            return std::unexpected(
+                Error{ErrorCode::invalid_argument, "the password cannot contain a null character"});
         }
         if (seven && !internal::unicode::decode_utf8(password)) {
             return std::unexpected(

@@ -81,6 +81,8 @@ class CompressDialog final : public QDialog {
     // Free, with native separators; empty when there is none.
     [[nodiscard]] QString outputPath() const;
 
+    enum class EncryptionDrop { None, StopNextStart, Shown };
+
     AppSettings settings_;
     PackQueueModel *inputs_ = nullptr; // what to compress; counts it in the background
     SizeEstimator *estimator_ = nullptr;
@@ -89,6 +91,7 @@ class CompressDialog final : public QDialog {
     bool wholeDrive_ = false; // has no place next to it
     bool nameChosen_ = false; // by the user, as the next one
     bool folderChosen_ = false;
+    EncryptionDrop encryptionDrop_ = EncryptionDrop::None;
 
     QScrollArea *scroll_ = nullptr;
     QWidget *content_ = nullptr;

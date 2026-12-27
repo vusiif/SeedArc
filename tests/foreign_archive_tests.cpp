@@ -970,6 +970,44 @@ void create_tests() {
                   !fs::exists(output),
               "zero threads are refused");
     }
+
+    // REV-1227 H2: multiple input directories sharing a relative subdirectory name (and same
+    // filename inside it) must not collide in DirectoryCache.
+    {
+        const auto multi = work / "multi-shared-subdir";
+        const auto dir_a = multi / "A";
+        const auto dir_b = multi / "B";
+        const auto dir_c = multi / "C";
+        write_file(dir_a / "sub" / "a.txt", "from A\n");
+        write_file(dir_b / "sub" / "b.txt", "from B\n");
+        write_file(dir_c / "sub" / "a.txt", "from C\n");
+        const Tree expected_ab{
+            {"A", std::nullopt}, {"A/sub", std::nullopt}, {"A/sub/a.txt", "from A\n"},
+            {"B", std::nullopt}, {"B/sub", std::nullopt}, {"B/sub/b.txt", "from B\n"},
+        };
+        for (const ForeignLayers layers :
+             {ForeignLayers{ForeignFormat::zip, {}}, ForeignLayers{ForeignFormat::seven_zip, {}},
+              ForeignLayers{ForeignFormat::tar, {}},
+              ForeignLayers{ForeignFormat::gzip, ForeignFormat::tar}}) {
+            const std::string label = foreign_format_label(layers);
+            const auto archive = work / ("shared-subdir." + label);
+            const auto r = create({dir_a, dir_b}, archive, layers, 1);
+            const auto target = fresh_target();
+            check(r && extract_foreign_archive(archive, target, {}) &&
+                      read_tree(target) == expected_ab,
+                  "shared subdir A+B: " + label);
+        }
+        const Tree expected_ac{
+            {"A", std::nullopt}, {"A/sub", std::nullopt}, {"A/sub/a.txt", "from A\n"},
+            {"C", std::nullopt}, {"C/sub", std::nullopt}, {"C/sub/a.txt", "from C\n"},
+        };
+        const auto archive_ac = work / "shared-subdir-same-file.zip";
+        const auto r_ac = create({dir_a, dir_c}, archive_ac, {ForeignFormat::zip, {}}, 1);
+        const auto target_ac = fresh_target();
+        check(r_ac && extract_foreign_archive(archive_ac, target_ac, {}) &&
+                  read_tree(target_ac) == expected_ac,
+              "shared subdir A+C same filename: zip");
+    }
     check(no_temporaries(), "no temporaries after the create cases");
 }
 
@@ -1078,6 +1116,37 @@ void encryption_tests() {
     refuse(zip, "\xE5\xAF\x86\xE7\xA0\x81", false, "a zip password that is not ASCII");
     refuse(zip, std::string(100, 'x'), false, "a zip password over 99 characters");
     refuse(seven, "\xFF\xFE", false, "a password that is not UTF-8");
+
+    // REV-1227 M3: passwords containing NUL must be refused on both creation and reading rather
+    // than silently truncated at the first NUL byte.
+    refuse(seven, std::string("ab\0cd", 5), false, "a 7z password with an embedded NUL");
+    refuse(seven, std::string("\0secret", 7), false, "a 7z password starting with NUL");
+    refuse(seven, std::string("ab\0cd", 5), true, "a 7z encrypted-names password with NUL");
+    {
+        const auto arc_7z = work / "enc-nul-read.7z";
+        check(create_encrypted(arc_7z, seven, "ab", true).has_value(),
+              "nul-read: create 7z with password 'ab'");
+        ForeignListOptions list_nul;
+        list_nul.password = std::string("ab\0cd", 5);
+        check(failed_with(list_foreign_archive(arc_7z, list_nul), ErrorCode::invalid_argument),
+              "nul-read: 7z list refuses password with embedded NUL");
+        ForeignExtractOptions ext_nul;
+        ext_nul.password = std::string("ab\0cd", 5);
+        const auto target = fresh_target();
+        check(failed_with(extract_foreign_archive(arc_7z, target, ext_nul),
+                          ErrorCode::invalid_argument) &&
+                  !fs::exists(target) && no_temporaries(),
+              "nul-read: 7z extract refuses password with embedded NUL");
+
+        const auto arc_zip = work / "enc-nul-read.zip";
+        check(create_encrypted(arc_zip, zip, "ab", false).has_value(),
+              "nul-read: create zip with password 'ab'");
+        const auto zip_target = fresh_target();
+        check(failed_with(extract_foreign_archive(arc_zip, zip_target, ext_nul),
+                          ErrorCode::invalid_argument) &&
+                  !fs::exists(zip_target) && no_temporaries(),
+              "nul-read: zip extract refuses password with embedded NUL");
+    }
 }
 
 // --- FMT-002: what extraction restores besides the bytes ---

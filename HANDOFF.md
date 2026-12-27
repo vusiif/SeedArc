@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新于 2026-12-27。**最新已发布版本为 v1.1.3**（标签 `v1.1.3`），v1 审查基线为 `8718d4e`。12 月 26 日全项目审查（REV-1226）的 19 条全部属实，**18 条已修并验收，B6 按用户决定保持现状、改了 ADR**。结果见[第 8 节](#8-rev-1226-整改结果)，背景见[完整报告](docs/review_results/SeedArc_全项目审查_2026-12-26.md)。
+更新于 2026-12-27。**最新已发布版本为 v1.1.3**（标签 `v1.1.3`，提交 `6e36bdb`）。12 月 27 日的全项目审查（REV-1227，基线 `6e36bdb`）报了 43 条，v1 会话逐条核实后定下第一批先修 9 条（M7、M8、M9 不成立）。**第一批 9 条已由外部 agent 修复并完成 Windows + WSL 全量验收（未提交、未改版本号），结果见[第 9 节](#9-rev-1227-整改任务与第一批结果)**；第二批待用户决定。此前 12 月 26 日全项目审查（REV-1226）的 19 条已修 18 条并随 v1.1.3 发布（B6 保持现状、改了 ADR），结果见[第 8 节](#8-rev-1226-整改结果)。
 
 12 月 24 日已完成界面重做（GUI-006）的三个阶段、双轴选档（AXIS-001）和进度详细信息（PROG-001），并发布 v1.1.0。基线 `a37d47a` 的 [REV-V1-1224 审查](docs/review_results/SeedArc_v1全面审查报告_2026-12-24.md)有部分发现经复核调整。五处确认问题随 v1.1.1 修复，另六条 Medium 随 v1.1.2 修复，逐条结论见 [STATUS.md](STATUS.md) 的 REV-V1-1224 行和[核实记录](docs/review_results/SeedArc_v1审查核实_2026-12-24.md)。
 
@@ -12,8 +12,8 @@
 
 ## 0. 五分钟上手
 
-1. 读 [AGENTS.md](AGENTS.md)、[STATUS.md](STATUS.md) 和[第 8 节的整改结果](#8-rev-1226-整改结果)。接手界面任务时再读[界面重做计划](docs/gui-redesign-plan.md)第 1、2、6 节和第 7 节的“第三阶段”，界面原型见 [HTML 原型](docs/ui-prototypes/index.html)的“合一”。
-2. 用 `git log -5 --oneline` 和 `git status --short --branch` 确认当前检出和工作区。`8718d4e` 是本轮审查基线，后续修改以实际 Git 状态为准。
+1. 读 [AGENTS.md](AGENTS.md)、[STATUS.md](STATUS.md) 和[第 9 节的整改结果](#9-rev-1227-整改任务与第一批结果)（前序 v1.1.3 变更见[第 8 节](#8-rev-1226-整改结果)）。接手界面任务时再读[界面重做计划](docs/gui-redesign-plan.md)第 1、2、6 节和第 7 节的“第三阶段”，界面原型见 [HTML 原型](docs/ui-prototypes/index.html)的“合一”。
+2. 用 `git log -5 --oneline` 和 `git status --short --branch` 确认当前检出和工作区。`6e36bdb`（`v1.1.3`）是 REV-1227 审查基线，后续修改以实际 Git 状态为准。
 3. 核对 `docs/users_idea/` 两份原稿的 SHA256 是否仍是 `368ad5b9…`、`550dd2ba…`（2026-12-26 复核，与 STATUS 的已读快照一致）。变了先读新内容。
 4. 构建与测试使用已有的 `build/msvc-vs2026-gui-release`。新检出先设置下列环境变量，再运行 `cmake --preset msvc-vs2026-gui-release` 配置。
 
@@ -174,3 +174,71 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
 - 7-Zip 有些**很小的**内存分配失败时会直接结束进程（例如 `CHandler::SetProperties`），那是上游的写法。测试因此只让 4 KiB 以上的分配失败。
 - `msvc-fuzz` 预设没有编；CLion 诊断没有跑；安装向导里“换一个文件夹”的提示框没有人工看过，沙盒里走的是静默安装。
 - 沙盒偶尔第一次启动几秒就退出，过十几秒重试就好。这次 WSL 开着、空闲内存 9 GB，也能跑完。
+
+---
+
+## 9. REV-1227 整改任务与第一批结果
+
+**现状（2026-12-27）**：[审查报告](docs/review_results/SeedArc_全项目审查_2026-12-27.md)共 43 条，v1 会话对着 `6e36bdb`（v1.1.3）核实后定下第一批 9 条、第二批延后、M7/M8/M9 不修。**第一批 9 条已按序全部修完并完成全量验证（未提交、未推送、未改版本号）**，任务登记在 [STATUS.md](STATUS.md) 的 `REV-1227-FIX`（待验收）。未动公共头 `core/include/seedarc/`、冻结格式 v1、`third_party/`、`installer/` 与已发布安装包。
+
+### 9.1 第一批 9 条修复与验证对照
+
+| 顺序 | 编号 | 改动文件与改法 | 新增测试与旧代码失败证据 |
+| --- | --- | --- | --- |
+| 1 | **H3** | `gui/src/compress_dialog.{hpp,cpp}`：增加三态 `EncryptionDrop`（`None`/`StopNextStart`/`Shown`），在 `takeExtensionFromName()` 捕获改名前的 `wasEncrypted` 并在切到不可加密格式时置 `StopNextStart`、`refresh()` 底栏红色说明原因；首次 `start()`（无论回车还是点按钮失焦先触发 `editingFinished`）拦截并转 `Shown` 保持提示可见，再点一次才发出无密码请求；手动切回可加密格式或重新编辑名称时清状态 | `gui.app_window::compressDialogStopsOnEncryptionDrop`（覆盖回车、点按钮失焦与切回 `.7z` 恢复加密）。旧代码失败：`Actual (spy.size()): 1, Expected: 0` |
+| 2 | **H1** | `core/solid/encode.cpp`：将 `if (joined.empty()) joined.push_back(std::byte{0});` 移至 `if (is_store)` 之前，使全别名 `store_group` 帧写出 `stored == raw == 1`，不改 v1 格式 | `solid.archive`（`solid_store_tests.cpp::all_alias_store_frame_tests`，覆盖 `pack_tree`/`append_tree`/`consolidate_archive`/`remove_from_archive` 与默认 `medium`）。旧代码失败：`FAIL: alias-store: pack_tree succeeds`。跨版本核对：新程序以 `medium`/`faster`/`fastest` 打出的 18 MiB `.gz` 包，均经**已发布 `v1.1.3` `seedarc.exe`** `verify` 与 `extract` 逐字节通过 |
+| 3 | **H2** | `core/foreign/create.cpp`：`ItemsCallback` 改为按 `listing.trees.size()` 持有 `std::vector<internal::DirectoryCache> caches_`；`core/filesystem/input_tree.cpp` 与 `input_tree_posix.cpp`：`DirectoryCache::Impl` 记录不透明 `const void *owner`，换树时自动清空缓存 | `foreign.archives`（`A/sub/a.txt` + `B/sub/b.txt` 打 `.zip`/`.7z`/`.tar`/`.tar.gz`，及 `A/sub/a.txt` + `C/sub/a.txt` 打 `.zip`）与 `solid.archive`（`directory_cache_owner_tests`）。旧代码 `foreign.archives` 5/5 失败 |
+| 4 | **M12** | `gui/src/archive_browser_model.cpp`：`itemsUnder()` 用 `nextNumber` 哈希表实现 O(M) 同名编号；按 `parentIndex` 链过滤已选父目录下的嵌套目录，并用 `covered` 标记跳过已选目录覆盖的单文件（`filesUnder()` 一并受益） | `gui.models::itemsUnderDeduplicatesNestedAndStaysLinear`（嵌套目录+文件、已有 `dup (2).txt` 碰撞、4000 同名文件）。旧代码失败：`Actual (itemFiles) size: 5, Expected: 2`；修复后整项测试耗时 **16 ms** |
+| 5 | **M10** | `gui/src/preview_pane.cpp`：不改 `kImagePixels` 与 Qt 默认 `allocationLimit()`；对不支持 `QImageIOHandler::ScaledSize` 的格式在解码前按 `allocationLimit()`（至少 4 B/px）拦截并提示“图片太大，不在这里预览。”，`read()` 失败分支亦补超限识别 | `gui.preview::largePngSaysTooLargeNotDamaged`（8000×9000 彩色/灰度 PNG 报太大，7000×9000 PNG 与 9000×9000 JPG 仍正常预览）。旧代码失败：`Actual: "图片读不出来，可能已损坏。"` |
+| 6 | **M3** | `core/foreign/create.cpp`、`core/foreign/foreign_archive.cpp`：创建 7z 校验与外来格式读取入口（`read_all` 及 `password_for`）统一拒绝含 `'\0'` 的密码，返回 `ErrorCode::invalid_argument` | `foreign.archives`（7z 创建含 `'\0'` / 首字节 `'\0'` / 加密文件名含 `'\0'`，以及 7z/zip 用 `"ab\0cd"` 读取密码 `"ab"` 的包）。旧代码 6/6 失败（均 `got success`） |
+| 7 | **M6** | `gui/src/app_window.{hpp,cpp}`、`app_window_inner.cpp`、`app_window_items.cpp`：`fetchPreview()` 增加 `runner_->isRunning() || archivePath_.isEmpty()` 守卫；`stopOpening(bool resumePreview)` 在 `onRunningChanged(true)`/`showHome()`/`leaveTo()` 传 `false` 并取消 `previewId_`（主操作保留 `previewPath_`，结束后在 `onRunningChanged(false)` 自动补取；`showHome()` 先清 `previewPath_`/`archivePath_` 再停） | `gui.app_window::previewWaitsWhileOperationRuns`（后台打包运行中选文件不读取，取消后自动补取显示）。旧代码失败：`Actual (fetchedWhileRunning): 1, Expected: 0` |
+| 8 | **M14** | `shell/main.cpp`：在 STA 主线程注册并创建 `HWND_MESSAGE` 隐藏窗口 `g_window`，错误通过 `PostMessageW` 投递至窗口过程并入 `std::deque<std::wstring> g_errors` 顺序弹 `MessageBoxW`，空闲定时器亦挂到 `g_window` | 自动测试 `shell.server` 通过；逐行审查确认每条 `addServerReference()` 均与 `releaseServerReference()` 成对（含投递失败、顺序消费及退出前 `PeekMessageW` 排空） |
+| 9 | **H7** | `tests/cli_prompt_posix_tests.cpp`：`interrupted_prompt()` 与 `interrupted_stdin()` 均在 `child < 0` 时立即关闭 FD 并返回 `false`；同时补全 `interrupted_prompt()` 早退关 `master` 与子进程 `execv` 前关闭继承的 `master`/`terminal` FD | 未人为制造 `fork()` 失败（按要求）；代码审查确认 `child < 0` 绝不调用 `kill(-1)`，WSL 下 `cli.password_prompt` 在 GCC Release / ASan+UBSan / TSan 全部通过 |
+
+### 9.2 第一批验收证据
+
+- **格式与边界**：20 个改动 C++ 文件 `clang-format --dry-run --Werror` 全通过，原 CRLF/LF 行尾均保持不变；未改动公共头、`third_party/`、`installer/` 与版本号；`docs/users_idea/` 两份原稿 SHA256 未变（`368ad5b9…`、`550dd2ba…`）。
+- **Windows**：MSVC VS 2026 GUI Release 全目标构建 **0 警告**；全量 CTest **54/54 通过**（177.00 s，含 `golden.v1.decode`、`golden.v1.reproduce`、`shell.server` 与全部新增测试）；H1 新包经已发布 `v1.1.3` CLI `verify` + `extract` 逐字节通过。
+- **Linux（WSL，经临时 ref 与分离 worktree `~/rev1227-check` 构建，用完已清理）**：
+  - `gcc-linux-release`（GCC 15.2）：**0 警告**，CTest **50/50 通过**（30.77 s）；
+  - `clang-linux-asan-ubsan`（Clang 21.1.8）：**0 警告**，CTest **50/50 通过**，0 Sanitizer 报告（989.02 s）；
+  - `clang-linux-tsan`（Clang 21.1.8）：**0 警告**，CTest **49/49 通过**，0 竞态报告（227.59 s；`foreign.out_of_memory` 按约定不编入 TSan）。
+- **未运行项**：CLion MCP 诊断（仅辅助）；`installer/sandbox-test.ps1`（第一批未改动 `installer/`）；新 libFuzzer 长时间运行；人工桌面点击复核。
+
+### 9.3 第二批：属实但影响小（待用户同意后再做）
+
+第一批做完并验收后，用户同意再做。
+
+| 编号 | 核实结果 |
+| --- | --- |
+| H4、M1、M4、M5 | 代码确有缺口，**只在内存耗尽时**才碰到：进程直接结束、留下 `.seedarc-*.tmp`，或异常逃出公共接口。都是读代码得出的，没有复现 |
+| H6 | 测试缺口属实：`countdown` 是 `thread_local`，写线程里的失败测不到；逃出来的 `bad_alloc` 被测试吞掉。应和 M5 一起做。注意 7-Zip 有些小分配失败会直接结束进程（见 8.3），4 KiB 的下限要留着 |
+| H5 | **写重了**：直接给管道文件，zip / 7z / rar / tar.gz、RAR 第一卷和第二卷都被拒绝，退出码 5。只有在“检查”和“打开”之间换掉文件才会卡住（在 WSL 上不停地换，5 次里卡了 2 次）。只修 `core/foreign/sevenzip.cpp`，不改 unrarun |
+| M2 | 同类的竞争，还要系统没有 `/proc` |
+| H8 | 模糊测试的覆盖不够，不是程序出错 |
+| M11 | **后果写错了**：保存时有 `sanitizeCustomRecipeOrSeed`，无效的 Seed 不会存进去；实际后果是原来存的有效值被清空。加 `sarc &&` 条件的修法可用 |
+| M13 | 属实：每次编辑都在界面线程查磁盘，慢盘或网络盘上可能卡 |
+| M15 | 属实，只影响从 1.1.2 或更早版本升级、同时换了安装目录的人 |
+| M16 | GUI 测试和 `shell.server` 没有单独的 `TIMEOUT` 属实。输出写到文件是有意的（见 `gui/tests/CMakeLists.txt` 的注释），不必改掉 |
+| M17、M18、M19 | 属实，是编译选项、测试覆盖和并行测试互相影响的问题 |
+| L1–L16 | 读了大部分代码，没有逐条复现。L4 是已知项；L5、L6、L7、L11（`leftover` 未转义）、L16 读代码确认属实。L9 要补充：选“换成新的”时走的是另一次操作，残留提示仍然丢失。L8 没能确认，修之前先复现 |
+
+### 9.4 不成立，不要修
+
+- **M7**：报告举的 `\\x\..\?\GLOBALROOT\x`，经 `QDir::cleanPath` 得到 `//x/../?/GLOBALROOT/x`，仍是普通网络路径，没有变成 `//?/`。另外两种写法也试过，一样。
+- **M8**：重新压缩的对话框打开时，“合并”“拆分”窗口是同一个主窗口的子窗口，也被挡住。实测对话框开着时点不动，关掉后可以点，所以报告说的误改走不通。
+- **M9**：要靠文件名里的 `<`、`>`，Windows 文件名不允许这两个字符，而图形界面只在 Windows 上发布。
+
+### 9.5 验收
+
+- 第一批每条都要有回归测试，并写明它在旧代码上确实失败。做不到自动测的（M14、H7）写清怎么检查的。
+- **Windows**：MSVC GUI Release 0 警告，全套 CTest 通过（现在 54 项，加上新增的）；金样本逐字节不变。
+- **Linux（WSL）**：动了 `core/`、`cli/` 或 POSIX 测试，要跑 GCC Release、Clang ASan+UBSan 和 TSan。`foreign.out_of_memory` 不编进 TSan（见 8.2）；三套同时跑时 `codec.boundary` 可能碰到 60 秒上限，单独重跑。
+- 动了 `installer/`，用 `installer/sandbox-test.ps1` 在沙盒里跑；测试安装包放单独的 `-OutputDir`，不要盖掉已发布的。
+- 测试不能碰用户真实的设置；直接运行 `seedarc_gui.exe` 时不要压缩东西，会记进“最近打开”。两个用真实窗口的测试程序不要同时跑。
+- 中途停下也要更新 STATUS：哪几条做完了、跑过什么、什么没跑。
+
+### 9.6 还没验证的
+
+- 核实时没有重跑全套测试、Sanitizer、模糊测试、安装器沙盒和 CLion 诊断。54/54 是审查方报告的结果。
+- 界面的复现用离屏方式跑的（临时程序链接现成的 Release 库，已删除），没有在真实窗口里点。

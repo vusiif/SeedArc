@@ -294,6 +294,9 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                     }
                 }
             }
+            if (joined.empty()) {
+                joined.push_back(std::byte{0}); // retain a frame for all-empty / all-alias files
+            }
             if (is_store) {
                 // ADR-0022: store frames hold uncompressed bytes directly; CRC32C of every member
                 // was already computed above.
@@ -303,9 +306,6 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                 }
                 encoded[f] = std::move(joined);
                 return;
-            }
-            if (joined.empty()) {
-                joined.push_back(std::byte{0}); // retain a frame for all-empty files
             }
             // Also without progress reports: a frame can take minutes, and a stop should not wait.
             const auto watch = [&](std::uint64_t at) {

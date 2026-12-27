@@ -632,35 +632,72 @@ std::uint64_t ArchiveBrowserModel::decodeBytesAt(int row) const noexcept {
 std::vector<SubtreeItem> ArchiveBrowserModel::itemsUnder(const QStringList &paths) const {
     std::vector<SubtreeItem> items;
     QSet<QString> taken;
-    const auto nameFor = [&taken](const QString &path) {
+    QHash<QString, int> nextNumber;
+    const auto nameFor = [&taken, &nextNumber](const QString &path) {
         const QString own = path.section(QLatin1Char('/'), -1);
+        const QString ownFolded = own.toCaseFolded();
+        if (!taken.contains(ownFolded)) {
+            taken.insert(ownFolded);
+            return own;
+        }
         const auto dot = own.lastIndexOf(QLatin1Char('.'));
         const QString stem = dot > 0 ? own.first(dot) : own;
-        QString name = own;
-        for (int n = 2; taken.contains(name.toCaseFolded()); ++n) {
-            name = QStringLiteral("%1 (%2)").arg(stem).arg(n) + own.sliced(stem.size());
+        const QString suffix = own.sliced(stem.size());
+        int n = nextNumber.value(ownFolded, 2);
+        QString name;
+        QString folded;
+        for (;; ++n) {
+            name = QStringLiteral("%1 (%2)").arg(stem).arg(n) + suffix;
+            folded = name.toCaseFolded();
+            if (!taken.contains(folded)) {
+                break;
+            }
         }
-        taken.insert(name.toCaseFolded());
+        nextNumber.insert(ownFolded, n + 1);
+        taken.insert(folded);
         return name;
     };
     const auto addFile = [&items](const seedarc::experimental::ListedFile &file,
                                   const QString &path, const QString &name) {
         items.push_back({name, path, false, file.size, file.modified});
     };
-    QHash<QString, QString> single; // files chosen themselves: path -> name
+
+    std::vector<std::size_t> selectedDirs;
+    QSet<std::size_t> selectedDirSet;
+    QSet<QString> wantedFiles;
     for (const QString &path : paths) {
         const auto node = pathToNode_.constFind(path);
         if (node == pathToNode_.constEnd() || path.isEmpty()) {
-            single.insert(path, nameFor(path));
+            wantedFiles.insert(path);
             continue;
         }
-        std::vector<std::pair<std::size_t, QString>> open{{node.value(), nameFor(path)}};
+        if (!selectedDirSet.contains(node.value())) {
+            selectedDirSet.insert(node.value());
+            selectedDirs.push_back(node.value());
+        }
+    }
+
+    std::vector<bool> covered(files_.size(), false);
+    for (const std::size_t rootIdx : selectedDirs) {
+        bool underSelected = false;
+        for (std::size_t p = nodes_[rootIdx].parentIndex; p != 0; p = nodes_[p].parentIndex) {
+            if (selectedDirSet.contains(p)) {
+                underSelected = true;
+                break;
+            }
+        }
+        if (underSelected) {
+            continue;
+        }
+        std::vector<std::pair<std::size_t, QString>> open{
+            {rootIdx, nameFor(nodes_[rootIdx].archivePath)}};
         while (!open.empty()) {
             const auto [index, name] = std::move(open.back());
             open.pop_back();
             const DirNode &dir = nodes_[index];
             items.push_back({name, dir.archivePath, true, 0, kNoTime});
             for (const std::size_t f : dir.fileIndices) {
+                covered[f] = true;
                 const QString file = QString::fromUtf8(files_[f].path);
                 addFile(files_[f], file,
                         name + QLatin1Char('/') + file.section(QLatin1Char('/'), -1));
@@ -670,11 +707,14 @@ std::vector<SubtreeItem> ArchiveBrowserModel::itemsUnder(const QStringList &path
             }
         }
     }
-    if (!single.isEmpty()) {
-        for (const auto &file : files_) {
-            const QString path = QString::fromUtf8(file.path);
-            if (const auto it = single.constFind(path); it != single.constEnd()) {
-                addFile(file, path, it.value());
+    if (!wantedFiles.isEmpty()) {
+        for (std::size_t f = 0; f < files_.size(); ++f) {
+            if (covered[f]) {
+                continue;
+            }
+            const QString path = QString::fromUtf8(files_[f].path);
+            if (wantedFiles.remove(path)) {
+                addFile(files_[f], path, nameFor(path));
             }
         }
     }
