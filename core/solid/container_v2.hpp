@@ -44,6 +44,12 @@ inline constexpr std::uint32_t format_version_2 = 2;
 inline constexpr std::size_t footer_v2_bytes = 44;
 inline constexpr std::size_t record_v2_overhead = 28;
 inline constexpr std::size_t max_note_bytes = 65536;
+// ADR-0037: change log limits (item type 4 in SARCAUX2).
+inline constexpr std::size_t max_change_log_targets = 100;
+inline constexpr std::size_t max_change_log_target_bytes = std::size_t{16} << 10;
+inline constexpr std::size_t max_change_log_entries = 256;
+inline constexpr std::size_t max_change_log_addition_bytes = std::size_t{256} << 10;
+inline constexpr std::size_t max_change_log_archive_bytes = std::size_t{4} << 20;
 // Reader limits (ADR-0030 section 8): the raw content indexes and additional records together,
 // and every path written out in full.
 inline constexpr std::uint64_t max_metadata_raw = max_trailer_raw;
@@ -116,6 +122,9 @@ additional_record(const ReadAt &read, const Addition &addition);
 check_front_tables(const ReadAt &read, const Index &index, std::span<const std::uint32_t> piece_crc,
                    const std::stop_token &stop);
 [[nodiscard]] bool valid_note(std::string_view note);
+// Serialized byte sizes of item type 4 payload (0 when log.empty()).
+[[nodiscard]] std::uint64_t change_log_entry_bytes(const ChangeLogEntry &entry) noexcept;
+[[nodiscard]] std::uint64_t change_log_bytes(const ChangeLog &log) noexcept;
 
 // ---- salvage (ADR-0030 section 7): single records of a damaged archive ----------------------
 enum class RecordKind : std::uint8_t { front_table, content_index, additional, footer };
@@ -144,10 +153,11 @@ struct LoneFooterInfo {
 [[nodiscard]] std::optional<LoneFooterInfo> read_lone_footer_info(std::span<const std::byte> footer,
                                                                   std::uint64_t offset);
 
-// What salvage may still expand: raw records, and paths written out in full.
+// What salvage may still expand: raw records, paths written out in full, and change logs.
 struct SalvageBudget {
     std::uint64_t metadata = max_metadata_raw;
     std::uint64_t paths = max_path_bytes_total;
+    std::uint64_t change_log = max_change_log_archive_bytes;
 };
 
 // Generation number and prior content-index places extracted from a lone SARCAUX2 record (for

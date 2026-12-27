@@ -171,6 +171,16 @@ struct CrossRef {
     std::uint32_t crc = 0;
     bool operator==(const CrossRef &) const = default;
 };
+// Plain format version 2 archives (ADR-0037, item type 4 in SARCAUX2).
+struct ChangeLog {
+    std::uint32_t removed_files_from_here = 0;
+    std::uint32_t omitted_entries = 0;
+    std::vector<ChangeLogEntry> entries;
+    [[nodiscard]] bool empty() const noexcept {
+        return removed_files_from_here == 0 && omitted_entries == 0 && entries.empty();
+    }
+    bool operator==(const ChangeLog &) const = default;
+};
 struct Addition {
     std::vector<std::string> directories; // the empty directories it brought, byte order
     std::uint64_t index_offset = 0;       // its content index record
@@ -183,6 +193,8 @@ struct Addition {
     std::string note;                       // empty: none
     RecoverySetting recovery;
     std::uint64_t recovery_bytes = 0; // between the additional record and the footer
+    // Plain format version 2 archives (ADR-0037, item type 4 in SARCAUX2):
+    ChangeLog change_log;
     // History archives (ADR-0035, content_flags == 1):
     std::vector<std::string> deleted_files; // byte order
     std::vector<std::string> deleted_dirs;  // byte order

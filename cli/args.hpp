@@ -36,7 +36,9 @@ struct Operands {
     std::optional<std::string> note;          // the same three commands and version: UTF-8
     std::optional<std::int64_t> added_time;   // as note: nanoseconds since 1970-01-01 UTC
     bool added_time_now = false;              // --added-time now
-    bool added_time_off = false;              // --added-time off (snapshot only)
+    bool added_time_off = false;              // --added-time off (snapshot, remove --log)
+    bool log = false;                         // remove --log (format version 2 plain)
+    bool only_log = false;                    // strip --only-log (format version 2 plain)
     bool allow_empty = false;                 // compress, snapshot; format version 2
     bool check_content = false;               // snapshot only
     bool allow_mass_delete = false;           // snapshot only

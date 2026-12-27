@@ -67,9 +67,18 @@ std::expected<void, Error> AdditionWriter::begin(const Index &from, AdditionCopy
         }
     }
     if (!part.content_only) {
-        addition.added_time = old_addition.added_time;
+        if (!part.drop_added_time) {
+            addition.added_time = old_addition.added_time;
+        }
         addition.note = old_addition.note;
         addition.table_bytes.resize(old_addition.table_bytes.size());
+        if (!from.history) {
+            if (part.override_change_log) {
+                addition.change_log = std::move(*part.override_change_log);
+            } else if (part.keep_change_log) {
+                addition.change_log = old_addition.change_log;
+            }
+        }
     }
     index_.additions.push_back(std::move(addition));
     index_.generations.push_back(std::move(gen));

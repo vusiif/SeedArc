@@ -185,6 +185,32 @@ struct Recovery {
 // ADR-0035: retention mode for consolidate_archive on a history archive.
 enum class HistoryKeep : std::uint8_t { none, latest, last_n };
 
+// ADR-0037: change log of a plain format version 2 archive (item type 4 in SARCAUX2).
+enum class ChangeLogKind : std::uint8_t { removed = 1, replaced = 2 };
+enum class ChangeLogTargetKind : std::uint8_t { file = 0, directory = 1 };
+
+struct ChangeLogTarget {
+    ChangeLogTargetKind kind = ChangeLogTargetKind::file;
+    std::uint32_t files = 0; // file: 1; directory: number of removed files inside it
+    std::string path;        // canonical archive path (UTF-8, '/' separated)
+    bool operator==(const ChangeLogTarget &) const = default;
+};
+
+struct ChangeLogEntry {
+    ChangeLogKind kind = ChangeLogKind::removed;
+    std::optional<std::int64_t> time; // nanoseconds since 1970-01-01 UTC
+    std::uint32_t file_count = 0;
+    std::uint32_t empty_dir_count = 0;
+    std::vector<ChangeLogTarget> targets; // strictly increasing by path (byte order)
+    bool operator==(const ChangeLogEntry &) const = default;
+};
+
+struct ChangeLogRecord {
+    ChangeLogKind kind = ChangeLogKind::removed;
+    std::optional<std::int64_t> time; // nanoseconds since 1970-01-01 UTC; unset: no time
+    bool operator==(const ChangeLogRecord &) const = default;
+};
+
 struct PackOptions {
     // Canonical recipe text or a "0x" Seed value. append_tree and consolidate_archive also take
     // it empty: the archive's last generation's recipe.
@@ -329,6 +355,11 @@ struct GenerationDescription {
     std::uint64_t ref_files = 0;
     std::uint64_t deleted_files = 0;
     std::uint64_t deleted_dirs = 0;
+    // Plain format version 2 archives (ADR-0037): change log of removals after this addition.
+    // Remove control characters from target paths before showing them.
+    std::uint32_t removed_files_from_here = 0;
+    std::uint32_t omitted_change_log_entries = 0;
+    std::vector<ChangeLogEntry> change_log;
 };
 
 struct ArchiveDescription {
@@ -695,7 +726,14 @@ struct GenerationsOptions {
 };
 using SpliceOptions = GenerationsOptions;
 using SplitOptions = GenerationsOptions;
-using StripOptions = GenerationsOptions;
+struct StripOptions : GenerationsOptions {
+    // Plain format version 2 archives (ADR-0037): drop only change logs (item type 4) and
+    // added times (item type 1), keeping notes, front tables and recovery data.
+    bool only_change_log = false;
+
+    StripOptions() = default;
+    StripOptions(const GenerationsOptions &base) : GenerationsOptions(base) {}
+};
 
 struct GenerationsSummary {
     std::vector<GenerationSource> generations; // one per generation of the new archive, in order
@@ -787,6 +825,9 @@ split_archive(const std::filesystem::path &archive, std::span<const std::uint32_
                                            const std::filesystem::path &output,
                                            std::stop_token stop = {},
                                            const std::optional<std::string> &password = {});
+[[nodiscard]] GenerationsCheck check_strip(const std::filesystem::path &archive,
+                                           const std::filesystem::path &output,
+                                           const StripOptions &options, std::stop_token stop = {});
 
 // ADR-0033: the same archive (format version 2) with the recovery data options.recovery asks for,
 // or with Kind::none without any. The compressed bytes and fingerprints stay as they are.
@@ -926,6 +967,9 @@ struct RemoveOptions {
     std::optional<Recovery> recovery;         // as GenerationsOptions
     std::optional<std::string> password;      // the same
     std::optional<bool> padding;              // the same
+    // Plain format version 2 archives (ADR-0037): record this removal in the archive's change
+    // log. Unset: record nothing (existing entries are carried along unchanged).
+    std::optional<ChangeLogRecord> change_log;
 };
 
 struct RemoveGenerationPlan {
@@ -971,6 +1015,11 @@ struct RemoveSummary {
     // Empty when every staging directory was removed; else what was left behind (the new archive
     // is published and complete either way).
     std::string leftover;
+    // ADR-0037: true when options.change_log was set, but the archive-wide 4 MiB change-log limit
+    // could not fit the new entry even after omitting older entries; the removal itself succeeded.
+    bool change_log_dropped = false;
+    // Number of earlier change-log entries omitted to stay within the size or count limits.
+    std::uint32_t change_log_omitted = 0;
 };
 
 // Reads only the header, GEN records and index of `archive` (every index check, no frame decoded)
@@ -982,6 +1031,10 @@ struct RemoveSummary {
                                       const std::filesystem::path &output,
                                       std::stop_token stop = {},
                                       const std::optional<std::string> &password = {});
+[[nodiscard]] RemovePlan check_remove(const std::filesystem::path &archive,
+                                      std::span<const std::string> paths,
+                                      const std::filesystem::path &output,
+                                      const RemoveOptions &options, std::stop_token stop = {});
 
 [[nodiscard]] std::expected<RemoveSummary, Error>
 remove_from_archive(const std::filesystem::path &archive, std::span<const std::string> paths,

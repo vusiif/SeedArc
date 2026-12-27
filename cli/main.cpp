@@ -13,6 +13,7 @@
 #include "seedarc/version.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
@@ -70,7 +71,7 @@ constexpr std::string_view help =
     "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc split <archive> --generations <i,j,...> -o <new-archive> [--check] [--json]\n"
     "                [--jobs N|auto] [--memory-budget <bytes>]\n"
-    "  seedarc strip <archive> -o <new-archive> [--check] [--json]\n"
+    "  seedarc strip <archive> -o <new-archive> [--only-log] [--check] [--json]\n"
     "                [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc protect <archive> [--recovery <how much>] -o <new-archive> [--check] [--json]\n"
     "                  [--jobs N|auto] [--memory-budget <bytes>]\n"
@@ -80,13 +81,13 @@ constexpr std::string_view help =
     "  seedarc join <volume> -o <new-archive>\n"
     "  seedarc encrypt <archive> -o <new-archive> [--pad on|off] [--password-stdin]\n"
     "  seedarc decrypt <archive> -o <new-archive> [--password-stdin]\n"
-    "  seedarc remove <archive> <path>... -o <new-archive> [--check] [--json]\n"
-    "                 [--jobs N|auto] [--memory-budget <bytes>]\n"
+    "  seedarc remove <archive> <path>... -o <new-archive> [--log [--added-time now|<UTC>|off]]\n"
+    "                 [--check] [--json] [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  seedarc erase <archive> <path>... -o <new-archive> [--check] [--json]\n"
     "                [--jobs N|auto] [--memory-budget <bytes>]\n"
     "  splice, split, strip, protect, remove and erase also take [--pad on|off] "
     "[--password-stdin]\n"
-    "  seedarc describe <archive> [--password-stdin]\n"
+    "  seedarc describe <archive> [--json] [--password-stdin]\n"
     "  seedarc list <archive> [--at <snapshot>] [--name-encoding <encoding>] [--password-stdin]\n"
     "  seedarc verify <archive> [--jobs N|auto] [--memory-budget <bytes>] [--password-stdin]\n"
     "  seedarc extract <archive> -o <new-directory> [--at <snapshot>] [--max-output <bytes>]\n"
@@ -214,10 +215,11 @@ constexpr std::string_view help =
     "directories stay when every generation is chosen; otherwise only those below a top-level\n"
     "folder that holds a chosen file (format version 2: every generation takes its own along).\n"
     "Archives of version 1 and 2 cannot be joined. strip writes an archive of format version 2\n"
-    "again with only its content: no notes, added times and front tables, every generation and "
-    "its\n"
-    "content fingerprint as before. Archives with the same fingerprint give the same bytes. All\n"
-    "three decode and check every frame they copy. --check only\n"
+    "again with only its content: no notes, added times, front tables, recovery data or change\n"
+    "logs, every generation and its content fingerprint as before; strip --only-log removes only\n"
+    "the change log and added times while keeping notes, front tables and recovery data. Archives\n"
+    "with the same fingerprint give the same bytes after strip. All three decode and check every\n"
+    "frame they copy. --check only\n"
     "reads the indexes and reports every problem found (writing nothing); --json prints the\n"
     "result, or the check, as JSON.\n"
     "\n"
@@ -228,7 +230,9 @@ constexpr std::string_view help =
     "dropped. Emptying a parent directory records it as an empty directory (removing a recorded\n"
     "empty directory a/b records a if a is now empty; remove the top-level folder a to drop the\n"
     "whole chain). Removing everything is refused (delete the archive file instead);\n"
-    "with format version 2 it leaves an empty archive. --check only\n"
+    "with format version 2 it leaves an empty archive. --log (format version 2 plain archives\n"
+    "only) records the removed paths in the archive's change log with the current UTC time (or\n"
+    "--added-time <UTC>|now|off); without --log nothing is added to the change log. --check only\n"
     "reads the index and reports what would happen and any problems; --json prints JSON.\n"
     "\n"
     "list reads only the index, never the compressed data. One line per file, tab separated:\n"
@@ -1042,6 +1046,33 @@ int describe(const fs::path &archive, bool password_stdin, std::stop_token stop)
                 std::cout << ",\"ref_files\":" << g.ref_files
                           << ",\"deleted_files\":" << g.deleted_files
                           << ",\"deleted_dirs\":" << g.deleted_dirs;
+            } else if (g.removed_files_from_here != 0 || g.omitted_change_log_entries != 0 ||
+                       !g.change_log.empty()) {
+                std::cout << ",\"removed_files_from_here\":" << g.removed_files_from_here
+                          << ",\"omitted_change_log_entries\":" << g.omitted_change_log_entries
+                          << ",\"change_log\":[";
+                for (std::size_t k = 0; k < g.change_log.size(); ++k) {
+                    const auto &entry = g.change_log[k];
+                    using Kind = seedarc::experimental::ChangeLogKind;
+                    using TargetKind = seedarc::experimental::ChangeLogTargetKind;
+                    std::cout << (k == 0 ? "" : ",") << "{\"kind\":\""
+                              << (entry.kind == Kind::replaced ? "replaced" : "removed") << '"';
+                    if (entry.time) {
+                        std::cout << ",\"time\":" << *entry.time;
+                    }
+                    std::cout << ",\"file_count\":" << entry.file_count
+                              << ",\"empty_dir_count\":" << entry.empty_dir_count
+                              << ",\"targets\":[";
+                    for (std::size_t t = 0; t < entry.targets.size(); ++t) {
+                        const auto &target = entry.targets[t];
+                        std::cout << (t == 0 ? "" : ",") << "{\"kind\":\""
+                                  << (target.kind == TargetKind::directory ? "directory" : "file")
+                                  << "\",\"files\":" << target.files
+                                  << ",\"path\":" << json_string(target.path) << '}';
+                    }
+                    std::cout << "]}";
+                }
+                std::cout << ']';
             }
         }
         std::cout << '}';
@@ -1239,19 +1270,26 @@ int protect(const Operands &o, std::size_t threads, std::stop_token stop) {
 
 int strip(const Operands &o, std::size_t threads, std::stop_token stop) {
     using namespace seedarc::experimental;
-    if (o.check_only) {
-        return print_check(checked_with_password(o, stop,
-                                                 [&](const auto &password) {
-                                                     return check_strip(o.positional.front(),
-                                                                        first_output(o), stop,
-                                                                        password);
-                                                 }),
-                           o.json);
-    }
     StripOptions options;
     options.jobs = threads;
     options.memory_budget = o.memory_budget;
     options.volume_size = o.volume_size;
+    options.only_change_log = o.only_log;
+    if (o.check_only) {
+        return print_check(checked_with_password(o, stop,
+                                                 [&](const auto &password) {
+                                                     StripOptions check_opts = options;
+                                                     check_opts.password = password;
+                                                     auto r =
+                                                         check_strip(o.positional.front(),
+                                                                     *o.output, check_opts, stop);
+                                                     if (check_opts.password) {
+                                                         seedarc::cli::wipe(*check_opts.password);
+                                                     }
+                                                     return r;
+                                                 }),
+                           o.json);
+    }
     const auto r = with_password_in(options, o, stop, [&] {
         return strip_archive(o.positional.front(), *o.output, options, stop);
     });
@@ -1373,20 +1411,39 @@ int remove_cmd(const Operands &o, std::stop_token stop) {
     if (!chosen) {
         return usage_error("a path to remove is not valid Unicode");
     }
-    if (o.check_only) {
-        return print_remove_check(checked_with_password(o, stop,
-                                                        [&](const auto &password) {
-                                                            return check_remove(
-                                                                o.positional.front(), *chosen,
-                                                                first_output(o), stop, password);
-                                                        }),
-                                  o.json);
-    }
     RemoveOptions options;
     options.jobs = o.jobs;
     options.memory_budget = o.memory_budget;
     options.volume_size = o.volume_size;
     options.recovery = o.recovery;
+    if (o.log) {
+        ChangeLogRecord rec;
+        rec.kind = ChangeLogKind::removed;
+        if (o.added_time_off) {
+            rec.time = std::nullopt;
+        } else if (o.added_time) {
+            rec.time = *o.added_time;
+        } else {
+            using namespace std::chrono;
+            rec.time = duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count();
+        }
+        options.change_log = rec;
+    }
+    if (o.check_only) {
+        return print_remove_check(
+            checked_with_password(o, stop,
+                                  [&](const auto &password) {
+                                      RemoveOptions check_opts = options;
+                                      check_opts.password = password;
+                                      auto r = check_remove(o.positional.front(), *chosen,
+                                                            first_output(o), check_opts, stop);
+                                      if (check_opts.password) {
+                                          seedarc::cli::wipe(*check_opts.password);
+                                      }
+                                      return r;
+                                  }),
+            o.json);
+    }
     const auto r = with_password_in(options, o, stop, [&] {
         return remove_from_archive(o.positional.front(), *chosen, *o.output, options, stop);
     });
@@ -1406,6 +1463,12 @@ int remove_cmd(const Operands &o, std::stop_token stop) {
         if (r->volumes != 0) {
             std::cout << ",\"volumes\":" << r->volumes;
         }
+        if (r->change_log_dropped) {
+            std::cout << ",\"change_log_dropped\":true";
+        }
+        if (r->change_log_omitted != 0) {
+            std::cout << ",\"change_log_omitted\":" << r->change_log_omitted;
+        }
         std::cout << "}\n";
     } else {
         std::cout << "removed: " << r->removed_files << " files (" << r->removed_bytes
@@ -1422,6 +1485,13 @@ int remove_cmd(const Operands &o, std::stop_token stop) {
             std::cout << " (" << g.kept_files << " kept, " << g.removed_files << " removed)\n";
         }
         print_volumes(o, r->volumes);
+    }
+    if (r->change_log_dropped) {
+        std::cerr << "seedarc: warning: the archive change log exceeded the 4 MiB limit; this "
+                     "removal was not recorded in the change log\n";
+    } else if (r->change_log_omitted != 0) {
+        std::cerr << "seedarc: note: " << r->change_log_omitted
+                  << " older change log entries were omitted to stay within the size limit\n";
     }
     if (!r->leftover.empty()) {
         std::cerr << "seedarc: warning: the archive is complete, but " << terminal_text(r->leftover)
@@ -1944,8 +2014,17 @@ int run(const std::vector<Argument> &arguments) {
                                      (is_repair ? " or, without it, --check" : "")
                                : printable(command) + " does not take -o");
     }
-    if (operands->added_time_off && !is_snapshot) {
-        return usage_error("--added-time off applies only to snapshot");
+    if (operands->log && !is_remove) {
+        return usage_error("--log applies only to remove");
+    }
+    if (operands->only_log && !is_strip) {
+        return usage_error("--only-log applies only to strip");
+    }
+    if (is_remove && !operands->log && (operands->added_time || operands->added_time_off)) {
+        return usage_error("--added-time with remove requires --log");
+    }
+    if (operands->added_time_off && !is_snapshot && !(is_remove && operands->log)) {
+        return usage_error("--added-time off applies only to snapshot and remove --log");
     }
     if ((operands->check_content || operands->allow_mass_delete) && !is_snapshot) {
         return usage_error("--check-content and --allow-mass-delete apply only to snapshot");
@@ -1996,8 +2075,11 @@ int run(const std::vector<Argument> &arguments) {
     if (is_repair && operands->json) {
         return usage_error("repair prints no --json");
     }
+    if (is(command, "describe") && operands->check_only) {
+        return usage_error("--check does not apply to describe");
+    }
     if (!moves && !is_remove && !is_erase && !is_repair &&
-        (operands->check_only || operands->json)) {
+        (operands->check_only || (operands->json && !is(command, "describe")))) {
         return usage_error("--check and --json apply only to splice, split, strip, protect, "
                            "remove and erase, and --check to repair");
     }
@@ -2009,9 +2091,9 @@ int run(const std::vector<Argument> &arguments) {
                            "apply only to compress, append and consolidate");
     }
     if (!packs && (operands->front_tables || operands->small_blocks || operands->note ||
-                   operands->added_time)) {
+                   (operands->added_time && !is_remove))) {
         return usage_error("--block, --front-tables, --note and --added-time apply only to "
-                           "compress, append and consolidate");
+                           "compress, append and consolidate (and --added-time to remove --log)");
     }
     if (!is_compress && !is_snapshot && operands->allow_empty) {
         return usage_error("--allow-empty applies only to compress and snapshot");

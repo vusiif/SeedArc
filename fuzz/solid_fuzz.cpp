@@ -137,6 +137,7 @@ void split_property_2(solid::ArchiveFile &archive, std::span<const std::byte> by
     require(!all || (reread->index.entries == m.entries && reread->index.facts == m.facts &&
                      reread->index.additions.back().fingerprint == m.additions.back().fingerprint));
     for (const auto &a : reread->index.additions) {
+        require(a.change_log.empty());
         require(!bare || (a.note.empty() && !a.added_time && a.table_bytes.empty()));
     }
 }

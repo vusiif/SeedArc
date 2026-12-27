@@ -61,7 +61,9 @@ struct Plan {
     std::vector<std::vector<char>> wanted;
     std::uint64_t file_bytes = 0;  // sizes of the files copied (saturating), for progress
     std::uint64_t input_bytes = 0; // the inputs' sizes (saturating)
-    bool content_only = false;     // strip: no notes, times and front tables
+    bool content_only = false;     // strip: no notes, times, front tables, recovery or change logs
+    bool only_change_log = false;  // strip --only-log: drop item 4 and item 1, keep the rest
+    bool keep_change_log = false;  // protect and reseal (encrypt/decrypt): carry change logs
     GenerationsCheck check;        // issues, conflict count and the numbers reported
 };
 
@@ -401,20 +403,33 @@ void plan_split(Plan &p, const std::filesystem::path &archive,
     }
 }
 
-// Every generation of a version 2 archive as it is, or only its content.
+// Every generation of a version 2 archive as it is, only its content, or without its change log.
 void plan_whole(Plan &p, const std::filesystem::path &archive, const std::filesystem::path &output,
-                bool content_only, std::stop_token stop) {
+                bool content_only, bool only_change_log, std::stop_token stop) {
     p.content_only = content_only;
+    p.only_change_log = only_change_log;
+    p.keep_change_log = !content_only && !only_change_log;
     check_output(p, output);
     if (!open_inputs(p, std::span{&archive, 1}, stop)) {
         return;
     }
     const auto &src = p.archives.front().index;
     if (src.format != solid::format_version_2) {
-        issue(p, ErrorCode::invalid_argument,
-              content_only
-                  ? "an archive of format version 1 has nothing to strip: it is all content"
-                  : "recovery data needs an archive of format version 2");
+        if (only_change_log) {
+            issue(p, ErrorCode::unsupported_feature,
+                  "clearing the change log requires an archive of format version 2");
+        } else {
+            issue(p, ErrorCode::invalid_argument,
+                  content_only
+                      ? "an archive of format version 1 has nothing to strip: it is all content"
+                      : "recovery data needs an archive of format version 2");
+        }
+        return;
+    }
+    if (only_change_log && src.history) {
+        issue(p, ErrorCode::unsupported_feature,
+              "a history archive has no change log to clear (use seedarc erase to remove files "
+              "from history)");
         return;
     }
     for (std::uint32_t g = 0; g < src.generations.size(); ++g) {
@@ -480,9 +495,15 @@ write_additions(const Plan &p, solid::ArchiveOutput &out, std::optional<bool> pa
         }
         std::vector<solid::AdditionCopy> parts;
         for (; part < p.parts.size() && p.parts[part].input == input; ++part) {
-            parts.push_back({p.parts[part].generation, p.index.additions[part].directories,
-                             p.content_only, p.index.additions[part].recovery,
-                             padded(p.parts[part])});
+            solid::AdditionCopy copy_part;
+            copy_part.generation = p.parts[part].generation;
+            copy_part.directories = p.index.additions[part].directories;
+            copy_part.content_only = p.content_only;
+            copy_part.recovery = p.index.additions[part].recovery;
+            copy_part.padded = padded(p.parts[part]);
+            copy_part.keep_change_log = p.keep_change_log;
+            copy_part.drop_added_time = p.only_change_log;
+            parts.push_back(std::move(copy_part));
         }
         if (auto r = writer.copy(a->file, std::move(parts), count, stop, decode); !r) {
             return std::unexpected(r.error());
@@ -510,11 +531,22 @@ write_additions(const Plan &p, solid::ArchiveOutput &out, std::optional<bool> pa
                 }
             }
         }
-        if (p.content_only &&
+        if ((p.content_only || p.only_change_log) &&
             !std::ranges::equal(reread.additions, p.archives.front().index.additions, {},
                                 &solid::Addition::fingerprint, &solid::Addition::fingerprint)) {
             return std::unexpected(
                 Error{ErrorCode::integrity_error, "the content fingerprint changed"});
+        }
+        if (!p.keep_change_log &&
+            std::ranges::any_of(reread.additions,
+                                [](const solid::Addition &a) { return !a.change_log.empty(); })) {
+            return std::unexpected(Error{ErrorCode::integrity_error, "change log was not cleared"});
+        }
+        if (p.only_change_log &&
+            std::ranges::any_of(reread.additions, [](const solid::Addition &a) {
+                return a.added_time.has_value();
+            })) {
+            return std::unexpected(Error{ErrorCode::integrity_error, "added time was not cleared"});
         }
         return {};
     };
@@ -780,7 +812,7 @@ solid::reseal_archive(const std::filesystem::path &archive, const std::filesyste
         GenerationsOptions options;
         options.padding = to.padding;
         options.on_progress = on_progress;
-        plan_whole(p, archive, output, false, stop);
+        plan_whole(p, archive, output, false, false, stop);
         return write(p, output, options, std::move(stop));
     } catch (const std::bad_alloc &) {
         return std::unexpected(out_of_memory());
@@ -896,10 +928,19 @@ std::expected<SplitSummary, Error> split_archive(const std::filesystem::path &ar
 GenerationsCheck check_strip(const std::filesystem::path &archive,
                              const std::filesystem::path &output, std::stop_token stop,
                              const std::optional<std::string> &password) {
+    StripOptions options;
+    options.password = password;
+    return check_strip(archive, output, options, std::move(stop));
+}
+
+GenerationsCheck check_strip(const std::filesystem::path &archive,
+                             const std::filesystem::path &output, const StripOptions &options,
+                             std::stop_token stop) {
     try {
         Plan p;
-        p.password = &password;
-        plan_whole(p, archive, output, true, stop);
+        p.password = &options.password;
+        plan_whole(p, archive, first_file(output, options), !options.only_change_log,
+                   options.only_change_log, stop);
         return checked(p);
     } catch (const std::bad_alloc &) {
         GenerationsCheck c;
@@ -915,7 +956,8 @@ std::expected<StripSummary, Error> strip_archive(const std::filesystem::path &ar
     try {
         Plan p;
         p.password = &options.password;
-        plan_whole(p, archive, first_file(output, options), true, stop);
+        plan_whole(p, archive, first_file(output, options), !options.only_change_log,
+                   options.only_change_log, stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
         return std::unexpected(out_of_memory());
@@ -928,7 +970,7 @@ GenerationsCheck check_protect(const std::filesystem::path &archive,
     try {
         Plan p;
         p.password = &password;
-        plan_whole(p, archive, output, false, stop);
+        plan_whole(p, archive, output, false, false, stop);
         return checked(p);
     } catch (const std::bad_alloc &) {
         GenerationsCheck c;
@@ -948,7 +990,7 @@ std::expected<GenerationsSummary, Error> protect_archive(const std::filesystem::
     try {
         Plan p;
         p.password = &options.password;
-        plan_whole(p, archive, first_file(output, options), false, stop);
+        plan_whole(p, archive, first_file(output, options), false, false, stop);
         return write(p, output, options, stop);
     } catch (const std::bad_alloc &) {
         return std::unexpected(out_of_memory());

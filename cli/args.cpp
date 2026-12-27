@@ -289,11 +289,23 @@ std::optional<Operands> parse_operands(const std::vector<Argument> &arguments, s
                 operands.added_time = parse_utc(*v);
                 if (!operands.added_time) {
                     error = "--added-time takes now or a UTC time such as 2026-01-02T03:04:05Z "
-                            "(or off for snapshot)";
+                            "(or off for snapshot and remove --log)";
                     return std::nullopt;
                 }
                 operands.added_time_now = is(*v, "now");
             }
+        } else if (is(a, "--log")) {
+            if (operands.log) {
+                error = "--log given twice";
+                return std::nullopt;
+            }
+            operands.log = true;
+        } else if (is(a, "--only-log")) {
+            if (operands.only_log) {
+                error = "--only-log given twice";
+                return std::nullopt;
+            }
+            operands.only_log = true;
         } else if (is(a, "--allow-empty")) {
             if (operands.allow_empty) {
                 error = "--allow-empty given twice";

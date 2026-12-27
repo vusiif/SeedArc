@@ -157,7 +157,221 @@ std::vector<std::vector<std::string>> plan_directories(const solid::Index &index
     return out;
 }
 
+std::uint32_t saturating_add_u32(std::uint32_t a, std::uint64_t b) noexcept {
+    constexpr auto max_u32 = std::numeric_limits<std::uint32_t>::max();
+    return b >= max_u32 - a ? max_u32 : static_cast<std::uint32_t>(a + b);
+}
+
+void omit_oldest(solid::ChangeLog &log, std::size_t count) {
+    log.entries.erase(log.entries.begin(),
+                      log.entries.begin() + static_cast<std::ptrdiff_t>(count));
+    log.omitted_entries = saturating_add_u32(log.omitted_entries, count);
+}
+
+// Counted first and erased at once: a crafted archive can have very many entries to merge.
+std::uint32_t trim_addition_log(solid::ChangeLog &log, std::size_t keep_tail) {
+    auto bytes = solid::change_log_bytes(log);
+    std::size_t gone = 0;
+    while (log.entries.size() - gone > keep_tail &&
+           (log.entries.size() - gone > solid::max_change_log_entries ||
+            bytes > solid::max_change_log_addition_bytes)) {
+        bytes -= solid::change_log_entry_bytes(log.entries[gone++]);
+    }
+    omit_oldest(log, gone);
+    return static_cast<std::uint32_t>(gone);
+}
+
+std::uint32_t trim_archive_logs(std::vector<solid::ChangeLog> &logs, std::size_t archive_limit,
+                                std::size_t protect_last_tail) {
+    std::uint64_t total = 0;
+    for (const auto &log : logs) {
+        total += solid::change_log_bytes(log);
+    }
+    std::size_t dropped = 0;
+    for (std::size_t s = 0; s < logs.size() && total > archive_limit; ++s) {
+        auto &log = logs[s];
+        const std::size_t min_keep = s + 1 == logs.size() ? protect_last_tail : 0;
+        std::size_t gone = 0;
+        while (total > archive_limit && log.entries.size() - gone > min_keep) {
+            total -= solid::change_log_entry_bytes(log.entries[gone++]);
+        }
+        omit_oldest(log, gone);
+        dropped += gone;
+    }
+    return static_cast<std::uint32_t>(dropped);
+}
+
+std::expected<void, Error> check_change_log_options(const solid::Index &index,
+                                                    const std::optional<ChangeLogRecord> &record) {
+    if (!record) {
+        return {};
+    }
+    if (record->kind != ChangeLogKind::removed && record->kind != ChangeLogKind::replaced) {
+        return std::unexpected(Error{ErrorCode::invalid_argument, "invalid change log kind"});
+    }
+    if (index.format != solid::format_version_2) {
+        return std::unexpected(
+            Error{ErrorCode::unsupported_feature,
+                  "recording a change log requires an archive of format version 2"});
+    }
+    return {};
+}
+
 } // namespace
+
+solid::ChangeLogPlan solid::plan_change_logs(const Index &index, const RemovalSelection &sel,
+                                             std::span<const std::string> paths,
+                                             const std::optional<ChangeLogRecord> &record,
+                                             std::size_t archive_limit) {
+    ChangeLogPlan plan;
+    if (index.format != format_version_2 || index.history || sel.generations.empty()) {
+        return plan;
+    }
+    std::size_t surviving = 0;
+    std::optional<std::size_t> first_surviving;
+    for (std::size_t g = 0; g < sel.generations.size(); ++g) {
+        if (sel.generations[g].action != RemoveAction::drop) {
+            if (!first_surviving) {
+                first_surviving = g;
+            }
+            ++surviving;
+        }
+    }
+    if (!first_surviving || surviving == 0) {
+        return plan;
+    }
+
+    // Carry existing logs forward; dropped additions merge into the previous surviving addition,
+    // or into the first surviving addition if none precedes them, preserving chronological order.
+    std::vector<ChangeLog> base(surviving);
+    std::size_t target_s = 0;
+    for (std::size_t g = 0; g < sel.generations.size(); ++g) {
+        const auto &old_log = index.additions[g].change_log;
+        if (g < *first_surviving) {
+            base[0].omitted_entries =
+                saturating_add_u32(base[0].omitted_entries, old_log.omitted_entries);
+            base[0].entries.insert(base[0].entries.end(), old_log.entries.begin(),
+                                   old_log.entries.end());
+        } else if (sel.generations[g].action != RemoveAction::drop) {
+            const auto s = static_cast<std::size_t>(*sel.generations[g].new_generation);
+            base[s].removed_files_from_here = old_log.removed_files_from_here;
+            base[s].omitted_entries =
+                saturating_add_u32(base[s].omitted_entries, old_log.omitted_entries);
+            base[s].entries.insert(base[s].entries.end(), old_log.entries.begin(),
+                                   old_log.entries.end());
+            target_s = s;
+        } else {
+            base[target_s].omitted_entries =
+                saturating_add_u32(base[target_s].omitted_entries, old_log.omitted_entries);
+            base[target_s].entries.insert(base[target_s].entries.end(), old_log.entries.begin(),
+                                          old_log.entries.end());
+        }
+    }
+
+    std::uint32_t base_omitted = 0;
+    for (auto &log : base) {
+        base_omitted = saturating_add_u32(base_omitted, trim_addition_log(log, 0));
+    }
+    base_omitted = saturating_add_u32(base_omitted, trim_archive_logs(base, archive_limit, 0));
+
+    if (!record) {
+        plan.logs = std::move(base);
+        plan.omitted = base_omitted;
+        return plan;
+    }
+
+    // Outermost selected paths in UTF-8 byte order (deduplicated, nested paths dropped).
+    std::set<std::string_view> want_set;
+    for (const auto &given : paths) {
+        if (const auto w = without_slashes(given); !w.empty()) {
+            want_set.insert(w);
+        }
+    }
+    struct TargetInfo {
+        bool is_file = false;
+        std::uint32_t files = 0;
+    };
+    std::vector<std::string_view> minimal;
+    std::unordered_map<std::string_view, TargetInfo> info;
+    info.reserve(want_set.size());
+    for (const std::string_view w : want_set) {
+        bool covered = false;
+        for (std::size_t pos = w.find('/'); pos != std::string_view::npos;
+             pos = w.find('/', pos + 1)) {
+            if (want_set.contains(w.substr(0, pos))) {
+                covered = true;
+                break;
+            }
+        }
+        if (!covered) {
+            minimal.push_back(w);
+            info.emplace(w, TargetInfo{});
+        }
+    }
+    for (const auto &e : index.entries) {
+        if (const auto exact = info.find(e.path); exact != info.end()) {
+            exact->second.is_file = true;
+            exact->second.files = 1;
+            continue;
+        }
+        for (std::size_t pos = e.path.find('/'); pos != std::string::npos;
+             pos = e.path.find('/', pos + 1)) {
+            if (const auto it = info.find(std::string_view{e.path}.substr(0, pos));
+                it != info.end()) {
+                ++it->second.files;
+                break;
+            }
+        }
+    }
+
+    ChangeLogEntry entry;
+    entry.kind = record->kind;
+    entry.time = record->time;
+    entry.file_count = static_cast<std::uint32_t>(sel.removed_file_count);
+    entry.empty_dir_count = static_cast<std::uint32_t>(sel.removed_empty_directories);
+    std::size_t listed_path_bytes = 0;
+    for (const std::string_view w : minimal) {
+        if (entry.targets.size() >= max_change_log_targets ||
+            w.size() > max_change_log_target_bytes - listed_path_bytes) {
+            break;
+        }
+        const auto &ti = info.at(w);
+        ChangeLogTarget t;
+        t.kind = ti.is_file ? ChangeLogTargetKind::file : ChangeLogTargetKind::directory;
+        t.files = ti.files;
+        t.path.assign(w);
+        listed_path_bytes += w.size();
+        entry.targets.push_back(std::move(t));
+    }
+
+    auto with_new = base;
+    for (std::size_t g = 0; g < sel.generations.size(); ++g) {
+        if (sel.generations[g].action != RemoveAction::drop) {
+            const auto s = static_cast<std::size_t>(*sel.generations[g].new_generation);
+            with_new[s].removed_files_from_here = saturating_add_u32(
+                with_new[s].removed_files_from_here, sel.generations[g].removed_files);
+        }
+    }
+    with_new.back().entries.push_back(std::move(entry));
+
+    std::uint32_t omitted = saturating_add_u32(base_omitted, trim_addition_log(with_new.back(), 1));
+    omitted = saturating_add_u32(omitted, trim_archive_logs(with_new, archive_limit, 1));
+
+    std::uint64_t total = 0;
+    for (const auto &log : with_new) {
+        total += change_log_bytes(log);
+    }
+    if (total > archive_limit || with_new.back().entries.size() > max_change_log_entries ||
+        change_log_bytes(with_new.back()) > max_change_log_addition_bytes) {
+        plan.logs = std::move(base);
+        plan.dropped = true;
+        plan.omitted = base_omitted;
+        return plan;
+    }
+    plan.logs = std::move(with_new);
+    plan.omitted = omitted;
+    return plan;
+}
 
 solid::RemovalSelection solid::plan_removal(const Index &index,
                                             std::span<const std::string> paths) {
@@ -367,6 +581,14 @@ solid::RemovalSelection solid::plan_removal(const Index &index,
 RemovePlan check_remove(const std::filesystem::path &archive, std::span<const std::string> paths,
                         const std::filesystem::path &output, std::stop_token stop,
                         const std::optional<std::string> &password) {
+    RemoveOptions options;
+    options.password = password;
+    return check_remove(archive, paths, output, options, std::move(stop));
+}
+
+RemovePlan check_remove(const std::filesystem::path &archive, std::span<const std::string> paths,
+                        const std::filesystem::path &output, const RemoveOptions &options,
+                        std::stop_token stop) {
     try {
         std::vector<PlanIssue> issues;
         if (stop.stop_requested()) {
@@ -374,14 +596,15 @@ RemovePlan check_remove(const std::filesystem::path &archive, std::span<const st
             return make_public_plan({}, 0, std::move(issues));
         }
         check_output_path(issues, output);
-        auto opened = solid::open_with_password(archive, password);
+        auto opened = solid::open_with_password(archive, options.password);
         if (!opened) {
             add_issue(issues, opened.error().code, opened.error().message);
             return make_public_plan({}, 0, std::move(issues));
         }
         const auto archive_bytes = opened->file_bytes;
         opened->file.stream.close();
-        if (auto ok = solid::check_encryption_options(opened->locked != nullptr, password, {});
+        if (auto ok = solid::check_encryption_options(opened->locked != nullptr, options.password,
+                                                      options.padding);
             !ok) {
             add_issue(issues, ok.error().code, ok.error().message);
         }
@@ -392,6 +615,9 @@ RemovePlan check_remove(const std::filesystem::path &archive, std::span<const st
         const auto sel = solid::plan_removal(opened->file.index, paths);
         for (const auto &i : sel.issues) {
             issues.push_back(i);
+        }
+        if (auto ok = check_change_log_options(opened->file.index, options.change_log); !ok) {
+            add_issue(issues, ok.error().code, ok.error().message);
         }
         return make_public_plan(sel, archive_bytes, std::move(issues));
     } catch (const std::bad_alloc &) {
@@ -480,6 +706,10 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             return std::unexpected(Error{ErrorCode::invalid_argument,
                                          "recovery data needs an archive of format version 2"});
         }
+        if (auto ok = check_change_log_options(before, options.change_log); !ok) {
+            return std::unexpected(ok.error());
+        }
+        const auto log_plan = solid::plan_change_logs(before, sel, paths, options.change_log);
         auto out = solid::ArchiveOutput::begin(target, options.volume_size, before.format);
         if (!out) {
             return std::unexpected(out.error());
@@ -507,8 +737,9 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             return std::unexpected(r.error());
         }
         solid::AdditionWriter writer{solid::sink_of(*out), new_index};
-        // Version 2: a rebuilt generation's addition keeps its note and time.
-        const auto new_addition = [&](std::size_t g) -> std::expected<void, Error> {
+        // Version 2: a rebuilt generation's addition keeps its note, time and planned change log.
+        const auto new_addition = [&](std::size_t g,
+                                      std::uint32_t new_g_idx) -> std::expected<void, Error> {
             if (auto r = writer.next(stop); !r) {
                 return r;
             }
@@ -518,6 +749,9 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             a.added_time = before.additions[g].added_time;
             a.note = before.additions[g].note;
             a.recovery = recovery[g];
+            if (new_g_idx < log_plan.logs.size()) {
+                a.change_log = log_plan.logs[new_g_idx];
+            }
             new_index.additions.push_back(std::move(a));
             return {};
         };
@@ -588,8 +822,15 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                     progress.begin(ProgressPhase::decoding, gp.kept_bytes, gp.kept_files);
                 }
                 std::vector<solid::AdditionCopy> part;
-                part.push_back({static_cast<std::uint32_t>(g), sel.addition_directories[g], false,
-                                recovery[g], padded(g)});
+                solid::AdditionCopy cp;
+                cp.generation = static_cast<std::uint32_t>(g);
+                cp.directories = sel.addition_directories[g];
+                cp.recovery = recovery[g];
+                cp.padded = padded(g);
+                if (new_g_idx < log_plan.logs.size()) {
+                    cp.override_change_log = log_plan.logs[new_g_idx];
+                }
+                part.push_back(std::move(cp));
                 if (auto r = writer.copy(*opened, std::move(part), count_bytes, stop, decode_opts);
                     !r) {
                     return std::unexpected(r.error());
@@ -677,7 +918,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             if (gp.kept_files == 0) {
                 // All files removed: only empty directories, or (version 2) nothing.
                 if (v2) {
-                    if (auto r = new_addition(g); !r) {
+                    if (auto r = new_addition(g, new_g_idx); !r) {
                         return std::unexpected(r.error());
                     }
                 }
@@ -744,7 +985,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                 }
 
                 if (v2) {
-                    if (auto r = new_addition(g); !r) {
+                    if (auto r = new_addition(g, new_g_idx); !r) {
                         return r;
                     }
                 }
@@ -914,6 +1155,8 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
         summary.volumes = out->volumes();
         summary.input_archive_bytes = input_archive_bytes;
         summary.leftover = std::move(leftover);
+        summary.change_log_dropped = log_plan.dropped;
+        summary.change_log_omitted = log_plan.omitted;
         return summary;
     } catch (const std::bad_alloc &) {
         return std::unexpected(out_of_memory());
