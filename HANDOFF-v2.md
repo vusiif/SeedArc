@@ -17,7 +17,7 @@
 
 | 分支 | 工作目录 | 最新提交 | 状态 |
 | --- | --- | --- | --- |
-| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，12-28 合入 `try/name-taken`，都已推送；同日合入 `try/7z-empty-lists`，未推送 |
+| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，12-28 合入 `try/name-taken` 和 `try/7z-empty-lists`，都已推送 |
 | `try/axis-default` | 主目录 | 代码止于 `3a093a0`，其后只有本文件 | 2026-12-26 已合进 `v2`（两次） |
 | `try/history` | 已删，分支还在 | `7b8e17f` | 2026-12-26 已合进 `v2` |
 | `try/change-log` | 已删，分支还在 | `7fff1d5` | 2026-12-27 已合进 `v2` |
