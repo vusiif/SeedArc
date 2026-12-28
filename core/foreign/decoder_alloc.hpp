@@ -8,6 +8,10 @@
 // thread of a multithreaded LZMA2 / xz decoder has its own buffers) above a second cap, so a
 // hostile archive cannot make us reserve gigabytes. Only the decoders of foreign archives use
 // them: the SDK encoder of the recipes and liblzma (.sarc frames) do not.
+//
+// The header of a 7z archive has a cap too (patch 0010): it can declare any unpacked size and any
+// number of streams, folders and files, and 7-Zip takes that much before it reads them. All it
+// takes for one header together may not pass the block cap.
 #pragma once
 
 #include <atomic>
@@ -19,12 +23,15 @@ namespace seedarc::experimental::foreign {
 // every read passes its ForeignLimits.
 void set_decoder_memory_limit(std::uint64_t block, std::uint64_t total) noexcept;
 
-// How many allocations the caps have refused, the size of the last one, and whether that one was
-// refused by the total (else by the block cap).
+// What refused an allocation: the block cap, the total, or the cap on a 7z header.
+enum class RefusedBy : std::uint8_t { block, total, header };
+
+// How many allocations the caps have refused, the size of the last one (of the whole header so far
+// for RefusedBy::header), and what refused that one.
 struct DecoderRefusals {
     std::uint64_t count = 0;
     std::uint64_t last_size = 0;
-    bool last_by_total = false;
+    RefusedBy last_by = RefusedBy::block;
 };
 
 // Where refusals are noted. Several reads may run at once, and one must not take another's for its
@@ -32,7 +39,7 @@ struct DecoderRefusals {
 struct RefusalLog {
     std::atomic<std::uint64_t> count{0};
     std::atomic<std::uint64_t> last_size{0};
-    std::atomic<bool> last_by_total{false};
+    std::atomic<RefusedBy> last_by{RefusedBy::block};
 };
 class RefusalScope { // for the thread that makes it
   public:

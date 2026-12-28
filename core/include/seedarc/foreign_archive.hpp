@@ -90,6 +90,7 @@ struct ForeignLimits {
     // Refuse (resource_limit) an archive whose decoder would take a block larger than this: the
     // RAR window (ADR-0024; RAR 7 allows up to 64 GiB), the LZMA / LZMA2 dictionary (7z, zip, xz),
     // the zstd window and the PPMd model (RAR 3 / 4 too, at most 256 MiB there). 1 GiB by default.
+    // Also the most that reading the header of a 7z archive may take, all of it together.
     // For the 7-Zip formats the cap is process-wide while a read runs (the last read started sets
     // it).
     std::uint64_t max_dictionary_bytes = std::uint64_t{1} << 30;

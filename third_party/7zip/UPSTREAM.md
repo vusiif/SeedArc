@@ -28,7 +28,8 @@
   7. `0007-capped-decoder-alloc.diff`（`CPP/7zip/Compress/` 下的 `LzmaDecoder.cpp`、`Lzma2Decoder.cpp`、`XzDecoder.cpp`、`ZstdDecoder.cpp`、`PpmdDecoder.cpp`、`PpmdZip.cpp` 的解码器部分，以及 `CPP/7zip/Archive/XzHandler.cpp`，2026-12-20，FMT-001）：这些解码器的内存改由 SeedArc 的限额分配器分配（`g_SeedArc_Dec*`，定义在 `core/foreign/decoder_alloc.cpp`，编进 `seedarc_7zip`）。它们按包里声明的字典、窗口或模型大小分配，限额分配器拒绝超过 `ForeignLimits::max_dictionary_bytes`（默认 1 GiB）的单次分配，解码器随之报内存不足，SeedArc 再改写成说明限额的错误。编码器和 C 目录不动，配方的 SDK 编码器与 .sarc 的 liblzma 解码都不受影响。
   8. `0008-tar-raw-legacy-name.diff`（`CPP/7zip/Archive/Tar/TarHandler.cpp`，2026-12-21，FMT-004）：tar 处理器多出与补丁 6 相同的属性 `kpidUserDefined + 0x5341`，名字不是来自 pax `path` 记录时给出存储的原始字节。7-Zip 把 tar 名字按 UTF-8 加转义解码，转义区和真实的 U+EF80..U+EFFF 分不开，所以不能从解码结果还原字节。只加属性，不改原有属性和解码。
   9. `0009-7z-empty-vectors.diff`（`CPP/7zip/Archive/7z/7zIn.cpp`，2026-12-28，V2-001）：`ReadBoolVector`、`ReadBoolVector2`、`Read_UInt32_Vector`、`ReadUInt64DefVector` 用 `&v[0]` 取数组起点，个数为 0 时就是对空指针取引用（未定义行为）。改用 `NonConstData()` / `ConstData()`，与同文件 `BoolVector_Fill_False` 的写法一致。循环次数为 0，原来也不读写内存，所以读包结果不变。rocky9 上的 libFuzzer 在 UBSan 下报出，样本是 `fuzz/corpus/foreign/7z-empty-digest-list.7z`。
-  - 补丁 3、4、5、6、7、8、9 未向上游报告（补丁 6、7、8 是 SeedArc 自用的接口，不宜上报；3、4、5 用户 2026-12-21 决定先不报；9 还没有问过用户）。MSVC 下金样本不变（编码器字节不变）。
+  10. `0010-7z-header-memory.diff`（`CPP/7zip/Archive/7z/7zIn.cpp`、`7zIn.h`，2026-12-28，V2-001）：读 7z 目录区时，7-Zip 按包里声明的数字先分配内存再读内容：目录区解开后的大小，包流、文件夹和文件的个数。几十字节的包就能要 16 GB，234 KB 的包实测占 1.5 GB。现在每次分配前先记账（`SeedArc_CountHeaderMem`），一个目录区合计超过上限就停，由 `CHandler::Open` 返回 `E_OUTOFMEMORY`，SeedArc 报 `resource_limit`。上限是 `ForeignLimits::max_dictionary_bytes`（默认 1 GiB），判断函数 `SeedArc_AllowHeaderMemory` 在 `core/foreign/decoder_alloc.cpp`。没到上限时行为不变。由 us2 的 `foreign` 模糊测试引出。
+  - 补丁 3、4、5、6、7、8、9、10 未向上游报告（补丁 6、7、8、10 是 SeedArc 自用的接口，不宜上报；3、4、5 用户 2026-12-21 决定先不报；9 还没有问过用户）。MSVC 下金样本不变（编码器字节不变）。
 - **构建集成**（`core/CMakeLists.txt`）：
   - `seedarc_7zip_c`：`sources.txt` 里的 C 文件，静态库；非 Windows 定义 `_REENTRANT`、`_FILE_OFFSET_BITS=64`、`_LARGEFILE_SOURCE`，GCC / Clang 下加 `-fno-strict-aliasing`；Windows 上定义 `UNICODE`、`_UNICODE`（7-Zip 是 UNICODE 程序，VS 生成器默认的 `_MBCS` 会让 `g_IsNT` 无法解析）。
   - `seedarc_7zip`：C++ 文件加 `core/foreign/sevenzip_guids.cpp`（在一个翻译单元里定义全部接口 GUID），C++17。
@@ -49,7 +50,7 @@
 
 ## 打过补丁的文件（SHA256）
 
-改过的 15 个文件：
+改过的 16 个文件：
 
 | 文件 | 上游 26.06 | 本目录（打过补丁） |
 | --- | --- | --- |
@@ -57,7 +58,8 @@
 | C/LzFindMt.c | `3dcf0383ad5d3d35a96f33d847348c7d76ddf3e03f66232be87183eddd809318` | `951b82b6dac87c6fdafcb899a77a75755e5d22b63e3d92dcf995fb66913fe44c` |
 | C/LzFindOpt.c | `1bc3b1d789e310e0f2e8436a112245808e28f05b8c4a8813919215e9c4552ae4` | `acf32a378336203c91dc2553a0cd25a2fb010c1c32f14b48b19c23f6f7e8e28a` |
 | C/ZstdDec.c（补丁 4） | `f9a05dd5762794ac6fce79595ce4ba7faec15e39220235ff832207b43f29e022` | `ec4e4f49d30ecefdf403a2e97e520bdcd2f4f525e762cf04b7370f124de8206a` |
-| CPP/7zip/Archive/7z/7zIn.cpp（补丁 9） | `e0123674c015218ff1fe387cd474abca95643b6c1956a93212a7814a03c1568d` | `da46f99726b43d58181bb8fa294d9f28c680a3f75ef5ee3cd9977dcaae002c00` |
+| CPP/7zip/Archive/7z/7zIn.cpp（补丁 9、10） | `e0123674c015218ff1fe387cd474abca95643b6c1956a93212a7814a03c1568d` | `84fd205e894674c7dce2d124bd1ea2bd83fc8554c524a29cb8591ccb048da9b0` |
+| CPP/7zip/Archive/7z/7zIn.h（补丁 10） | `5a0708e0511a73a19f059b8066ca3f02e1b61f1da0d594d2aa06645d44666b5e` | `20cb5c0770e5d805dff152cb40fc9eacb53625d9e6534231c9bed38d15235ee4` |
 | CPP/7zip/Archive/Tar/TarHandler.cpp（补丁 8） | `3f619b6fd247633b4272d81affabda25b3c6839a43e87fea4c22df9c1e05ae73` | `d0e2ea1254e125b189713949d0a0ed5d8f071b5ee8dbcfd4494468f8f88ba734` |
 | CPP/7zip/Archive/Tar/TarOut.cpp（补丁 5） | `87bbf8968f5b501767ddfcc10cbcdc44f3265fad634e9f758e44a9c8de248d23` | `a651edb8436281e8550100e5a917e129094b241ac1725cef0043816ba7545f6f` |
 | CPP/7zip/Archive/Zip/ZipHandler.cpp（补丁 6） | `e8bc3f388df7742ae06eead59338aa8b8b9caa1b1d38be90f36e55e53590c5d6` | `59e7322244abef8c4231c0f6ca66d45b55109cf35d56c9c92acd6891ab65e421` |
