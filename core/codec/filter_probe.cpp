@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "codec/filter_probe.hpp"
 
+#include "codec/solid.hpp"
+
 #include <lzma.h>
 
 #include <array>
@@ -38,7 +40,7 @@ std::expected<std::vector<std::byte>, Error> round(std::span<const std::byte> in
         return std::vector<std::byte>{};
     }
     const Chain enc{x86_on_encode}, dec{!x86_on_encode};
-    std::vector<std::byte> packed(lzma_block_buffer_bound(input.size()));
+    std::vector<std::byte> packed(static_cast<std::size_t>(lzma2_frame_bound(input.size())));
     std::size_t packed_size = 0;
     auto r = lzma_raw_buffer_encode(
         enc.filters.data(), nullptr, reinterpret_cast<const std::uint8_t *>(input.data()),

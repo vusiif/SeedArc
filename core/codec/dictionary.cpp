@@ -391,7 +391,7 @@ compress_solid_variant(const SolidVariant &v, std::span<const std::byte> input) 
     chain.options.dict_size =
         (std::min)(chain.options.dict_size, solid_lzma2_dictionary(input.size()));
     chain.build(v.bcj_x86);
-    std::vector<std::byte> out(lzma_block_buffer_bound(input.size()));
+    std::vector<std::byte> out(static_cast<std::size_t>(lzma2_frame_bound(input.size())));
     std::size_t written = 0;
     const auto result = lzma_raw_buffer_encode(
         chain.filters.data(), nullptr, reinterpret_cast<const std::uint8_t *>(input.data()),

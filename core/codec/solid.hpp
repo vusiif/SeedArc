@@ -44,6 +44,16 @@ inline constexpr std::uint32_t solid_lzma2 = 1;
                                                    bool extreme, std::uint32_t dict_size,
                                                    std::size_t size) noexcept;
 
+// Output bytes that hold any raw LZMA2 stream liblzma's encoder makes of `size` bytes
+// (<= max_solid_bytes). lzma_block_buffer_bound alone does not: it counts one 3-byte header per
+// 64 KiB, but the encoder ends a chunk once it has 64 KiB - 4097 compressed bytes, which is about
+// 60.5 KiB of random data, so from about 23 MiB on the headers did not fit. A stored chunk adds 3
+// bytes; one that compressed is smaller than its input, so adds less than its 6-byte header and
+// covers over 61 000 bytes. No LZMA symbol costs more than 64 bits per input byte (a coded bit at
+// most 6.05), so a chunk that is not the last covers over 7 KiB: under 450 KiB of headers for
+// max_solid_bytes, and 1 MiB is enough. compress_lzma2_sdk leaves the same room.
+[[nodiscard]] std::uint64_t lzma2_frame_bound(std::size_t size) noexcept;
+
 // The Zstandard frame by itself (solid_zstd at `level`).
 [[nodiscard]] std::expected<std::vector<std::byte>, Error>
 compress_solid(std::span<const std::byte> input, std::uint32_t level);

@@ -450,6 +450,29 @@ void solid_frame_tests() {
     check(sdk_memory && *sdk_memory > text.size(), "SDK encoder memory estimate");
 }
 
+// liblzma's own bound (lzma_block_buffer_bound) assumes raw LZMA2 chunks of 64 KiB; its encoder
+// makes them of about 60.5 KiB, so from about 23 MiB of random bytes on a frame did not fit.
+void incompressible_frame_tests() {
+    const auto data = make_data(std::size_t{26} << 20, 42);
+    const auto frame = codec::compress_solid_codec(codec::solid_lzma2, 1, data);
+    check(frame && frame->size() > data.size(),
+          "LZMA2 packs 26 MiB of random bytes" + (frame ? "" : ": " + frame.error().message));
+    if (!frame) {
+        return;
+    }
+    std::vector<std::byte> back(data.size());
+    check(codec::decompress_solid_codec(codec::solid_lzma2, *frame, back).has_value() &&
+              back == data,
+          "26 MiB of random bytes round trip");
+    // The estimates count the whole output buffer, not only what the frame used of it.
+    const auto bound = codec::lzma2_frame_bound(data.size());
+    const auto encoder = codec::solid_encoder_memory(codec::solid_lzma2, 1, data.size());
+    const auto decoder = codec::solid_decoder_memory(codec::solid_lzma2, data.size());
+    check(frame->size() <= bound && encoder && *encoder > bound && decoder &&
+              *decoder > data.size() + bound,
+          "LZMA2 memory estimates cover the frame bound");
+}
+
 // Reed-Solomon (ADR-0033): both ways of adding agree; for every k and m the most lost shards come
 // back.
 void reed_solomon_tests() {
@@ -540,6 +563,7 @@ int main() {
     try {
         codec_boundary_tests();
         solid_frame_tests();
+        incompressible_frame_tests();
         reed_solomon_tests();
     } catch (const std::exception &error) {
         std::cerr << "FAIL: " << error.what() << '\n';

@@ -163,6 +163,10 @@ std::uint32_t solid_lzma2_dictionary(std::size_t size) noexcept {
         std::clamp<std::size_t>(size, LZMA_DICT_SIZE_MIN, max_solid_bytes));
 }
 
+std::uint64_t lzma2_frame_bound(std::size_t size) noexcept {
+    return std::uint64_t{lzma_block_buffer_bound(size)} + (std::uint64_t{1} << 20);
+}
+
 namespace {
 // Raw LZMA2 decoder filter chain for `size` output bytes, with the memory check of codec.cpp.
 // `dictionary`: 0 for one that covers the whole output.
@@ -235,7 +239,7 @@ compress_solid_codec(std::uint32_t codec, std::uint32_t level, std::span<const s
     }
     const std::array<lzma_filter, 2> filters{
         {{LZMA_FILTER_LZMA2, &*options}, {LZMA_VLI_UNKNOWN, nullptr}}};
-    std::vector<std::byte> out(lzma_block_buffer_bound(input.size()));
+    std::vector<std::byte> out(static_cast<std::size_t>(lzma2_frame_bound(input.size())));
     std::size_t written = 0;
     const auto result = lzma_raw_buffer_encode(
         filters.data(), nullptr, reinterpret_cast<const std::uint8_t *>(input.data()), input.size(),
@@ -312,7 +316,7 @@ std::expected<std::uint64_t, Error> solid_encoder_memory(std::uint32_t codec, st
     if (state == UINT64_MAX) {
         return std::unexpected(Error{ErrorCode::io_error, "LZMA2 memory estimate failed"});
     }
-    return state + lzma_block_buffer_bound(size);
+    return state + lzma2_frame_bound(size);
 }
 
 std::uint32_t solid_frame_dictionary(std::uint32_t codec, std::uint32_t level, bool extreme,
@@ -346,9 +350,8 @@ solid_decoder_memory(std::uint32_t codec, std::uint64_t output_size, std::uint32
     if (auto ok = lzma2_solid_filters(size, options, filters, dictionary); !ok) {
         return std::unexpected(ok.error());
     }
-    // The LZMA SDK encoder's output may use 1 MiB more than liblzma's bound (lzma_sdk.cpp).
-    return output_size + lzma_block_buffer_bound(size) + (std::uint64_t{1} << 20) +
-           lzma_raw_decoder_memusage(filters.data());
+    // The bound of both encoders' frames (compress_solid_codec, compress_lzma2_sdk).
+    return output_size + lzma2_frame_bound(size) + lzma_raw_decoder_memusage(filters.data());
 }
 
 std::expected<void, Error>
