@@ -13,6 +13,7 @@
 #include <unordered_map>
 
 namespace {
+using seedarc::experimental::foreign::RefusedBy;
 constexpr auto unlimited = std::numeric_limits<std::uint64_t>::max();
 std::atomic<std::uint64_t> block_cap{unlimited};
 std::atomic<std::uint64_t> total_cap{unlimited};
@@ -25,24 +26,24 @@ std::mutex held_lock;
 std::unordered_map<void *, std::uint64_t> held;
 std::uint64_t held_bytes = 0; // includes reservations whose allocation is under way
 
-void note_refusal(std::uint64_t size, bool by_total) {
+void note_refusal(std::uint64_t size, RefusedBy by) {
     auto &log = own != nullptr ? *own : stray;
     log.last_size.store(size, std::memory_order_relaxed);
-    log.last_by_total.store(by_total, std::memory_order_relaxed);
+    log.last_by.store(by, std::memory_order_relaxed);
     log.count.fetch_add(1, std::memory_order_release);
 }
 
 template <const ISzAlloc *Base> void *capped_alloc(ISzAllocPtr, size_t size) {
     const auto bytes = static_cast<std::uint64_t>(size);
     if (bytes > block_cap.load(std::memory_order_relaxed)) {
-        note_refusal(bytes, false);
+        note_refusal(bytes, RefusedBy::block);
         return nullptr; // the decoder reports SZ_ERROR_MEM / E_OUTOFMEMORY
     }
     {
         const std::scoped_lock lock(held_lock);
         const auto cap = total_cap.load(std::memory_order_relaxed);
         if (bytes > cap - std::min(held_bytes, cap)) {
-            note_refusal(bytes, true);
+            note_refusal(bytes, RefusedBy::total);
             return nullptr;
         }
         held_bytes += bytes; // reserved before the (possibly slow) allocation
@@ -78,6 +79,15 @@ template <const ISzAlloc *Base> void capped_free(ISzAllocPtr, void *address) {
 }
 } // namespace
 
+// Patch 0010 declares it in 7zIn.cpp: may the header being read take `total` bytes in all?
+extern bool SeedArc_AllowHeaderMemory(unsigned long long total) noexcept {
+    if (total <= block_cap.load(std::memory_order_relaxed)) {
+        return true;
+    }
+    note_refusal(total, RefusedBy::header);
+    return false;
+}
+
 // Global names, as patch 0007 declares them in the 7-Zip decoder sources.
 extern const ISzAlloc g_SeedArc_DecAlloc = {capped_alloc<&g_Alloc>, capped_free<&g_Alloc>};
 extern const ISzAlloc g_SeedArc_DecMidAlloc = {capped_alloc<&g_MidAlloc>, capped_free<&g_MidAlloc>};
@@ -104,7 +114,7 @@ DecoderRefusals decoder_refusals(const RefusalLog *log) noexcept {
     DecoderRefusals r;
     r.count = from.count.load(std::memory_order_acquire);
     r.last_size = from.last_size.load(std::memory_order_relaxed);
-    r.last_by_total = from.last_by_total.load(std::memory_order_relaxed);
+    r.last_by = from.last_by.load(std::memory_order_relaxed);
     return r;
 }
 

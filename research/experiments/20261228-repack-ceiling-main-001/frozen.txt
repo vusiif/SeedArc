@@ -1,0 +1,2 @@
+cb395af651a1f370db5bfa885b2d0cac501faaab6a7630f99631165bb9c6a3dd *research/scripts/repack_ceiling.py
+795e6ad28ee41872b588bfd0c5d9985c34d6922e78cd47d0c25015f351489696 *research/experiments/20261228-repack-ceiling-main-001/record.md

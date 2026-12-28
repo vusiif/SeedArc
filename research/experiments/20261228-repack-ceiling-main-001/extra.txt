@@ -1,0 +1,17 @@
+medium zip unpacked x1.5, recompressing adds 21.2% to the time of the rest
+medium gzip unpacked x7.3, recompressing adds 24.9% to the time of the rest
+medium png unpacked x13.2, recompressing adds 19.2% to the time of the rest
+medium together 65.3%
+faster zip unpacked x1.5, recompressing adds 20.9% to the time of the rest
+faster gzip unpacked x7.3, recompressing adds 22.4% to the time of the rest
+faster png unpacked x13.2, recompressing adds 20.5% to the time of the rest
+faster together 63.8%
+fastest zip unpacked x1.5, recompressing adds 26.1% to the time of the rest
+fastest gzip unpacked x7.3, recompressing adds 14.2% to the time of the rest
+fastest png unpacked x13.2, recompressing adds 15.3% to the time of the rest
+fastest together 55.6%
+zip .aar not sampled 0 MiB
+zip .xpi not sampled 1 MiB
+zip re-weighted by extension: smallest 19.4%
+three formats 23.5%, 9.6 GiB, 3.09% of the scan
+files that grow more than 20 times {'zip': 3, 'gzip': 26, 'png': 158}

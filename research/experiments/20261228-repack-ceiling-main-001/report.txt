@@ -1,0 +1,97 @@
+## A1
+| format | files | MiB | unusable | exact zlib | smallest | medium | faster | fastest | direct smallest | half a / b |
+|---|---|---|---|---|---|---|---|---|---|---|
+| zip | 233 | 512 | 0 files, 22.5 MiB streams | 18.0% of 400 MiB | 16.4% | 16.0% | 11.2% | 8.6% | 5.6% | 19.1% / 11.1% |
+| gzip | 167 | 512 | 0 files, 0.0 MiB streams | 19.1% of 76 MiB | 47.8% | 43.6% | 31.1% | 18.9% | 5.5% | 48.2% / 47.4% |
+| png | 1000 | 150 | 0 files, 0.7 MiB streams | 45.7% of 132 MiB | 20.5% | 20.0% | 10.6% | 3.9% | 3.5% | 24.0% / 16.8% |
+weighted smallest: 21.19%
+weighted medium: 20.26%
+weighted faster: 13.90%
+weighted fastest: 9.46%
+weighted direct: 5.36%
+weighted a: 23.68%
+weighted b: 16.76%
+gzip .gz 96 500.2 MiB smallest 48.3% medium 44.0% skipped []
+zip .zip 28 248.9 MiB smallest 26.8% medium 26.0% skipped [('encrypted', 7)]
+png .png 997 137.5 MiB smallest 21.0% medium 20.5% skipped [('cap', 707269)]
+zip .pptx 5 116.2 MiB smallest 1.2% medium 1.2% skipped []
+zip .docx 153 105.0 MiB smallest 10.2% medium 10.2% skipped []
+zip .zipx 3 22.5 MiB smallest 0.0% medium 0.0% skipped [('method95', 23547300)]
+png other 3 12.1 MiB smallest 15.1% medium 15.1% skipped []
+gzip other 69 10.0 MiB smallest 15.0% medium 15.0% skipped []
+zip other 12 7.4 MiB smallest 30.5% medium 30.5% skipped []
+zip .xlsx 11 7.1 MiB smallest 4.6% medium 4.6% skipped []
+zip .jar 21 4.9 MiB smallest 50.0% medium 50.0% skipped []
+gzip .tgz 2 1.8 MiB smallest 89.7% medium 89.7% skipped []
+errors Counter()
+zip without the 10 largest: smallest 13.4%  files that save >=10%: 194 / 233
+gzip without the 10 largest: smallest 40.9%  files that save >=10%: 100 / 167
+png without the 10 largest: smallest 19.6%  files that save >=10%: 395 / 1000
+
+## A2 formats 23 not sampled ['lz4', 'mov']
+half a: medium
+| segment | threshold | captured | extra time | pass |
+|---|---|---|---|---|
+| 64 KiB | 3% | 90.8% | 27.08% | False | full saves 2.84 GiB, trial 2.58
+| 64 KiB | 5% | 88.7% | 26.09% | False | full saves 2.84 GiB, trial 2.52
+| 64 KiB | 10% | 85.6% | 11.01% | False | full saves 2.84 GiB, trial 2.43
+| 256 KiB | 3% | 90.5% | 21.92% | False | full saves 2.84 GiB, trial 2.58
+| 256 KiB | 5% | 86.3% | 10.91% | False | full saves 2.84 GiB, trial 2.46
+| 256 KiB | 10% | 49.9% | 2.19% | False | full saves 2.84 GiB, trial 1.42
+half b: medium
+| segment | threshold | captured | extra time | pass |
+|---|---|---|---|---|
+| 64 KiB | 3% | 36.1% | 15.60% | False | full saves 1.52 GiB, trial 0.55
+| 64 KiB | 5% | 34.8% | 1.95% | False | full saves 1.52 GiB, trial 0.53
+| 64 KiB | 10% | 33.1% | 1.07% | False | full saves 1.52 GiB, trial 0.50
+| 256 KiB | 3% | 42.0% | 1.59% | False | full saves 1.52 GiB, trial 0.64
+| 256 KiB | 5% | 40.4% | 1.10% | False | full saves 1.52 GiB, trial 0.61
+| 256 KiB | 10% | 28.5% | 0.24% | False | full saves 1.52 GiB, trial 0.43
+chosen on a: None
+per format, medium: full saves | files
+7z       103   117.2 MiB disk   8.19 GiB full   0.36%  64/3  0.00% 64/10  0.00% 256/3  0.00% 256/10  0.00%
+bcfks      1     0.0 MiB disk   0.00 GiB full  17.98%  64/3 17.98% 64/10 17.98% 256/3 17.98% 256/10 17.98%
+bzip2     15     0.9 MiB disk   0.00 GiB full   7.21%  64/3  6.63% 64/10  0.24% 256/3  6.63% 256/10  0.24%
+cab       21    46.2 MiB disk   0.05 GiB full   0.37%  64/3  0.00% 64/10  0.00% 256/3  0.00% 256/10  0.00%
+chm        7     2.1 MiB disk   0.00 GiB full   2.73%  64/3  2.73% 64/10  1.70% 256/3  1.98% 256/10  1.70%
+crx        8     4.5 MiB disk   0.00 GiB full   5.36%  64/3  0.02% 64/10  0.00% 256/3  0.02% 256/10  0.00%
+deb        3     7.9 MiB disk   0.01 GiB full   0.53%  64/3  0.00% 64/10  0.00% 256/3  0.00% 256/10  0.00%
+flac       3   114.3 MiB disk  28.13 GiB full   0.06%  64/3  0.06% 64/10  0.00% 256/3  0.04% 256/10  0.00%
+gif       47    40.4 MiB disk   0.05 GiB full   2.66%  64/3  1.45% 64/10  0.81% 256/3  1.62% 256/10  0.99%
+gzip      55   128.0 MiB disk   5.63 GiB full   7.56%  64/3  7.30% 64/10  7.30% 256/3  7.41% 256/10  7.41%
+heic       3     2.9 MiB disk   0.00 GiB full   1.20%  64/3  1.13% 64/10  1.03% 256/3  1.13% 256/10  0.00%
+jpeg     128   128.0 MiB disk   3.35 GiB full   2.13%  64/3  1.74% 64/10  1.68% 256/3  1.67% 256/10  0.68%
+mp3       19   127.2 MiB disk   2.67 GiB full   1.02%  64/3  0.77% 64/10  0.57% 256/3  0.82% 256/10  0.41%
+mp4        7    65.7 MiB disk   1.22 GiB full   0.28%  64/3  0.27% 64/10  0.24% 256/3  0.24% 256/10  0.24%
+ogg       47   103.2 MiB disk   0.13 GiB full   0.87%  64/3  0.13% 64/10  0.00% 256/3  0.04% 256/10  0.00%
+png      760   128.0 MiB disk   4.72 GiB full   3.10%  64/3  2.25% 64/10  1.73% 256/3  2.19% 256/10  0.71%
+rar       21    65.8 MiB disk  29.91 GiB full   0.61%  64/3  0.52% 64/10  0.48% 256/3  0.52% 256/10  0.48%
+webp    1000    36.0 MiB disk   0.15 GiB full   1.62%  64/3  0.67% 64/10  0.00% 256/3  0.67% 256/10  0.00%
+woff      29     4.5 MiB disk   0.00 GiB full   2.44%  64/3  0.33% 64/10  0.33% 256/3  0.33% 256/10  0.33%
+woff2     69     8.1 MiB disk   0.01 GiB full   0.28%  64/3  0.00% 64/10  0.00% 256/3  0.00% 256/10  0.00%
+xz        66   128.0 MiB disk   2.70 GiB full   0.06%  64/3  0.00% 64/10  0.00% 256/3  0.00% 256/10  0.00%
+zip       68   128.0 MiB disk  30.47 GiB full   3.06%  64/3  1.27% 64/10  1.20% 256/3  1.47% 256/10  0.03%
+zstd      14     6.0 MiB disk   0.01 GiB full   0.02%  64/3  0.00% 64/10  0.00% 256/3  0.00% 256/10  0.00%
+
+## solid
+{'format': 'zip', 'tree': 'packed', 'tier': 'medium', 'files': 132, 'archive': 134220230, 'seconds': 0.87, 'input': 134217674}
+{'format': 'zip', 'tree': 'packed', 'tier': 'smallest', 'files': 132, 'archive': 124375240, 'seconds': 14.69, 'input': 134217674}
+{'format': 'zip', 'tree': 'opened', 'tier': 'fastest', 'files': 132, 'archive': 125698166, 'seconds': 0.65, 'input': 194969045}
+{'format': 'zip', 'tree': 'opened', 'tier': 'faster', 'files': 132, 'archive': 120626646, 'seconds': 7.09, 'input': 194969045}
+{'format': 'zip', 'tree': 'opened', 'tier': 'medium', 'files': 132, 'archive': 115735661, 'seconds': 14.16, 'input': 194969045}
+{'format': 'zip', 'tree': 'opened', 'tier': 'smaller', 'files': 132, 'archive': 115021051, 'seconds': 35.81, 'input': 194969045}
+{'format': 'zip', 'tree': 'opened', 'tier': 'smallest', 'files': 132, 'archive': 114942872, 'seconds': 32.94, 'input': 194969045}
+{'format': 'png', 'tree': 'packed', 'tier': 'medium', 'files': 944, 'archive': 134234115, 'seconds': 0.91, 'input': 134217709}
+{'format': 'png', 'tree': 'packed', 'tier': 'smallest', 'files': 944, 'archive': 126073612, 'seconds': 15.88, 'input': 134217709}
+{'format': 'png', 'tree': 'opened', 'tier': 'fastest', 'files': 944, 'archive': 131703726, 'seconds': 2.33, 'input': 1605114905}
+{'format': 'png', 'tree': 'opened', 'tier': 'faster', 'files': 944, 'archive': 119836347, 'seconds': 36.31, 'input': 1605114905}
+{'format': 'png', 'tree': 'opened', 'tier': 'medium', 'files': 944, 'archive': 105301681, 'seconds': 105.88, 'input': 1605114905}
+{'format': 'png', 'tree': 'opened', 'tier': 'smaller', 'files': 944, 'archive': 102578404, 'seconds': 200.54, 'input': 1605114905}
+{'format': 'png', 'tree': 'opened', 'tier': 'smallest', 'files': 944, 'archive': 97012674, 'seconds': 262.56, 'input': 1605114905}
+{'format': 'gzip', 'tree': 'packed', 'tier': 'medium', 'files': 110, 'archive': 134219496, 'seconds': 0.35, 'input': 134217253}
+{'format': 'gzip', 'tree': 'packed', 'tier': 'smallest', 'files': 110, 'archive': 125389272, 'seconds': 17.24, 'input': 134217253}
+{'format': 'gzip', 'tree': 'opened', 'tier': 'fastest', 'files': 110, 'archive': 120379783, 'seconds': 2.61, 'input': 1901613683}
+{'format': 'gzip', 'tree': 'opened', 'tier': 'faster', 'files': 110, 'archive': 101165289, 'seconds': 41.52, 'input': 1901613683}
+{'format': 'gzip', 'tree': 'opened', 'tier': 'medium', 'files': 110, 'archive': 79712238, 'seconds': 186.48, 'input': 1901613683}
+{'format': 'gzip', 'tree': 'opened', 'tier': 'smaller', 'files': 110, 'archive': 72021091, 'seconds': 403.25, 'input': 1901613683}
+{'format': 'gzip', 'tree': 'opened', 'tier': 'smallest', 'files': 110, 'archive': 65905796, 'seconds': 426.79, 'input': 0}

@@ -267,6 +267,100 @@ void decoder_memory_tests() {
     }
 }
 
+void write_file(const fs::path &file, std::string_view data); // below
+
+// A 7z file around `header`: the packed streams, then the header, both with the right checksums.
+std::string sevenzip_with(std::string_view packed, std::string_view header) {
+    const auto crc32 = [](std::string_view data) {
+        std::uint32_t crc = 0xffffffffU;
+        for (const char c : data) {
+            crc ^= static_cast<unsigned char>(c);
+            for (int bit = 0; bit < 8; ++bit) {
+                crc = (crc >> 1U) ^ ((crc & 1U) != 0 ? 0xedb88320U : 0U);
+            }
+        }
+        return ~crc;
+    };
+    const auto little = [](std::uint64_t value, int bytes) {
+        std::string out;
+        for (int i = 0; i < bytes; ++i) {
+            out += static_cast<char>((value >> (8 * i)) & 0xffU);
+        }
+        return out;
+    };
+    const auto start =
+        little(packed.size(), 8) + little(header.size(), 8) + little(crc32(header), 4);
+    return std::string{"7z\xbc\xaf\x27\x1c\x00\x04", 8} + little(crc32(start), 4) + start +
+           std::string{packed} + std::string{header};
+}
+
+// A 7z header may declare any size and any counts; what it makes us take has a cap (patch 0010).
+void sevenzip_header_memory_tests() {
+    const auto number = [](std::uint64_t value) {
+        std::string out{"\xff"};
+        for (int i = 0; i < 8; ++i) {
+            out += static_cast<char>((value >> (8 * i)) & 0xffU);
+        }
+        return out;
+    };
+    const auto bytes = [](std::initializer_list<int> list) {
+        std::string out;
+        for (const int b : list) {
+            out += static_cast<char>(b);
+        }
+        return out;
+    };
+    // One packed stream of one byte at offset 0.
+    const auto one_stream = bytes({0x06, 0, 1, 0x09, 1, 0});
+    // A header packed with LZMA2, `size` bytes when unpacked.
+    const auto packed_header = [&](std::uint64_t size) {
+        return sevenzip_with("x", bytes({0x17}) + one_stream +
+                                      bytes({0x07, 0x0b, 1, 0, 1, 0x21, 0x21, 1, 0x10, 0x0c}) +
+                                      number(size) + bytes({0, 0}));
+    };
+    constexpr std::uint64_t most = 0x7fffffff; // 7-Zip's own limit for a count
+    const std::vector<std::pair<std::string, std::string>> hostile{
+        {"8 GiB of packed header", packed_header(std::uint64_t{8} << 30)},
+        {"packed streams",
+         sevenzip_with("x", bytes({0x01, 0x04, 0x06, 0}) + number(most) + bytes({0x09, 1, 0}))},
+        {"folders", sevenzip_with("x", bytes({0x01, 0x04}) + one_stream + bytes({0x07, 0x0b}) +
+                                           number(most) + bytes({0, 0, 0}))},
+        {"files in a folder",
+         sevenzip_with("x", bytes({0x01, 0x04}) + one_stream +
+                                bytes({0x07, 0x0b, 1, 0, 1, 1, 0, 0x0c, 1, 0, 0x08, 0x0d}) +
+                                number(most) + bytes({0x09, 0, 0, 0}))},
+        {"files with attributes",
+         sevenzip_with("x", bytes({0x01, 0x05}) + number(most) + bytes({0x15, 2, 1, 0, 0, 0}))},
+    };
+    const auto archive = work / "header.7z";
+    const auto refused_for_header = [](const auto &r) {
+        const bool ok = failed_with(r, ErrorCode::resource_limit) &&
+                        r.error().message.find("header") != std::string::npos;
+        if (!ok) {
+            std::cerr << "  " << (r ? "accepted" : r.error().message) << '\n';
+        }
+        return ok;
+    };
+    for (const auto &[what, content] : hostile) {
+        write_file(archive, content);
+        check(refused_for_header(list_foreign_archive(archive, ForeignLimits{})),
+              "7z header, " + what + ": listing refused");
+        const auto target = fresh_target();
+        check(refused_for_header(extract_foreign_archive(archive, target, ForeignExtractOptions{})),
+              "7z header, " + what + ": extraction refused");
+        check(!fs::exists(target) && no_temporaries(), what + ": nothing left behind");
+    }
+    // The cap is the one of the caller: 1 MiB passes under 2 MiB (and is then found damaged).
+    write_file(archive, packed_header(std::uint64_t{1} << 20));
+    ForeignLimits limits;
+    limits.max_dictionary_bytes = std::uint64_t{2} << 20;
+    check(failed_with(list_foreign_archive(archive, limits), ErrorCode::malformed_archive),
+          "7z header of 1 MiB: read under a 2 MiB cap");
+    limits.max_dictionary_bytes = std::uint64_t{512} << 10;
+    check(refused_for_header(list_foreign_archive(archive, limits)),
+          "7z header of 1 MiB: refused under a 512 KiB cap");
+}
+
 void legacy_name_tests() {
     struct Case {
         std::string_view fixture;
@@ -1697,6 +1791,7 @@ int main(int argc, char **argv) {
         decode_bytes_tests();
         legacy_name_tests();
         decoder_memory_tests();
+        sevenzip_header_memory_tests();
         progress_tests();
         refusal_tests();
         password_tests();

@@ -1,0 +1,171 @@
+--- a/CPP/7zip/Archive/7z/7zIn.cpp
++++ b/CPP/7zip/Archive/7z/7zIn.cpp
+@@ -65,9 +65,23 @@ static void BoolVector_Fill_False(CBoolVector &v, unsigned size)
+ }
+ 
+ 
++// SeedArc patch 0010: false once a header would take more than the cap (core/foreign/decoder_alloc.cpp).
++extern bool SeedArc_AllowHeaderMemory(unsigned long long total) throw();
++
+ namespace NArchive {
+ namespace N7z {
+ 
++// The numbers in a header are only claims: each array sized by one is counted before it is taken.
++// numItems is at most 2^48 and itemSize a few bytes for all callers, so the product cannot wrap.
++void CInArchive::SeedArc_CountHeaderMem(UInt64 numItems, size_t itemSize)
++{
++  if (numItems > ((UInt64)1 << 48))
++    numItems = (UInt64)1 << 48;
++  _seedArcHeaderMem += numItems * itemSize;
++  if (!SeedArc_AllowHeaderMemory(_seedArcHeaderMem))
++    throw CNewException(); // CHandler::Open returns E_OUTOFMEMORY
++}
++
+ #define k_Scan_NumCoders_MAX 64
+ #define k_Scan_NumCodersStreams_in_Folder_MAX 64
+ 
+@@ -672,6 +686,7 @@ void CInArchive::WaitId(UInt64 id)
+ void CInArchive::Read_UInt32_Vector(CUInt32DefVector &v)
+ {
+   const unsigned numItems = v.Defs.Size();
++  SeedArc_CountHeaderMem(numItems, sizeof(UInt32));
+   v.Vals.ClearAndSetSize(numItems);
+   UInt32 *p = v.Vals.NonConstData();
+   const bool *defs = v.Defs.ConstData();
+@@ -697,6 +712,7 @@ void CInArchive::ReadPackInfo(CFolders &f)
+   const CNum numPackStreams = ReadNum();
+   
+   WaitId(NID::kSize);
++  SeedArc_CountHeaderMem((UInt64)numPackStreams + 1, sizeof(UInt64));
+   f.PackPositions.Alloc(numPackStreams + 1);
+   UInt64 * const packPositions = f.PackPositions;
+   f.NumPackStreams = numPackStreams;
+@@ -742,6 +758,7 @@ void CInArchive::ReadUnpackInfo(
+     const Byte *startBufPtr = _inByteBack->GetPtr();
+     folders.NumFolders = numFolders;
+ 
++    SeedArc_CountHeaderMem((UInt64)numFolders + 1, sizeof(CNum) + sizeof(Byte) + sizeof(size_t) + sizeof(CNum));
+     folders.FoStartPackStreamIndex.Alloc(numFolders + 1);
+     folders.FoToMainUnpackSizeIndex.Alloc(numFolders);
+     folders.FoCodersDataOffset.Alloc(numFolders + 1);
+@@ -884,12 +901,14 @@ void CInArchive::ReadUnpackInfo(
+     folders.FoToCoderUnpackSizes[fo] = numCodersOutStreams;
+     folders.FoStartPackStreamIndex[fo] = packStreamIndex;
+     folders.FoCodersDataOffset[fo] = dataSize;
++    SeedArc_CountHeaderMem(dataSize, 1);
+     folders.CodersData.CopyFrom(startBufPtr, dataSize);
+ 
+     // if (folders.NumPackStreams != packStreamIndex) ThrowUnsupported();
+   }
+ 
+   WaitId(NID::kCodersUnpackSize);
++  SeedArc_CountHeaderMem(numCodersOutStreams, sizeof(UInt64));
+   folders.CoderUnpackSizes.Alloc(numCodersOutStreams);
+   for (CNum i = 0; i < numCodersOutStreams; i++)
+     folders.CoderUnpackSizes[i] = ReadNumber();
+@@ -915,6 +934,7 @@ void CInArchive::ReadSubStreamsInfo(
+     CRecordVector<UInt64> &unpackSizes,
+     CUInt32DefVector &digests)
+ {
++  SeedArc_CountHeaderMem(folders.NumFolders, sizeof(CNum));
+   folders.NumUnpackStreamsVector.Alloc(folders.NumFolders);
+   
+   bool NumUnpackStream_isFilled = false;
+@@ -964,6 +984,8 @@ void CInArchive::ReadSubStreamsInfo(
+     }
+   }
+ 
++  // the sizes, and the digests below: a value and a flag each
++  SeedArc_CountHeaderMem(numUnpackStreams, sizeof(UInt64) + sizeof(UInt32) + sizeof(bool));
+   unpackSizes.ClearAndReserve(numUnpackStreams);
+   CNum i;
+   if (type == NID::kSize)
+@@ -1135,6 +1157,7 @@ void CInArchive::ReadStreamsInfo(
+   }
+   else
+   {
++    SeedArc_CountHeaderMem(folders.NumFolders, sizeof(CNum) + sizeof(UInt64));
+     folders.NumUnpackStreamsVector.Alloc(folders.NumFolders);
+     /* If digests.Defs.Size() == 0, it means that there are no crcs.
+        So we don't need to fill digests with values. */
+@@ -1157,6 +1180,7 @@ void CInArchive::ReadStreamsInfo(
+ 
+ void CInArchive::ReadBoolVector(unsigned numItems, CBoolVector &v)
+ {
++  SeedArc_CountHeaderMem(numItems, sizeof(bool));
+   v.ClearAndSetSize(numItems);
+   Byte b = 0;
+   Byte mask = 0;
+@@ -1181,6 +1205,7 @@ void CInArchive::ReadBoolVector2(unsigned numItems, CBoolVector &v)
+     ReadBoolVector(numItems, v);
+     return;
+   }
++  SeedArc_CountHeaderMem(numItems, sizeof(bool));
+   v.ClearAndSetSize(numItems);
+   bool *p = v.NonConstData();
+   for (unsigned i = 0; i < numItems; i++)
+@@ -1195,6 +1220,7 @@ void CInArchive::ReadUInt64DefVector(const CObjectVector<CByteBuffer> &dataVecto
+   CStreamSwitch streamSwitch;
+   streamSwitch.Set(this, &dataVector);
+   
++  SeedArc_CountHeaderMem(numItems, sizeof(UInt64));
+   v.Vals.ClearAndSetSize(numItems);
+   UInt64 *p = v.Vals.NonConstData();
+   const bool *defs = v.Defs.ConstData();
+@@ -1234,6 +1260,7 @@ HRESULT CInArchive::ReadAndDecodePackedStreams(
+     const size_t unpackSize = (size_t)unpackSize64;
+     if (unpackSize != unpackSize64)
+       ThrowUnsupported();
++    SeedArc_CountHeaderMem(unpackSize, 1);
+     data.Alloc(unpackSize);
+     
+     CMyComPtr2_Create<ISequentialOutStream, CBufPtrSeqOutStream> outStreamSpec;
+@@ -1361,6 +1388,8 @@ HRESULT CInArchive::ReadHeader(
+         CStreamSwitch streamSwitch;
+         streamSwitch.Set(this, &dataVector);
+         const size_t rem = _inByteBack->GetRem();
++        SeedArc_CountHeaderMem(rem, 1);
++        SeedArc_CountHeaderMem((UInt64)numFiles + 1, sizeof(size_t));
+         db.NamesBuf.Alloc(rem);
+         ReadBytes(db.NamesBuf, rem);
+         db.NameOffsets.Alloc(numFiles + 1);
+@@ -1515,6 +1544,10 @@ HRESULT CInArchive::ReadHeader(
+   CNum emptyFileIndex = 0;
+   CNum sizeIndex = 0;
+ 
++  // the files, their anti flags and the links FillLinks makes
++  SeedArc_CountHeaderMem(numFiles, sizeof(CFileItem) + sizeof(bool) + sizeof(CNum));
++  SeedArc_CountHeaderMem(db.NumFolders, sizeof(CNum));
++
+   const unsigned numAntiItems = BoolVector_CountSum(antiFileVector);
+ 
+   if (numAntiItems != 0)
+@@ -1637,6 +1670,7 @@ HRESULT CInArchive::ReadDatabase2(
+     )
+ {
+   db.Clear();
++  _seedArcHeaderMem = 0;
+   db.ArcInfo.StartPosition = _arhiveBeginStreamPosition;
+ 
+   db.ArcInfo.Version.Major = _header[6];
+@@ -1732,6 +1766,7 @@ HRESULT CInArchive::ReadDatabase2(
+   const size_t nextHeaderSize_t = (size_t)nextHeaderSize;
+   if (nextHeaderSize_t != nextHeaderSize)
+     return E_OUTOFMEMORY;
++  SeedArc_CountHeaderMem(nextHeaderSize, 1);
+   CByteBuffer buffer2(nextHeaderSize_t);
+ 
+   RINOK(ReadStream_FALSE(_stream, buffer2, nextHeaderSize_t))
+--- a/CPP/7zip/Archive/7z/7zIn.h
++++ b/CPP/7zip/Archive/7z/7zIn.h
+@@ -362,6 +362,10 @@ class CInArchive
+ 
+   UInt64 HeadersSize;
+ 
++  // SeedArc patch 0010: the memory taken for the header so far, and the check before taking more.
++  UInt64 _seedArcHeaderMem;
++  void SeedArc_CountHeaderMem(UInt64 numItems, size_t itemSize);
++
+   bool _useMixerMT;
+ 
+   void AddByteStream(const Byte *buffer, size_t size);

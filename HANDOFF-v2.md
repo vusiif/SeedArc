@@ -17,13 +17,13 @@
 
 | 分支 | 工作目录 | 最新提交 | 状态 |
 | --- | --- | --- | --- |
-| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，12-28 合入 `try/name-taken` 和 `try/7z-empty-lists`，都已推送 |
+| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，12-28 合入 `try/name-taken` 和 `try/7z-empty-lists`，都已推送；同日再次合入 `try/7z-empty-lists`（补丁 0010），未推送 |
 | `try/axis-default` | 主目录 | 代码止于 `3a093a0`，其后只有本文件 | 2026-12-26 已合进 `v2`（两次） |
 | `try/history` | 已删，分支还在 | `7b8e17f` | 2026-12-26 已合进 `v2` |
 | `try/change-log` | 已删，分支还在 | `7fff1d5` | 2026-12-27 已合进 `v2` |
 | `try/snapshot-content` | 已删，分支还在 | `ab1167b` | 2026-12-27 已合进 `v2` |
 | `try/name-taken` | `../SeedArc-v2-name-taken` | 看 `git log` | 名字中途被占时换名；2026-12-28 已合进 `v2` |
-| `try/7z-empty-lists` | `../SeedArc-v2-name-taken`（从 `v2` 接着开） | 看 `git status` | 7-Zip 补丁 0009；2026-12-28 已合进 `v2` |
+| `try/7z-empty-lists` | `../SeedArc-v2-name-taken`（从 `v2` 接着开） | 看 `git status` | 7-Zip 补丁 0009、0010，Evihcra 和 F6 甲段的记录；2026-12-28 已合进 `v2`（两次） |
 | `try/mcp` | `../SeedArc-v2-mcp` | `4ea137d` | 未合并 |
 | `try/mixed-recipes` | `../SeedArc-v2-mixed-recipes` | `201f61d` | 已收口，加了复核记录，未合并 |
 
@@ -126,8 +126,18 @@
 **服务器上的测试（2026-12-27 开始，用户同意上传；源码包 `source.zip` 的 SHA-256 前八位 `271fef4c`）**：脚本、回执和任务编号在主目录 `build/srv1/`（不进 Git），编号另见其中的 `tasks.txt`。
 
 - us2（`20261227T110631Z-ee2d2bb6`，已取回）：香港用的模糊测试程序已编好（0 警告）。GCC 14 Release 61 项中 60 过、1 跳过（`encryption.second_reader`）。ASan + UBSan 第一次 `foreign.archives` 失败，任务退出码 1：运行脚本漏了 `ASAN_OPTIONS` 里的 `allocator_may_return_null=1`，机器内存小，测试申请 4 GiB 时被 ASan 直接中止。补上后用同一份程序在 us2 单跑这一项，通过；其余 59 项过、1 项跳过。编译警告 3 条：两条在测试代码，一条在 `third_party/unrarun`。
-- rocky9（`20261227T105613Z-f7543aa1`，运行中）：`solid`、`encrypted`、`foreign` 的 libFuzzer，原定各 8 小时。**`foreign` 停满脚本规定的 20 次，22:53 提前结束，只跑了约 4 小时，要重跑**（上传前先问用户）。19 次是单次申请 738 MB 到 1.06 GB 内存，超过了这次给 libFuzzer 的 `-rss_limit_mb=700`：`detect_foreign_archive` 固定用默认上限（单块 1 GiB），在设计的上限以内。重跑时加 `-malloc_limit_mb=1100`。1 次是 UBSan 报 7-Zip 的 `7zIn.cpp` 对空列表取首元素的引用，不读写内存；已在 `try/7z-empty-lists` 用补丁 0009 改掉，坏包收进 `fuzz/corpus/foreign/7z-empty-digest-list.7z`。这个任务最后退出码会是 1，要看 `found-*`，不能只看退出码。
-- 香港（`20261227T110823Z-c9774be1`，`hk-long-task` 已并入 `long-task`，用 `--host hk1`）：`path`、`recipe`、`frame`、`x86` 的 libFuzzer，依次各 2 小时。用户 2026-12-27 说香港现在没有网站，可以用。
+- rocky9（`20261227T105613Z-f7543aa1`，已取回）：`solid`（1222 万次）、`encrypted`（422 万次）跑满 8 小时，没有发现问题。`foreign` 原定也是 8 小时。**`foreign` 停满脚本规定的 20 次，22:53 提前结束，只跑了约 4 小时，已在 us2 重跑，见下条**。19 次是单次申请 738 MB 到 1.06 GB 内存，超过了这次给 libFuzzer 的 `-rss_limit_mb=700`：`detect_foreign_archive` 固定用默认上限（单块 1 GiB），在设计的上限以内。重跑时加了 `-malloc_limit_mb=1100`。1 次是 UBSan 报 7-Zip 的 `7zIn.cpp` 对空列表取首元素的引用，不读写内存；已在 `try/7z-empty-lists` 用补丁 0009 改掉，坏包收进 `fuzz/corpus/foreign/7z-empty-digest-list.7z`。所以任务退出码是 1，其余两项的 `found-*` 为空。
+- us2（`20261227T180523Z-668699de`，已取回、清理）：重跑 `foreign`，`v2` `7e10766` 的源码，三个进程各跑满 8 小时，停了 2 次，退出码 1。两份输入留在 `build/srv2/fetched/`，真实程序对它们都正常：
+  - `7zip/Compress/ShrinkDecoder.cpp:123` 直接按 4 字节读没有对齐的地址（UBSan）。x86 上读得出正确的值，读取没有越界，`GetUi24or32` 另有逐字节的写法。
+  - 7z 目录区声明了约 9 PB，检测器在分配失败时中止；真实程序收到分配失败，报错退出。
+- **7z 目录区的内存上限（2026-12-28，补丁 0010，用户要求）**：以前按包里声明的大小和个数先分配，234 420 字节的包 `list` 时峰值 1544 MiB，几十字节的包能要 16 GB。现在一个目录区合计不超过 `max_dictionary_bytes`（默认 1 GiB），超过就在分配前报 `resource_limit`；上面那个包改后峰值 7 MiB。一百万个文件、名字各一百字的包仍能列出。
+  - 测试：`foreign.archives` 加五种坏包和上限两侧，改前 11 处失败，改后全过；样本 `fuzz/corpus/foreign/7z-header-size.7z`。Windows 含界面全编通过，相关 36 项 CTest 全过；WSL Clang ASan + UBSan `foreign` 三项全过，0 警告。合并前 Windows 含界面全套 67/67。没有重跑长时间模糊测试。
+  - 没到 1 GiB 的坏包仍能用到接近 1 GiB，与解码器字典的上限一致。
+  - `ShrinkDecoder.cpp:123` 的不对齐读取没有改，下次跑 `foreign` 还会因它停。
+- **重压 JPEG 和 ZIP（V2-F6）**：[方案](research/ideas/repack-jpeg-zip-r0.md)已批准，甲段已跑，[记录](research/experiments/20261228-repack-ceiling-main-001/record.md)。DEFLATE 类上限 21.2%，过线；但 `medium` 的压缩时间要多约 65%。试压兜底没过关，不做。下一步乙段，要先列出下载清单问用户。
+- **自定义档位（V2-F8）**：用户 2026-12-28 提出，待谈设计，见 [v2 计划](docs/v2-plan.md) 7.2。
+- 香港（`20261227T110823Z-c9774be1`，已取回；客户端用 `long-task --host hk1`）：`path`、`recipe`、`frame`、`x86` 依次各 2 小时，退出码 0，没有发现问题。
+- **Evihcra 造的包（2026-12-28，本机）**：152 个合法但极端的包全部解对；当作压缩素材时，除 `smallest` 外的四档会按 ADR-0022 原样存。见 [记录](research/experiments/20261228-evihcra-main-001/record.md)。
 - 结束后取回结果，`merged-*` 里的新输入经用户同意再收进 `fuzz/corpus/`。
 
 ## 6. 用 agy 派活

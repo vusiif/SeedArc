@@ -362,6 +362,10 @@ class CInArchive
 
   UInt64 HeadersSize;
 
+  // SeedArc patch 0010: the memory taken for the header so far, and the check before taking more.
+  UInt64 _seedArcHeaderMem;
+  void SeedArc_CountHeaderMem(UInt64 numItems, size_t itemSize);
+
   bool _useMixerMT;
 
   void AddByteStream(const Byte *buffer, size_t size);

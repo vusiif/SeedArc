@@ -1007,9 +1007,16 @@ with_decoder_cap(const Run &run, const std::function<std::expected<void, Error>(
         const auto own = decoder_refusals(&log);
         const auto after = own.count != 0 ? own : decoder_refusals(nullptr);
         if (own.count != 0 || after.count != strays) {
+            if (after.last_by == RefusedBy::header) {
+                return std::unexpected(
+                    Error{ErrorCode::resource_limit,
+                          "the 7z archive's header needs at least " +
+                              std::to_string(after.last_size) + " bytes of memory; the limit is " +
+                              std::to_string(run.limits.max_dictionary_bytes) + " bytes"});
+            }
             return std::unexpected(Error{
                 ErrorCode::resource_limit,
-                after.last_by_total
+                after.last_by == RefusedBy::total
                     ? "the archive's decoders would hold more than " +
                           std::to_string(run.limits.max_decoder_memory_bytes) +
                           " bytes at once (the decoder memory limit; a block of " +

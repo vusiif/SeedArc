@@ -1,0 +1,13 @@
+{"format": "zip", "tree": "packed", "tier": "medium", "files": 132, "archive": 134220229, "seconds": 0.81, "input": 134217674}
+{"format": "zip", "tree": "packed", "tier": "smallest", "files": 132, "archive": 124375236, "seconds": 13.08, "input": 134217674}
+{"format": "zip", "tree": "opened", "tier": "fastest", "files": 132, "archive": 127051507, "seconds": 0.63, "input": 194969045}
+{"format": "zip", "tree": "opened", "tier": "faster", "files": 132, "archive": 122007811, "seconds": 6.23, "input": 194969045}
+{"format": "zip", "tree": "opened", "tier": "medium", "files": 132, "archive": 117126610, "seconds": 13.5, "input": 194969045}
+{"format": "zip", "tree": "opened", "tier": "smaller", "files": 132, "archive": 116408661, "seconds": 33.67, "input": 194969045}
+{"format": "zip", "tree": "opened", "tier": "smallest", "files": 132, "archive": 114930004, "seconds": 31.26, "input": 194969045}
+{"format": "gzip", "tree": "packed", "tier": "medium", "files": 110, "archive": 134219493, "seconds": 0.35, "input": 134217253}
+{"format": "gzip", "tree": "packed", "tier": "smallest", "files": 110, "archive": 125389271, "seconds": 13.8, "input": 134217253}
+{"format": "gzip", "tree": "opened", "tier": "fastest", "files": 110, "archive": 1901616458, "seconds": 3.21, "input": 1901613683}
+{"format": "gzip", "tree": "opened", "tier": "faster", "files": 110, "archive": 1901616161, "seconds": 3.45, "input": 1901613683}
+{"format": "gzip", "tree": "opened", "tier": "medium", "files": 110, "archive": 1901616303, "seconds": 3.54, "input": 1901613683}
+{"format": "gzip", "tree": "opened", "tier": "smaller", "files": 110, "archive": 1901615947, "seconds": 3.51, "input": 1901613683}
