@@ -3,6 +3,7 @@
 // strict rejection of wrong dictionaries / frames, and resource limits. In-memory, portable.
 #include "codec/codec.hpp"
 #include "codec/dictionary.hpp"
+#include "codec/filter_probe.hpp"
 #include "expect_error.hpp"
 
 #include <algorithm>
@@ -202,6 +203,23 @@ int main() {
                               ErrorCode::integrity_error),
                   "dictionary frame is not accepted as a solid frame");
         }
+    }
+
+    // Random bytes past the size where liblzma's own bound is too small for its encoder.
+    {
+        std::vector<std::byte> noise(std::size_t{26} << 20);
+        std::uint64_t noise_state = 42;
+        std::ranges::generate(noise,
+                              [&] { return static_cast<std::byte>(next(noise_state) >> 8); });
+        const research::SolidVariant variant{
+            .codec = codec::solid_lzma2, .level = 1, .bcj_x86 = true};
+        const auto packed = research::compress_solid_variant(variant, noise);
+        std::vector<std::byte> back(noise.size());
+        check(packed && research::decompress_solid_variant(variant, *packed, back) && back == noise,
+              "26 MiB of random bytes: LZMA2 variant round trips");
+        const auto forward = research::bcj_x86_forward(noise);
+        check(forward && research::bcj_x86_inverse(*forward) == noise,
+              "26 MiB of random bytes: BCJ probe round trips");
     }
 
     std::cout << (failures == 0 ? "all dictionary checks passed" : "dictionary checks failed")
