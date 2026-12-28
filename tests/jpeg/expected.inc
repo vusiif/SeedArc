@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// name, {blocks, stream size, CRC32C of the stream}; blocks 0: stored as it is (ADR-0038).
+    {"arithmetic.jpg", {0, 0, 0U}},
+    {"baseline-420.jpg", {780, 7886, 2475539989U}},
+    {"baseline-422.jpg", {988, 9243, 391353524U}},
+    {"baseline-444.jpg", {1425, 12739, 3586221747U}},
+    {"cmyk.jpg", {660, 12160, 1262859292U}},
+    {"cut.jpg", {0, 0, 0U}},
+    {"gray.jpg", {475, 8478, 2527518599U}},
+    {"large-block-count.jpg", {25650, 157, 2093911446U}},
+    {"metadata.jpg", {780, 9862, 3949554505U}},
+    {"progressive.jpg", {780, 8065, 1473319234U}},
+    {"restart.jpg", {780, 7889, 1067021263U}},
+    {"tail.jpg", {780, 8148, 2590701837U}},
+    {"tiny.jpg", {6, 119, 4168482536U}},

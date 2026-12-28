@@ -65,9 +65,10 @@ using ReadAt = std::function<std::expected<std::vector<std::byte>, Error>(std::u
 [[nodiscard]] std::array<std::byte, header_bytes> header_v2();
 // The same around an encrypted archive (encryption.hpp): flag bit 2.
 [[nodiscard]] std::array<std::byte, header_bytes> header_v2_encrypted();
-// What the recipe says about a frame (sha256 left zero).
+// What the recipe says about a frame (sha256 left zero). It does not say whether a photo was
+// recompressed: `jpeg_blocks`, its 8 x 8 blocks, is 0 for one stored as it is (ADR-0038).
 [[nodiscard]] FrameFacts frame_facts(const RecipeFields &recipe, std::uint8_t group,
-                                     std::uint64_t raw) noexcept;
+                                     std::uint64_t raw, std::uint32_t jpeg_blocks = 0) noexcept;
 
 // The files in each of a generation's frames, aliases included, in archive order; a split file is
 // in every one of its frames. The entries' frame numbers count from `first_frame`. Keeps pointers

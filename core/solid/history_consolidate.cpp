@@ -184,9 +184,7 @@ pack_rebuilt_generation(ArchiveFile &src, bool encrypted, const std::filesystem:
             e.path = f.path;
             e.size = f.size;
             e.modified = it->second->modified;
-            e.group = (!store_flags->empty() && (*store_flags)[i] != 0)
-                          ? store_group
-                          : active.grouping.of(active.recipe.plan.rule, f.path, f.size);
+            e.group = group_for(active, *store_flags, i, f.path, f.size);
             new_index.entries.push_back(std::move(e));
         }
         return write_generation(out, new_index, source, gen_pack, progress, stop);

@@ -5,6 +5,7 @@
 // (ADR-0017); the program itself is still alpha.
 #include "args.hpp"
 #include "console.hpp"
+#include "eggs.hpp"
 #include "output.hpp"
 #include "password.hpp"
 #include "seedarc/error.hpp"
@@ -95,6 +96,7 @@ constexpr std::string_view help =
     "                  [--name-encoding <encoding>] [--password-stdin] [<path>...]\n"
     "  seedarc extract <archive> -o <new-directory> --salvage [--max-output <bytes>] [--jobs N]\n"
     "                  [--password-stdin]\n"
+    "  seedarc egg --list [--json]\n"
     "  seedarc --help | --version\n"
     "Operands after -- are never taken as options (paths that begin with '-').\n"
     "\n"
@@ -141,6 +143,10 @@ constexpr std::string_view help =
     "A recipe ending in /store (smaller, medium, faster, fastest) routes already-compressed files\n"
     "(KindProbe seedarc-r2: payload compressed, not limited) into uncompressed store frames;\n"
     "such archives need SeedArc with seed mapping revision 6. smallest compresses every file.\n"
+    "\n"
+    "An egg is a named recipe for one kind of input: egg --list shows them, --recipe egg/photos@1\n"
+    "takes one. egg/photos@1 (format version 2 only) recompresses JPEG files and gives back the\n"
+    "same bytes. It is experimental: keep the original photos until the format is frozen.\n"
     "\n"
     "Constraints change the tier's recipe by fixed rules (the same on every machine) and print\n"
     "what they changed; if they cannot all be met, nothing is packed:\n"
@@ -319,6 +325,7 @@ constexpr std::string_view help =
 // a usage error. Constraints (ADR-0013 amendment 2) change the tier's recipe and need a tier.
 struct PackChoice {
     std::string tier_name;
+    std::string egg_name;
     std::vector<seedarc::experimental::ConstraintChange> changes;
 };
 
@@ -344,6 +351,14 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
             return usage_error("not a solid recipe (canonical text or 0x Seed value)");
         }
         options.recipe = *text;
+        if (text->starts_with(egg_prefix)) {
+            const auto *egg = find_egg(*text);
+            if (egg == nullptr) {
+                return usage_error("unknown egg: " + *text + " (seedarc egg --list shows them)");
+            }
+            choice.egg_name = egg->name;
+            options.recipe = egg->recipe;
+        }
     } else if (o.tier || default_to_tier) {
         const auto name = o.tier ? ascii(*o.tier) : std::optional<std::string>{default_tier};
         const auto tier = find_tier(name ? std::string_view{*name} : std::string_view{"?"});
@@ -382,6 +397,8 @@ std::optional<int> pack_options(const Operands &o, bool default_to_tier,
     return std::nullopt;
 }
 
+bool recompresses_photos(std::string_view recipe) { return recipe.ends_with("/jpeg"); }
+
 // The recipe, constraint, Seed and workers lines of a pack summary.
 void print_recipe(const seedarc::experimental::PackSummary &packed, const PackChoice &choice,
                   bool from_last) {
@@ -389,6 +406,8 @@ void print_recipe(const seedarc::experimental::PackSummary &packed, const PackCh
     if (!choice.tier_name.empty()) {
         std::cout << " (tier " << choice.tier_name
                   << (choice.changes.empty() ? "" : ", constrained") << ')';
+    } else if (!choice.egg_name.empty()) {
+        std::cout << " (" << choice.egg_name << ')';
     } else if (from_last) {
         std::cout << " (the last generation's)";
     }
@@ -410,6 +429,50 @@ void print_recipe(const seedarc::experimental::PackSummary &packed, const PackCh
               << (packed.jobs.automatic ? " (auto, limited by " + packed.jobs.limited_by + ")"
                                         : std::string{})
               << '\n';
+    if (recompresses_photos(packed.recipe)) {
+        std::cerr << "seedarc: note: recompressed photos are experimental: a later version may not "
+                     "read this archive, so keep the original photos until the format is frozen\n";
+    }
+}
+
+// Tells of the egg for photos when it would help; `options` is complete otherwise.
+void hint_at_photos(seedarc::experimental::PackOptions &options) {
+    const auto resolved = seedarc::experimental::resolve_recipe(options.recipe, options.format);
+    if (options.format != 2 || !resolved || recompresses_photos(resolved->recipe)) {
+        return;
+    }
+    options.on_probed = [](std::uint64_t photos, std::uint64_t total) {
+        if (const auto hint = photo_hint(photos, total)) {
+            std::cerr << "seedarc: note: " << *hint << '\n';
+        }
+    };
+}
+
+int list_eggs(bool json) {
+    using namespace seedarc::experimental;
+    if (json) {
+        std::cout << "{\"eggs\":[";
+        for (const auto &e : eggs()) {
+            const auto resolved = resolve_recipe(e.recipe, 2);
+            if (!resolved) {
+                return report_error(resolved.error());
+            }
+            std::cout << (&e == eggs().data() ? "" : ",") << "{\"name\":" << json_string(e.name)
+                      << ",\"recipe\":" << json_string(e.recipe)
+                      << ",\"recipe_seed\":" << resolved->recipe_seed
+                      << ",\"what\":" << json_string(e.what) << ",\"gain\":" << json_string(e.gain)
+                      << ",\"cost\":" << json_string(e.cost)
+                      << ",\"format_version\":2,\"experimental\":true}";
+        }
+        std::cout << "]}\n";
+        return std::cout ? 0 : 5;
+    }
+    for (const auto &e : eggs()) {
+        std::cout << e.name << "\n  for: " << e.what << "\n  gain: " << e.gain
+                  << "\n  cost: " << e.cost << "\n  recipe: " << e.recipe
+                  << "\n  needs --format sarc2; experimental, keep the original files\n";
+    }
+    return std::cout ? 0 : 5;
 }
 
 void note_forgotten_password() {
@@ -608,6 +671,7 @@ int compress(const Operands &o, std::stop_token stop) {
         options.password = std::move(*password);
         options.padding = o.pad;
     }
+    hint_at_photos(options);
     const auto packed = pack_tree(std::span{o.positional}, *o.output, options, stop);
     if (options.password) {
         seedarc::cli::wipe(*options.password);
@@ -875,6 +939,9 @@ int snapshot(const Operands &o, std::stop_token stop) {
         options.added_time_mode = SnapshotAddedTimeMode::now;
     }
     options.pack.added_time.reset();
+    if (!exists) {
+        hint_at_photos(options.pack);
+    }
 
     std::expected<SnapshotSummary, Error> r =
         std::unexpected(Error{ErrorCode::invalid_argument, "not run"});
@@ -1953,6 +2020,14 @@ int run(const std::vector<Argument> &arguments) {
             std::cout << help;
         }
         return 0;
+    }
+    if (is(command, "egg")) {
+        const bool json = arguments.size() == 4 && is(arguments[3], "--json");
+        if (arguments.size() < 3 || !is(arguments[2], "--list") ||
+            (arguments.size() != 3 && !json)) {
+            return usage_error("egg takes --list, and with it --json");
+        }
+        return list_eggs(json);
     }
     const bool is_compress = is(command, "compress");
     const bool is_append = is(command, "append");

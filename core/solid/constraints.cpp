@@ -5,10 +5,12 @@
 // one recipe everywhere.
 #include "seedarc/solid_archive.hpp"
 
+#include "codec/jpeg.hpp"
 #include "codec/solid.hpp"
 #include "solid/encode.hpp"
 #include "solid/recipe.hpp"
 
+#include <algorithm>
 #include <array>
 #include <string>
 #include <utility>
@@ -58,7 +60,11 @@ Error refused(std::string_view constraint, std::string_view why) {
 }
 
 std::expected<std::uint64_t, Error> decode_memory(const RecipeFields &f) {
-    return codec::solid_decoder_memory(f.codec, solid::frame_limit(f));
+    auto need = codec::solid_decoder_memory(f.codec, solid::frame_limit(f));
+    if (need && f.jpeg) { // a photo may take this much whatever the frame limit (ADR-0038)
+        need = std::max(*need, codec::JpegLimits{}.decode_memory);
+    }
+    return need;
 }
 
 // Constraint rules revision 2 (tier-fix-r1): one worker at the frame limit as encode.cpp counts it
@@ -72,7 +78,7 @@ std::expected<std::uint64_t, Error> pack_memory(const RecipeFields &f) {
     if (!worker) {
         return std::unexpected(worker.error());
     }
-    return *worker + process_allowance;
+    return std::max(*worker, f.jpeg ? codec::JpegLimits{}.encode_memory : 0) + process_allowance;
 }
 
 class Rules {
@@ -117,6 +123,22 @@ std::expected<ConstrainedTier, Error> constrain_tier(const Tier &tier, const Con
         return std::unexpected(Error{ErrorCode::invalid_argument, "tier recipe does not parse"});
     }
     Rules rules{*parsed};
+    // No smaller frame or other codec makes a photo need less, so these are refused.
+    if (parsed->fields.jpeg) {
+        if (c.fast_decode) {
+            return std::unexpected(
+                refused("fast-decode", "photos (/jpeg) are slow to restore; use a tier"));
+        }
+        if (c.max_decode_memory && *c.max_decode_memory < codec::JpegLimits{}.decode_memory) {
+            return std::unexpected(
+                refused("max-decode-memory", "restoring a photo (/jpeg) may take 512 MiB"));
+        }
+        if (c.max_pack_memory &&
+            *c.max_pack_memory < codec::JpegLimits{}.encode_memory + process_allowance) {
+            return std::unexpected(
+                refused("max-pack-memory", "packing a photo (/jpeg) may take 1 GiB + 64 MiB"));
+        }
+    }
 
     if (c.fast_decode && rules.fields().codec == codec::solid_lzma2) {
         std::string_view to;

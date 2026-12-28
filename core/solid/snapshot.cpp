@@ -1054,11 +1054,8 @@ prepare_next_index(const Index &before, const solid::Recipe &recipe, bool from_l
                               ? last_gen.grouping
                               : solid::grouping_of(recipe, plan.stored_files, *store_flags);
     for (std::size_t i = 0; i < plan.stored_files.size(); ++i) {
-        index.entries[active_gen.first_file + i].group =
-            (!store_flags->empty() && (*store_flags)[i] != 0)
-                ? solid::store_group
-                : active_gen.grouping.of(active_gen.recipe.plan.rule, plan.stored_files[i].path,
-                                         plan.stored_files[i].size);
+        index.entries[active_gen.first_file + i].group = solid::group_for(
+            active_gen, *store_flags, i, plan.stored_files[i].path, plan.stored_files[i].size);
     }
     return index;
 }

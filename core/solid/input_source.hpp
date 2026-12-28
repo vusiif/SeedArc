@@ -32,11 +32,20 @@ inline Error input_changed(const std::string &path) {
     return {ErrorCode::io_error, "input changed while packing: " + path};
 }
 
+// What probe_store says of a file: nothing special, already compressed, or such a JPEG.
+inline constexpr std::uint8_t probed_other = 0;
+inline constexpr std::uint8_t probed_compressed = 1;
+inline constexpr std::uint8_t probed_jpeg = 2;
+[[nodiscard]] inline std::uint8_t probed_as(const kind::Result &r) {
+    return r.payload != kind::Payload::compressed || r.limited ? probed_other
+           : r.format == "jpeg"                                ? probed_jpeg
+                                                               : probed_compressed;
+}
+
 // What a generation is packed from, and which of its files are stored as they are.
 class PackSource : public solid::FileSource {
   public:
-    // ADR-0022 (revision 6): probes every non-empty file once with `rules`, returning 1 for files
-    // routed to store_group (payload == compressed && !limited) and 0 otherwise.
+    // ADR-0022 (revision 6): probes every non-empty file once with `rules`; a probed_* value each.
     [[nodiscard]] virtual std::expected<std::vector<std::uint8_t>, Error>
     probe_store(const kind::Ruleset &rules, unsigned threads, std::uint64_t cache_budget_bytes,
                 std::stop_token stop) = 0;

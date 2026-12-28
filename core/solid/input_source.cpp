@@ -228,9 +228,7 @@ TreeFiles::probe_store(const kind::Ruleset &rules, unsigned threads,
                         record_error(i, probed.error());
                         return;
                     }
-                    flags[i] = (probed->payload == kind::Payload::compressed && !probed->limited)
-                                   ? 1U
-                                   : 0U;
+                    flags[i] = probed_as(*probed);
                     cached_crc_[i] = crc32c(buf);
 
                     // Reserve from bounded small-file cache so layout & encode skip reopening small
@@ -290,8 +288,7 @@ TreeFiles::probe_store(const kind::Ruleset &rules, unsigned threads,
                     record_error(i, std::move(ok.error()));
                     return;
                 }
-                flags[i] =
-                    (probed->payload == kind::Payload::compressed && !probed->limited) ? 1U : 0U;
+                flags[i] = probed_as(*probed);
                 cached_head_crc_[i] = crc32c(head_buf);
             }
         } catch (const std::bad_alloc &) {

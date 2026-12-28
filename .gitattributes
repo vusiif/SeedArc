@@ -18,3 +18,8 @@
 /tests/foreign/fixtures/** -text
 # unrarun subset (ADR-0024): UPSTREAM.md records these exact bytes of the pinned commit.
 /third_party/unrarun/** -text
+# Brunsli and Brotli subsets (ADR-0038): third_party/brunsli/UPSTREAM.md records these exact bytes.
+/third_party/brunsli/** -text
+/third_party/brotli/** -text
+# Synthetic JPEG files (tests/jpeg/make_fixtures.py).
+/tests/jpeg/fixtures/** -text

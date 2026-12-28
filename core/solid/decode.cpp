@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "solid/decode.hpp"
 
+#include "codec/jpeg.hpp"
 #include "codec/solid.hpp"
 #include "codec/x86_filter.hpp"
 #include "filesystem/append_file.hpp"
@@ -473,7 +474,9 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
                                                 bool keep_stored, const DecodeOptions &options,
                                                 const std::stop_token &stop) {
     const auto &frame = m.frames[f];
-    const bool is_store = frame.group == store_group;
+    // Photos (ADR-0038) are recompressed or stored, which only their facts say.
+    const bool is_photo = frame.group == jpeg_group && m.facts[f].codec == codec::frame_codec_jpeg;
+    const bool is_store = !is_photo && (frame.group == store_group || frame.group == jpeg_group);
     DecodedFrame out;
     const auto &fields = m.generation_of(frame).recipe.fields;
     std::uint32_t dictionary = 0;
@@ -496,11 +499,20 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
             } else {
                 out.raw =
                     std::make_shared<std::vector<std::byte>>(static_cast<std::size_t>(frame.raw));
-                const auto d =
-                    codec::decompress_solid_prefix_codec(fields.codec, stored, *out.raw, stop);
-                if (!d && (d.error().code == ErrorCode::cancelled ||
-                           d.error().code == ErrorCode::resource_limit)) {
-                    return std::unexpected(d.error());
+                std::optional<Error> error;
+                if (is_photo) {
+                    if (auto d = codec::decompress_jpeg(stored, *out.raw, dictionary); !d) {
+                        error = std::move(d.error());
+                        std::ranges::fill(*out.raw, std::byte{0}); // all of a photo or nothing
+                    }
+                } else if (auto d = codec::decompress_solid_prefix_codec(fields.codec, stored,
+                                                                         *out.raw, stop);
+                           !d) {
+                    error = std::move(d.error());
+                }
+                if (error && (error->code == ErrorCode::cancelled ||
+                              error->code == ErrorCode::resource_limit)) {
+                    return std::unexpected(std::move(*error));
                 }
             }
         } catch (const std::bad_alloc &) {
@@ -544,14 +556,21 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
                     Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
             }
         }
-        auto d =
-            codec::decompress_solid_codec(fields.codec, stored, *out.raw, stop, dictionary, watch);
+        auto d = is_photo ? codec::decompress_jpeg(stored, *out.raw, dictionary)
+                          : codec::decompress_solid_codec(fields.codec, stored, *out.raw, stop,
+                                                          dictionary, watch);
+        if (is_photo && d && watch) {
+            watch(frame.raw);
+        }
         if (shown) {
             out.ahead = shown->ahead();
         }
         if (!d) {
             if (d.error().code == ErrorCode::cancelled) {
                 return std::unexpected(cancelled());
+            }
+            if (is_photo && d.error().code == ErrorCode::resource_limit) {
+                return std::unexpected(d.error()); // this computer's memory, not the archive
             }
             return std::unexpected(
                 Error{ErrorCode::integrity_error, "solid archive: frame " + std::to_string(f) +
@@ -567,10 +586,11 @@ std::expected<DecodedFrame, Error> decode_frame(const Index &m, std::size_t f,
             if (e->frames == 1 && !out.hashed.contains(range)) {
                 // parse_index checked that the range lies in the frame; each range is visited
                 // once, so a filtered file (ADR-0019) is inverted once however many aliases name
-                // it. Store frames (ADR-0022) never apply x86 filtering.
+                // it. Store frames (ADR-0022) and photos never apply x86 filtering.
                 const auto file = std::span<std::byte>{*out.raw}.subspan(
                     static_cast<std::size_t>(e->frame_offset), static_cast<std::size_t>(e->size));
-                if (!is_store && fields.filter == filter_x86 && codec::x86_filter_applies(file)) {
+                if (!is_store && !is_photo && fields.filter == filter_x86 &&
+                    codec::x86_filter_applies(file)) {
                     codec::x86_filter_decode(file);
                 }
                 out.hashed.emplace(range, crc32c(file));
@@ -816,7 +836,10 @@ std::size_t decode_workers(const Index &m, const std::vector<std::size_t> &order
             // archive size, so the sum does not wrap. The decoder's own state comes on top:
             // for LZMA2 a dictionary as large as the output (review 2026-12-14 R15).
             const auto &frame = m.frames[f];
-            if (frame.group == store_group) {
+            if (frame.group == jpeg_group && m.facts[f].codec == codec::frame_codec_jpeg) {
+                per_frame = std::max(per_frame, codec::jpeg_decoder_memory(frame.raw, frame.stored,
+                                                                           m.facts[f].dictionary));
+            } else if (frame.group == store_group || frame.group == jpeg_group) {
                 per_frame = std::max(per_frame, frame.raw + frame.stored);
             } else {
                 const auto decoder = codec::solid_decoder_memory(

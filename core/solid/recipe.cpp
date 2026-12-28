@@ -84,7 +84,8 @@ static_assert(codec_table.filled == codec_setting_count, "codec setting count");
 static_assert(recipe_count_r4 == 74'472, "revision 4 recipe count (ADR-0015)");
 static_assert(recipe_count_r5 == 148'944, "revision 5 recipe count (ADR-0019)");
 static_assert(recipe_count_r6 == 297'888, "revision 6 recipe count (ADR-0022)");
-static_assert(recipe_count == 1'191'552, "revision 7 recipe count (ADR-0032)");
+static_assert(recipe_count_r7 == 1'191'552, "revision 7 recipe count (ADR-0032)");
+static_assert(recipe_count == 2'383'104, "revision 9 recipe count (ADR-0038)");
 
 // By block_*: the shared limit (0: none, the frame limit applies) and the recipe text.
 struct Block {
@@ -97,7 +98,7 @@ constexpr std::array<Block, 4> blocks{{
     {1ULL << 20, "/block-1MiB"},
     {0, "/block-file"},
 }};
-static_assert(recipe_count == blocks.size() * recipe_count_r6, "one band per block setting");
+static_assert(recipe_count_r7 == blocks.size() * recipe_count_r6, "one band per block setting");
 
 std::uint32_t plan_index(const Plan &p) noexcept {
     return p.k == 1 ? 0U : 1U + (std::uint32_t{p.k} - 2) * 4 + p.rule;
@@ -113,8 +114,7 @@ bool valid_recipe(const Recipe &r) noexcept {
            (f.encoder == encoder_liblzma ||
             (f.encoder == encoder_sdk && f.codec == codec::solid_lzma2 &&
              codec::lzma2_sdk_supports(f.level, f.extreme))) &&
-           f.filter <= filter_x86 && f.store <= store_kindprobe_r2 &&
-           f.block < blocks.size();
+           f.filter <= filter_x86 && f.store <= store_kindprobe_r2 && f.block < blocks.size();
 }
 
 std::uint64_t frame_limit(const RecipeFields &f) noexcept { return frame_limits[f.frame_code]; }
@@ -139,11 +139,14 @@ std::uint32_t encode_seed(const Recipe &r) noexcept {
             (f.dedup ? 1U : 0U)) *
                plan_count +
            plan_index(r.plan) + (f.filter == filter_x86 ? recipe_count_r4 : 0U) +
-           (f.store == store_kindprobe_r2 ? recipe_count_r5 : 0U) + f.block * recipe_count_r6;
+           (f.store == store_kindprobe_r2 ? recipe_count_r5 : 0U) + f.block * recipe_count_r6 +
+           (f.jpeg ? recipe_count_r7 : 0U);
 }
 
 Recipe decode_seed(std::uint32_t value) noexcept {
     auto n = value % recipe_count;
+    const bool jpeg = n >= recipe_count_r7;
+    n %= recipe_count_r7;
     const auto block = static_cast<std::uint8_t>(n / recipe_count_r6);
     n %= recipe_count_r6;
     const auto store = n >= recipe_count_r5 ? store_kindprobe_r2 : store_none;
@@ -169,7 +172,8 @@ Recipe decode_seed(std::uint32_t value) noexcept {
                 s.encoder,
                 filter,
                 store,
-                block};
+                block,
+                jpeg};
     return r;
 }
 
@@ -201,8 +205,8 @@ std::string recipe_text(const Recipe &r) {
            (f.dict_code != 0 ? "-dict" + std::to_string(dict_size(f) >> 20) + "MiB" : "") +
            (f.encoder == encoder_sdk ? "-sdk" : "") + "/g" + std::to_string(r.plan.k) + "-r" +
            std::to_string(r.plan.rule) + "/frame-" + frame + std::string{blocks[f.block].text} +
-           (f.dedup ? "/dedup" : "") +
-           (f.filter == filter_x86 ? "/x86" : "") + (f.store == store_kindprobe_r2 ? "/store" : "");
+           (f.dedup ? "/dedup" : "") + (f.filter == filter_x86 ? "/x86" : "") +
+           (f.store == store_kindprobe_r2 ? "/store" : "") + (f.jpeg ? "/jpeg" : "");
 }
 
 std::optional<Recipe> parse_recipe(std::string_view text, std::uint32_t format) {
@@ -235,6 +239,10 @@ std::optional<Recipe> parse_recipe(std::string_view text, std::uint32_t format) 
         return n && *n < 256 ? std::optional{static_cast<std::uint8_t>(*n)} : std::nullopt;
     };
     Recipe r;
+    if (text.ends_with("/jpeg")) {
+        r.fields.jpeg = true; // revision 9 (ADR-0038)
+        text.remove_suffix(5);
+    }
     if (text.ends_with("/store")) {
         r.fields.store = store_kindprobe_r2; // revision 6 (ADR-0022)
         text.remove_suffix(6);
@@ -336,10 +344,11 @@ std::uint32_t trailer_level(const Recipe &r) {
         {"solid/zstd-17/g1-r0/frame-32MiB/dedup", 9},
         {"solid/zstd-3/g1-r0/frame-32MiB/dedup", 3},
     }};
-    auto base = r; // revisions 5 to 7: these fields do not change the trailer level
+    auto base = r; // revisions 5 to 9: these fields do not change the trailer level
     base.fields.filter = filter_none;
     base.fields.store = store_none;
     base.fields.block = block_none;
+    base.fields.jpeg = false;
     const auto text = recipe_text(base);
     for (const auto &l : levels) {
         if (l.recipe == text) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "solid/container_v2.hpp"
 
+#include "codec/jpeg.hpp"
 #include "codec/solid.hpp"
 #include "filesystem/unicode_profile.hpp"
 #include "seedarc/archive_path.hpp"
@@ -300,6 +301,36 @@ codec::Sha256Digest fingerprint(const codec::Sha256Digest &before, View raw) {
     return codec::sha256({as_bytes(print_tag), before, raw});
 }
 
+// Whether a frame's group and sizes go together, for a generation of `groups` ordinary groups.
+bool frame_fits(const RecipeFields &recipe, std::size_t groups, const Frame &f,
+                std::uint64_t codec_id, std::uint64_t dictionary) {
+    if (f.raw == 0 || f.raw > max_frame_raw || f.stored == 0) {
+        return false;
+    }
+    if (f.group == store_group) {
+        return recipe.store != store_none && f.stored == f.raw;
+    }
+    if (f.group == jpeg_group) {
+        if (!recipe.jpeg || codec_id != codec::frame_codec_jpeg) {
+            return recipe.jpeg && f.stored == f.raw;
+        }
+        return f.stored < f.raw && dictionary != 0 &&
+               codec::jpeg_decoder_memory(f.raw, f.stored,
+                                          static_cast<std::uint32_t>(dictionary)) <=
+                   codec::JpegLimits{}.decode_memory;
+    }
+    return f.group < groups && f.stored <= max_frame_stored(f.raw);
+}
+
+// The facts such a frame must have: the recipe's, but whether a photo was recompressed is only
+// known from the frame itself.
+FrameFacts facts_wanted(const RecipeFields &recipe, const Frame &f, std::uint64_t codec_id,
+                        std::uint64_t dictionary) noexcept {
+    return frame_facts(recipe, f.group, f.raw,
+                       codec_id == codec::frame_codec_jpeg ? static_cast<std::uint32_t>(dictionary)
+                                                           : 0);
+}
+
 struct Budgets {
     std::uint64_t metadata = max_metadata_raw;
     std::uint64_t paths = max_path_bytes_total;
@@ -330,8 +361,9 @@ std::expected<void, Error> read_content(View raw, std::uint64_t start, Index &m,
     } else {
         m.history = is_history;
     }
-    if (*revision < mapping_revision_4 || *revision > mapping_revision_7) {
-        return std::unexpected(unsupported("not a seed mapping revision 4 to 7 recipe"));
+    if (*revision < mapping_revision_4 || *revision > mapping_revision_9 ||
+        *revision == mapping_revision_9 - 1) { // 8 is kept for ADR-0036
+        return std::unexpected(unsupported("not a seed mapping revision 4 to 7 or 9 recipe"));
     }
     if (!canonical_record(static_cast<std::uint16_t>(*revision),
                           static_cast<std::uint32_t>(*seed))) {
@@ -419,15 +451,13 @@ std::expected<void, Error> read_content(View raw, std::uint64_t start, Index &m,
             f.stored = *stored.get(8);
             f.group = static_cast<std::uint8_t>(*group.get(1));
             f.generation = g;
-            const bool is_store = f.group == store_group && gen.recipe.fields.store != store_none;
-            if (f.raw == 0 || f.raw > max_frame_raw || f.stored == 0 ||
-                (is_store ? f.stored != f.raw : f.stored > max_frame_stored(f.raw)) ||
-                (!is_store && f.group >= gen.grouping.groups())) {
+            const auto codec_value = *codec_id.get(1), window = *dictionary.get(4);
+            if (!frame_fits(gen.recipe.fields, gen.grouping.groups(), f, codec_value, window)) {
                 return std::unexpected(malformed("bad frame"));
             }
-            auto facts = frame_facts(gen.recipe.fields, f.group, f.raw);
-            if (*codec_id.get(1) != facts.codec || *filter.get(1) != facts.filter ||
-                *dictionary.get(4) != facts.dictionary) {
+            auto facts = facts_wanted(gen.recipe.fields, f, codec_value, window);
+            if (codec_value != facts.codec || *filter.get(1) != facts.filter ||
+                window != facts.dictionary) {
                 return std::unexpected(malformed("a frame does not follow the recipe"));
             }
             const auto hash = digest.bytes.subspan(i * facts.sha256.size(), facts.sha256.size());
@@ -1044,9 +1074,17 @@ Error encrypted_not_supported() {
             "decrypt writes it without encryption)"};
 }
 
-FrameFacts frame_facts(const RecipeFields &recipe, std::uint8_t group, std::uint64_t raw) noexcept {
+FrameFacts frame_facts(const RecipeFields &recipe, std::uint8_t group, std::uint64_t raw,
+                       std::uint32_t jpeg_blocks) noexcept {
     FrameFacts out;
     if (group == store_group) {
+        return out;
+    }
+    if (group == jpeg_group) {
+        if (jpeg_blocks != 0) {
+            out.codec = codec::frame_codec_jpeg;
+            out.dictionary = jpeg_blocks;
+        }
         return out;
     }
     out.codec = recipe.codec == codec::solid_zstd ? 1 : 2;
@@ -1450,15 +1488,11 @@ std::expected<FrontTable, Error> read_front_table(std::span<const std::byte> rec
     out.frame.raw = *raw_size;
     out.frame.stored = *stored;
     out.frame.group = static_cast<std::uint8_t>(*group);
-    const bool is_store = out.frame.group == store_group;
-    if (*zero_2 != 0 || out.frame.raw == 0 || out.frame.raw > max_frame_raw ||
-        out.frame.raw > frame_limit(fields) || out.frame.stored == 0 ||
-        (is_store ? fields.store == store_none || out.frame.stored != out.frame.raw
-                  : out.frame.group >= max_groups ||
-                        out.frame.stored > max_frame_stored(out.frame.raw))) {
+    if (*zero_2 != 0 || out.frame.raw > frame_limit(fields) ||
+        !frame_fits(fields, max_groups, out.frame, *codec_id, *dictionary)) {
         return bad();
     }
-    out.facts = frame_facts(fields, out.frame.group, out.frame.raw);
+    out.facts = facts_wanted(fields, out.frame, *codec_id, *dictionary);
     if (*codec_id != out.facts.codec || *filter != out.facts.filter ||
         *dictionary != out.facts.dictionary) {
         return bad();
@@ -1479,7 +1513,8 @@ std::expected<FrontTable, Error> read_front_table(std::span<const std::byte> rec
     }
     auto size = column(r, files, 8), modified = column(r, files, 8), at = column(r, files, 8),
          piece = column(r, files, 4), crc = column(r, files, 4);
-    const auto limit = frame_limit(fields), shared = shared_limit(fields);
+    const bool photo = out.frame.group == jpeg_group;
+    const auto limit = frame_limit(fields), shared = photo ? 0 : shared_limit(fields);
     const auto alone = [&](const Entry &e) { return e.size > shared; }; // has its frames to itself
     std::uint64_t joined = 0;
     std::set<std::pair<std::uint64_t, std::uint64_t>> placed;
@@ -1495,7 +1530,7 @@ std::expected<FrontTable, Error> read_front_table(std::span<const std::byte> rec
         e.group = out.frame.group;
         const auto pieces = frames_for(e.size, limit);
         if (pieces > std::numeric_limits<std::uint32_t>::max() || e.frame >= pieces ||
-            e.frame > out.number) {
+            e.frame > out.number || (photo && (e.size == 0 || pieces != 1))) {
             return bad();
         }
         e.frames = static_cast<std::uint32_t>(pieces);

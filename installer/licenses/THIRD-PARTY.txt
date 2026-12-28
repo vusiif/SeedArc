@@ -21,6 +21,13 @@ imageformats\qgif.dll, imageformats\qico.dll, imageformats\qjpeg.dll)
 unrarun 0.2.1 (reading of RAR archives)
     GNU GPL 3.0 or later (unrarun-LICENSE.txt, unrarun-NOTICE.txt).
 
+Brunsli (recompression of JPEG files; with SeedArc's patches)
+    MIT License (Brunsli-LICENSE.txt).
+    The files used and the patches are in SeedArc's source under third_party/brunsli.
+
+Brotli (used by Brunsli)
+    MIT License (Brotli-LICENSE.txt).
+
 Zstandard 1.5.7
     BSD-3-Clause, or GNU GPL 2.0 (zstd.txt).
 

@@ -310,7 +310,7 @@ std::expected<std::vector<std::uint8_t>, Error> SealedFiles::probe_store(const k
             if (!probed) {
                 return std::unexpected(probed.error());
             }
-            flags[i] = probed->payload == kind::Payload::compressed && !probed->limited ? 1 : 0;
+            flags[i] = probed_as(*probed);
         }
         return flags;
     } catch (const std::bad_alloc &) {

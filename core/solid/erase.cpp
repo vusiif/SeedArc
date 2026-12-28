@@ -815,9 +815,7 @@ pack_erase_rebuilt_gen(solid::ArchiveFile &src, bool encrypted, const std::files
             e.path = f.path;
             e.size = f.size;
             e.modified = it->second->modified;
-            e.group = (!store_flags->empty() && (*store_flags)[i] != 0)
-                          ? solid::store_group
-                          : active.grouping.of(active.recipe.plan.rule, f.path, f.size);
+            e.group = solid::group_for(active, *store_flags, i, f.path, f.size);
             new_index.entries.push_back(std::move(e));
         }
         auto jobs = solid::write_generation(out, new_index, source, gen_pack, progress, stop);

@@ -516,6 +516,31 @@ elseif(CASE STREQUAL "format_2")
         -o "${work}/files.sarc" --format sarc2 --tier fastest --block file)
     expect_cli(0 "block-file" "" describe "${work}/files.sarc")
     expect_cli(0 "verified: 6 files" "" verify "${work}/files.sarc")
+    # Eggs (ADR-0038).
+    expect_cli(0 "egg/photos@1" "" egg --list)
+    expect_cli(0 "\"recipe\":\"solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store/jpeg\"" ""
+        egg --list --json)
+    expect_cli(2 "" "egg takes --list" egg)
+    expect_cli(2 "" "egg takes --list" egg --list --all)
+    expect_cli(2 "" "unknown egg: egg/photos@2" compress "${work}/in" -o "${work}/d.sarc"
+        --format sarc2 --recipe egg/photos@2)
+    expect_cli(2 "" "needs format version 2" compress "${work}/in" -o "${work}/d.sarc"
+        --recipe egg/photos@1)
+    expect_cli(2 "" "apply to a tier, not to a recipe" compress "${work}/in" -o "${work}/d.sarc"
+        --format sarc2 --recipe egg/photos@1 --max-decode-memory 100000000)
+    file(MAKE_DIRECTORY "${work}/pictures")
+    file(COPY "${JPEG_FIXTURES}/gray.jpg" "${JPEG_FIXTURES}/cmyk.jpg" DESTINATION "${work}/pictures")
+    expect_cli(0 "/store/jpeg (egg/photos@1)" "keep the original photos" compress "${work}/pictures"
+        -o "${work}/pictures.sarc" --format sarc2 --recipe egg/photos@1)
+    expect_cli(0 "verified: 2 files" "" verify "${work}/pictures.sarc")
+    expect_cli(0 "extracted: 2 files" "" extract "${work}/pictures.sarc" -o "${work}/pictures-out")
+    foreach(name IN ITEMS gray.jpg cmyk.jpg)
+        file(SHA256 "${JPEG_FIXTURES}/${name}" want)
+        file(SHA256 "${work}/pictures-out/${name}" got)
+        if(NOT want STREQUAL got)
+            message(FATAL_ERROR "${CASE}: ${name} is not restored")
+        endif()
+    endforeach()
     # Volumes: written, cut and joined to the same bytes, appended to, recovered and salvaged.
     file(MAKE_DIRECTORY "${work}/set")
     expect_cli(2 "" "at least 64K" compress "${work}/in" -o "${work}/set/v.sarc" --format sarc2

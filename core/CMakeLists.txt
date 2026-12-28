@@ -21,7 +21,7 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/seedarc/kind_rules_
 add_library(libseedarc STATIC version.cpp checked_arithmetic.cpp crc32c.cpp
     filesystem/archive_path.cpp filesystem/unicode_profile.cpp
     filesystem/safe_output.cpp filesystem/append_file.cpp filesystem/input_tree.cpp codec/codec.cpp codec/solid.cpp
-    codec/lzma_sdk.cpp codec/x86_filter.cpp codec/sha256.cpp codec/reed_solomon.cpp codec/crypto.cpp
+    codec/lzma_sdk.cpp codec/jpeg.cpp codec/x86_filter.cpp codec/sha256.cpp codec/reed_solomon.cpp codec/crypto.cpp
     # Solid recipe archives (docs/core-port-plan.md P2).
     solid/recipe.cpp solid/tiers.cpp solid/constraints.cpp solid/container.cpp solid/container_v2.cpp solid/history.cpp solid/snapshot.cpp solid/history_consolidate.cpp solid/erase.cpp solid/volumes.cpp solid/recovery.cpp solid/repair.cpp solid/copy_archive.cpp solid/slice.cpp solid/encryption.cpp solid/encrypted_salvage.cpp solid/sealed_files.cpp solid/append_volumes.cpp solid/append_marker.cpp solid/append_in_place.cpp solid/salvage.cpp solid/addition_writer.cpp solid/layout.cpp solid/encode.cpp
     solid/decode.cpp solid/solid_archive.cpp solid/extract.cpp solid/input_source.cpp solid/inspect.cpp solid/splice.cpp solid/remove.cpp
@@ -122,6 +122,34 @@ endif()
 
 target_link_libraries(libseedarc PRIVATE seedarc_7zip_c "$<LINK_LIBRARY:WHOLE_ARCHIVE,seedarc_7zip>"
     Threads::Threads)
+
+# ADR-0038: Brunsli (third_party/brunsli, with the SeedArc patches listed in its UPSTREAM.md) and the
+# Brotli it needs (third_party/brotli). Only codec/jpeg.cpp includes Brunsli's headers. Encoders of
+# both choose by floating-point sums, so contraction into fused multiply-adds is off: the bytes
+# must not depend on the compiler.
+set(brotli_root "${PROJECT_SOURCE_DIR}/third_party/brotli")
+file(GLOB brotli_sources CONFIGURE_DEPENDS "${brotli_root}/c/common/*.c" "${brotli_root}/c/dec/*.c"
+    "${brotli_root}/c/enc/*.c")
+add_library(seedarc_brotli STATIC ${brotli_sources})
+target_include_directories(seedarc_brotli SYSTEM PUBLIC "${brotli_root}/c/include")
+set(brunsli_root "${PROJECT_SOURCE_DIR}/third_party/brunsli")
+file(GLOB brunsli_sources CONFIGURE_DEPENDS "${brunsli_root}/c/common/*.cc" "${brunsli_root}/c/dec/*.cc"
+    "${brunsli_root}/c/enc/*.cc")
+add_library(seedarc_brunsli STATIC ${brunsli_sources})
+target_include_directories(seedarc_brunsli SYSTEM PUBLIC "${brunsli_root}/c/include")
+target_compile_features(seedarc_brunsli PRIVATE cxx_std_17)
+target_link_libraries(seedarc_brunsli PRIVATE seedarc_brotli)
+# It writes what it dislikes about a file to stderr otherwise.
+target_compile_definitions(seedarc_brunsli PRIVATE BRUNSLI_DISABLE_LOG)
+if(MSVC)
+    target_compile_options(seedarc_brotli PRIVATE /fp:precise)
+    target_compile_options(seedarc_brunsli PRIVATE /fp:precise /utf-8)
+else()
+    target_compile_options(seedarc_brotli PRIVATE -ffp-contract=off)
+    target_compile_options(seedarc_brunsli PRIVATE -ffp-contract=off -include cstdint)
+    target_link_libraries(seedarc_brotli PUBLIC m)
+endif()
+target_link_libraries(libseedarc PRIVATE seedarc_brunsli)
 
 # ADR-0024: RAR 5 / RAR 7 extraction through unrarun (third_party/unrarun, the user's GPL-3.0-or-
 # later decoder, pinned; UPSTREAM.md there). Its own CMake builds the library only; its headers

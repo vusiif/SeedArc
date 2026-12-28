@@ -75,10 +75,15 @@ empty_directories(std::vector<std::string> candidates, const std::vector<std::st
 // Helpers shared by pack_tree, append_tree and remove_from_archive (ADR-0021):
 [[nodiscard]] Grouping grouping_of(const Recipe &recipe,
                                    const std::vector<internal::InputEntry> &files,
-                                   std::span<const std::uint8_t> is_store = {});
+                                   std::span<const std::uint8_t> routed = {});
+// Per file the group outside the grouping its content sends it to (store_group, ADR-0022;
+// jpeg_group, ADR-0038), or 0; empty when the recipe has neither.
 [[nodiscard]] std::expected<std::vector<std::uint8_t>, Error>
 probe_if_needed(PackSource &source, const Recipe &recipe, const PackOptions &options,
                 std::stop_token stop);
+// The group of file `i`: where `routed` (probe_if_needed) sends it, else what the grouping says.
+[[nodiscard]] std::uint8_t group_for(const Generation &gen, std::span<const std::uint8_t> routed,
+                                     std::size_t i, std::string_view path, std::uint64_t size);
 // Where a generation's bytes go: a new archive's temporary, or the end of an existing archive.
 struct ArchiveSink {
     std::function<std::uint64_t()> bytes_written; // the archive's size so far

@@ -41,8 +41,9 @@ void recipe_tests() {
     check(seed_text(0) == "0x0" && seed_text(0xae0) == "0xae0", "Seed text");
     // Seed mapping revision 5 (ADR-0019) and revision 6 (ADR-0022).
     static_assert(recipe_count_r4 == 74'472 && recipe_count_r5 == 2 * recipe_count_r4 &&
-                      recipe_count_r6 == 2 * recipe_count_r5 && recipe_count == 4 * recipe_count_r6,
-                  "revision 6 and 7 counts");
+                      recipe_count_r6 == 2 * recipe_count_r5 &&
+                      recipe_count_r7 == 4 * recipe_count_r6 && recipe_count == 2 * recipe_count_r7,
+                  "revision 6, 7 and 9 counts");
     const auto medium_x86 = parse_recipe("solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86");
     const auto medium_store = parse_recipe("solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store");
     check(medium && medium_x86 && medium_store && medium_x86->fields.filter == filter_x86 &&
@@ -71,9 +72,11 @@ void recipe_tests() {
             !canonical_record(5, recipe_count_r5) && canonical_record(6, recipe_count_r5) &&
             canonical_record(6, recipe_count_r6 - 1) && !canonical_record(6, recipe_count_r5 - 1) &&
             !canonical_record(6, recipe_count_r6) && !canonical_record(3, 0) &&
-            canonical_record(7, recipe_count_r6) && canonical_record(7, recipe_count - 1) &&
-            !canonical_record(7, recipe_count_r6 - 1) && !canonical_record(7, recipe_count) &&
-            !canonical_record(8, recipe_count_r6),
+            canonical_record(7, recipe_count_r6) && canonical_record(7, recipe_count_r7 - 1) &&
+            !canonical_record(7, recipe_count_r6 - 1) && !canonical_record(7, recipe_count_r7) &&
+            !canonical_record(8, recipe_count_r6) && !canonical_record(8, recipe_count_r7) &&
+            canonical_record(9, recipe_count_r7) && canonical_record(9, recipe_count - 1) &&
+            !canonical_record(9, recipe_count_r7 - 1) && !canonical_record(9, recipe_count),
         "a record holds its revision's canonical numbers only");
     // Seed mapping revision 7 (ADR-0032): fixed vectors.
     for (const auto &[text, block, shared] : {std::tuple{"/block-4MiB", block_4mib, 4ULL << 20},
@@ -92,6 +95,20 @@ void recipe_tests() {
               "small blocks with every other field: " + full);
         check(!parse_recipe(full + "/dedup" + text), "small blocks twice are refused");
     }
+    // Seed mapping revision 9 (ADR-0038): fixed vectors.
+    for (const auto *t :
+         {"solid/zstd-9/g1-r0/frame-whole", "solid/zstd-9/g1-r0/frame-whole/block-file",
+          "solid/lzma2-9e-sdk/g1-r0/frame-32MiB/dedup/x86/store"}) {
+        const auto without = parse_recipe(t), with = parse_recipe(std::string{t} + "/jpeg");
+        check(without && with && with->fields.jpeg && !without->fields.jpeg &&
+                  recipe_text(*with) == std::string{t} + "/jpeg" &&
+                  encode_seed(*with) == encode_seed(*without) + 1'191'552U &&
+                  mapping_revision(*with) == 9 && trailer_level(*with) == trailer_level(*without),
+              "Seed with photo frames: " + std::string{t});
+    }
+    check(!parse_recipe("solid/zstd-9/g1-r0/frame-whole/jpeg/store") &&
+              !parse_recipe("solid/zstd-9/g1-r0/frame-whole/jpeg/jpeg"),
+          "photo frames in another place are refused");
     check(zstd9 && shared_limit(zstd9->fields) == frame_limit(zstd9->fields) &&
               !parse_recipe("solid/zstd-9/g1-r0/frame-whole/block-16MiB") &&
               !parse_recipe("solid/zstd-9/g1-r0/frame-whole/dedup/block-4MiB"),
@@ -139,7 +156,7 @@ void recipe_tests() {
     }
     static_assert(canonical_seed(recipe_count - 1) && !canonical_seed(recipe_count),
                   "canonical bound");
-    // Version 1 keeps revision 6's numbers, version 2 has revision 7's.
+    // Version 1 keeps revision 6's numbers, version 2 has revision 9's.
     check(parse_recipe("0xffffffff") == decode_seed(0xffffffffU % 297'888U) &&
               parse_recipe("0xffffffff", 2) == decode_seed(0xffffffffU) &&
               parse_recipe(seed_text(recipe_count_r6 + 2784)) == zstd9 &&
@@ -645,14 +662,17 @@ int main(int argc, char **argv) {
         const bool volumes = argc == 3 && std::string_view{argv[2]} == "volumes";
         const bool recovery = argc == 3 && std::string_view{argv[2]} == "recovery";
         const bool encryption = argc == 3 && std::string_view{argv[2]} == "encryption";
+        const bool photos = argc == 3 && std::string_view{argv[2]} == "photos";
         const bool seeds = argc == 3 && std::string_view{argv[2]} == "encryption_seeds";
         if (seeds) { // for fuzz/corpus/encrypted; not a test
             write_encryption_seeds(fs::absolute(fs::path{argv[1]}));
             return failures == 0 ? 0 : 1;
         }
-        if (argc != 2 && !many && !in_place && !salvage && !volumes && !recovery && !encryption) {
-            std::cerr << "usage: seedarc_solid_tests WORK_DIR "
-                         "[many|in_place|salvage|volumes|recovery|encryption|encryption_seeds]\n";
+        if (argc != 2 && !many && !in_place && !salvage && !volumes && !recovery && !encryption &&
+            !photos) {
+            std::cerr
+                << "usage: seedarc_solid_tests WORK_DIR "
+                   "[many|in_place|salvage|volumes|recovery|photos|encryption|encryption_seeds]\n";
             return 2;
         }
         const auto work =
@@ -670,6 +690,8 @@ int main(int argc, char **argv) {
                 volume_tests(work);
             } else if (recovery) {
                 recovery_tests(work);
+            } else if (photos) {
+                photo_tests(work);
             } else if (encryption) {
                 encryption_tests(work);
                 encryption_write_tests(work);

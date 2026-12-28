@@ -40,6 +40,9 @@ struct EncodeOptions {
     // When set: resized to one value per frame; each piece of a split file has its CRC32C there
     // before the frame is delivered.
     std::vector<std::uint32_t> *piece_crc = nullptr;
+    // Format version 2: when set, resized to one value per frame; before a photo's frame is
+    // delivered it holds its 8 x 8 blocks, or 0 when the photo is stored as it is (ADR-0038).
+    std::vector<std::uint32_t> *jpeg_blocks = nullptr;
     // Counts every frame once it is delivered and shows the files in hand; its phase must have
     // begun.
     ProgressReporter *progress = nullptr;

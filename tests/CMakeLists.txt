@@ -76,6 +76,14 @@ seedarc_target_defaults(seedarc_codec_tests)
 add_test(NAME codec.boundary COMMAND seedarc_codec_tests)
 set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
 
+# The photo codec (ADR-0038), and the pinned Brunsli with its patches by itself.
+add_executable(seedarc_jpeg_tests jpeg_tests.cpp)
+target_link_libraries(seedarc_jpeg_tests PRIVATE SeedArc::core seedarc_brunsli)
+target_include_directories(seedarc_jpeg_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
+seedarc_target_defaults(seedarc_jpeg_tests)
+add_test(NAME codec.jpeg COMMAND seedarc_jpeg_tests "${CMAKE_CURRENT_SOURCE_DIR}/jpeg/fixtures")
+set_tests_properties(codec.jpeg PROPERTIES TIMEOUT 1800)
+
 # Solid recipe archives (port plan P2): recipes, tiers, grouping, and pack / describe / verify
 # with refusals and damage on real directories (Windows and Linux; elsewhere the in-memory part).
 # One program from four sources (REF-002): in-memory tests and main, archive / dedup / deep, split
@@ -83,11 +91,13 @@ set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
 add_executable(seedarc_solid_tests solid_tests.cpp solid_archive_tests.cpp solid_format_tests.cpp solid_filter_tests.cpp
                                    solid_store_tests.cpp solid_splice_tests.cpp solid_remove_tests.cpp solid_format_2_tests.cpp
                                    solid_append_in_place_tests.cpp solid_salvage_tests.cpp solid_volume_tests.cpp solid_recovery_tests.cpp solid_encryption_tests.cpp solid_encryption_write_tests.cpp solid_encryption_outer_tests.cpp
-                                   solid_move_2_tests.cpp solid_name_taken_tests.cpp
+                                   solid_move_2_tests.cpp solid_name_taken_tests.cpp solid_photo_tests.cpp
                                    solid_test_support.hpp)
 target_link_libraries(seedarc_solid_tests PRIVATE SeedArc::core)
 target_include_directories(seedarc_solid_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
 seedarc_target_defaults(seedarc_solid_tests)
+target_compile_definitions(seedarc_solid_tests PRIVATE
+    SEEDARC_JPEG_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/jpeg/fixtures")
 add_test(NAME solid.archive COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-work-$<CONFIG>")
 # Hard limit. Release takes 2-4 s, but the split group (P6) packs files above the 16 MiB minimum
 # frame limit several times; unoptimized ASan + UBSan builds on a 3 vCPU server needed more than
@@ -99,6 +109,10 @@ set_tests_properties(solid.archive PROPERTIES TIMEOUT 2700)
 add_test(NAME solid.many_files
          COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-many-$<CONFIG>" many)
 set_tests_properties(solid.many_files PROPERTIES TIMEOUT 1800)
+# Photo frames (ADR-0038).
+add_test(NAME solid.photos
+         COMMAND seedarc_solid_tests "${CMAKE_CURRENT_BINARY_DIR}/solid-photos-$<CONFIG>" photos)
+set_tests_properties(solid.photos PROPERTIES TIMEOUT 1800)
 # Appending to an archive in place (ADR-0030 section 6), a test of its own so it runs beside the
 # others.
 add_test(NAME solid.append_in_place
@@ -218,11 +232,13 @@ foreach(case IN LISTS cli_cases)
             "-DCASE=${case}"
             "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-work-$<CONFIG>"
             "-DFOREIGN_FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/foreign/fixtures"
+            "-DJPEG_FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/jpeg/fixtures"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_cli.cmake")
     set_tests_properties(cli.${case} PROPERTIES TIMEOUT 300)
 endforeach()
 
-add_executable(seedarc_cli_output_tests cli_output_tests.cpp "${PROJECT_SOURCE_DIR}/cli/output.cpp")
+add_executable(seedarc_cli_output_tests cli_output_tests.cpp "${PROJECT_SOURCE_DIR}/cli/output.cpp"
+    "${PROJECT_SOURCE_DIR}/cli/eggs.cpp")
 target_link_libraries(seedarc_cli_output_tests PRIVATE SeedArc::core)
 target_include_directories(seedarc_cli_output_tests PRIVATE "${PROJECT_SOURCE_DIR}/cli")
 seedarc_target_defaults(seedarc_cli_output_tests)

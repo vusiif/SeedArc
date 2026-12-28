@@ -237,6 +237,10 @@ struct PackOptions {
     std::string into;
     // Optional; see ProgressCallback.
     ProgressCallback on_progress;
+    // Called at most once, before the first frame, when the recipe asks what kind of content each
+    // file has (/store or /jpeg): the bytes of the JPEG files that seed mapping revision 9 could
+    // recompress, and of all files (ADR-0038). For hints only; it changes nothing.
+    std::function<void(std::uint64_t jpeg_bytes, std::uint64_t input_bytes)> on_probed;
     // pack_tree: the archive's format version, 1 or 2. Version 2 (ADR-0030) is EXPERIMENTAL: not
     // frozen, a later build may refuse the archive. append_tree and consolidate_archive keep the
     // archive's own version. The rest, and a recipe with small blocks, applies to version 2

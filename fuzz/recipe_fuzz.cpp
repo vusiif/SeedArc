@@ -35,6 +35,7 @@ std::uint32_t base_trailer_level(solid::Recipe r) {
     r.fields.filter = solid::filter_none;
     r.fields.store = solid::store_none;
     r.fields.block = solid::block_none;
+    r.fields.jpeg = false;
     return solid::trailer_level(r);
 }
 
@@ -49,6 +50,10 @@ void check_recipe(const solid::Recipe &r) {
     const auto parsed = solid::parse_recipe(text);
     require(parsed && *parsed == r);
     std::string_view base = text;
+    require(r.fields.jpeg == base.ends_with("/jpeg"));
+    if (r.fields.jpeg) {
+        base.remove_suffix(5);
+    }
     if (r.fields.store == solid::store_kindprobe_r2) {
         require(base.ends_with("/store"));
         base.remove_suffix(6);

@@ -145,24 +145,29 @@ std::expected<Gen, Error> parse_gen_body(std::span<const std::byte> body, std::u
 // closes the open frame and takes limit-sized frames of its own (the last one the rest).
 // Duplicates may only repeat an earlier file of the same group and generation, and only under
 // dedup. With small blocks (ADR-0032) the shared limit stands for the frame limit, except that a
-// larger file is split at the frame limit. One generation at a time: its entries against its frames, with its recipe.
+// larger file is split at the frame limit. One generation at a time: its entries against its
+// frames, with its recipe.
 std::expected<void, Error> check_recipe_frames(const Index &m, const Generation &gen) {
     const auto limit = frame_limit(gen.recipe.fields);
-    const auto shared = shared_limit(gen.recipe.fields);
+    const auto shared_by_files = shared_limit(gen.recipe.fields);
     const auto mismatch = [] {
         return std::unexpected(malformed("solid frames do not follow the recipe"));
     };
     const auto files = std::span{m.entries}.subspan(gen.first_file, gen.end_file - gen.first_file);
     std::vector<std::uint8_t> groups_order;
-    groups_order.reserve(gen.grouping.groups() + (gen.recipe.fields.store != store_none ? 1 : 0));
+    groups_order.reserve(gen.grouping.groups() + 2);
     for (std::size_t g = 0; g < gen.grouping.groups(); ++g) {
         groups_order.push_back(static_cast<std::uint8_t>(g));
+    }
+    if (gen.recipe.fields.jpeg) {
+        groups_order.push_back(jpeg_group);
     }
     if (gen.recipe.fields.store != store_none) {
         groups_order.push_back(store_group);
     }
     std::size_t next = gen.first_frame;
     for (const std::uint8_t grp : groups_order) {
+        const auto shared = grp == jpeg_group ? 0 : shared_by_files; // a frame for each photo
         std::uint64_t joined = 0, budget = 0;
         bool any = false;
         std::map<std::pair<std::uint32_t, std::uint64_t>, const Entry *> placed;
@@ -193,7 +198,8 @@ std::expected<void, Error> check_recipe_frames(const Index &m, const Generation 
             if (e.group != grp) {
                 continue;
             }
-            if (grp == store_group && e.size == 0) {
+            if ((grp == store_group && e.size == 0) ||
+                (grp == jpeg_group && (e.size == 0 || e.size > limit))) {
                 return mismatch();
             }
             if (e.size > shared) {
@@ -305,6 +311,10 @@ std::expected<void, Error> check_entries(Index &m) {
             e.group = m.frames[e.frame].group;
             if (e.group == store_group) {
                 if (g.recipe.fields.store == store_none || e.size == 0) {
+                    return std::unexpected(malformed("solid strategy and frame group disagree"));
+                }
+            } else if (e.group == jpeg_group) {
+                if (!g.recipe.fields.jpeg || e.size == 0) {
                     return std::unexpected(malformed("solid strategy and frame group disagree"));
                 }
             } else if (e.group != g.grouping.of(g.recipe.plan.rule, e.path, e.size)) {

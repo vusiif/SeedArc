@@ -55,7 +55,10 @@
 # target seals itself, damages as the input says, repairs and salvages; its password is "fuzz", and
 # inputs asking for more than the least Argon2id cost are skipped. corpus/encrypted was written by
 # "seedarc_solid_tests <dir> encryption_seeds".
-set(SEEDARC_FUZZ_TARGETS path solid frame x86 recipe foreign encrypted)
+# jpeg (ADR-0038, 2026-12-28): photo streams and JPEG files, limits of 64 and 128 MiB; corpus/jpeg
+# was written by "seedarc_jpeg_tests tests/jpeg/fixtures fuzz/corpus/jpeg". core-v2-photos.sarc in
+# corpus/solid: seed mapping revision 9, recompressed and stored photos.
+set(SEEDARC_FUZZ_TARGETS path solid frame jpeg x86 recipe foreign encrypted)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
@@ -92,7 +95,7 @@ if(SEEDARC_BUILD_FUZZERS AND NOT MSVC)
         -fno-omit-frame-pointer)
     # The LZMA SDK's C sources are linked into libseedarc and get the same instrumentation
     # (REV-002 3.3 item 8).
-    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip unrarun)
+    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip unrarun seedarc_brotli seedarc_brunsli)
         target_compile_options(${library} PRIVATE -fsanitize=fuzzer-no-link ${seedarc_fuzz_sanitizers})
     endforeach()
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
@@ -109,7 +112,7 @@ elseif(SEEDARC_BUILD_FUZZERS)
     # Instrument the library under test for coverage feedback and ASan. Only the fuzz targets
     # link the libFuzzer runtime, so a fuzz build tree must build just these targets
     # (the msvc-fuzz build preset does).
-    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip unrarun)
+    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip unrarun seedarc_brotli seedarc_brunsli)
         target_compile_options(${library} PRIVATE /fsanitize=address
             /fsanitize-coverage=inline-8bit-counters /fsanitize-coverage=edge
             /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)

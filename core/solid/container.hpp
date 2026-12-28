@@ -75,6 +75,9 @@ inline constexpr std::uint32_t max_generations = 1024;
 // ADR-0022 (mapping revision 6): reserved frame and entry group id for uncompressed store frames.
 // Sits outside the GEN record's 0..max_groups-1 compressed group table.
 inline constexpr std::uint8_t store_group = 0xff;
+// ADR-0038 (mapping revision 9, version 2 only): the frames of single photos, outside the table
+// too.
+inline constexpr std::uint8_t jpeg_group = 0xfe;
 
 // A frame's stored size never exceeds this for its raw size (both codecs store incompressible
 // data with little framing); the reader refuses more before it allocates anything.
@@ -124,7 +127,8 @@ struct Frame {
     std::uint64_t offset = 0;
     std::uint64_t stored = 0;
     std::uint64_t raw = 0;
-    std::uint8_t group = 0; // in its generation's grouping, or store_group (revision 6)
+    std::uint8_t group =
+        0; // in its generation's grouping, or store_group (revision 6), jpeg_group (9)
     std::uint32_t generation = 0;
     bool operator==(const Frame &) const = default;
 };
@@ -145,9 +149,9 @@ struct Generation {
 };
 // Version 2 only: what the content index says about a frame besides Frame.
 struct FrameFacts {
-    std::uint8_t codec = 0; // 0 stored, 1 Zstandard, 2 LZMA2
+    std::uint8_t codec = 0; // 0 stored, 1 Zstandard, 2 LZMA2, 3 photo (ADR-0038)
     std::uint8_t filter = filter_none;
-    std::uint32_t dictionary = 0; // the furthest a decoder must look back
+    std::uint32_t dictionary = 0; // the furthest a decoder must look back; codec 3: 8 x 8 blocks
     codec::Sha256Digest sha256{}; // of the stored bytes
     bool operator==(const FrameFacts &) const = default;
 };

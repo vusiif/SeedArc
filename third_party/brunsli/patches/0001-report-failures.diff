@@ -1,0 +1,266 @@
+--- a/c/dec/brunsli_decode.cc
++++ b/c/dec/brunsli_decode.cc
+@@ -14,6 +14,7 @@
+ #include <cstdlib>
+ #include <cstring>
+ #include <iterator>
++#include <new>
+ #include <string>
+ #include <vector>
+ 
+@@ -129,7 +130,7 @@
+         continue;
+       }
+       default: {
+-        BRUNSLI_CHECK(false);
++        // SeedArc local change: no abort(); no stage but the above exists.
+         return false;
+       }
+     }
+@@ -166,7 +167,7 @@
+         continue;
+       }
+       default: {
+-        BRUNSLI_CHECK(false);
++        // SeedArc local change: no abort(); no stage but the above exists.
+         return false;
+       }
+     }
+@@ -1319,7 +1320,8 @@
+     }
+     if (!s.shallow_metadata) {
+       ms.brotli = BrotliDecoderCreateInstance(nullptr, nullptr, nullptr);
+-      if (ms.brotli == nullptr) return BRUNSLI_DECOMPRESSION_ERROR;
++      // SeedArc local change: out of memory is no damage.
++      if (ms.brotli == nullptr) throw std::bad_alloc();
+     }
+     ms.decompression_stage = MetadataDecompressionStage::DECOMPRESSING;
+   }
+@@ -1355,6 +1357,13 @@
+       BrotliDecoderResult result = BrotliDecoderDecompressStream(
+           ms.brotli, &available_in, &next_in, &available_out, nullptr, nullptr);
+       if (result == BROTLI_DECODER_RESULT_ERROR) {
++        // SeedArc local change: out of memory is no damage.
++        const int code = BrotliDecoderGetErrorCode(ms.brotli);
++        if (code <= BROTLI_DECODER_ERROR_ALLOC_CONTEXT_MODES &&
++            code >= BROTLI_DECODER_ERROR_ALLOC_BLOCK_TYPE_TREES) {
++          finish_decompression(BRUNSLI_MEMORY_ERROR);
++          throw std::bad_alloc();
++        }
+         return finish_decompression(BRUNSLI_INVALID_BRN);
+       }
+       size_t chunk_size = 0;
+--- a/c/enc/ans_encode.cc
++++ b/c/enc/ans_encode.cc
+@@ -47,8 +47,11 @@
+   int symbols[kMaxNumSymbolsForSmallCode] = {0};
+   std::vector<int> counts(histogram, histogram + BRUNSLI_ANS_MAX_SYMBOLS);
+   int omit_pos = 0;  // Initialization is not necessary, but makes MSAN happy.
+-  NormalizeCounts(&counts[0], &omit_pos, BRUNSLI_ANS_MAX_SYMBOLS,
+-                  BRUNSLI_ANS_LOG_TAB_SIZE, &num_symbols, symbols);
++  // SeedArc local change: NormalizeCounts reports failure.
++  if (!NormalizeCounts(&counts[0], &omit_pos, BRUNSLI_ANS_MAX_SYMBOLS,
++                       BRUNSLI_ANS_LOG_TAB_SIZE, &num_symbols, symbols)) {
++    return false;
++  }
+   ANSBuildInfoTable(&counts[0], BRUNSLI_ANS_MAX_SYMBOLS, table->info_);
+   if (!EncodeCounts(&counts[0], omit_pos, num_symbols, symbols, storage)) {
+     return false;
+--- a/c/enc/brunsli_encode.cc
++++ b/c/enc/brunsli_encode.cc
+@@ -15,6 +15,7 @@
+ #include <iterator>
+ #include <limits>
+ #include <memory>
++#include <new>
+ #include <set>
+ #include <string>
+ #include <utility>
+@@ -736,6 +737,8 @@
+ }
+ 
+ bool DataStream::EncodeCodeWords(EntropyCodes* s, Storage* storage) {
++  // SeedArc local change: a buffer too small for Storage fails here.
++  if (!storage->IsHealthy()) return false;
+   FlushBitWriter();
+   FlushArithmeticCoder();
+   ANSCoder ans;
+@@ -885,6 +888,47 @@
+   return true;
+ }
+ 
++// SeedArc local change: BrotliEncoderCompress() writes an uncompressed stream
++// when it runs out of memory, so the bytes would depend on the memory there is.
++// The same steps, but running out of memory is std::bad_alloc, and any other
++// failure is reported.
++static void* BrotliAlloc(void* failed, size_t size) {
++  void* const p = malloc(size);
++  if (p == nullptr) *static_cast<bool*>(failed) = true;
++  return p;
++}
++
++static void BrotliFree(void* failed, void* p) {
++  BRUNSLI_UNUSED(failed);
++  free(p);
++}
++
++static bool CompressMetaData(const std::vector<uint8_t>& metadata,
++                             size_t* encoded_size, uint8_t* encoded) {
++  bool failed = false;
++  BrotliEncoderState* s =
++      BrotliEncoderCreateInstance(BrotliAlloc, BrotliFree, &failed);
++  if (s == nullptr) throw std::bad_alloc();
++  size_t available_in = metadata.size();
++  const uint8_t* next_in = metadata.data();
++  size_t available_out = *encoded_size;
++  uint8_t* next_out = encoded;
++  size_t total_out = 0;
++  BrotliEncoderSetParameter(s, BROTLI_PARAM_QUALITY, kBrotliQuality);
++  BrotliEncoderSetParameter(s, BROTLI_PARAM_LGWIN, kBrotliWindowBits);
++  BrotliEncoderSetParameter(s, BROTLI_PARAM_MODE, BROTLI_DEFAULT_MODE);
++  BrotliEncoderSetParameter(s, BROTLI_PARAM_SIZE_HINT,
++                            static_cast<uint32_t>(metadata.size()));
++  const bool ok = BrotliEncoderCompressStream(
++                      s, BROTLI_OPERATION_FINISH, &available_in, &next_in,
++                      &available_out, &next_out, &total_out) &&
++                  BrotliEncoderIsFinished(s);
++  BrotliEncoderDestroyInstance(s);
++  if (failed) throw std::bad_alloc();
++  *encoded_size = total_out;
++  return ok;
++}
++
+ bool EncodeMetaData(const JPEGData& jpg, State* state, uint8_t* data,
+                     size_t* len) {
+   BRUNSLI_UNUSED(state);
+@@ -936,9 +980,7 @@
+ 
+   // Write the compressed metadata directly to the output.
+   size_t compressed_size = *len - pos;
+-  if (!BrotliEncoderCompress(kBrotliQuality, kBrotliWindowBits,
+-                             BROTLI_DEFAULT_MODE, metadata.size(),
+-                             metadata.data(), &compressed_size, &data[pos])) {
++  if (!CompressMetaData(metadata, &compressed_size, &data[pos])) {
+     BRUNSLI_LOG_ERROR() << "Brotli compression failed:" << " input size = "
+                         << metadata.size() << " pos = " << pos
+                         << " len = " << *len << BRUNSLI_ENDL();
+@@ -1007,7 +1049,11 @@
+   BRUNSLI_UNUSED(jpg);
+   Storage storage(data, *len);
+ 
+-  state->data_stream_ac.EncodeCodeWords(state->entropy_codes, &storage);
++  // SeedArc local change: upstream ignored the result and reported success for
++  // a stream without its AC data.
++  if (!state->data_stream_ac.EncodeCodeWords(state->entropy_codes, &storage)) {
++    return false;
++  }
+ 
+   *len = storage.GetBytesUsed();
+   return true;
+--- a/c/enc/histogram_encode.cc
++++ b/c/enc/histogram_encode.cc
+@@ -85,7 +85,7 @@
+   return counts[remainder_pos] > 0;
+ }
+ 
+-void NormalizeCounts(int* counts, int* omit_pos, int length, int precision_bits,
++bool NormalizeCounts(int* counts, int* omit_pos, int length, int precision_bits,
+                      int* num_symbols, int* symbols) {
+   BRUNSLI_DCHECK(precision_bits > 0);
+   const int table_size = 1 << precision_bits;  // target sum / table size
+@@ -104,11 +104,11 @@
+   }
+   *num_symbols = symbol_count;
+   if (symbol_count == 0) {
+-    return;
++    return true;
+   }
+   if (symbol_count == 1) {
+     counts[symbols[0]] = table_size;
+-    return;
++    return true;
+   }
+   BRUNSLI_DCHECK(symbol_count <= table_size);
+ 
+@@ -121,11 +121,12 @@
+                                  counts)) {
+     // Use an alternative rebalancing mechanism if the one above failed
+     // to create a histogram that is positive wherever the original one was.
+-    // TODO(eustas): it is better to report failure than crash here.
+     // TODO(eustas): fuzz RebalanceHistogram<true>(...).
+-    BRUNSLI_CHECK(RebalanceHistogram<true>(targets, max_symbol, table_size,
+-                                           omit_pos, counts));
++    // SeedArc local change: report failure instead of abort().
++    return RebalanceHistogram<true>(targets, max_symbol, table_size, omit_pos,
++                                    counts);
+   }
++  return true;
+ }
+ 
+ bool EncodeCounts(const int* counts, const int omit_pos, const int num_symbols,
+@@ -184,7 +185,8 @@
+       if (logcounts[i] > 1 && i != omit_pos) {
+         int bitcount = GetPopulationCountPrecision(logcounts[i] - 1);
+         int drop_bits = logcounts[i] - 1 - bitcount;
+-        BRUNSLI_CHECK((counts[i] & ((1 << drop_bits) - 1)) == 0);
++        // SeedArc local change: report failure instead of abort().
++        if ((counts[i] & ((1 << drop_bits) - 1)) != 0) return false;
+         if (!storage->IsHealthy()) return false;
+         WriteBits(bitcount, (counts[i] >> drop_bits) - (1 << bitcount),
+                   storage);
+--- a/c/enc/histogram_encode.h
++++ b/c/enc/histogram_encode.h
+@@ -24,7 +24,8 @@
+ // Each count will all be rounded to multiples of
+ // 1 << GetPopulationCountPrecision(count), except possibly for one. The index
+ // of that count will be stored in *omit_pos.
+-void NormalizeCounts(int* counts, int* omit_pos, int length, int precision_bits,
++// SeedArc local change: returns false where upstream aborted.
++BRUNSLI_NODISCARD bool NormalizeCounts(int* counts, int* omit_pos, int length, int precision_bits,
+                      int* num_symbols, int* symbols);
+ 
+ // Stores a histogram in counts[0 .. BRUNSLI_ANS_MAX_SYMBOLS) to the bit-stream
+--- a/c/enc/write_bits.cc
++++ b/c/enc/write_bits.cc
+@@ -16,8 +16,8 @@
+     : data(data), length(length), pos(0) {
+   // 8 bytes are necessary for efficient writing (unaligned uint64_t store).
+   // Extra 8 bytes are useful to avoid frequent IsHealthy() checks.
+-  BRUNSLI_CHECK(length > 16);
+-  data[0] = 0;
++  // SeedArc local change: a shorter buffer is never healthy, instead of abort().
++  if (length > 0) data[0] = 0;
+   max_pos = (length >= 16) ? ((length - 16) << 3) : 0;
+ }
+ 
+@@ -29,6 +29,4 @@
+   return true;
+ }
+ 
+-Storage::~Storage() { BRUNSLI_CHECK(GetBytesUsed() <= length); }
+-
+ }  // namespace brunsli
+--- a/c/enc/write_bits.h
++++ b/c/enc/write_bits.h
+@@ -19,16 +19,15 @@
+  public:
+   Storage(uint8_t* data, size_t length);
+ 
+-  /**
+-   * Crashes in case of buffer overflow.
+-   */
+-  ~Storage();
+-
+   size_t GetBytesUsed() const { return (pos + 7) >> 3; }
+ 
+   BRUNSLI_NODISCARD bool AppendBytes(const uint8_t* src, size_t len);
+ 
+-  BRUNSLI_NODISCARD bool IsHealthy() const { return pos <= max_pos; }
++  // SeedArc local change: false for a buffer too small to write into at all;
++  // upstream aborted in the constructor. Every writer looks here first.
++  BRUNSLI_NODISCARD bool IsHealthy() const {
++    return length > 16 && pos <= max_pos;
++  }
+ 
+   uint8_t* const data;
+   // Size of buffer in bytes.

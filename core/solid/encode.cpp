@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "solid/encode.hpp"
 
+#include "codec/jpeg.hpp"
 #include "codec/lzma_sdk.hpp"
 #include "codec/solid.hpp"
 #include "codec/x86_filter.hpp"
@@ -184,6 +185,50 @@ class FrameWatch {
     std::uint64_t start_ = 0; // and where it begins
     ProgressAhead ahead_{};
 };
+
+// Bytes set aside for the frames being encoded. One frame always goes ahead, however large.
+class MemoryGate {
+  public:
+    explicit MemoryGate(std::uint64_t budget) : budget_(budget) {}
+
+    // Holds its bytes until it goes out of scope.
+    class Share {
+      public:
+        Share(MemoryGate &gate, std::uint64_t bytes) : gate_(gate), bytes_(bytes) {
+            std::unique_lock lock(gate_.mutex_);
+            gate_.freed_.wait(lock, [&] {
+                return gate_.used_ == 0 ||
+                       (gate_.used_ <= gate_.budget_ && bytes_ <= gate_.budget_ - gate_.used_);
+            });
+            gate_.used_ += bytes_;
+        }
+        Share(const Share &) = delete;
+        Share &operator=(const Share &) = delete;
+        ~Share() { keep(0); }
+        // Gives back what is over `bytes`.
+        void keep(std::uint64_t bytes) {
+            if (bytes >= bytes_) {
+                return;
+            }
+            {
+                const std::scoped_lock lock(gate_.mutex_);
+                gate_.used_ -= bytes_ - bytes;
+            }
+            bytes_ = bytes;
+            gate_.freed_.notify_all();
+        }
+
+      private:
+        MemoryGate &gate_;
+        std::uint64_t bytes_;
+    };
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable freed_;
+    std::uint64_t budget_;
+    std::uint64_t used_ = 0;
+};
 } // namespace
 
 std::expected<std::uint64_t, Error> worker_pack_memory(const RecipeFields &recipe,
@@ -248,6 +293,24 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     if (options.piece_crc != nullptr) {
         options.piece_crc->assign(count, 0);
     }
+    if (options.jpeg_blocks != nullptr) {
+        options.jpeg_blocks->assign(count, 0);
+    }
+    // Photos (ADR-0038) need anything up to 1 GiB each, known only once one is read: each sets
+    // that much aside and gives back the rest. With an automatic worker count the other frames
+    // count too, as the last of them may still be encoded beside the first photos.
+    std::optional<MemoryGate> gate;
+    const auto frame_cost = [&](const FramePlan &p) -> std::uint64_t {
+        if (p.group == jpeg_group) {
+            return codec::JpegLimits{}.encode_memory;
+        }
+        if (options.jobs) {
+            return 0; // as many as the caller asked for
+        }
+        return p.group == store_group
+                   ? p.raw
+                   : worker_pack_memory(recipe, std::max<std::uint64_t>(p.raw, 1)).value_or(p.raw);
+    };
     auto *const progress_reports =
         options.progress != nullptr && options.progress->active() ? options.progress : nullptr;
     std::vector<ProgressAhead> ahead(progress_reports != nullptr ? count : 0); // as `encoded`
@@ -255,6 +318,15 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
     const auto encode_one = [&](std::size_t f) {
         try {
             const bool is_store = plan[f].group == store_group;
+            const bool is_photo = plan[f].group == jpeg_group;
+            std::optional<MemoryGate::Share> share;
+            if (gate) {
+                share.emplace(*gate, frame_cost(plan[f]));
+            }
+            if (stop.stop_requested()) { // the wait may have been long
+                encoded[f] = std::unexpected(cancelled());
+                return;
+            }
             std::vector<std::byte> joined;
             joined.reserve(static_cast<std::size_t>(std::max<std::uint64_t>(plan[f].raw, 1)));
             const auto &members = plan[f].members;
@@ -294,14 +366,32 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
                 entries[i].crc = *added; // each member belongs to one frame only; original bytes
                 // ADR-0019 / ADR-0022: whole non-store files only (split pieces and store frames
                 // never), after the CRC32C of the original.
-                if (!is_store && recipe.filter == filter_x86) {
+                if (!is_store && !is_photo && recipe.filter == filter_x86) {
                     const auto file = std::span{joined}.subspan(at);
                     if (codec::x86_filter_applies(file)) {
                         codec::x86_filter_encode(file);
                     }
                 }
             }
-            if (is_store) {
+            if (is_photo) {
+                const auto needs = [&share](std::uint64_t bytes) {
+                    if (share) {
+                        share->keep(bytes);
+                    }
+                };
+                auto photo = codec::compress_jpeg(joined, {}, needs);
+                if (!photo) {
+                    encoded[f] = std::unexpected(std::move(photo.error()));
+                    return;
+                }
+                if (options.jpeg_blocks != nullptr) {
+                    (*options.jpeg_blocks)[f] = *photo ? (*photo)->blocks : 0;
+                }
+                if (*photo) {
+                    joined = std::move((*photo)->bytes);
+                }
+            }
+            if (is_store || is_photo) {
                 // ADR-0022: store frames hold uncompressed bytes directly; CRC32C of every member
                 // was already computed above.
                 if (shown) {
@@ -375,7 +465,7 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
         std::uint64_t largest_compressed = 0;
         std::uint64_t largest_store = 0;
         for (const auto &f : plan) {
-            if (f.group == store_group) {
+            if (f.group == store_group || f.group == jpeg_group) { // photos: see `gate`
                 largest_store = std::max(largest_store, f.raw);
             } else {
                 largest_compressed =
@@ -435,6 +525,13 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
         report.per_worker_bytes = per_worker;
         report.hardware_cores = hardware;
         report.cores = cores;
+    }
+    if (std::ranges::any_of(plan, [](const FramePlan &p) { return p.group == jpeg_group; })) {
+        const auto physical = memory_limit_bytes().value_or(0);
+        const auto resident = resident_bytes().value_or(0);
+        const auto budget = options.memory_budget ? *options.memory_budget
+                                                  : physical / 100 * options.memory_budget_percent;
+        gate.emplace(budget > resident ? budget - resident : 0);
     }
     const auto deliver_frame = [&](std::size_t f) -> std::expected<void, Error> {
         auto bytes = std::move(*encoded[f]);

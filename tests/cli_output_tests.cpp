@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What the CLI makes of text it did not choose (paths, messages): cli/output.cpp.
+#include "eggs.hpp"
 #include "output.hpp"
 
 #include <iostream>
@@ -31,5 +32,15 @@ int main() {
          "JSON: overlong, surrogate, too large, cut off");
     same(terminal_text("a\x1b[2J\xe2\x80\xae"), "a<U+001B>[2J<U+202E>", "terminal: controls");
     same(terminal_text("\xe2\x80nname"), "\xe2\x80nname", "terminal: no letter lost");
+    // The hint about the egg for photos: from 100 MiB, and from half of the input.
+    using seedarc::cli::photo_hint;
+    constexpr std::uint64_t mib = std::uint64_t{1} << 20;
+    same(photo_hint(82 * 5 * mib, 500 * mib).value_or(""),
+         "82% of this input is JPEG; --recipe egg/photos@1 would make the archive about 14% "
+         "smaller, but much slower to pack and extract (seedarc egg --list)",
+         "photos: the hint");
+    same(photo_hint(100 * mib, 200 * mib) ? "yes" : "no", "yes", "photos: just enough");
+    same(photo_hint(100 * mib - 1, 100 * mib) ? "yes" : "no", "no", "photos: too few");
+    same(photo_hint(100 * mib, 200 * mib + 1) ? "yes" : "no", "no", "photos: less than half");
     return failures == 0 ? 0 : 1;
 }

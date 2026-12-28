@@ -140,6 +140,11 @@ solid::with_small_blocks(Recipe recipe, const PackOptions &options, std::uint32_
                                      "small blocks need format version 2 (seed mapping revision "
                                      "7); version 1 archives hold revisions 4 to 6"});
     }
+    if (recipe.fields.jpeg && format == format_version) {
+        return std::unexpected(Error{ErrorCode::invalid_argument,
+                                     "photo recompression (/jpeg) needs format version 2 (seed "
+                                     "mapping revision 9)"});
+    }
     return recipe;
 }
 
@@ -216,7 +221,7 @@ solid::write_generation(const solid::ArchiveSink &out, solid::Index &index,
     gen.first_frame = static_cast<std::uint32_t>(base);
     index.frames.resize(base + plan->size());
     // Version 2: a hash per frame, and before each frame its front table when wanted.
-    std::vector<std::uint32_t> piece_crc;
+    std::vector<std::uint32_t> piece_crc, jpeg_blocks;
     std::optional<solid::FrameFiles> frame_files;
     if (v2) {
         index.facts.resize(index.frames.size());
@@ -242,7 +247,8 @@ solid::write_generation(const solid::ArchiveSink &out, solid::Index &index,
         solid::Frame frame{at, encoded.size(), std::max<std::uint64_t>((*plan)[f].raw, 1),
                            (*plan)[f].group, g};
         if (v2) {
-            auto facts = solid::frame_facts(gen.recipe.fields, frame.group, frame.raw);
+            auto facts =
+                solid::frame_facts(gen.recipe.fields, frame.group, frame.raw, jpeg_blocks[f]);
             facts.sha256 = codec::sha256({encoded});
             if (frame_files) {
                 // Every file of the frame has its CRC32C by now: the encoder set the members',
@@ -270,6 +276,7 @@ solid::write_generation(const solid::ArchiveSink &out, solid::Index &index,
     if (v2) {
         encode.recorded_dictionary = true;
         encode.piece_crc = &piece_crc;
+        encode.jpeg_blocks = &jpeg_blocks;
     }
     encode.progress = &progress; // counts the frames
     if (research) {
@@ -470,12 +477,10 @@ PackSummary summarize(const solid::Index &index, const solid::Generation &gen,
     return s;
 }
 
-// Entries for `files` from index.entries.size() on, grouped by `gen` (or store_group when
-// `is_store[i]` is set, ADR-0022), their times rounded to `time_step` nanoseconds; returns their
-// total size.
+// Entries for `files` from index.entries.size() on, grouped by `gen`, their times rounded to
+// `time_step` nanoseconds; returns their total size.
 std::expected<std::uint64_t, Error> add_entries(solid::Index &index, const solid::Generation &gen,
                                                 const std::vector<InputEntry> &files,
-                                                std::span<const std::uint8_t> is_store,
                                                 std::uint32_t time_step) {
     std::uint64_t total = 0;
     for (std::size_t i = 0; i < files.size(); ++i) {
@@ -488,9 +493,7 @@ std::expected<std::uint64_t, Error> add_entries(solid::Index &index, const solid
         e.path = f.path;
         e.size = f.size;
         e.modified = round_time(internal::unix_nanoseconds(f), time_step);
-        e.group = (!is_store.empty() && is_store[i] != 0)
-                      ? solid::store_group
-                      : gen.grouping.of(gen.recipe.plan.rule, f.path, f.size);
+        e.group = gen.grouping.of(gen.recipe.plan.rule, f.path, f.size);
         index.entries.push_back(std::move(e));
     }
     return total;
@@ -533,11 +536,12 @@ std::vector<InputEntry> move_below(const std::string &into, Listing &listing) {
 
 solid::Grouping solid::grouping_of(const solid::Recipe &recipe,
                                    const std::vector<internal::InputEntry> &files,
-                                   std::span<const std::uint8_t> is_store) {
+                                   std::span<const std::uint8_t> routed) {
     std::map<std::string, std::uint64_t> key_bytes; // sizes summed; add_entries checks overflow
     for (std::size_t i = 0; i < files.size(); ++i) {
-        if (!is_store.empty() && is_store[i] != 0) {
-            continue; // ADR-0022: stored files do not compete for compressed group slots
+        if (!routed.empty() && routed[i] != 0) {
+            continue; // ADR-0022: stored files, and photos, do not compete for compressed group
+                      // slots
         }
         const auto &f = files[i];
         auto &sum = key_bytes[solid::group_key(recipe.plan.rule, f.path, f.size)];
@@ -552,7 +556,7 @@ std::expected<std::vector<std::uint8_t>, Error> solid::probe_if_needed(PackSourc
                                                                        const solid::Recipe &recipe,
                                                                        const PackOptions &options,
                                                                        std::stop_token stop) {
-    if (recipe.fields.store == solid::store_none) {
+    if (recipe.fields.store == solid::store_none && !recipe.fields.jpeg) {
         return std::vector<std::uint8_t>{};
     }
     if (!options.memory_budget &&
@@ -576,7 +580,35 @@ std::expected<std::vector<std::uint8_t>, Error> solid::probe_if_needed(PackSourc
     } else if (const auto limit = solid::memory_limit_bytes()) {
         cache_budget = (*limit / 100 * options.memory_budget_percent) / 8;
     }
-    return source.probe_store(*rules, probe_threads, cache_budget, stop);
+    auto found = source.probe_store(*rules, probe_threads, cache_budget, stop);
+    if (!found) {
+        return found;
+    }
+    const auto largest = solid::frame_limit(recipe.fields);
+    if (options.on_probed) {
+        std::uint64_t photos = 0, all = 0; // add_entries checked the sum
+        for (std::size_t i = 0; i < found->size(); ++i) {
+            const auto size = source.size(i);
+            all += size;
+            photos += (*found)[i] == solid::probed_jpeg && size <= largest ? size : 0;
+        }
+        options.on_probed(photos, all);
+    }
+    for (std::size_t i = 0; i < found->size(); ++i) {
+        auto &f = (*found)[i];
+        f = f == solid::probed_jpeg && recipe.fields.jpeg && source.size(i) <= largest
+                ? solid::jpeg_group
+            : f != solid::probed_other && recipe.fields.store != solid::store_none
+                ? solid::store_group
+                : std::uint8_t{0};
+    }
+    return found;
+}
+
+std::uint8_t solid::group_for(const solid::Generation &gen, std::span<const std::uint8_t> routed,
+                              std::size_t i, std::string_view path, std::uint64_t size) {
+    return !routed.empty() && routed[i] != 0 ? routed[i]
+                                             : gen.grouping.of(gen.recipe.plan.rule, path, size);
 }
 
 namespace solid {
@@ -657,7 +689,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     gen.end_file = static_cast<std::uint32_t>(files.size());
     index.generations.push_back(gen);
     const auto input_bytes =
-        add_entries(index, index.generations.back(), files, {}, options.time_resolution_ns);
+        add_entries(index, index.generations.back(), files, options.time_resolution_ns);
     if (!input_bytes) {
         return std::unexpected(input_bytes.error());
     }
@@ -683,9 +715,7 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
     active_gen.grouping = grouping_of(*recipe, files, *store_flags);
     for (std::size_t i = 0; i < files.size(); ++i) {
         index.entries[i].group =
-            (!store_flags->empty() && (*store_flags)[i] != 0)
-                ? store_group
-                : active_gen.grouping.of(active_gen.recipe.plan.rule, files[i].path, files[i].size);
+            group_for(active_gen, *store_flags, i, files[i].path, files[i].size);
     }
     if (hooks.adjust) {
         if (auto r = hooks.adjust(index); !r) {
@@ -1006,7 +1036,7 @@ solid::append_with(const Index &before, std::uint64_t old_bytes, const Recipe &r
     index.generations.push_back(gen);
     index.trailer_level = solid::trailer_level(recipe); // the last generation's
     const auto input_bytes =
-        add_entries(index, index.generations.back(), files, {}, options.time_resolution_ns);
+        add_entries(index, index.generations.back(), files, options.time_resolution_ns);
     if (!input_bytes) {
         return std::unexpected(input_bytes.error());
     }
@@ -1036,9 +1066,7 @@ solid::append_with(const Index &before, std::uint64_t old_bytes, const Recipe &r
         keep_grouping ? last_gen.grouping : solid::grouping_of(recipe, files, *store_flags);
     for (std::size_t i = 0; i < files.size(); ++i) {
         index.entries[active_gen.first_file + i].group =
-            (!store_flags->empty() && (*store_flags)[i] != 0)
-                ? solid::store_group
-                : active_gen.grouping.of(active_gen.recipe.plan.rule, files[i].path, files[i].size);
+            solid::group_for(active_gen, *store_flags, i, files[i].path, files[i].size);
     }
 
     auto written = write(index, source);

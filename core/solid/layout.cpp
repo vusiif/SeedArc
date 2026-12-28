@@ -172,9 +172,12 @@ plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t group
     }
 
     std::vector<std::uint8_t> group_order;
-    group_order.reserve(groups + (recipe.store != store_none ? 1 : 0));
+    group_order.reserve(groups + 2);
     for (std::size_t g = 0; g < groups; ++g) {
         group_order.push_back(static_cast<std::uint8_t>(g));
+    }
+    if (recipe.jpeg) {
+        group_order.push_back(jpeg_group);
     }
     if (recipe.store != store_none) {
         group_order.push_back(store_group);
@@ -182,6 +185,8 @@ plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t group
 
     std::vector<FramePlan> plan;
     for (const std::uint8_t g : group_order) {
+        // A photo never shares its frame (ADR-0038).
+        const auto share = g == jpeg_group ? 0 : shared;
         bool open = false;
         std::uint64_t budget = 0;
         for (std::size_t i = 0; i < entries.size(); ++i) {
@@ -193,7 +198,7 @@ plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t group
             }
             const auto size = files.size(i);
             auto &e = entries[i];
-            if (size > shared) {
+            if (size > share) {
                 // The open frame of the group closes; frames of its own, split at the limit.
                 open = false;
                 e.frame_offset = 0;
@@ -215,7 +220,7 @@ plan_frames(std::span<Entry> entries, const FileSource &files, std::size_t group
                 }
                 continue;
             }
-            if (!open || size > shared - budget) {
+            if (!open || size > share - budget) {
                 plan.push_back({g, {}, {}, 0});
                 open = true;
                 budget = 0;

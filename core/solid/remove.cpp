@@ -1008,9 +1008,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                     e.path = f.path;
                     e.size = f.size;
                     e.modified = it->second->modified; // exact recorded archive mtime
-                    e.group = (!store_flags->empty() && (*store_flags)[i] != 0)
-                                  ? solid::store_group
-                                  : active.grouping.of(active.recipe.plan.rule, f.path, f.size);
+                    e.group = solid::group_for(active, *store_flags, i, f.path, f.size);
                     new_index.entries.push_back(std::move(e));
                 }
 
