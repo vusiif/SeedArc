@@ -17,13 +17,13 @@
 
 | 分支 | 工作目录 | 最新提交 | 状态 |
 | --- | --- | --- | --- |
-| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，12-28 合入 `try/name-taken` 和 `try/7z-empty-lists`，都已推送 |
+| `v2` | 没有检出 | 看 `git log` | 2026-12-26 先后合入 `try/history`（`4b2d4a1`）和 `try/axis-default`，12-27 合入 `try/change-log` 和 `try/snapshot-content`，12-28 合入 `try/name-taken` 和 `try/7z-empty-lists`，都已推送；同日再次合入 `try/7z-empty-lists`（补丁 0010），未推送 |
 | `try/axis-default` | 主目录 | 代码止于 `3a093a0`，其后只有本文件 | 2026-12-26 已合进 `v2`（两次） |
 | `try/history` | 已删，分支还在 | `7b8e17f` | 2026-12-26 已合进 `v2` |
 | `try/change-log` | 已删，分支还在 | `7fff1d5` | 2026-12-27 已合进 `v2` |
 | `try/snapshot-content` | 已删，分支还在 | `ab1167b` | 2026-12-27 已合进 `v2` |
 | `try/name-taken` | `../SeedArc-v2-name-taken` | 看 `git log` | 名字中途被占时换名；2026-12-28 已合进 `v2` |
-| `try/7z-empty-lists` | `../SeedArc-v2-name-taken`（从 `v2` 接着开） | 看 `git status` | 7-Zip 补丁 0009；2026-12-28 已合进 `v2` |
+| `try/7z-empty-lists` | `../SeedArc-v2-name-taken`（从 `v2` 接着开） | 看 `git status` | 7-Zip 补丁 0009、0010，Evihcra 和 F6 甲段的记录；2026-12-28 已合进 `v2`（两次） |
 | `try/mcp` | `../SeedArc-v2-mcp` | `4ea137d` | 未合并 |
 | `try/mixed-recipes` | `../SeedArc-v2-mixed-recipes` | `201f61d` | 已收口，加了复核记录，未合并 |
 
@@ -131,7 +131,7 @@
   - `7zip/Compress/ShrinkDecoder.cpp:123` 直接按 4 字节读没有对齐的地址（UBSan）。x86 上读得出正确的值，读取没有越界，`GetUi24or32` 另有逐字节的写法。
   - 7z 目录区声明了约 9 PB，检测器在分配失败时中止；真实程序收到分配失败，报错退出。
 - **7z 目录区的内存上限（2026-12-28，补丁 0010，用户要求）**：以前按包里声明的大小和个数先分配，234 420 字节的包 `list` 时峰值 1544 MiB，几十字节的包能要 16 GB。现在一个目录区合计不超过 `max_dictionary_bytes`（默认 1 GiB），超过就在分配前报 `resource_limit`；上面那个包改后峰值 7 MiB。一百万个文件、名字各一百字的包仍能列出。
-  - 测试：`foreign.archives` 加五种坏包和上限两侧，改前 11 处失败，改后全过；样本 `fuzz/corpus/foreign/7z-header-size.7z`。Windows 含界面全编通过，相关 36 项 CTest 全过；WSL Clang ASan + UBSan `foreign` 三项全过，0 警告。没有跑全套 CTest，也没有重跑长时间模糊测试。
+  - 测试：`foreign.archives` 加五种坏包和上限两侧，改前 11 处失败，改后全过；样本 `fuzz/corpus/foreign/7z-header-size.7z`。Windows 含界面全编通过，相关 36 项 CTest 全过；WSL Clang ASan + UBSan `foreign` 三项全过，0 警告。合并前 Windows 含界面全套 67/67。没有重跑长时间模糊测试。
   - 没到 1 GiB 的坏包仍能用到接近 1 GiB，与解码器字典的上限一致。
   - `ShrinkDecoder.cpp:123` 的不对齐读取没有改，下次跑 `foreign` 还会因它停。
 - **重压 JPEG 和 ZIP（V2-F6）**：[方案](research/ideas/repack-jpeg-zip-r0.md)已批准，甲段已跑，[记录](research/experiments/20261228-repack-ceiling-main-001/record.md)。DEFLATE 类上限 21.2%，过线；但 `medium` 的压缩时间要多约 65%。试压兜底没过关，不做。下一步乙段，要先列出下载清单问用户。
