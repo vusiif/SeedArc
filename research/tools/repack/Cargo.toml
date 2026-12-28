@@ -1,0 +1,18 @@
+# V2-F6 stage B, research only: not built by SeedArc. See research/ideas/repack-jpeg-zip-r0.md.
+[package]
+name = "repack_rs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[workspace]
+
+[dependencies]
+lepton_jpeg = "=0.5.9"
+flate2 = "=1.1.11" # 1.2.0 brings in sirocco and adler32furious, both new in 2026-10
+cpu-time = "=1.0.0"
+preflate-rs = { path = "../../local/repack/lib/preflate-rs/preflate" } # commit 4c1c8332
+
+[profile.release]
+lto = true

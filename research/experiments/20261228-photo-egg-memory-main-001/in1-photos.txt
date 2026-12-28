@@ -1,0 +1,8 @@
+nonzero per byte, 116 files: 0.43 to 1.65
+photo-019.jpg 21.8 MiB 6000x4000 pack <= 848, restore 219 fits 
+photo-025.jpg 12.1 MiB 4912x7044 pack <= 650, restore 252 fits 
+photo-026.jpg 19.3 MiB 6986x4894 pack <= 858, restore 274 STORED (failed in India, counted as saving nothing)
+photo-027.jpg 19.9 MiB 6881x4859 pack <= 869, restore 272 STORED (failed in India, counted as saving nothing)
+photo-029.jpg 16.9 MiB 6954x4526 pack <= 764, restore 248 fits 
+photo set: 86.91% of bytes within the limits, saves 17.65%
+PC files up to 32 MiB: 583, 100.00% of their bytes within the limits; largest need: pack 629, restore 239 MiB

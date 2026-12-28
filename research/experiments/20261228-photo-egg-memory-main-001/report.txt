@@ -1,0 +1,24 @@
+gone 0
+
+odd: 12 files, 296 MiB; packed 12, restored wrong 0, exits ['0']
+  pack: under-estimated 0; estimate minus real 3.6 to 257.7 MiB; median ratio 1.08; largest real 1477 MiB
+  restore: under-estimated 0; estimate minus real 14.6 to 23.0 MiB; median ratio 1.18; largest real 632 MiB
+  within 1 GiB / 256 MiB: 9 files, 50.13% of bytes; saves 10.91%
+    noise-24mp-q100-444: 94.0 MiB, exit 0, api 1633, tight 1477, need 1581, restore 394 need 410
+    noise-24mp-q100-420: 45.2 MiB, exit 0, api 815, tight 735, need 792, restore 193 need 208
+    noise-24mp-q30-444: 12.9 MiB, exit 0, api 741, tight 503, need 528, restore 174 need 192
+    smooth-108mp-444: 3.1 MiB, exit 0, api 0, tight 955, need 967, restore 632 need 655
+    detail-off-the-sample: 50.4 MiB, exit 0, api 1435, tight 1318, need 1575, restore 229 need 246
+    progressive: 11.6 MiB, exit 0, api 379, tight 328, need 352, restore 70 need 85
+    gray: 11.5 MiB, exit 0, api 266, tight 235, need 260, restore 56 need 71
+    cmyk: 23.0 MiB, exit 0, api 532, tight 470, need 504, restore 111 need 126
+    restart: 13.5 MiB, exit 0, api 382, tight 332, need 358, restore 73 need 89
+    tail-8mb: 15.3 MiB, exit 0, api 350, tight 294, need 303, restore 81 need 96
+    metadata-8mb: 15.1 MiB, exit 0, api 355, tight 300, need 303, restore 80 need 95
+    tiny: 0.0 MiB, exit 0, api 2, tight 1, need 16, restore 1 need 16
+
+pc: 584 files, 512 MiB; packed 584, restored wrong 0, exits ['0']
+  pack: under-estimated 0; estimate minus real 8.7 to 36.3 MiB; median ratio 3.19; largest real 1168 MiB
+  restore: under-estimated 0; estimate minus real 14.1 to 19.9 MiB; median ratio 8.84; largest real 351 MiB
+  within 1 GiB / 256 MiB: 583 files, 93.65% of bytes; saves 19.27%
+    r-jpeg-0000: 32.5 MiB, exit 0, api 0, tight 1168, need 1204, restore 351 need 371

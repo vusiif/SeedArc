@@ -1,0 +1,106 @@
+## JPEG 584 files, Counter() progressive 51
+lepton   all           584 files  512.0 MiB  saves 21.14%  taken 100.0%  enc  14.2 MB/s  dec  13.5 MB/s  dec peak median 7 p99 181 max 335 MiB, over 256: 1
+lepton   a             310 files  223.8 MiB  saves 22.28%  taken 100.0%  enc  14.6 MB/s  dec  13.9 MB/s  dec peak median 7 p99 150 max 181 MiB, over 256: 0
+lepton   b             274 files  288.2 MiB  saves 20.26%  taken 100.0%  enc  14.0 MB/s  dec  13.2 MB/s  dec peak median 8 p99 198 max 335 MiB, over 256: 1
+lepton   <100 KiB      319 files    7.9 MiB  saves 35.69%  taken 100.0%  enc  10.2 MB/s  dec  10.4 MB/s  dec peak median 7 p99 8 max 10 MiB, over 256: 0
+lepton   >=100 KiB     265 files  504.1 MiB  saves 20.92%  taken 100.0%  enc  14.3 MB/s  dec  13.6 MB/s  dec peak median 16 p99 198 max 335 MiB, over 256: 1
+lepton   progressive    51 files   29.3 MiB  saves 19.26%  taken 100.0%  enc  13.4 MB/s  dec  12.6 MB/s  dec peak median 13 p99 41 max 41 MiB, over 256: 0
+lepton: refused Counter() | decoder errors Counter() | wrong bytes 0
+lepton: 0.72 s per MiB saved (encode and check)
+brunsli  all           584 files  512.0 MiB  saves 20.22%  taken 100.0%  enc  11.3 MB/s  dec  12.4 MB/s  dec peak median 6 p99 188 max 353 MiB, over 256: 1
+brunsli  a             310 files  223.8 MiB  saves 21.19%  taken 100.0%  enc  11.6 MB/s  dec  12.6 MB/s  dec peak median 6 p99 151 max 188 MiB, over 256: 0
+brunsli  b             274 files  288.2 MiB  saves 19.46%  taken 100.0%  enc  11.1 MB/s  dec  12.3 MB/s  dec peak median 8 p99 200 max 353 MiB, over 256: 1
+brunsli  <100 KiB      319 files    7.9 MiB  saves 37.84%  taken 100.0%  enc   8.2 MB/s  dec  15.1 MB/s  dec peak median 6 p99 8 max 9 MiB, over 256: 0
+brunsli  >=100 KiB     265 files  504.1 MiB  saves 19.94%  taken 100.0%  enc  11.4 MB/s  dec  12.4 MB/s  dec peak median 16 p99 200 max 353 MiB, over 256: 1
+brunsli  progressive    51 files   29.3 MiB  saves 19.16%  taken 100.0%  enc  11.8 MB/s  dec  12.1 MB/s  dec peak median 10 p99 27 max 27 MiB, over 256: 0
+brunsli: refused Counter() | decoder errors Counter() | wrong bytes 0
+brunsli: 0.88 s per MiB saved (encode and check)
+
+## DEFLATE 1400 files, Counter()
+
+half all
+| tier | zip | gzip | png | weighted | restore MB/s zip/gzip/png | weighted restore MB/s | s per MiB saved | with 256 MiB cap |
+|---|---|---|---|---|---|---|---|---|
+| smallest | 14.7% | 21.9% | 8.5% | **14.9%** | 24 / 8 / 5 | 17 | 5.72 | 13.4% |
+| medium | 14.4% | 21.3% | 8.5% | **14.6%** | 24 / 8 / 5 | 17 | 5.56 | 13.2% |
+| faster | 10.2% | 16.0% | 3.6% | **10.3%** | 46 / 10 / 7 | 29 | 2.29 | 9.2% |
+| fastest | 8.1% | 11.6% | 1.3% | **7.8%** | 54 / 10 / 7 | 37 | 1.44 | 7.0% |
+
+half a
+| tier | zip | gzip | png | weighted | restore MB/s zip/gzip/png | weighted restore MB/s | s per MiB saved | with 256 MiB cap |
+|---|---|---|---|---|---|---|---|---|
+| smallest | 18.5% | 30.5% | 8.5% | **19.0%** | 25 / 8 / 6 | 17 | 4.93 | 16.6% |
+| medium | 18.1% | 29.4% | 8.5% | **18.6%** | 25 / 8 / 6 | 17 | 4.68 | 16.3% |
+| faster | 13.1% | 22.7% | 3.0% | **13.3%** | 52 / 10 / 7 | 29 | 1.84 | 11.5% |
+| fastest | 10.5% | 16.5% | 1.3% | **10.3%** | 55 / 9 / 7 | 34 | 1.01 | 9.0% |
+
+half b
+| tier | zip | gzip | png | weighted | restore MB/s zip/gzip/png | weighted restore MB/s | s per MiB saved | with 256 MiB cap |
+|---|---|---|---|---|---|---|---|---|
+| smallest | 7.2% | 12.6% | 8.5% | **8.1%** | 24 / 8 / 5 | 18 | 9.30 | 7.3% |
+| medium | 7.1% | 12.5% | 8.4% | **8.0%** | 23 / 8 / 5 | 17 | 9.51 | 7.3% |
+| faster | 4.6% | 8.7% | 4.1% | **5.1%** | 37 / 11 / 6 | 27 | 4.38 | 4.6% |
+| fastest | 3.5% | 6.2% | 1.4% | **3.6%** | 52 / 11 / 7 | 39 | 3.61 | 3.2% |
+
+preflate-rs zip: bytes taken 87.0%, streams 8010/8020, corrections 0.62% of the packed bytes, enc 18 MB/s dec 49 MB/s (packed) 75 MB/s (plain), dec peak median 6 p99 227 max 291 over 256: 1; refused {'CompressionEffortLimit': 5, 'NoCompressionCandidates': 5}, whole-file errors Counter() Counter(), wrong 0
+preflate-rs gzip: bytes taken 43.3%, streams 151/167, corrections 0.49% of the packed bytes, enc 9 MB/s dec 11 MB/s (packed) 78 MB/s (plain), dec peak median 6 p99 352 max 427 over 256: 3; refused {'CompressionEffortLimit': 3, 'Length': 5, 'NoCompressionCandidates': 8}, whole-file errors Counter() Counter(), wrong 0
+preflate-rs png: bytes taken 48.8%, streams 842/999, corrections 4.86% of the packed bytes, enc 7 MB/s dec 6 MB/s (packed) 48 MB/s (plain), dec peak median 5 p99 21 max 227 over 256: 0; refused {'NoCompressionCandidates': 113, 'CompressionEffortLimit': 35, 'InvalidDeflate': 4, 'panic': 5}, whole-file errors Counter() Counter(), wrong 0
+preflate-cpp zip: bytes taken 100.0%, streams 8020/8020, corrections 4.13% of the packed bytes, enc 9 MB/s dec 11 MB/s (packed) 16 MB/s (plain), dec peak median 7 p99 379 max 390 over 256: 3; refused {}, whole-file errors Counter() Counter(), wrong 0
+preflate-cpp gzip: bytes taken 100.0%, streams 64/64, corrections 1.81% of the packed bytes, enc 2 MB/s dec 2 MB/s (packed) 10 MB/s (plain), dec peak median 7 p99 1604 max 1604 over 256: 11; refused {}, whole-file errors Counter() Counter(), wrong 0
+
+by extension, medium:
+  gzip .gz 96 500.2 MiB saves 21.3%, 6.6 s per MiB saved
+  zip .zip 28 248.9 MiB saves 22.9%, 3.3 s per MiB saved
+  png .png 997 137.5 MiB saves 8.6%, 13.9 s per MiB saved
+  zip .pptx 5 116.2 MiB saves 1.1%, 37.9 s per MiB saved
+  zip .docx 153 105.0 MiB saves 9.9%, 5.8 s per MiB saved
+  zip .zipx 3 22.5 MiB saves 0.0%, 0.0 s per MiB saved
+  png other 3 12.1 MiB saves 7.1%, 34.5 s per MiB saved
+  gzip other 69 10.0 MiB saves 9.0%, 7.6 s per MiB saved
+  zip other 12 7.4 MiB saves 30.3%, 6.7 s per MiB saved
+  zip .xlsx 11 7.1 MiB saves 4.5%, 9.5 s per MiB saved
+  zip .jar 21 4.9 MiB saves 46.5%, 4.4 s per MiB saved
+  gzip .tgz 2 1.8 MiB saves 89.5%, 5.1 s per MiB saved
+
+medium, files by what they save:
+  50%-100%: 70 files, 111 MiB, saves 68.0 MiB, 507 s
+  20%-50%: 268 files, 271 MiB, saves 113.7 MiB, 399 s
+  10%-20%: 90 files, 45 MiB, saves 6.0 MiB, 87 s
+  2%-10%: 231 files, 149 MiB, saves 6.1 MiB, 132 s
+  0%-2%: 43 files, 182 MiB, saves 1.5 MiB, 79 s
+  0%-0%: 698 files, 415 MiB, saves 0.0 MiB, 29 s
+
+## odd input
+lepton 19 files; not accepted {'arith.jpg': 'UnsupportedJpeg', 'cmyk.jpg': 'Unsupported4Colors', 'empty.jpg': 'UnsupportedJpeg', 'noise.jpg': 'UnsupportedJpeg', 's411.jpg': 'SamplingBeyondTwoUnsupported', 'zeros.jpg': 'CoefficientOutOfRange'} | wrong or failed [('cut-2.jpg', None), ('cut-progressive.jpg', None)] | damaged input {'refused': 1366, 'accepted': 534} | damaged records {'refused': 1241, 'accepted': 59}
+brunsli 19 files; not accepted {'arith.jpg': 'refused', 'cut-2.jpg': 'refused', 'cut-half.jpg': 'refused', 'cut-progressive.jpg': 'refused', 'empty.jpg': 'refused', 'noise.jpg': 'refused', 'zeros.jpg': 'refused'} | wrong or failed [] | damaged input {'refused': 1516, 'accepted': 384} | damaged records {'refused': 1158, 'accepted': 42}
+preflate-rs 13 files; not accepted {} | wrong or failed [] | damaged input {'accepted': 1300} | damaged records {'refused': 1026, 'accepted': 274}
+preflate-cpp 13 files; not accepted {} | wrong or failed [('zeros.gz', 'memory')] | damaged input {'accepted': 1300} | damaged records {'accepted': 479, 'refused': 610, 'crash:c0000005': 61, 'memory': 135, 'crash:c0000094': 15}
+no streams: []
+
+## JPEG alone on the machine: MB/s of original file, best and median of 3 rounds, 30 files of 1 MiB or more
+lepton     enc best 14.9 median 14.8
+lepton     dec best 13.9 median 13.9
+lepton     wrong 0 size 0.8139
+lepton-v3  enc best 16.1 median 16.1
+lepton-v3  dec best 15.1 median 15.0
+lepton-v3  wrong 0 size 0.8139
+brunsli    enc best 12.1 median 12.0
+brunsli    dec best 13.2 median 12.8
+brunsli    wrong 0 size 0.8224
+
+## preflate-rs in pieces, no effort limit: 1400 files, refused {'MatchNotFound': 9, 'NoCompressionCandidates': 124, 'PredictionFailure': 1, 'InvalidDeflate': 4, 'panic': 5} | step errors Counter({'memory': 4}) | wrong 0
+zip: bytes taken 81.6%, dec peak p99 169 max 227 over 256: 0, enc peak max 233, dec 53 MB/s packed, enc 18
+gzip: bytes taken 95.7%, dec peak p99 276 max 375 over 256: 3, enc peak max 772, dec 8 MB/s packed, enc 7
+png: bytes taken 74.1%, dec peak p99 24 max 182 over 256: 0, enc peak max 242, dec 5 MB/s packed, enc 4
+
+| tier | half | zip | gzip | png | weighted | s per MiB saved | restore MB/s |
+|---|---|---|---|---|---|---|---|
+| medium | ab | 14.7% | 39.0% | 10.1% | **17.5%** | 5.63 | 14 |
+| medium | a | 18.1% | 44.0% | 9.8% | **20.7%** | 4.63 | 15 |
+| medium | b | 8.0% | 33.6% | 10.5% | **11.8%** | 8.54 | 13 |
+| faster | ab | 10.4% | 29.0% | 3.6% | **12.2%** | 2.45 | 24 |
+| faster | a | 13.1% | 34.6% | 3.1% | **14.9%** | 1.89 | 27 |
+| faster | b | 5.1% | 22.9% | 4.2% | **7.4%** | 4.19 | 21 |
+| fastest | ab | 8.2% | 18.3% | 1.3% | **8.8%** | 1.45 | 31 |
+| fastest | a | 10.5% | 23.3% | 1.3% | **11.2%** | 1.00 | 30 |
+| fastest | b | 3.7% | 12.9% | 1.4% | **4.7%** | 3.18 | 32 |

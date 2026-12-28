@@ -1,0 +1,17 @@
+| group | library | files | MiB | saves | saves, files over 256 MiB kept | taken | wrong | enc MB/s | dec MB/s (rounds) | dec peak median / max MiB | over 256 | s per MiB saved |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| photo | brunsli | 34 | 299.7 | 17.65% | 17.65% | 32 | 0 | 6.0 | 7.7 (8.0, 7.6, 7.7) | 110 / 246 | 0 | 1.51 |
+| photo | lepton | 34 | 299.7 | 21.08% | 20.51% | 34 | 0 | 6.7 | 6.5 (6.5, 6.3, 6.6) | 111 / 278 | 1 | 1.51 |
+| photo | lepton-v3 | 34 | 299.7 | 21.08% | 20.51% | 34 | 0 | 8.3 | 7.9 (7.9, 7.9, 7.9) | 111 / 278 | 1 | 1.23 |
+| web | brunsli | 100 | 33.8 | 16.96% | 16.96% | 100 | 0 | 6.0 | 9.1 (8.7, 9.1, 9.2) | 35 / 36 | 0 | 1.71 |
+| web | lepton | 100 | 33.8 | 17.58% | 17.58% | 100 | 0 | 6.5 | 6.4 (6.4, 6.4, 6.5) | 35 / 36 | 0 | 1.84 |
+| web | lepton-v3 | 100 | 33.8 | 17.58% | 17.58% | 100 | 0 | 8.1 | 7.8 (7.6, 7.8, 7.9) | 35 / 36 | 0 | 1.50 |
+
+restoring several files at once, MB/s of original, median:
+  photo  brunsli     1 at once    8.2  2 at once   16.8  4 at once   30.4
+  photo  lepton      1 at once    6.7  2 at once   13.3  4 at once   25.7
+  photo  lepton-v3   1 at once    8.0  2 at once   16.0  4 at once   30.4
+  web    brunsli     1 at once    7.6  2 at once   14.8  4 at once   29.0
+  web    lepton      1 at once    5.8  2 at once   11.5  4 at once   22.9
+  web    lepton-v3   1 at once    6.7  2 at once   13.6  4 at once   26.9
+  failures 0 | step errors [('photo-026.jpg', 'brunsli', 'no output'), ('photo-027.jpg', 'brunsli', 'no output')]

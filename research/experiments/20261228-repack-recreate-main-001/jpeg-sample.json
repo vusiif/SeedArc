@@ -1,0 +1,12 @@
+{
+ "disk_files": 4187,
+ "disk_bytes": 3601781884,
+ "files": 584,
+ "bytes": 536870642,
+ "small": 319,
+ "halves": {
+  "b": 274,
+  "a": 310
+ },
+ "missing": 0
+}

@@ -1,0 +1,42 @@
+{
+ "cut tiny": {
+  "needs": 339,
+  "tried": 220,
+  "refused": 52,
+  "crash c0000409": 30,
+  "packed": 138,
+  "reported success, does not restore": 93,
+  "largest such buffer": 334,
+  "restores, but not the bytes of the large buffer": 45
+ },
+ "cut gray": {
+  "needs": 9198858,
+  "tried": 264,
+  "refused": 37,
+  "crash c0000409": 27,
+  "packed": 200,
+  "reported success, does not restore": 159,
+  "largest such buffer": 9198857,
+  "restores, but not the bytes of the large buffer": 0
+ },
+ "cut metadata-8mb": {
+  "needs": 14492892,
+  "tried": 264,
+  "refused": 116,
+  "crash c0000409": 17,
+  "packed": 131,
+  "reported success, does not restore": 90,
+  "largest such buffer": 14492891,
+  "restores, but not the bytes of the large buffer": 0
+ },
+ "msvc against gcc": {
+  "files": 88,
+  "same bytes": 88,
+  "other": []
+ },
+ "msvc against clang": {
+  "files": 88,
+  "same bytes": 88,
+  "other": []
+ }
+}
