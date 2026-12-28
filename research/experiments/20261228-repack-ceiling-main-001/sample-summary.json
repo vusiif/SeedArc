@@ -1,0 +1,167 @@
+{
+ "seed": "repack-ceiling-r0",
+ "disk_bytes": {
+  "zip": 32715273059,
+  "<kept>": 197484737044,
+  "7z": 8794047967,
+  "jpeg": 3601781884,
+  "png": 5063230525,
+  "mp4": 1307468603,
+  "ogg": 143838895,
+  "gzip": 6044457980,
+  "gif": 48612655,
+  "webp": 158859450,
+  "chm": 2174989,
+  "bzip2": 943961,
+  "zstd": 6311091,
+  "woff2": 9162924,
+  "heic": 3018662,
+  "rar": 32116099311,
+  "mp3": 2862048053,
+  "deb": 8258508,
+  "xz": 2895334464,
+  "woff": 4710792,
+  "mov": 2890162865,
+  "lz4": 6374708796,
+  "cab": 48403339,
+  "flac": 30199840279,
+  "crx": 4682276,
+  "bcfks": 89
+ },
+ "missing": {
+  "ceiling-zip": 12,
+  "ceiling-gzip": 1,
+  "ceiling-png": 21,
+  "trial-7z": 0,
+  "trial-bcfks": 0,
+  "trial-bzip2": 0,
+  "trial-cab": 0,
+  "trial-chm": 0,
+  "trial-crx": 0,
+  "trial-deb": 0,
+  "trial-flac": 0,
+  "trial-gif": 0,
+  "trial-gzip": 0,
+  "trial-heic": 0,
+  "trial-jpeg": 0,
+  "trial-lz4": 0,
+  "trial-mov": 0,
+  "trial-mp3": 0,
+  "trial-mp4": 0,
+  "trial-ogg": 0,
+  "trial-png": 16,
+  "trial-rar": 0,
+  "trial-webp": 0,
+  "trial-woff": 0,
+  "trial-woff2": 0,
+  "trial-xz": 0,
+  "trial-zip": 7,
+  "trial-zstd": 0
+ },
+ "groups": {
+  "c-zip": {
+   "files": 233,
+   "bytes": 536870905
+  },
+  "c-gzip": {
+   "files": 167,
+   "bytes": 536870779
+  },
+  "c-png": {
+   "files": 1000,
+   "bytes": 156905081
+  },
+  "t-7z": {
+   "files": 103,
+   "bytes": 122932217
+  },
+  "t-bcfks": {
+   "files": 1,
+   "bytes": 89
+  },
+  "t-bzip2": {
+   "files": 15,
+   "bytes": 943961
+  },
+  "t-cab": {
+   "files": 21,
+   "bytes": 48403339
+  },
+  "t-chm": {
+   "files": 7,
+   "bytes": 2174989
+  },
+  "t-crx": {
+   "files": 8,
+   "bytes": 4682276
+  },
+  "t-deb": {
+   "files": 3,
+   "bytes": 8258508
+  },
+  "t-flac": {
+   "files": 3,
+   "bytes": 119859652
+  },
+  "t-gif": {
+   "files": 47,
+   "bytes": 42382624
+  },
+  "t-gzip": {
+   "files": 55,
+   "bytes": 134217721
+  },
+  "t-heic": {
+   "files": 3,
+   "bytes": 3018662
+  },
+  "t-jpeg": {
+   "files": 128,
+   "bytes": 134217624
+  },
+  "t-mp3": {
+   "files": 19,
+   "bytes": 133398178
+  },
+  "t-mp4": {
+   "files": 7,
+   "bytes": 68912307
+  },
+  "t-ogg": {
+   "files": 47,
+   "bytes": 108205447
+  },
+  "t-png": {
+   "files": 760,
+   "bytes": 134217709
+  },
+  "t-rar": {
+   "files": 21,
+   "bytes": 68974868
+  },
+  "t-webp": {
+   "files": 1000,
+   "bytes": 37772318
+  },
+  "t-woff": {
+   "files": 29,
+   "bytes": 4688492
+  },
+  "t-woff2": {
+   "files": 69,
+   "bytes": 8545380
+  },
+  "t-xz": {
+   "files": 66,
+   "bytes": 134217440
+  },
+  "t-zip": {
+   "files": 68,
+   "bytes": 134217614
+  },
+  "t-zstd": {
+   "files": 14,
+   "bytes": 6311091
+  }
+ }
+}
