@@ -184,8 +184,8 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
 ## 9. REV-1227 整改任务与结果
 
 **现状（2026-12-27）**：[审查报告](docs/review_results/SeedArc_全项目审查_2026-12-27.md)共 43 条，v1 会话对着 `6e36bdb`（v1.1.3）核实后定下第一批 9 条、第二批延后、M7/M8/M9 不修。
-- **第一批 9 条**：已按序全部修完、全量验证并提交为 `35da05f`（`Fix batch 1 of the 2026-12-27 review (REV-1227)`，未推送、未改版本号）。
-- **第二批（用户授权“提交并继续吧”）**：已在工作区完成全部可执行项与全量跨平台验证（**未提交、未推送、未改版本号**），任务登记在 [STATUS.md](STATUS.md) 的 `REV-1227-FIX`。未动公共头 `core/include/seedarc/`、冻结格式 v1、`third_party/unrarun/`、`docs/users_idea/` 与已发布安装包 `build/installer/SeedArc-1.1.3-x64-setup.exe`。
+- **第一批 9 条**：已按序全部修完、全量验证并提交为 `35da05f`（`Fix batch 1 of the 2026-12-27 review (REV-1227)`，未改版本号）。
+- **第二批（用户授权“提交并继续吧”）**：已在工作区完成全部可执行项与全量跨平台验证（已提交 `bc044df`，未改版本号），任务登记在 [STATUS.md](STATUS.md) 的 `REV-1227-FIX`。未动公共头 `core/include/seedarc/`、冻结格式 v1、`third_party/unrarun/`、`docs/users_idea/` 与已发布安装包 `build/installer/SeedArc-1.1.3-x64-setup.exe`。
 
 ### 9.1 第一批 9 条修复与验证对照
 
@@ -211,7 +211,7 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
   - `clang-linux-tsan`（Clang 21.1.8）：**0 警告**，CTest **49/49 通过**，0 竞态报告（227.59 s；`foreign.out_of_memory` 按约定不编入 TSan）。
 - **未运行项**：CLion MCP 诊断（仅辅助）；`installer/sandbox-test.ps1`（第一批未改动 `installer/`）；新 libFuzzer 长时间运行；人工桌面点击复核。
 
-### 9.3 第二批修复与验证对照（未提交）
+### 9.3 第二批修复与验证对照
 
 | 分组 | 编号 | 改动文件与改法 | 验证情况 |
 | --- | --- | --- | --- |
@@ -258,7 +258,7 @@ v1 会话验收，对象是 `35da05f`、工作区里的第二批和远端 `ff5c7
 
 **第一批通过。** 新测试放到 v1.1.3 的代码上确实失败（H1、H2、H3、M3、M6、M10、M12；第二批的 M11、L10 也是）。M14、H7 只读了代码。
 
-**第二批有一处退步，v1 会话已改好（用户 2026-12-30“你来改”，未提交）：**
+**第二批有一处退步，v1 会话已改好（用户 2026-12-30“你来改”，已随第二批提交）：**
 
 - `core/foreign/output_tree.cpp` 的 `OutputTree::directory` 每建一个目录就 `reserve(size() + 1)`，数组不再成倍扩容，耗时随目录数平方增长。解压只含空目录的 tar（WSL，GCC Release，各测一次）：8 万个目录的处理器时间从 3.5 秒变成 72 秒，总时间从 79 秒变成 158 秒；2 万个从 1.2 秒变成 5.8 秒。现在仍先留好位置再记录，但容量不够时按倍数扩。改后重测，8 万个目录的处理器时间 1.1 秒、总时间 33 秒，2 万个是 0.9 秒。
 
