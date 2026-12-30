@@ -34,7 +34,7 @@
 **服务器上没有在跑的任务**（2026-12-31）。三个长任务都已取回核对，在本目录 `build/fetched-long/`，远端没清理：us2 `20261228T115904Z-404b870e`、rocky9 `20261228T121334Z-2ae3061a`、hk1 `20261228T122610Z-eaa81ffc`。
 
 - **不挂等待进程**（用户 2026-12-30 定）：用户开机后说一声，再把各台查一次。
-- **Ubuntu 的自动更新会重启长任务**：us2 上 `unattended-upgrades` 之后 `needrestart` 重启了任务，从头再跑。us2、hk1、in1 都是 Ubuntu，都可能遇到；改系统设置要先问用户。长任务结束时先看 `summary.txt` 有没有重复的行。
+- **Ubuntu 的自动更新会重启长任务**（us2 上发生过一次）。`long-task` 技能已改：任务运行时自动豁免，结束后自动恢复，见技能说明。收尾时看 `status` 的 `restarts` 和 `upgrade_restart_guard`。
 - **rocky9 第一轮** `20261228T115525Z-f83f084c` **已取回、核对，全过**：Release 和 ASan + UBSan 各 64/64，照片包和五档与 Windows 逐字节相同。结果在本目录 `build/ln1/fetched/`，远端还没清理，现在可以清。us2 的照片包字节也已看到相同（日志，没取回）。写进了 ADR-0038 第 12 节。
 - 第二轮的模糊测试对 7-Zip 的 C++ 库关掉了对齐检查，免得一直停在已知的 `ShrinkDecoder.cpp:123`。
 - 源码都是 `205b55f`。任务脚本、输入和 Windows 基准在本目录 `build/ln1/`、`build/ln2/`、`build/fz1/`、`build/hk1/`（不进 Git）。照片是程序合成的，没有真实照片。
