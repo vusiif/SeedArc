@@ -85,12 +85,14 @@ std::expected<void, Error> stage(Staging &staging, solid::ArchiveFile &a, const 
             }
             // The writing step runs under solid::catching on every thread, so an exception from
             // it is the same error for one writer as for several.
-            if (auto w = writers ? writers->push(e, entry, bytes, piece)
-                                 : solid::catching("writing a file",
-                                                   [&] {
-                                                       return staging.write(e, entry, bytes, piece,
-                                                                            staging.main_lane());
-                                                   });
+            if (auto w =
+                    writers ? solid::catching("writing a file",
+                                              [&] { return writers->push(e, entry, bytes, piece); })
+                            : solid::catching("writing a file",
+                                              [&] {
+                                                  return staging.write(e, entry, bytes, piece,
+                                                                       staging.main_lane());
+                                              });
                 !w) {
                 return w;
             }
@@ -206,14 +208,19 @@ std::expected<ExtractSummary, Error> extract_archive(const std::filesystem::path
     Staging staging{std::move(*staging_dir), stop};
     ExtractSummary s;
     solid::ProgressReporter progress{options.on_progress};
-    auto r = stage(staging, *a, *picked, options, s, progress, output, stop);
-    if (r) {
-        // The staged files' own bytes; directories and names are checked too, but cost little.
-        progress.begin(ProgressPhase::checking, output, staging.entries());
-        r = staging.publish(options.write_jobs, &progress, options.recheck_contents);
-    }
-    if (r) {
-        progress.end();
+    std::expected<void, Error> r;
+    try {
+        r = stage(staging, *a, *picked, options, s, progress, output, stop);
+        if (r) {
+            // The staged files' own bytes; directories and names are checked too, but cost little.
+            progress.begin(ProgressPhase::checking, output, staging.entries());
+            r = staging.publish(options.write_jobs, &progress, options.recheck_contents);
+        }
+        if (r) {
+            progress.end();
+        }
+    } catch (const std::bad_alloc &) {
+        r = std::unexpected(Error{ErrorCode::resource_limit, "out of memory"});
     }
     if (auto done = with_cleanup(std::move(r), staging); !done) {
         return std::unexpected(done.error());
@@ -304,28 +311,34 @@ std::expected<ConsolidateSummary, Error> consolidate_archive(const std::filesyst
     ExtractSummary extracted;
     std::expected<PackSummary, Error> packed =
         std::unexpected(Error{ErrorCode::integrity_error, "not packed"});
-    const auto everything = solid::pick(before, {});
-    // consolidate_archive reports only its packing (PackOptions::on_progress), below.
-    solid::ProgressReporter silent{ProgressCallback{}};
-    auto r = everything
-                 ? stage(staging, *a, *everything, ExtractOptions{}, extracted, silent, 0, stop)
-                 : std::expected<void, Error>{std::unexpected(everything.error())};
-    if (r) {
-        r = staging.check(); // the tree is packed from where it stands, so checked first
-    }
-    if (r) {
-        const auto name = staging.staging_name();
-        if (!name) {
-            r = std::unexpected(Error{ErrorCode::integrity_error, "staging directory has no name"});
-        } else {
-            const auto tree = target.parent_path() /
-                              std::filesystem::path{std::u8string{name->begin(), name->end()}} /
-                              std::filesystem::path{Staging::nested_name};
-            packed = solid::pack_tree_with(std::span{&tree, 1}, target, pack, hooks, stop);
-            if (!packed) {
-                r = std::unexpected(packed.error());
+    std::expected<void, Error> r;
+    try {
+        const auto everything = solid::pick(before, {});
+        // consolidate_archive reports only its packing (PackOptions::on_progress), below.
+        solid::ProgressReporter silent{ProgressCallback{}};
+        r = everything
+                ? stage(staging, *a, *everything, ExtractOptions{}, extracted, silent, 0, stop)
+                : std::expected<void, Error>{std::unexpected(everything.error())};
+        if (r) {
+            r = staging.check(); // the tree is packed from where it stands, so checked first
+        }
+        if (r) {
+            const auto name = staging.staging_name();
+            if (!name) {
+                r = std::unexpected(
+                    Error{ErrorCode::integrity_error, "staging directory has no name"});
+            } else {
+                const auto tree = target.parent_path() /
+                                  std::filesystem::path{std::u8string{name->begin(), name->end()}} /
+                                  std::filesystem::path{Staging::nested_name};
+                packed = solid::pack_tree_with(std::span{&tree, 1}, target, pack, hooks, stop);
+                if (!packed) {
+                    r = std::unexpected(packed.error());
+                }
             }
         }
+    } catch (const std::bad_alloc &) {
+        r = std::unexpected(Error{ErrorCode::resource_limit, "out of memory"});
     }
     // The staging tree is never published: removed by identity whether packing worked or not.
     const auto leftover = staging.rollback();

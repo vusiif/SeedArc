@@ -213,6 +213,11 @@ solid::RemovalSelection solid::plan_removal(const Index &index,
 
     sel.new_directories = solid::empty_directories(std::move(candidates), kept_file_paths);
     sel.added_empty_directories = sel.new_directories.size() - kept_old_dirs;
+    if (sel.new_directories.size() > max_archive_files) {
+        add_issue(sel.issues, ErrorCode::resource_limit,
+                  "removing those paths would exceed the maximum empty directory limit (" +
+                      std::to_string(max_archive_files) + ")");
+    }
 
     // D4: format version 1 forbids an archive with neither files nor recorded empty directories.
     if (sel.kept_files == 0 && sel.new_directories.empty()) {
@@ -384,7 +389,13 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
             std::clamp<std::size_t>(options.jobs.value_or(std::min<unsigned>(
                                         std::max(1U, std::thread::hardware_concurrency()), 8U)),
                                     1, solid::max_encode_jobs);
-        auto decode_opts = solid::decode_options(decode_threads, options.memory_budget);
+        std::optional<std::uint64_t> decode_budget = options.memory_budget;
+        if (!decode_budget) {
+            if (const auto limit = solid::memory_limit_bytes()) {
+                decode_budget = *limit / 100 * options.memory_budget_percent;
+            }
+        }
+        auto decode_opts = solid::decode_options(decode_threads, decode_budget);
 
         solid::ProgressReporter progress{options.on_progress};
         decode_opts.progress = &progress;
@@ -559,7 +570,7 @@ std::expected<RemoveSummary, Error> remove_from_archive(const std::filesystem::p
                 ExtractOptions ext_opts;
                 ext_opts.decode_jobs = decode_threads;
                 ext_opts.write_jobs = decode_threads;
-                ext_opts.memory_budget = options.memory_budget;
+                ext_opts.memory_budget = decode_budget;
                 ExtractSummary extracted;
                 if (auto r = extraction::stage(staging, *opened, gen_pick, ext_opts, extracted,
                                                progress, gp.kept_bytes, stop);

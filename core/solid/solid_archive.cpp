@@ -442,6 +442,9 @@ std::expected<PackSummary, Error> pack_tree_with(std::span<const std::filesystem
         return std::unexpected(input_bytes.error());
     }
     index.directories = std::move(directories);
+    if (auto ok = solid::check_index_limits(index); !ok) {
+        return std::unexpected(ok.error());
+    }
     if (listing->named || !options.into.empty()) {
         if (auto ok = check_paths(index); !ok) {
             return std::unexpected(Error{ErrorCode::invalid_argument,

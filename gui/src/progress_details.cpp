@@ -132,8 +132,13 @@ void ProgressDetails::reset() {
     latest_ = {};
     rate_.reset();
     clock_.start();
+    const bool hadRows = shownRows_ > 1;
+    const bool hadMore = !more_->isHidden();
     shownRows_ = 1;
     apply();
+    if (hadRows && hadMore == !more_->isHidden()) {
+        emit heightChanged();
+    }
 }
 
 void ProgressDetails::setProgress(const OperationProgress &progress) {
@@ -196,7 +201,9 @@ void ProgressDetails::apply() {
 void ProgressDetails::applyRow(const Row &row, const WorkingFile &file) {
     const bool large = file.size >= kLargeFile;
     const double share =
-        file.size == 0 ? 0.0 : static_cast<double>(file.done) / static_cast<double>(file.size);
+        file.size == 0
+            ? 0.0
+            : std::clamp(static_cast<double>(file.done) / static_cast<double>(file.size), 0.0, 1.0);
     setElided(row.name, file.path);
     row.share->setText(large            ? QStringLiteral("%1%").arg(static_cast<int>(share * 100))
                        : file.size != 0 ? formatBytes(file.size)

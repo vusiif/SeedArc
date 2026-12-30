@@ -19,6 +19,7 @@
 #include "motion.hpp"
 #include "operation_runner.hpp"
 #include "preview_pane.hpp"
+#include "progress_details.hpp"
 #include "recompress_dialog.hpp"
 #include "seedarc/foreign_archive.hpp"
 #include "settings_dialog.hpp"
@@ -49,6 +50,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPlainTextEdit>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QScrollArea>
@@ -177,6 +179,8 @@ class GuiAppWindowTests final : public QObject {
     void nothingIsCutOff();
     void appearanceIsRemembered();
     void settingsAreTakenAndExplained();
+    void settingsKeepsShellSeedForOtherFormats();
+    void progressDetailsClampsAndShrinksOnReset();
     void settingsCanBeReset();
     void historyStepsAreCounted();
     void historyShowsEarlierStates();
@@ -2154,6 +2158,64 @@ void GuiAppWindowTests::settingsAreTakenAndExplained() {
     QVERIFY(now.compression.customRecipeOrSeed.isEmpty());
     QCOMPARE(now.runtime.maxFiles, std::uint64_t{99});
     QVERIFY(!now.runtime.maxOutputBytes.has_value());
+}
+
+void GuiAppWindowTests::settingsKeepsShellSeedForOtherFormats() {
+    const SettingsStore store(temp_->filePath(QStringLiteral("shell-seed.ini")));
+    AppSettings initial = SettingsStore::factoryDefaults();
+    initial.shell.archiveFormat = QStringLiteral("sarc");
+    initial.shell.recipeOrSeed = QStringLiteral("0x00048565");
+    store.save(initial);
+
+    AppWindow window(store, false);
+    window.show();
+    named<QPushButton>(window, QStringLiteral("设置"))->click();
+    auto *dialog = window.findChild<SettingsDialog *>();
+    QVERIFY(dialog != nullptr);
+    button(*dialog, QStringLiteral("更多选项"))->click();
+
+    auto *shellSeed = named<QLineEdit>(*dialog, QStringLiteral("右键“直接压缩”使用"));
+    auto *shellFormat = named<QComboBox>(*dialog, QStringLiteral("右键“直接压缩”存成"));
+    QVERIFY(shellSeed != nullptr && shellFormat != nullptr);
+    // Enter an invalid draft seed, then switch shell format away from .sarc:
+    // the previously saved valid recipeOrSeed must not be overwritten or cleared (M11).
+    shellSeed->setText(QStringLiteral("not-a-seed"));
+    emit shellSeed->editingFinished();
+    QCOMPARE(store.load().shell.recipeOrSeed, QStringLiteral("0x00048565"));
+
+    const int zipIdx = shellFormat->findText(QStringLiteral(".zip"));
+    QVERIFY(zipIdx >= 0);
+    shellFormat->setCurrentIndex(zipIdx);
+    QCOMPARE(store.load().shell.archiveFormat, QStringLiteral("zip"));
+    QCOMPARE(store.load().shell.recipeOrSeed, QStringLiteral("0x00048565"));
+}
+
+void GuiAppWindowTests::progressDetailsClampsAndShrinksOnReset() {
+    ProgressDetails details;
+    details.resize(360, 200);
+    QSignalSpy heightSpy(&details, &ProgressDetails::heightChanged);
+
+    OperationProgress p;
+    p.phase = seedarc::experimental::ProgressPhase::decoding;
+    p.done = 100;
+    p.total = 200;
+    p.filesDone = 1;
+    p.filesTotal = 3;
+    // Large file whose reported done > size must clamp to 100%, and 3 active files grow rows to 3.
+    p.files = {
+        {QStringLiteral("big.bin"), quint64{40} << 20, quint64{32} << 20},
+        {QStringLiteral("b.txt"), 10, 100},
+        {QStringLiteral("c.txt"), 10, 100},
+    };
+    details.setProgress(p);
+    QTRY_VERIFY_WITH_TIMEOUT(heightSpy.count() >= 1, 2'000);
+    const auto bars = details.findChildren<QProgressBar *>();
+    QVERIFY(!bars.isEmpty());
+    QCOMPARE(bars.first()->value(), bars.first()->maximum());
+
+    heightSpy.clear();
+    details.reset();
+    QVERIFY(heightSpy.count() >= 1);
 }
 
 void GuiAppWindowTests::settingsCanBeReset() {

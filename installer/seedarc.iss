@@ -212,17 +212,23 @@ begin
   end;
 end;
 
-// The tasks of the installation this one replaces, as ",menu,path,"; read before Setup writes
+// The tasks and install location of the installation this one replaces, read before Setup writes
 // its own.
 var
   PreviousTasks: String;
+  PreviousDir: String;
 
 procedure ReadPreviousTasks;
+var
+  UninstallKey: String;
 begin
-  if not RegQueryStringValue(HKA, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Copy(SetupSetting("AppId"), 2)}_is1',
-      'Inno Setup: Selected Tasks', PreviousTasks) then
+  UninstallKey := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#Copy(SetupSetting("AppId"), 2)}_is1';
+  if not RegQueryStringValue(HKA, UninstallKey, 'Inno Setup: Selected Tasks', PreviousTasks) then
     PreviousTasks := '';
   PreviousTasks := ',' + PreviousTasks + ',';
+  if not RegQueryStringValue(HKA, UninstallKey, 'InstallLocation', PreviousDir) then
+    PreviousDir := '';
+  PreviousDir := RemoveBackslashUnlessRoot(PreviousDir);
 end;
 
 // OwnKey's PathEntry is the PATH entry Setup added, or empty when it added none: an entry the user
@@ -235,8 +241,12 @@ begin
   App := ExpandConstant('{app}');
   if not RegQueryStringValue(HKA, OwnKey, 'PathEntry', Ours) then begin
     Ours := '';
-    if Pos(',path,', PreviousTasks) > 0 then
-      Ours := App;
+    if Pos(',path,', PreviousTasks) > 0 then begin
+      if PreviousDir <> '' then
+        Ours := PreviousDir
+      else
+        Ours := App;
+    end;
   end;
   if (Ours <> '') and (not Wanted or (CompareText(Ours, App) <> 0)) then begin
     ChangePath(Ours, False);
@@ -250,7 +260,7 @@ end;
 // The desktop shortcut of an earlier installation, if it still starts this program.
 procedure RemoveDesktopShortcut;
 var
-  Link: String;
+  Link, Target: String;
   Shell: Variant;
 begin
   Link := ExpandConstant('{autodesktop}\SeedArc.lnk');
@@ -258,7 +268,9 @@ begin
     exit;
   try
     Shell := CreateOleObject('WScript.Shell');
-    if CompareText(Shell.CreateShortcut(Link).TargetPath, ExpandConstant('{app}\{#AppExe}')) = 0 then
+    Target := Shell.CreateShortcut(Link).TargetPath;
+    if (CompareText(Target, ExpandConstant('{app}\{#AppExe}')) = 0) or
+       ((PreviousDir <> '') and (CompareText(Target, PreviousDir + '\{#AppExe}') = 0)) then
       DeleteFile(Link);
   except
     Log('The desktop shortcut was left: ' + GetExceptionMessage);

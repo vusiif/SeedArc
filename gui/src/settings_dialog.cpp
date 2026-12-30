@@ -313,8 +313,9 @@ void SettingsDialog::take() {
         const QString output = maxOutput_->text().trimmed();
         run.maxOutputBytes = output.isEmpty() ? std::nullopt : parseByteSize(output);
     }
+    const bool sarc = shellFormat_->currentData().toString() == QStringLiteral("sarc");
     next.shell.archiveFormat = shellFormat_->currentData().toString();
-    if (!isInvalid(shellSeed_)) {
+    if (sarc && !isInvalid(shellSeed_)) {
         next.shell.recipeOrSeed = shellSeed_->text().trimmed();
     }
 

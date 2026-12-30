@@ -161,7 +161,7 @@ std::string pathList(IDataObject *data, std::wstring &error) {
 fs::path writeList(const std::string &list, std::wstring &error) {
     std::wstring temp(MAX_PATH + 1, L'\0');
     const DWORD length = GetTempPathW(static_cast<DWORD>(temp.size()), temp.data());
-    if (length == 0 || length > temp.size()) {
+    if (length == 0 || length >= temp.size()) {
         error = withSystemError(L"找不到临时文件夹。", GetLastError());
         return {};
     }
@@ -208,6 +208,10 @@ fs::path ownDirectory() {
 
 bool startGui(const wchar_t *action, const fs::path &list, std::wstring &error) {
     const fs::path directory = ownDirectory();
+    if (directory.empty()) {
+        error = withSystemError(L"找不到程序所在的文件夹。", GetLastError());
+        return false;
+    }
     const fs::path program = directory / L"seedarc_gui.exe";
     // Neither path can contain a quote or end in a backslash.
     std::wstring command = L"\"" + program.wstring() + L"\" --shell " + action + L" --list \"" +

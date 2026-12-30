@@ -1500,8 +1500,9 @@ std::expected<Data, Error> build(const Value &root) {
 
     // Formats, sorted by id.
     const auto *formats = root.find("formats");
-    if (!formats->is(Value::Kind::array) || formats->items.empty()) {
-        return std::unexpected(refuse("formats must be a non-empty array"));
+    if (!formats->is(Value::Kind::array) || formats->items.empty() ||
+        formats->items.size() > max_rules) {
+        return std::unexpected(refuse("formats must be a non-empty bounded array"));
     }
     for (const auto &f : formats->items) {
         if (!has_exact_keys(f, {"container", "id", "payload", "payload_from"})) {

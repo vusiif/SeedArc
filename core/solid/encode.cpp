@@ -341,8 +341,21 @@ std::expected<JobsReport, Error> encode_frames(const RecipeFields &recipe,
             }
             encoded[f] = std::move(*out);
         } catch (const std::bad_alloc &) {
-            encoded[f] =
-                std::unexpected(Error{ErrorCode::resource_limit, "out of memory encoding a frame"});
+            try {
+                encoded[f] = std::unexpected(
+                    Error{ErrorCode::resource_limit, "out of memory encoding a frame"});
+            } catch (...) {
+                encoded[f] = std::unexpected(Error{ErrorCode::resource_limit, {}});
+            }
+        } catch (const std::exception &e) {
+            try {
+                encoded[f] = std::unexpected(
+                    Error{ErrorCode::io_error, std::string{"encoding a frame: "} + e.what()});
+            } catch (...) {
+                encoded[f] = std::unexpected(Error{ErrorCode::io_error, {}});
+            }
+        } catch (...) {
+            encoded[f] = std::unexpected(Error{ErrorCode::io_error, {}});
         }
     };
 

@@ -10,7 +10,7 @@ add_executable(seedarc_codec_dictionary_tests codec_dictionary_tests.cpp)
 target_link_libraries(seedarc_codec_dictionary_tests PRIVATE seedarc_codec_dictionary)
 seedarc_target_defaults(seedarc_codec_dictionary_tests)
 add_test(NAME codec.dictionary_research COMMAND seedarc_codec_dictionary_tests)
-set_tests_properties(codec.dictionary_research PROPERTIES TIMEOUT 60)
+set_tests_properties(codec.dictionary_research PROPERTIES TIMEOUT 300)
 
 # ADR-0005: the path profile's Unicode tables against the pinned UCD conformance data.
 set(SEEDARC_UCD_DIR "${PROJECT_SOURCE_DIR}/third_party/unicode-ucd/17.0.0")
@@ -83,7 +83,7 @@ target_link_libraries(seedarc_codec_tests PRIVATE SeedArc::core)
 target_include_directories(seedarc_codec_tests PRIVATE "${PROJECT_SOURCE_DIR}/core")
 seedarc_target_defaults(seedarc_codec_tests)
 add_test(NAME codec.boundary COMMAND seedarc_codec_tests)
-set_tests_properties(codec.boundary PROPERTIES TIMEOUT 60)
+set_tests_properties(codec.boundary PROPERTIES TIMEOUT 300)
 
 # Solid recipe archives (port plan P2): recipes, tiers, grouping, and pack / describe / verify
 # with refusals and damage on real directories (Windows and Linux; elsewhere the in-memory part).

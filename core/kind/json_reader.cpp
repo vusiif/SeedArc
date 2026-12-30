@@ -2,6 +2,7 @@
 #include "kind/json_reader.hpp"
 
 #include <algorithm>
+#include <unordered_set>
 #include <utility>
 
 namespace seedarc::json {
@@ -14,9 +15,15 @@ Error invalid(std::string_view what, std::size_t at) {
 
 class Reader {
   public:
+    static constexpr std::size_t max_bytes = std::size_t{32} << 20;
+    static constexpr std::size_t max_values = 2'000'000;
+
     Reader(std::string_view text, std::size_t max_depth) : text_{text}, max_depth_{max_depth} {}
 
     std::expected<Value, Error> document() {
+        if (text_.size() > max_bytes) {
+            return std::unexpected(invalid("document too large", 0));
+        }
         skip_space();
         auto value = parse_value(0);
         if (!value) {
@@ -33,6 +40,7 @@ class Reader {
     std::string_view text_;
     std::size_t max_depth_;
     std::size_t pos_ = 0;
+    std::size_t values_ = 0;
 
     [[nodiscard]] bool at_end() const noexcept { return pos_ >= text_.size(); }
     [[nodiscard]] char peek() const noexcept { return text_[pos_]; }
@@ -56,6 +64,9 @@ class Reader {
     }
 
     std::expected<Value, Error> parse_value(std::size_t depth) {
+        if (++values_ > max_values) {
+            return std::unexpected(invalid("too many values", pos_));
+        }
         if (at_end()) {
             return std::unexpected(invalid("unexpected end", pos_));
         }
@@ -253,6 +264,7 @@ class Reader {
             ++pos_;
             return v;
         }
+        std::unordered_set<std::string> seen;
         while (true) {
             skip_space();
             if (at_end() || peek() != '"') {
@@ -263,8 +275,17 @@ class Reader {
             if (!key) {
                 return std::unexpected(std::move(key.error()));
             }
-            if (std::ranges::find(v.keys, *key) != v.keys.end()) {
+            const bool duplicate = v.keys.size() < 16
+                                       ? std::ranges::find(v.keys, *key) != v.keys.end()
+                                       : seen.contains(*key);
+            if (duplicate) {
                 return std::unexpected(invalid("duplicate member name", key_at));
+            }
+            if (v.keys.size() == 16) {
+                seen.insert(v.keys.begin(), v.keys.end());
+            }
+            if (v.keys.size() >= 16) {
+                seen.insert(*key);
             }
             skip_space();
             if (at_end() || peek() != ':') {

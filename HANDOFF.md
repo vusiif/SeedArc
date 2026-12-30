@@ -91,7 +91,11 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
 
 - **本机**：Windows 10，PowerShell 7 优先（用户偏好），MSVC VS 2026（构建目录 `build/msvc-vs2026-release` 等，预设见 `CMakePresets.json`）。CLion MCP 经常连不上，诊断只是辅助（记忆规则），连不上就记一句，不当阻塞。
 - **WSL**：GCC 15.2、Clang、Ninja、vcpkg 在 `~/vcpkg`。**非交互 shell 里没有 `VCPKG_ROOT`**，要先 `export VCPKG_ROOT=~/vcpkg` 再 `cmake --preset gcc-linux-release` / `clang-linux-asan-ubsan`。主克隆 `~/SeedArc`（本地分支较旧，用 `git fetch` 后基于 `origin/main` 开分离 worktree）。`~/SeedArc` 的 `main` 还停在很早的 `01cce388`，不要在它上面构建。核对改动的做法：在 Windows 侧用临时 index 把工作树快照成临时 ref，WSL 里 `git fetch` 后在分离 worktree（如 `~/rar`）里构建，用完删掉 worktree、WSL 分支和 Windows 侧的临时 ref。WSL 有时起不来，报 `CreateVm/HCS/0x800705aa`；请用户手动打开一个 WSL 终端并开着，之后就能用（2026-12-20 两次都这样解决）。
-- **服务器**：AXIS-001 已测完，三台都没有本项目的任务在跑；用前先看一眼。用法看 `remote-servers`、`in-long-task`、`hk-long-task`、`rclone-transfer` 这几个 skill；正式计时只在印度；香港可以直接选用。每次上传 / 下载都要用户逐次同意，并计时、记进 `research/local/transfer-log.jsonl`；本地代理会让上传绕道美国，慢是正常的；大文件分块并行传。
+- **服务器**（用户 2026-12-28 重写了 skill，以 skill 为准）：选机器先看 `remote-servers`，跑任务用 `long-task`，传文件用 `rclone-transfer`；原来的 `in-long-task`、`hk-long-task` 已经没有了。
+  - 基准和正式计时只用 in1；普通长测试、构建、Sanitizer、模糊测试用 us2 或 rocky9；hk1 只跑低内存的小任务。jp1 只放网站，不跑测试；us1 不许碰。
+  - 用 `rclone-transfer` 传文件每次都先问用户，往 rocky9 上传（包括 `long-task prepare`）也一样。计时记进 `research/local/transfer-log.jsonl`。
+  - 现在走 Tailscale 直连，不再绕道美国；往 in1、us2 单流上传仍然慢，大文件分块并行传。
+  - in1 上的工具链目录 `20261123T123105Z-d5596074` 不要清理。不要显示或提交服务器的真实地址。
 
 ---
 
@@ -177,9 +181,11 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
 
 ---
 
-## 9. REV-1227 整改任务与第一批结果
+## 9. REV-1227 整改任务与结果
 
-**现状（2026-12-27）**：[审查报告](docs/review_results/SeedArc_全项目审查_2026-12-27.md)共 43 条，v1 会话对着 `6e36bdb`（v1.1.3）核实后定下第一批 9 条、第二批延后、M7/M8/M9 不修。**第一批 9 条已按序全部修完并完成全量验证（未提交、未推送、未改版本号）**，任务登记在 [STATUS.md](STATUS.md) 的 `REV-1227-FIX`（待验收）。未动公共头 `core/include/seedarc/`、冻结格式 v1、`third_party/`、`installer/` 与已发布安装包。
+**现状（2026-12-27）**：[审查报告](docs/review_results/SeedArc_全项目审查_2026-12-27.md)共 43 条，v1 会话对着 `6e36bdb`（v1.1.3）核实后定下第一批 9 条、第二批延后、M7/M8/M9 不修。
+- **第一批 9 条**：已按序全部修完、全量验证并提交为 `35da05f`（`Fix batch 1 of the 2026-12-27 review (REV-1227)`，未推送、未改版本号）。
+- **第二批（用户授权“提交并继续吧”）**：已在工作区完成全部可执行项与全量跨平台验证（**未提交、未推送、未改版本号**），任务登记在 [STATUS.md](STATUS.md) 的 `REV-1227-FIX`。未动公共头 `core/include/seedarc/`、冻结格式 v1、`third_party/unrarun/`、`docs/users_idea/` 与已发布安装包 `build/installer/SeedArc-1.1.3-x64-setup.exe`。
 
 ### 9.1 第一批 9 条修复与验证对照
 
@@ -205,23 +211,26 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
   - `clang-linux-tsan`（Clang 21.1.8）：**0 警告**，CTest **49/49 通过**，0 竞态报告（227.59 s；`foreign.out_of_memory` 按约定不编入 TSan）。
 - **未运行项**：CLion MCP 诊断（仅辅助）；`installer/sandbox-test.ps1`（第一批未改动 `installer/`）；新 libFuzzer 长时间运行；人工桌面点击复核。
 
-### 9.3 第二批：属实但影响小（待用户同意后再做）
+### 9.3 第二批修复与验证对照（未提交）
 
-第一批做完并验收后，用户同意再做。
+| 分组 | 编号 | 改动文件与改法 | 验证情况 |
+| --- | --- | --- | --- |
+| OOM 安全与单测 | **H4、M1、M4、M5、H6** | `core/solid/{worker_errors.hpp,input_source.cpp,encode.cpp,decode.cpp,staging.hpp,extract.cpp}`：`noexcept` 回调内嵌 `try/catch` 兜底避免 `std::terminate`；`decode` 并行任务统一走 `catching()`；`Staging` 增加 `active_` RAII 析构回滚，并将 `rollback()` 改为逆序索引零堆分配删除；`ParallelWrite::push` 与 `extract`/`consolidate` 补齐 OOM 守卫。<br>`core/foreign/{output_tree.cpp,create.cpp,foreign_archive.cpp}`：`OutputTree::directory` 增加 `UndoChild` 与预留（`siblings` 在 `children_.reserve` 之后绑定防悬垂引用）；`create`/`with_stream` 补齐 `catch(...)` 与句柄释放保证。<br>`tests/foreign_alloc_tests.cpp`：`countdown` 由 `thread_local` 改为 `std::atomic<long>`（保留 4 KiB 下限），补充对齐 `operator new/delete`，不再吞掉逃逸的 `std::bad_alloc` | `foreign.out_of_memory` 在 Windows Release（0.38 s）、WSL GCC Release（0.18 s）与 Clang ASan+UBSan 全部通过，0 残留、0 逃逸异常 |
+| POSIX FIFO 与核心/CLI/Shell 清理 | **H5、M2、L1、L2、L3、L5、L11、L12、L13** | `core/foreign/sevenzip.{hpp,cpp}`（**未改 `unrarun`**）：POSIX 下改用 `O_RDONLY \| O_NONBLOCK \| O_NOCTTY \| O_CLOEXEC` + `fstat(S_ISREG)` + `pread` 消除检查到打开之间的 FIFO 竞态；`core/solid/decode.cpp` 去掉 `/proc/self/fd` 失败后回退阻塞 `open(path)`。<br>`core/solid/{solid_archive.cpp,remove.cpp,recipe.hpp,staging.hpp}`：`pack_tree_with` 编码前预检 `check_index_limits`；`plan_removal` 校验 `new_directories <= max_archive_files`；`remove.cpp` 解码预算透传 `memory_budget_percent`；修正 `recipe.hpp` 尾部级别过时注释；`Staging::verify_file` 进度上报完整归档路径。<br>`core/kind/{json_reader.cpp,kind_probe.cpp}`：增加 `32 MiB` / `2,000,000` 值上限、大对象哈希判重与 `formats <= max_rules`。<br>`core/filesystem/safe_output_directory.inc`：Windows 端跳过 `.` 分量与 POSIX 对齐。<br>`cli/{main.cpp,password.cpp}`：`consolidate` 的 `leftover` 走 `terminal_text()`、`list`/`foreign_list` 饱和累加字节、`append --into` 捕获 `std::system_error`；终端回显恢复改 RAII，POSIX 密码与 `--password-stdin` 增加 64 KiB 行上限。<br>`shell/main.cpp` 与 `installer/sandbox-test.ps1`：`GetTempPathW` 判 `>=`、`startGui` 判空目录、`.wsb` `<HostFolder>` 增加 XML 转义 | Windows MSVC Release 55/55、WSL GCC 51/51、ASan+UBSan 51/51、TSan 50/50 全部通过；扩充后的 `cli.posix_fifo` 与 `cli.posix_output_path` 在 Linux 三套环境均通过 |
+| GUI 清理 | **M11、M13、M19、L6、L7、L9、L10、L15** | `gui/src/settings_dialog.cpp`：`shellSeed_` 写入增加 `sarc &&` 守卫（M11）。<br>`gui/src/{compress_dialog.{hpp,cpp},form_fields.{hpp,cpp},recompress_dialog.cpp,tool_window.cpp}`：按 `(folder, name[, format])` 缓存输出路径探测，启动与写入后显式失效重探（M13）。<br>`gui/src/item_fetcher.cpp`：`defaultRoot()` 支持 `SEEDARC_GUI_TEMP_ROOT` 环境变量覆盖（M19），全路径/异常分支 RAII 擦除密码（L15）。<br>`gui/src/take_out.cpp`：`takeOutForeign` 仅在确实命中输出字节上限时替换为“超过一次最多解压出多少”并保留 `details`（L6）。<br>`gui/src/app_window_change.cpp`：`undoLastChange()` 增加 `!canChange()` 守卫（L7）；`onChanged()` 在 `outcome.waiting` 返回前先展示 `outcome.leftover`（L9）。<br>`gui/src/{progress_details.cpp,form_fields.cpp,motion.cpp,space_map.cpp}`：进度比例 clamp 到 `[0, 1]` 且 `reset()` 缩行发 `heightChanged()`；`window->screen()` 判空回退；`SpaceMap::fill` 在 `left == 0` 时不追加空余块（L10）。<br>`gui/src/{level_field.cpp,archive_change.cpp,operation_runner.cpp,extract_target_dialog.cpp,theme_icons.cpp,shell_request.cpp}`：负值守卫、临时文件名判空、`startChange`/`startUndoChange` 补 `catch(...)`、清理无用常量与包含、明文注明 RAR4 `.r00` 分卷按 ADR-0024 刻意排除（L15/M19） | 新增 `gui.app_window::settingsKeepsShellSeedForOtherFormats`（M11）与 `progressDetailsClampsAndShrinksOnReset`（L10）；Windows `-j 4` 并行 CTest 全部 GUI 项通过 |
+| 安装器、构建、测试与 Fuzz | **M15、M16、M17、M18、M19、H8、L14、L16** | `installer/seedarc.iss`：`ssInstall` 读取旧 `InstallLocation` 至 `PreviousDir`，跨目录从 `<= 1.1.2` 升级时正确清理旧 PATH 与旧桌面快捷方式（M15）。<br>`gui/tests/CMakeLists.txt`、`shell/CMakeLists.txt`：保留 `-o` 文件输出，为全部 GUI 测试与 `shell.server` 增加 `TIMEOUT 300`，并为各 GUI 测试注入独立 `SEEDARC_GUI_TEMP_ROOT`（M16/M19）。<br>`core/CMakeLists.txt`：拆分 `seedarc_decoder_alloc` 静态库，恢复 C++23 与项目警告选项（M17）。<br>`CMakeLists.txt`：`/guard:cf` 增加 `AND NOT SEEDARC_BUILD_FUZZERS`（L14）。<br>`tests/cli_stdin_windows_tests.cpp`、`tests/check_cli.cmake`：Windows `cli.password_stdin` 扩展 `extract` 与 `compress --encrypt` 中断验证；`cli.posix_fifo` 扩展 `consolidate`/`split`/外来 FIFO/FIFO 输出、stderr 与无残留断言且单项超时降至 20 s；`cli.posix_output_path` 增加 `..` 与符号链接父目录拒绝用例（M18/L14）。<br>`fuzz/{foreign_fuzz.cpp,solid_fuzz.cpp,kind_fuzz.cpp,CMakeLists.txt}`、`fuzz/corpus/kind/minimal.json`、`CMakePresets.json`、`docs/testing.md`：`foreign_fuzz` 改为输入派生密码/编码并断言 `detect`/`list` 一致及 `remove_all` 错误码；`solid_fuzz` 增加双包 `splice` 与 `plan_removal`；新增 `kind` fuzz 目标与回放测试（H8）。<br>`third_party/README.md`：更新 7-Zip 为“解压与压缩、带 8 处本地补丁”（L16） | Windows 55/55、WSL GCC 51/51、ASan+UBSan 51/51、TSan 50/50 均通过；WSL `clang-linux-fuzz` 0 警告编译全部 7 个目标，`kind`（5,738 次/6 s）、`foreign`（1,787 次/6 s）、`solid`（449 次/6 s）冒烟 0 崩溃；`installer/build.ps1` 编译出测试安装包 `build/installer-rev1227-b2/SeedArc-1.1.3-x64-setup.exe`（12,699,877 B，未动已发布包） |
+| 刻意延后 / 未改动 | **L4、L8、L14（局部）、L16（局部）** | `L4`（密码擦除强化）为已知延后项；`L8` 核实未复现且暂不动多句柄拖出结构；`L14` 的 `.sandbox-test` 与 `realRecycleBin` 重构及 `L16` 的 `VS_VERSION_INFO` 资源按范围未动 | — |
 
-| 编号 | 核实结果 |
-| --- | --- |
-| H4、M1、M4、M5 | 代码确有缺口，**只在内存耗尽时**才碰到：进程直接结束、留下 `.seedarc-*.tmp`，或异常逃出公共接口。都是读代码得出的，没有复现 |
-| H6 | 测试缺口属实：`countdown` 是 `thread_local`，写线程里的失败测不到；逃出来的 `bad_alloc` 被测试吞掉。应和 M5 一起做。注意 7-Zip 有些小分配失败会直接结束进程（见 8.3），4 KiB 的下限要留着 |
-| H5 | **写重了**：直接给管道文件，zip / 7z / rar / tar.gz、RAR 第一卷和第二卷都被拒绝，退出码 5。只有在“检查”和“打开”之间换掉文件才会卡住（在 WSL 上不停地换，5 次里卡了 2 次）。只修 `core/foreign/sevenzip.cpp`，不改 unrarun |
-| M2 | 同类的竞争，还要系统没有 `/proc` |
-| H8 | 模糊测试的覆盖不够，不是程序出错 |
-| M11 | **后果写错了**：保存时有 `sanitizeCustomRecipeOrSeed`，无效的 Seed 不会存进去；实际后果是原来存的有效值被清空。加 `sarc &&` 条件的修法可用 |
-| M13 | 属实：每次编辑都在界面线程查磁盘，慢盘或网络盘上可能卡 |
-| M15 | 属实，只影响从 1.1.2 或更早版本升级、同时换了安装目录的人 |
-| M16 | GUI 测试和 `shell.server` 没有单独的 `TIMEOUT` 属实。输出写到文件是有意的（见 `gui/tests/CMakeLists.txt` 的注释），不必改掉 |
-| M17、M18、M19 | 属实，是编译选项、测试覆盖和并行测试互相影响的问题 |
-| L1–L16 | 读了大部分代码，没有逐条复现。L4 是已知项；L5、L6、L7、L11（`leftover` 未转义）、L16 读代码确认属实。L9 要补充：选“换成新的”时走的是另一次操作，残留提示仍然丢失。L8 没能确认，修之前先复现 |
+### 9.3.1 第二批验收证据与未验证项
+
+- **格式与边界**：45 个改动/新增 C++ 文件 `clang-format --dry-run --Werror` 全通过；`core/include/`、`third_party/unrarun/`、`docs/users_idea/` 0 改动；版本号仍为 `1.1.3`。
+- **Windows**：MSVC VS 2026 GUI Release 全目标构建 **0 警告**；全量 CTest（`-j 4`）**55/55 通过**（154.37 s，含 `fuzz.replay.kind`、`cli.password_stdin` 3 场景、金样本 `decode`+`reproduce`、`shell.server` 与全部 GUI 项）。
+- **Linux（WSL，经临时 ref 与分离 worktree `~/rev1227-b2` 构建，用完已清理）**：
+  - `gcc-linux-release`（GCC 15.2）：**0 警告**，CTest **51/51 通过**（40.13 s）；
+  - `clang-linux-asan-ubsan`（Clang 21.1.8）：**0 警告**，CTest **51/51 通过**，0 Sanitizer 报告（1054.91 s）；
+  - `clang-linux-tsan`（Clang 21.1.8）：**0 警告**，CTest **50/50 通过**，0 竞态报告（219.87 s）；
+  - `clang-linux-fuzz`（Clang 21.1.8）：**0 警告**编完 7 个 fuzz 目标，`kind` / `foreign` / `solid` 各跑 5 s 冒烟（共 7,974 次），0 崩溃。
+- **安装包编译与沙盒验证**：`installer/build.ps1` 在独立目录 `build/installer-rev1227-b2` 编译测试安装包通过（`SeedArc-1.1.3-x64-setup.exe`，12,699,877 B，未动已发布包）；`installer/sandbox-test.ps1` 实跑 `SeedArc-1.1.2-x64-setup.exe -> build/installer-rev1227-b2/SeedArc-1.1.3-x64-setup.exe` **53/53 全部通过**（3 分 53 秒，0 FAIL / 0 ERROR，含 `1.1.2 -> 1.1.3` 升级、PATH 去重与恢复、桌面快捷方式取消清理、冲突目录退出码 7、全用户与标准用户安装卸载；注：`sandbox-run.ps1` 升级用例走默认安装目录，M15 跨 `/DIR=` 路径分支由静态核查覆盖）。**未验证项**：M15 跨 `/DIR=` 实机沙盒用例、CLion MCP 诊断、长时 libFuzzer 与人工桌面点击复核。
 
 ### 9.4 不成立，不要修
 
@@ -242,3 +251,24 @@ ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-
 
 - 核实时没有重跑全套测试、Sanitizer、模糊测试、安装器沙盒和 CLion 诊断。54/54 是审查方报告的结果。
 - 界面的复现用离屏方式跑的（临时程序链接现成的 Release 库，已删除），没有在真实窗口里点。
+
+### 9.7 验收结果（2026-12-30）
+
+v1 会话验收，对象是 `35da05f`、工作区里的第二批和远端 `ff5c74a` 合并后的临时副本。验收时没有改产品代码，临时副本已删除。
+
+**第一批通过。** 新测试放到 v1.1.3 的代码上确实失败（H1、H2、H3、M3、M6、M10、M12；第二批的 M11、L10 也是）。M14、H7 只读了代码。
+
+**第二批有一处退步，v1 会话已改好（用户 2026-12-30“你来改”，未提交）：**
+
+- `core/foreign/output_tree.cpp` 的 `OutputTree::directory` 每建一个目录就 `reserve(size() + 1)`，数组不再成倍扩容，耗时随目录数平方增长。解压只含空目录的 tar（WSL，GCC Release，各测一次）：8 万个目录的处理器时间从 3.5 秒变成 72 秒，总时间从 79 秒变成 158 秒；2 万个从 1.2 秒变成 5.8 秒。现在仍先留好位置再记录，但容量不够时按倍数扩。改后重测，8 万个目录的处理器时间 1.1 秒、总时间 33 秒，2 万个是 0.9 秒。
+
+**可以以后再说：**
+
+- 内存不足（H4、M1、M4、M5）：`.sarc` 这边没有自动测试，`foreign.out_of_memory` 只测外来格式。临时程序让每次分配依次失败：解压、合并、删除残留临时文件夹的情况大幅减少，512 字节以上的分配失败时已经没有残留；更小的分配失败时仍有少数残留。打包、追加、列表、校验等入口仍可能直接抛出 `std::bad_alloc`，新旧代码都一样。
+- M13 只解决了一部分：改密码、档位时不再查磁盘，但改名称或文件夹时每按一个键仍在界面线程查一次。
+- M2 的改法让没有 `/proc` 的 Linux 环境完全打不开 `.sarc`，以前可以。发布说明里要写。
+- `codec.boundary` 和 `codec.dictionary_research` 的 60 秒上限太紧：`ff5c74a` 加了 26 MiB 的用例，机器忙时会超时。已改成 300 秒。
+
+改后对同样合并的代码重跑：Windows 55/55、GCC Release 51/51、ASan+UBSan 51/51（0 报告），0 警告。TSan、模糊测试和沙盒没有重跑。
+
+**没有验证**：M14 连续弹出两个错误框、H5 在检查和打开之间换掉文件、CLion 诊断、人工点击。

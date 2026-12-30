@@ -25,4 +25,5 @@ if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
     target_link_libraries(seedarc_shell_tests PRIVATE ole32 shell32)
     add_test(NAME shell.server
         COMMAND seedarc_shell_tests "$<TARGET_FILE:seedarc_shell_under_test>")
+    set_tests_properties(shell.server PROPERTIES TIMEOUT 300)
 endif()

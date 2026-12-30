@@ -432,8 +432,12 @@ int append(const Operands &o, std::stop_token stop) {
         return *bad;
     }
     if (o.into) {
-        const auto text = o.into->generic_u8string();
-        options.into.assign(text.begin(), text.end());
+        try {
+            const auto text = o.into->generic_u8string();
+            options.into.assign(text.begin(), text.end());
+        } catch (const std::system_error &) {
+            return usage_error("--into is not valid Unicode");
+        }
         if (options.into.ends_with('/')) {
             options.into.pop_back();
         }
@@ -473,7 +477,8 @@ int consolidate(const Operands &o, std::stop_token stop) {
               << packed.frames << " frames, " << packed.empty_directories << " empty directories\n";
     print_recipe(packed, choice, r->recipe_from_last);
     if (!r->leftover.empty()) {
-        std::cerr << "seedarc: warning: the archive is complete, but " << r->leftover << '\n';
+        std::cerr << "seedarc: warning: the archive is complete, but " << terminal_text(r->leftover)
+                  << '\n';
     }
     return std::cout ? 0 : 5;
 }
@@ -741,7 +746,9 @@ int list(const fs::path &archive) {
     }
     std::uint64_t bytes = 0;
     for (const auto &f : l->files) {
-        bytes += f.size;
+        bytes = bytes > std::numeric_limits<std::uint64_t>::max() - f.size
+                    ? std::numeric_limits<std::uint64_t>::max()
+                    : bytes + f.size;
     }
     // Paths go to a terminal escaped (R20); to a pipe or file byte for byte.
     const bool terminal = stdout_is_terminal();
@@ -901,7 +908,11 @@ int foreign_list(const fs::path &archive, seedarc::experimental::ForeignNameEnco
         const bool dir = e.kind == seedarc::experimental::ForeignEntryKind::directory;
         files += e.kind == seedarc::experimental::ForeignEntryKind::file ? 1 : 0;
         directories += dir ? 1 : 0;
-        bytes += e.kind == seedarc::experimental::ForeignEntryKind::file ? e.size.value_or(0) : 0;
+        const auto file_bytes =
+            e.kind == seedarc::experimental::ForeignEntryKind::file ? e.size.value_or(0) : 0;
+        bytes = bytes > std::numeric_limits<std::uint64_t>::max() - file_bytes
+                    ? std::numeric_limits<std::uint64_t>::max()
+                    : bytes + file_bytes;
         std::cout << kind_name(e.kind) << (e.encrypted ? "*" : "") << '\t';
         if (e.size && !dir) {
             std::cout << *e.size;

@@ -11,6 +11,13 @@
 #include <new>
 #include <type_traits>
 
+#ifndef _WIN32
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 // The handler registry of 7-Zip's archive DLL (7zip/Archive/ArchiveExports.cpp, built into the
 // seedarc_7zip library); 7-Zip declares these only inside that file.
 STDAPI GetNumberOfFormats(UINT32 *numFormats);
@@ -117,6 +124,14 @@ void append_utf8(std::string &out, char32_t c) {
 
 // ---- FileInStream ----
 
+FileInStream::~FileInStream() {
+#ifndef _WIN32
+    if (fd_ >= 0) {
+        ::close(fd_);
+    }
+#endif
+}
+
 std::expected<FileRef, Error> FileInStream::open(const std::filesystem::path &path) {
     FileRef stream;
     try {
@@ -124,6 +139,7 @@ std::expected<FileRef, Error> FileInStream::open(const std::filesystem::path &pa
     } catch (const std::bad_alloc &) {
         return std::unexpected(Error{ErrorCode::resource_limit, "out of memory opening archive"});
     }
+#ifdef _WIN32
     std::error_code ec;
     if (!std::filesystem::is_regular_file(path, ec)) {
         return std::unexpected(
@@ -138,6 +154,19 @@ std::expected<FileRef, Error> FileInStream::open(const std::filesystem::path &pa
         return std::unexpected(Error{ErrorCode::io_error, "cannot read archive size"});
     }
     stream->size_ = static_cast<std::uint64_t>(std::streamoff(end));
+#else
+    const int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
+    if (fd < 0) {
+        return std::unexpected(Error{ErrorCode::io_error, "cannot open the archive"});
+    }
+    stream->fd_ = fd;
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < 0) {
+        return std::unexpected(
+            Error{ErrorCode::io_error, "cannot open the archive (not a regular file)"});
+    }
+    stream->size_ = static_cast<std::uint64_t>(st.st_size);
+#endif
     return stream;
 }
 
@@ -146,6 +175,7 @@ std::expected<std::size_t, Error> FileInStream::read_at(std::uint64_t offset,
     if (offset >= size_ || out.empty()) {
         return 0;
     }
+#ifdef _WIN32
     const auto n = static_cast<std::streamsize>(std::min<std::uint64_t>(
         out.size(),
         std::min<std::uint64_t>(size_ - offset, std::numeric_limits<std::streamsize>::max())));
@@ -159,6 +189,21 @@ std::expected<std::size_t, Error> FileInStream::read_at(std::uint64_t offset,
         return std::unexpected(Error{ErrorCode::io_error, "cannot read archive"});
     }
     return static_cast<std::size_t>(got);
+#else
+    const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(
+        out.size(),
+        std::min<std::uint64_t>(size_ - offset,
+                                static_cast<std::uint64_t>(std::numeric_limits<ssize_t>::max()))));
+    const auto at = static_cast<off_t>(base_ + offset);
+    ssize_t got = 0;
+    do {
+        got = ::pread(fd_, out.data(), n, at);
+    } while (got < 0 && errno == EINTR);
+    if (got < 0) {
+        return std::unexpected(Error{ErrorCode::io_error, "cannot read archive"});
+    }
+    return static_cast<std::size_t>(got);
+#endif
 }
 
 Z7_COM7F_IMF(FileInStream::Read(void *data, UInt32 size, UInt32 *processedSize)) {

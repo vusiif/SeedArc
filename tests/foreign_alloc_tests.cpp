@@ -4,6 +4,7 @@
 // fixtures of tests/foreign, a work directory.
 #include "seedarc/foreign_archive.hpp"
 
+#include <atomic>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -12,19 +13,56 @@
 #include <new>
 #include <string>
 
+#ifdef _WIN32
+#include <malloc.h>
+#endif
+
 namespace {
-// The large allocation of this thread that fails, counted down; 0: none does. Small ones never do:
-// 7-Zip ends the process when some of its own fail (CHandler::SetProperties is noexcept).
+// The large allocation across all threads that fails, counted down; 0: none does. Small ones never
+// do: 7-Zip ends the process when some of its own fail (CHandler::SetProperties is noexcept).
 constexpr std::size_t large = 4096;
-thread_local long countdown = 0;
+std::atomic<long> countdown{0};
+
+bool should_fail(std::size_t size) noexcept {
+    if (size < large) {
+        return false;
+    }
+    long current = countdown.load(std::memory_order_relaxed);
+    while (current > 0) {
+        if (countdown.compare_exchange_weak(current, current - 1, std::memory_order_acq_rel,
+                                            std::memory_order_relaxed)) {
+            return current == 1;
+        }
+    }
+    return false;
+}
 
 void *allocate(std::size_t size) {
-    if (size >= large && countdown > 0 && --countdown == 0) {
+    if (should_fail(size)) {
         throw std::bad_alloc{};
     }
     if (void *p = std::malloc(size == 0 ? 1 : size)) {
         return p;
     }
+    throw std::bad_alloc{};
+}
+
+void *allocate_aligned(std::size_t size, std::align_val_t alignment) {
+    if (should_fail(size)) {
+        throw std::bad_alloc{};
+    }
+    const auto align = static_cast<std::size_t>(alignment);
+    const std::size_t actual = size == 0 ? align : size;
+#ifdef _WIN32
+    if (void *p = _aligned_malloc(actual, align)) {
+        return p;
+    }
+#else
+    const std::size_t rounded = ((actual + align - 1) / align) * align;
+    if (void *p = std::aligned_alloc(align, rounded)) {
+        return p;
+    }
+#endif
     throw std::bad_alloc{};
 }
 } // namespace
@@ -42,10 +80,37 @@ void *operator new(std::size_t size, const std::nothrow_t &) noexcept {
 void *operator new[](std::size_t size, const std::nothrow_t &tag) noexcept {
     return operator new(size, tag);
 }
+void *operator new(std::size_t size, std::align_val_t alignment) {
+    return allocate_aligned(size, alignment);
+}
+void *operator new[](std::size_t size, std::align_val_t alignment) {
+    return allocate_aligned(size, alignment);
+}
+void *operator new(std::size_t size, std::align_val_t alignment, const std::nothrow_t &) noexcept {
+    try {
+        return allocate_aligned(size, alignment);
+    } catch (const std::bad_alloc &) {
+        return nullptr;
+    }
+}
+void *operator new[](std::size_t size, std::align_val_t alignment,
+                     const std::nothrow_t &tag) noexcept {
+    return operator new(size, alignment, tag);
+}
 void operator delete(void *p) noexcept { std::free(p); }
 void operator delete[](void *p) noexcept { std::free(p); }
 void operator delete(void *p, std::size_t) noexcept { std::free(p); }
 void operator delete[](void *p, std::size_t) noexcept { std::free(p); }
+void operator delete(void *p, std::align_val_t) noexcept {
+#ifdef _WIN32
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
+void operator delete[](void *p, std::align_val_t a) noexcept { operator delete(p, a); }
+void operator delete(void *p, std::size_t, std::align_val_t a) noexcept { operator delete(p, a); }
+void operator delete[](void *p, std::size_t, std::align_val_t a) noexcept { operator delete(p, a); }
 
 namespace {
 namespace fs = std::filesystem;
@@ -58,14 +123,15 @@ bool every_failure(const char *name, const fs::path &work,
     long failed = 0;
     bool clean = true;
     for (long n = 1; n < 100'000; ++n) {
-        countdown = n;
+        countdown.store(n, std::memory_order_release);
         bool done = false;
         try {
             done = operation(out);
-        } catch (const std::bad_alloc &) { // passed on by a caller outside the stream
+        } catch (const std::bad_alloc &) {
+            std::cerr << "FAIL: " << name << " let std::bad_alloc escape, allocation " << n << '\n';
+            clean = false;
         }
-        const bool reached = countdown == 0;
-        countdown = 0;
+        const bool reached = countdown.exchange(0, std::memory_order_acq_rel) == 0;
         if (!done) {
             ++failed;
             if (!fs::is_empty(work)) {

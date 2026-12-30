@@ -36,8 +36,8 @@ $wsb = "$OutputDir/test.wsb"
 <Networking>Disable</Networking><ClipboardRedirection>Disable</ClipboardRedirection>
 <AudioInput>Disable</AudioInput><VideoInput>Disable</VideoInput><PrinterRedirection>Disable</PrinterRedirection>
 <MappedFolders>
-<MappedFolder><HostFolder>$((Resolve-Path $in).Path)</HostFolder><SandboxFolder>C:\in</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>
-<MappedFolder><HostFolder>$((Resolve-Path $out).Path)</HostFolder><SandboxFolder>C:\out</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>
+<MappedFolder><HostFolder>$([Security.SecurityElement]::Escape((Resolve-Path $in).Path))</HostFolder><SandboxFolder>C:\in</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>
+<MappedFolder><HostFolder>$([Security.SecurityElement]::Escape((Resolve-Path $out).Path))</HostFolder><SandboxFolder>C:\out</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>
 </MappedFolders>
 <LogonCommand><Command>powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\in\sandbox-run.ps1</Command></LogonCommand>
 </Configuration>

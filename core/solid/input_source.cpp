@@ -295,9 +295,17 @@ TreeFiles::probe_store(const kind::Ruleset &rules, unsigned threads,
                 cached_head_crc_[i] = crc32c(head_buf);
             }
         } catch (const std::bad_alloc &) {
-            record_error(0, Error{ErrorCode::resource_limit, "out of memory probing inputs"});
+            try {
+                record_error(0, Error{ErrorCode::resource_limit, "out of memory probing inputs"});
+            } catch (...) {
+                record_error(0, Error{ErrorCode::resource_limit, {}});
+            }
         } catch (...) {
-            record_error(0, Error{ErrorCode::io_error, "unexpected error probing inputs"});
+            try {
+                record_error(0, Error{ErrorCode::io_error, "unexpected error probing inputs"});
+            } catch (...) {
+                record_error(0, Error{ErrorCode::io_error, {}});
+            }
         }
     };
 

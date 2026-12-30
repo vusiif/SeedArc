@@ -43,7 +43,10 @@
 # zip-aes-ntfs-time-1601.zip (found by the fuzzer on 2026-12-19: a 1601 NTFS time overflowed the
 # FILETIME conversion),
 # and the fixtures of tests/foreign (make_fixtures.py, 7-Zip, WinRAR) are its seeds too.
-set(SEEDARC_FUZZ_TARGETS path solid frame x86 recipe foreign)
+# kind (REV-1227 H8): KindProbe file matcher (all 20 built-in container checks via in-memory
+# read_at) and Ruleset::parse strict JSON/schema validation; seeds include corpus/kind, the
+# built-in rules.json, and tests/foreign/fixtures.
+set(SEEDARC_FUZZ_TARGETS path solid frame x86 recipe foreign kind)
 
 if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
@@ -59,6 +62,9 @@ if(BUILD_TESTING AND NOT SEEDARC_BUILD_FUZZERS)
                 "${PROJECT_SOURCE_DIR}/tests/golden/v1/spliced.sarc")
         elseif(target STREQUAL "foreign")
             set(extra_seeds "${PROJECT_SOURCE_DIR}/tests/foreign/fixtures")
+        elseif(target STREQUAL "kind")
+            set(extra_seeds "${PROJECT_SOURCE_DIR}/third_party/kindprobe/seedarc/rules.json"
+                "${PROJECT_SOURCE_DIR}/tests/foreign/fixtures")
         endif()
         add_test(NAME fuzz.replay.${target}
             COMMAND seedarc_fuzz_replay_${target} "${CMAKE_CURRENT_SOURCE_DIR}/corpus/${target}" ${extra_seeds})
@@ -80,7 +86,7 @@ if(SEEDARC_BUILD_FUZZERS AND NOT MSVC)
         -fno-omit-frame-pointer)
     # The LZMA SDK's C sources are linked into libseedarc and get the same instrumentation
     # (REV-002 3.3 item 8).
-    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip unrarun)
+    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip seedarc_decoder_alloc unrarun)
         target_compile_options(${library} PRIVATE -fsanitize=fuzzer-no-link ${seedarc_fuzz_sanitizers})
     endforeach()
     foreach(target IN LISTS SEEDARC_FUZZ_TARGETS)
@@ -97,7 +103,7 @@ elseif(SEEDARC_BUILD_FUZZERS)
     # Instrument the library under test for coverage feedback and ASan. Only the fuzz targets
     # link the libFuzzer runtime, so a fuzz build tree must build just these targets
     # (the msvc-fuzz build preset does).
-    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip unrarun)
+    foreach(library IN ITEMS libseedarc seedarc_7zip_c seedarc_7zip seedarc_decoder_alloc unrarun)
         target_compile_options(${library} PRIVATE /fsanitize=address
             /fsanitize-coverage=inline-8bit-counters /fsanitize-coverage=edge
             /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)

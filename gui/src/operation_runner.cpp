@@ -849,6 +849,9 @@ bool OperationRunner::startChange(const ChangeRequest &request) {
                 }
             } catch (const std::exception &ex) {
                 result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
             }
             finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
                 if (result) {
@@ -870,6 +873,9 @@ bool OperationRunner::startUndoChange(const ChangeUndo &undo) {
                 result = undoChange(undo, system);
             } catch (const std::exception &ex) {
                 result = std::unexpected(errorFromException(ex));
+            } catch (...) {
+                result = std::unexpected(seedarc::Error{seedarc::ErrorCode::io_error,
+                                                        "unexpected non-standard exception"});
             }
             finishOnUiThread(opId, false, [this, result = std::move(result)](OperationKind kind) {
                 if (result) {

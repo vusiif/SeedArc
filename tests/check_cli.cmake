@@ -921,6 +921,16 @@ elseif(CASE STREQUAL "posix_output_path")
         compress "${work}/in" -o "${work}/./tree.sarc" --tier fastest)
     expect_cli(0 "extracted:" "" extract "${work}/tree.sarc" -o "${work}/./restored")
     expect_same_tree("${work}/in" "${work}/restored")
+    file(MAKE_DIRECTORY "${work}/sub")
+    expect_cli(5 "" "unsafe output root component"
+        compress "${work}/in" -o "${work}/sub/../tree2.sarc" --tier fastest)
+    expect_cli(5 "" "unsafe output root component"
+        extract "${work}/tree.sarc" -o "${work}/sub/../restored2")
+    file(CREATE_LINK "${work}/sub" "${work}/linkdir" SYMBOLIC)
+    expect_cli(5 "" "symbolic link"
+        compress "${work}/in" -o "${work}/linkdir/tree3.sarc" --tier fastest)
+    expect_cli(5 "" "symbolic link"
+        extract "${work}/tree.sarc" -o "${work}/linkdir/restored3")
     expect_no_leftovers()
     file(REMOVE_RECURSE "${work}")
 elseif(CASE STREQUAL "posix_refusals")
@@ -951,17 +961,29 @@ elseif(CASE STREQUAL "posix_fifo")
     file(CREATE_LINK "${work}/ok.sarc" "${work}/link.sarc" SYMBOLIC)
     expect_cli(0 "verified:" "" verify "${work}/link.sarc")
     execute_process(COMMAND mkfifo "${work}/pipe.sarc" COMMAND_ERROR_IS_FATAL ANY)
+    execute_process(COMMAND mkfifo "${work}/pipe.zip" COMMAND_ERROR_IS_FATAL ANY)
     foreach(arguments IN ITEMS "list;${work}/pipe.sarc" "verify;${work}/pipe.sarc"
             "describe;${work}/pipe.sarc" "extract;${work}/pipe.sarc;-o;${work}/out"
             "append;${work}/pipe.sarc;${work}/in;-o;${work}/new.sarc"
+            "consolidate;${work}/pipe.sarc;-o;${work}/new.sarc"
+            "split;${work}/pipe.sarc;--generations;0;-o;${work}/new.sarc"
             "remove;${work}/pipe.sarc;a;-o;${work}/new.sarc"
-            "splice;${work}/ok.sarc;${work}/pipe.sarc;-o;${work}/new.sarc")
-        execute_process(COMMAND "${SEEDARC_CLI}" ${arguments} RESULT_VARIABLE code TIMEOUT 60
-            OUTPUT_QUIET ERROR_QUIET)
+            "splice;${work}/ok.sarc;${work}/pipe.sarc;-o;${work}/new.sarc"
+            "list;${work}/pipe.zip"
+            "extract;${work}/pipe.zip;-o;${work}/out"
+            "compress;${work}/in;-o;${work}/pipe.sarc;--tier;fastest")
+        execute_process(COMMAND "${SEEDARC_CLI}" ${arguments} RESULT_VARIABLE code TIMEOUT 20
+            OUTPUT_QUIET ERROR_VARIABLE err)
         if(NOT code EQUAL 5)
-            message(FATAL_ERROR "${CASE}: ${arguments}: expected exit code 5, got: ${code}")
+            message(FATAL_ERROR "${CASE}: ${arguments}: expected exit code 5, got: ${code}\n${err}")
+        endif()
+        if(err STREQUAL "")
+            message(FATAL_ERROR "${CASE}: ${arguments}: expected an error message on stderr")
         endif()
     endforeach()
+    if(EXISTS "${work}/out" OR EXISTS "${work}/new.sarc")
+        message(FATAL_ERROR "${CASE}: refused FIFO operation left output behind")
+    endif()
     expect_no_leftovers()
     file(REMOVE_RECURSE "${work}")
 else()

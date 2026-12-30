@@ -1,0 +1,1 @@
+{"schema":"kindprobe-seedarc-rules/1","ruleset_id":"sha256:00","budget":{"head":64,"tail":64,"extra_reads":1,"extra_read_bytes":64,"zip_directory_bytes":64},"formats":[],"rules":[]}

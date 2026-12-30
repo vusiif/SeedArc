@@ -113,12 +113,17 @@ std::optional<std::string> ask_password(std::string_view prompt, std::stop_token
         return std::nullopt;
     }
     std::cerr << prompt << std::flush;
+    struct RestoreMode {
+        HANDLE handle;
+        DWORD mode;
+        ~RestoreMode() {
+            SetConsoleMode(handle, mode);
+            std::cerr << '\n';
+        }
+    } const restore{in, mode};
     SetConsoleMode(in, (mode & ~static_cast<DWORD>(ENABLE_ECHO_INPUT)) | ENABLE_LINE_INPUT |
                            ENABLE_PROCESSED_INPUT);
-    auto line = console_line(in, stop);
-    SetConsoleMode(in, mode);
-    std::cerr << '\n';
-    return line;
+    return console_line(in, stop);
 }
 #else
 namespace {
@@ -148,28 +153,38 @@ bool read_byte(const std::stop_token &stop, char &c) {
 bool stdin_is_terminal() noexcept { return isatty(STDIN_FILENO) != 0; }
 
 std::optional<std::string> ask_password(std::string_view prompt, std::stop_token stop) {
+    constexpr std::size_t max_password_bytes = 64 * 1024;
     termios old{};
     if (isatty(STDIN_FILENO) == 0 || tcgetattr(STDIN_FILENO, &old) != 0 || stop.stop_requested()) {
         return std::nullopt;
     }
     std::cerr << prompt << std::flush;
+    struct RestoreTermios {
+        termios old;
+        ~RestoreTermios() {
+            tcsetattr(STDIN_FILENO, TCSAFLUSH, &old);
+            std::cerr << '\n';
+        }
+    } const restore{old};
     termios quiet = old;
     quiet.c_lflag &= ~static_cast<tcflag_t>(ECHO);
     tcsetattr(STDIN_FILENO, TCSAFLUSH, &quiet);
     std::string line;
     line.reserve(reserve);
     bool ended = false;
+    bool too_long = false;
     for (char c = 0; !ended && read_byte(stop, c); c = 0) {
         if (c == '\n') {
             ended = true;
+        } else if (line.size() >= max_password_bytes) {
+            too_long = true;
+            break;
         } else {
             line.push_back(c);
         }
     }
-    tcsetattr(STDIN_FILENO, TCSAFLUSH, &old);
-    std::cerr << '\n';
     std::optional<std::string> out;
-    if (ended && !stop.stop_requested()) {
+    if (ended && !too_long && !stop.stop_requested()) {
         out.emplace(std::move(line));
     } else {
         wipe_chars(line);
@@ -179,6 +194,7 @@ std::optional<std::string> ask_password(std::string_view prompt, std::stop_token
 #endif
 
 std::optional<std::string> password_from_stdin(std::stop_token stop) {
+    constexpr std::size_t max_password_bytes = 64 * 1024;
 #ifdef _WIN32
     const HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
     if (stdin_is_terminal()) {
@@ -193,14 +209,18 @@ std::optional<std::string> password_from_stdin(std::stop_token stop) {
     std::string line;
     line.reserve(reserve);
     bool ended = false;
+    bool too_long = false;
     for (char c = 0; !ended && next(c); c = 0) {
         if (c == '\n') {
             ended = true;
+        } else if (line.size() >= max_password_bytes) {
+            too_long = true;
+            break;
         } else {
             line.push_back(c);
         }
     }
-    if (stop.stop_requested() || (!ended && line.empty())) {
+    if (too_long || stop.stop_requested() || (!ended && line.empty())) {
         wipe_chars(line);
         return std::nullopt;
     }

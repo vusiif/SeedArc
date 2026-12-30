@@ -314,7 +314,12 @@ Z7_COM7F_IMF(ItemsCallback::GetStream(UInt32 index, ISequentialInStream **inStre
         *inStream = stream.Detach();
         return S_OK;
     } catch (const std::bad_alloc &) {
-        run_.fail(Error{ErrorCode::resource_limit, "out of memory opening an input file"});
+        try {
+            run_.fail(Error{ErrorCode::resource_limit, "out of memory"});
+        } catch (...) {
+        }
+        return E_OUTOFMEMORY;
+    } catch (...) {
         return E_ABORT;
     }
 }
@@ -425,7 +430,12 @@ Z7_COM7F_IMF(SequentialOut::Write(const void *data, UInt32 size, UInt32 *process
             return E_ABORT;
         }
     } catch (const std::bad_alloc &) {
-        run_.fail(Error{ErrorCode::resource_limit, "out of memory writing the archive"});
+        try {
+            run_.fail(Error{ErrorCode::resource_limit, "out of memory"});
+        } catch (...) {
+        }
+        return E_OUTOFMEMORY;
+    } catch (...) {
         return E_ABORT;
     }
     if (processedSize != nullptr) {
@@ -746,10 +756,19 @@ std::expected<void, Error> write_compressed_tar(const ForeignLayers &format, int
     std::thread writer;
     try {
         writer = std::thread([&, writer_end] {
-            tar_hr = (*tar)->UpdateItems(writer_end, count, items);
+            try {
+                tar_hr = (*tar)->UpdateItems(writer_end, count, items);
+            } catch (const std::bad_alloc &) {
+                tar_hr = E_OUTOFMEMORY;
+            } catch (...) {
+                tar_hr = E_FAIL;
+            }
             writer_end->Release();
         });
-    } catch (const std::system_error &) {
+    } catch (const std::bad_alloc &) {
+        writer_end->Release();
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory"});
+    } catch (...) {
         writer_end->Release();
         return std::unexpected(
             Error{ErrorCode::resource_limit, "cannot start the compression thread"});
@@ -935,137 +954,147 @@ create_foreign_archive(std::span<const std::filesystem::path> inputs,
             Error{ErrorCode::invalid_argument, "encrypting the file names needs a password"});
     }
     // The output first: the listing leaves it out by identity when it lies inside the input.
-    auto out = solid::begin_output(output);
-    if (!out) {
-        return std::unexpected(out.error());
-    }
-    solid::ProgressReporter progress(options.on_progress);
-    progress.begin(ProgressPhase::preparing, 0);
-    auto listing = solid::list_input(inputs, &out->identity(), options.max_files, stop);
-    if (!listing) {
-        return std::unexpected(listing.error());
-    }
-    const auto &files = listing->files;
-    const auto &directories = listing->directories;
-    if (files.size() + directories.size() > options.max_files) {
-        return std::unexpected(Error{ErrorCode::resource_limit,
-                                     "input has more than " + std::to_string(options.max_files) +
-                                         " files and directories"});
-    }
-    if (files.empty() && directories.empty()) {
-        return std::unexpected(Error{ErrorCode::invalid_argument, "the input is empty"});
-    }
-    ForeignCreateSummary summary;
-    summary.layers = options.format;
-    summary.level = *level;
-    summary.encrypted = encrypted;
-    summary.names_encrypted = encrypted && options.encrypt_names;
-    std::vector<Item> items;
     try {
-        if (listing->named) {
-            // Several inputs, or one file: their merged paths, as compress checks them.
-            std::vector<std::string_view> file_paths;
-            file_paths.reserve(files.size());
-            for (const auto &f : files) {
-                file_paths.push_back(f.path);
-            }
-            std::vector<PathEntry> manifest;
-            manifest.reserve(files.size() + directories.size());
-            for (const auto &f : files) {
-                manifest.push_back({f.path, false});
-            }
-            for (auto &d : solid::empty_directories(directories, file_paths)) {
-                manifest.push_back({std::move(d), true});
-            }
-            PathLimits limits;
-            limits.max_entries = manifest.size();
-            limits.max_metadata_bytes = std::numeric_limits<std::size_t>::max();
-            if (auto ok = validate_manifest_paths(manifest, limits); !ok) {
-                return std::unexpected(Error{ErrorCode::invalid_argument,
-                                             "the inputs' paths clash: " + ok.error().message});
-            }
+        auto out = solid::begin_output(output);
+        if (!out) {
+            return std::unexpected(out.error());
         }
-        items.reserve(files.size() + directories.size());
-        for (std::size_t i = 0; i < directories.size(); ++i) {
-            items.push_back({directories[i], true, 0, listing->directory_times[i], 0});
+        solid::ProgressReporter progress(options.on_progress);
+        progress.begin(ProgressPhase::preparing, 0);
+        auto listing = solid::list_input(inputs, &out->identity(), options.max_files, stop);
+        if (!listing) {
+            return std::unexpected(listing.error());
         }
-        for (std::size_t i = 0; i < files.size(); ++i) {
-            items.push_back(
-                {files[i].path, false, files[i].size, internal::unix_nanoseconds(files[i]), i});
-            summary.input_bytes += files[i].size;
-        }
-        // A directory comes right before what it holds.
-        std::ranges::sort(
-            items, [](const Item &a, const Item &b) { return archive_path_less(a.path, b.path); });
-    } catch (const std::bad_alloc &) {
-        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory listing the input"});
-    }
-    summary.files = files.size();
-    summary.directories = directories.size();
-
-    Create run{stop};
-    run.progress = &progress;
-    run.password = &options.password;
-    progress.begin(ProgressPhase::encoding, summary.input_bytes, summary.files);
-    const auto &format = options.format;
-    std::expected<void, Error> written;
-    if (is_stream(format.outer) && !format.inner) {
-        // One file, compressed as it is.
-        if (files.size() != 1 || !directories.empty()) {
+        const auto &files = listing->files;
+        const auto &directories = listing->directories;
+        if (files.size() + directories.size() > options.max_files) {
             return std::unexpected(
-                Error{ErrorCode::invalid_argument,
-                      "a ." + foreign_format_label(format) +
-                          " file holds one file; give one file, or use a tar format such as tar." +
-                          foreign_format_label(format) + " for a directory or several inputs"});
+                Error{ErrorCode::resource_limit, "input has more than " +
+                                                     std::to_string(options.max_files) +
+                                                     " files and directories"});
         }
-        auto file = listing->trees[listing->owner[0]].open_file(files[0]);
-        if (!file) {
-            return std::unexpected(file.error());
+        if (files.empty() && directories.empty()) {
+            return std::unexpected(Error{ErrorCode::invalid_argument, "the input is empty"});
         }
-        ComRef<ISequentialInStream, InputFileStream> source(
-            new InputFileStream(run, std::move(*file), files[0]));
-        written = compress_stream(format.outer, *level, options.threads, source.get(),
-                                  files[0].size, internal::unix_nanoseconds(files[0]), *out, run);
-    } else {
-        CMyComPtr<IArchiveUpdateCallback> callback = new ItemsCallback(run, *listing, items);
-        const auto count = static_cast<UInt32>(items.size());
-        if (format.inner) {
+        ForeignCreateSummary summary;
+        summary.layers = options.format;
+        summary.level = *level;
+        summary.encrypted = encrypted;
+        summary.names_encrypted = encrypted && options.encrypt_names;
+        std::vector<Item> items;
+        try {
+            if (listing->named) {
+                // Several inputs, or one file: their merged paths, as compress checks them.
+                std::vector<std::string_view> file_paths;
+                file_paths.reserve(files.size());
+                for (const auto &f : files) {
+                    file_paths.push_back(f.path);
+                }
+                std::vector<PathEntry> manifest;
+                manifest.reserve(files.size() + directories.size());
+                for (const auto &f : files) {
+                    manifest.push_back({f.path, false});
+                }
+                for (auto &d : solid::empty_directories(directories, file_paths)) {
+                    manifest.push_back({std::move(d), true});
+                }
+                PathLimits limits;
+                limits.max_entries = manifest.size();
+                limits.max_metadata_bytes = std::numeric_limits<std::size_t>::max();
+                if (auto ok = validate_manifest_paths(manifest, limits); !ok) {
+                    return std::unexpected(Error{ErrorCode::invalid_argument,
+                                                 "the inputs' paths clash: " + ok.error().message});
+                }
+            }
+            items.reserve(files.size() + directories.size());
+            for (std::size_t i = 0; i < directories.size(); ++i) {
+                items.push_back({directories[i], true, 0, listing->directory_times[i], 0});
+            }
+            for (std::size_t i = 0; i < files.size(); ++i) {
+                items.push_back(
+                    {files[i].path, false, files[i].size, internal::unix_nanoseconds(files[i]), i});
+                summary.input_bytes += files[i].size;
+            }
+            // A directory comes right before what it holds.
+            std::ranges::sort(items, [](const Item &a, const Item &b) {
+                return archive_path_less(a.path, b.path);
+            });
+        } catch (const std::bad_alloc &) {
+            return std::unexpected(
+                Error{ErrorCode::resource_limit, "out of memory listing the input"});
+        }
+        summary.files = files.size();
+        summary.directories = directories.size();
+
+        Create run{stop};
+        run.progress = &progress;
+        run.password = &options.password;
+        progress.begin(ProgressPhase::encoding, summary.input_bytes, summary.files);
+        const auto &format = options.format;
+        std::expected<void, Error> written;
+        if (is_stream(format.outer) && !format.inner) {
+            // One file, compressed as it is.
+            if (files.size() != 1 || !directories.empty()) {
+                return std::unexpected(Error{
+                    ErrorCode::invalid_argument,
+                    "a ." + foreign_format_label(format) +
+                        " file holds one file; give one file, or use a tar format such as tar." +
+                        foreign_format_label(format) + " for a directory or several inputs"});
+            }
+            auto file = listing->trees[listing->owner[0]].open_file(files[0]);
+            if (!file) {
+                return std::unexpected(file.error());
+            }
+            ComRef<ISequentialInStream, InputFileStream> source(
+                new InputFileStream(run, std::move(*file), files[0]));
             written =
-                write_compressed_tar(format, *level, options.threads, callback, count, *out, run);
-        } else if (format.outer == ForeignFormat::seven_zip) {
-            auto handler = configured_writer(format.outer, *level, options.threads, encrypted,
-                                             options.encrypt_names);
-            if (!handler) {
-                return std::unexpected(handler.error());
-            }
-            ComRef<IOutStream, SevenZipOut> sink(new SevenZipOut(*out, run));
-            if (const auto hr = (*handler)->UpdateItems(sink.get(), count, callback); hr != S_OK) {
-                written = std::unexpected(run.call_error(hr, "write the 7z archive"));
-            } else {
-                written = sink->finish();
-            }
+                compress_stream(format.outer, *level, options.threads, source.get(), files[0].size,
+                                internal::unix_nanoseconds(files[0]), *out, run);
         } else {
-            auto handler = configured_writer(format.outer, *level, options.threads, encrypted);
-            if (!handler) {
-                return std::unexpected(handler.error());
-            }
-            ComRef<ISequentialOutStream, SequentialOut> sink(new SequentialOut(*out, run));
-            if (const auto hr = (*handler)->UpdateItems(sink.get(), count, callback); hr != S_OK) {
-                written = std::unexpected(run.call_error(hr, "write the archive"));
+            CMyComPtr<IArchiveUpdateCallback> callback = new ItemsCallback(run, *listing, items);
+            const auto count = static_cast<UInt32>(items.size());
+            if (format.inner) {
+                written = write_compressed_tar(format, *level, options.threads, callback, count,
+                                               *out, run);
+            } else if (format.outer == ForeignFormat::seven_zip) {
+                auto handler = configured_writer(format.outer, *level, options.threads, encrypted,
+                                                 options.encrypt_names);
+                if (!handler) {
+                    return std::unexpected(handler.error());
+                }
+                ComRef<IOutStream, SevenZipOut> sink(new SevenZipOut(*out, run));
+                if (const auto hr = (*handler)->UpdateItems(sink.get(), count, callback);
+                    hr != S_OK) {
+                    written = std::unexpected(run.call_error(hr, "write the 7z archive"));
+                } else {
+                    written = sink->finish();
+                }
+            } else {
+                auto handler = configured_writer(format.outer, *level, options.threads, encrypted);
+                if (!handler) {
+                    return std::unexpected(handler.error());
+                }
+                ComRef<ISequentialOutStream, SequentialOut> sink(new SequentialOut(*out, run));
+                if (const auto hr = (*handler)->UpdateItems(sink.get(), count, callback);
+                    hr != S_OK) {
+                    written = std::unexpected(run.call_error(hr, "write the archive"));
+                }
             }
         }
+        if (!written) {
+            return std::unexpected(written.error());
+        }
+        if (run.failed()) {
+            return std::unexpected(*run.error);
+        }
+        progress.end();
+        summary.archive_bytes = out->bytes_written();
+        if (auto ok = out->commit(summary.archive_bytes, stop); !ok) {
+            return std::unexpected(ok.error());
+        }
+        return summary;
+    } catch (const std::bad_alloc &) {
+        return std::unexpected(Error{ErrorCode::resource_limit, "out of memory"});
     }
-    if (!written) {
-        return std::unexpected(written.error());
-    }
-    if (run.failed()) {
-        return std::unexpected(*run.error);
-    }
-    progress.end();
-    summary.archive_bytes = out->bytes_written();
-    if (auto ok = out->commit(summary.archive_bytes, stop); !ok) {
-        return std::unexpected(ok.error());
-    }
-    return summary;
 }
 } // namespace seedarc::experimental

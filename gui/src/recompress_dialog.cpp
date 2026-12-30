@@ -205,6 +205,7 @@ void RecompressDialog::refresh() {
 }
 
 void RecompressDialog::start() {
+    output_->invalidateProbe();
     refresh(); // the folder may have changed since
     if (!start_->isEnabled()) {
         return;

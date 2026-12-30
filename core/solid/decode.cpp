@@ -5,6 +5,7 @@
 #include "codec/x86_filter.hpp"
 #include "seedarc/crc32c.hpp"
 #include "solid/encode.hpp"
+#include "solid/worker_errors.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -74,9 +75,8 @@ std::expected<void, Error> open_regular(std::ifstream &stream, const std::filesy
         return std::unexpected(Error{ErrorCode::io_error, "the archive is not a regular file"});
     }
     stream.open("/proc/self/fd/" + std::to_string(fd), std::ios::binary);
-    if (!stream) { // no /proc
-        stream.clear();
-        stream.open(path, std::ios::binary);
+    if (!stream) {
+        return std::unexpected(Error{ErrorCode::io_error, "cannot open the archive"});
     }
     return {};
 }
@@ -503,13 +503,10 @@ visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std:
                 if (!stored) {
                     return std::unexpected(stored.error());
                 }
-                try {
+                return catching("decoding a frame", [&] {
                     return decode_frame(m, f, std::move(*stored), members[owner[f]], keep_stored,
                                         options, stop);
-                } catch (const std::bad_alloc &) {
-                    return std::unexpected(
-                        Error{ErrorCode::resource_limit, "out of memory decoding a frame"});
-                }
+                });
             }();
             lock.lock();
             s.slots[i] = std::move(result);

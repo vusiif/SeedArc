@@ -297,7 +297,8 @@
         "seedarc_fuzz_frame",
         "seedarc_fuzz_x86",
         "seedarc_fuzz_recipe",
-        "seedarc_fuzz_foreign"
+        "seedarc_fuzz_foreign",
+        "seedarc_fuzz_kind"
       ]
     },
     {
@@ -379,7 +380,8 @@
         "seedarc_fuzz_frame",
         "seedarc_fuzz_x86",
         "seedarc_fuzz_recipe",
-        "seedarc_fuzz_foreign"
+        "seedarc_fuzz_foreign",
+        "seedarc_fuzz_kind"
       ]
     },
     {

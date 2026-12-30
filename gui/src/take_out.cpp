@@ -138,11 +138,16 @@ Taken takeOutForeign(const TakeRequest &request, const QString &directory,
             taken.problem = message;
         } else {
             describe(taken, done.error(), request.password.has_value());
-            if (request.runtime.maxOutputBytes && *request.runtime.maxOutputBytes < limit &&
-                done.error().code == seedarc::ErrorCode::resource_limit) {
+            const bool outputLimitHit =
+                done.error().code == seedarc::ErrorCode::resource_limit &&
+                message.startsWith(QStringLiteral("extraction would write more than "));
+            if (outputLimitHit && request.runtime.maxOutputBytes &&
+                *request.runtime.maxOutputBytes < limit) {
                 taken.problem = overOwnLimit();
-            } else if (done.error().code == seedarc::ErrorCode::resource_limit) {
+                taken.details = message;
+            } else if (outputLimitHit) {
                 taken.problem += QStringLiteral("\n确定需要时请用“解压”。");
+                taken.details = message;
             }
         }
         return taken;

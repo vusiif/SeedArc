@@ -562,7 +562,28 @@ bool CompressDialog::canEncrypt() const {
     return formatName() == QStringLiteral("zip") || formatName() == QStringLiteral("7z");
 }
 
+void CompressDialog::probeOutput(bool force) {
+    const QString rawFolder = folder_->text().trimmed();
+    const QString name = name_->text().trimmed();
+    const QString format = formatName();
+    if (!force && probedOutput_ && probedOutput_->folder == rawFolder &&
+        probedOutput_->name == name && probedOutput_->format == format) {
+        return;
+    }
+    const QFileInfo folder(QDir::fromNativeSeparators(rawFolder));
+    const QString extension = QLatin1Char('.') + format;
+    const bool folderValid = folder.isAbsolute() && fsPathIsDirectory(folder.filePath());
+    QString path;
+    if (folderValid && !name.isEmpty() && isValidNewFileName(name + extension)) {
+        path = freeOutputPath({folder.filePath(), name}, extension);
+    }
+    probedOutput_ = ProbedOutput{rawFolder, name, format, folderValid, std::move(path)};
+}
+
 QString CompressDialog::outputPath() const {
+    if (probedOutput_) {
+        return probedOutput_->path;
+    }
     const QFileInfo folder(QDir::fromNativeSeparators(folder_->text().trimmed()));
     const QString name = name_->text().trimmed();
     const QString extension = QLatin1Char('.') + formatName();
@@ -664,8 +685,8 @@ void CompressDialog::refresh() {
 
     const QString name = name_->text().trimmed();
     markInvalid(name_, !name.isEmpty() && !isValidNewFileName(name + QLatin1Char('.') + format));
-    const QFileInfo folder(QDir::fromNativeSeparators(folder_->text().trimmed()));
-    markInvalid(folder_, !folder.isAbsolute() || !fsPathIsDirectory(folder.filePath()));
+    probeOutput(false);
+    markInvalid(folder_, !probedOutput_->folderValid);
 
     const FormProblem found = problem();
     QString text = found.text;
@@ -697,7 +718,8 @@ void CompressDialog::start() {
         refresh();
         return;
     }
-    refresh(); // the folder may have changed since
+    probeOutput(true); // the folder may have changed since
+    refresh();
     if (!start_->isEnabled()) {
         return;
     }

@@ -158,6 +158,7 @@ void ToolWindow::refresh() {
 // ---- writing ------------------------------------------------------------------------------------
 
 void ToolWindow::start() {
+    output_->invalidateProbe();
     refresh(); // the folder may have changed since
     if (start_->isEnabled() && !closing_) {
         written_ = output_->path();
@@ -207,6 +208,7 @@ void ToolWindow::onRunningChanged(bool running) {
         QMetaObject::invokeMethod(this, &QWidget::close, Qt::QueuedConnection);
         return;
     }
+    output_->invalidateProbe();
     restart(); // the name is taken now
 }
 

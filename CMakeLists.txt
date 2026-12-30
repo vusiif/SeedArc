@@ -25,14 +25,19 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
     endif()
 endif()
 
+option(SEEDARC_BUILD_FUZZERS "Build libFuzzer targets (msvc-fuzz or clang-linux-fuzz preset)" OFF)
+option(SEEDARC_BUILD_RESEARCH_TOOLS "Build experimental research tools (no archive integration)" OFF)
+option(SEEDARC_BUILD_GUI "Build optional Qt 6 Widgets GUI (UI-1)" OFF)
+
 # MSVC builds use Control Flow Guard by default (user 2026-12-19, for v1.0). It adds a check before
 # every indirect call, so a corrupted function pointer cannot jump to arbitrary code. The cost
 # measured on the desktop was about 1-2% on packing, none on extract or verify
 # (research/experiments/20261214-review-followup-main-001). It is applied directory-wide so the
-# in-repo C sources (7-Zip / LZMA SDK) get it too; vcpkg's zstd and liblzma are not rebuilt with it. The
-# msvc-fuzz preset turns it off so the libFuzzer build stays as it was.
+# in-repo C sources (7-Zip / LZMA SDK) get it too; vcpkg's zstd and liblzma are not rebuilt with it.
+# Disabled when building libFuzzer targets so standalone SEEDARC_BUILD_FUZZERS=ON builds match
+# the msvc-fuzz preset.
 option(SEEDARC_MSVC_GUARD_CF "Build with /guard:cf (Control Flow Guard) under MSVC" ON)
-if(MSVC AND SEEDARC_MSVC_GUARD_CF)
+if(MSVC AND SEEDARC_MSVC_GUARD_CF AND NOT SEEDARC_BUILD_FUZZERS)
     add_compile_options($<$<COMPILE_LANGUAGE:C,CXX>:/guard:cf>)
     add_link_options(/guard:cf)
 endif()
@@ -46,10 +51,6 @@ function(seedarc_target_defaults target)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 endfunction()
-
-option(SEEDARC_BUILD_FUZZERS "Build libFuzzer targets (msvc-fuzz or clang-linux-fuzz preset)" OFF)
-option(SEEDARC_BUILD_RESEARCH_TOOLS "Build experimental research tools (no archive integration)" OFF)
-option(SEEDARC_BUILD_GUI "Build optional Qt 6 Widgets GUI (UI-1)" OFF)
 
 add_subdirectory(core)
 add_subdirectory(cli)

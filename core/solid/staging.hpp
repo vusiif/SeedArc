@@ -46,6 +46,7 @@ inline Error cancelled() { return {ErrorCode::cancelled, "extraction cancelled"}
 
 struct Node {
     std::string name;
+    std::string_view full_path; // archive path for files; points into Index::entries
     std::size_t parent = root;
     bool directory = false;
     bool made = false; // created by this run (and so to be removed on failure)
@@ -75,6 +76,16 @@ class Staging {
     // (consolidate packs it from there, while this object still holds the staging directory).
     Staging(SafeOutputDirectory staging, std::stop_token stop, bool nested = false)
         : staging_(std::move(staging)), stop_(std::move(stop)), nested_(nested) {}
+    Staging(const Staging &) = delete;
+    Staging &operator=(const Staging &) = delete;
+    ~Staging() {
+        if (active_) {
+            try {
+                (void)rollback();
+            } catch (...) {
+            }
+        }
+    }
 
     static constexpr std::string_view nested_name = "tree";
 
@@ -119,6 +130,7 @@ class Staging {
                         n.parent = parent;
                         n.directory = !last || directory;
                         if (last && file != nullptr) {
+                            n.full_path = file->path;
                             n.size = file->size;
                             n.crc = file->crc;
                         }
@@ -345,7 +357,11 @@ class Staging {
         if (auto r = check(jobs, progress, contents); !r) {
             return r;
         }
-        return staging_.commit_staged();
+        auto committed = staging_.commit_staged();
+        if (committed) {
+            active_ = false;
+        }
+        return committed;
     }
 
     // The staging directory's own name while it is not published.
@@ -357,18 +373,23 @@ class Staging {
     // identity; then the staging directory. Returns a description of anything left behind.
     // Every other lane must be gone (its writing thread joined) before this runs.
     std::string rollback() {
+        active_ = false;
         main_.writing.clear(); // unfinished sessions remove their own temporaries
         main_.chain.clear();
         std::size_t failures = 0;
         std::string first;
         const auto note = [&](const Error &e) {
             if (failures++ == 0) {
-                first = e.message;
+                try {
+                    first = e.message;
+                } catch (...) {
+                }
             }
         };
-        const auto order = preorder();
-        for (auto it = order.rbegin(); it != order.rend(); ++it) {
-            const auto &n = nodes_[*it];
+        // plan() always inserts parents before children (n.parent < k), so reverse index order
+        // deletes children before parents with zero heap allocation.
+        for (std::size_t k = nodes_.size(); k-- > 0;) {
+            const auto &n = nodes_[k];
             if (!n.made) {
                 continue;
             }
@@ -388,8 +409,12 @@ class Staging {
         if (failures == 0) {
             return {};
         }
-        return "cleanup incomplete (" + std::to_string(failures) + " objects, first: " + first +
-               "); a .seedarc-*.tmp directory may remain next to the target";
+        try {
+            return "cleanup incomplete (" + std::to_string(failures) + " objects, first: " + first +
+                   "); a .seedarc-*.tmp directory may remain next to the target";
+        } catch (...) {
+            return "cleanup incomplete";
+        }
     }
 
     std::size_t entries() const noexcept { return picked_; }
@@ -402,7 +427,8 @@ class Staging {
     std::expected<void, Error> verify_file(std::size_t k, Lane &lane) {
         const auto &n = nodes_[k];
         if (progress_ != nullptr) {
-            progress_->working(&lane, n.name, 0, n.size);
+            progress_->working(&lane, n.full_path.empty() ? std::string_view{n.name} : n.full_path,
+                               0, n.size);
         }
         auto parent = open(n.parent, lane);
         if (!parent) {
@@ -522,6 +548,7 @@ class Staging {
     Lane main_;               // the calling thread's: directories, sequential writing, the checks
     solid::ProgressReporter *progress_ = nullptr; // during check(): each file's bytes once checked
     bool contents_ = true;                        // during check(): re-read the files' bytes
+    bool active_ = true;                          // cleared after publish() succeeds or rollback()
 };
 
 // DES-003 P2: the pieces of each frame written by `jobs` threads, one lane each. A file always
@@ -579,7 +606,16 @@ class ParallelWrite {
             }
             ++held_;
             lock.unlock();
-            ticket_ = std::make_shared<Ticket>(*this, piece.frame);
+            try {
+                ticket_ = std::make_shared<Ticket>(*this, piece.frame);
+            } catch (...) {
+                {
+                    const std::lock_guard rel(mutex_);
+                    --held_;
+                }
+                changed_.notify_all();
+                throw;
+            }
             frame_ = piece.frame.get();
         }
         Task t{&e, entry, bytes, piece.offset, piece.last, ticket_, next_++};

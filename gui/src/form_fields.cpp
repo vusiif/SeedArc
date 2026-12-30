@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -101,9 +102,16 @@ int tallestForm(int available, int frame) noexcept { return std::clamp(available
 
 int tallestForm(const QWidget *window) {
     // The frame is known only once the window is shown.
+    const QScreen *screen = window->screen();
+    if (screen == nullptr) {
+        screen = QGuiApplication::primaryScreen();
+    }
+    if (screen == nullptr) {
+        return 720;
+    }
     const int title = window->style()->pixelMetric(QStyle::PM_TitleBarHeight, nullptr, window);
     const int frame = std::max(window->frameGeometry().height() - window->height(), title);
-    return tallestForm(window->screen()->availableGeometry().height(), frame);
+    return tallestForm(screen->availableGeometry().height(), frame);
 }
 
 void fitFormHeight(QWidget *window, QScrollArea *scroll, QWidget *content, QWidget *footer,
@@ -201,11 +209,33 @@ void OutputFields::chooseFolder() {
     }
 }
 
+void OutputFields::invalidateProbe() { probed_.reset(); }
+
+void OutputFields::ensureProbed() const {
+    const QString extension = QStringLiteral(".sarc");
+    const QString rawFolder = folder_->text().trimmed();
+    const QString rawName = name_->text().trimmed();
+    if (probed_ && probed_->folder == rawFolder && probed_->name == rawName) {
+        return;
+    }
+    const QFileInfo folder(QDir::fromNativeSeparators(rawFolder));
+    const bool folderValid = folder.isAbsolute() && fsPathIsDirectory(folder.filePath());
+    QString name = rawName;
+    if (name.size() > extension.size() && name.endsWith(extension, Qt::CaseInsensitive)) {
+        name.chop(extension.size());
+    }
+    QString freePath;
+    if (folderValid && !rawName.isEmpty() && isValidNewFileName(rawName + extension)) {
+        freePath = freeOutputPath({folder.filePath(), name}, extension);
+    }
+    probed_ = Probed{rawFolder, rawName, folderValid, std::move(freePath)};
+}
+
 FormProblem OutputFields::check() {
     const QString name = name_->text().trimmed();
     markInvalid(name_, !name.isEmpty() && !isValidNewFileName(name + QStringLiteral(".sarc")));
-    const QFileInfo folder(QDir::fromNativeSeparators(folder_->text().trimmed()));
-    markInvalid(folder_, !folder.isAbsolute() || !fsPathIsDirectory(folder.filePath()));
+    ensureProbed();
+    markInvalid(folder_, !probed_->folderValid);
     if (name.isEmpty()) {
         return {QStringLiteral("请填写新压缩包的名称。")};
     }
@@ -223,15 +253,11 @@ FormProblem OutputFields::check() {
 
 // "照片.sarc" typed as the name does not become 照片.sarc.sarc.
 QString OutputFields::path() const {
-    const QString extension = QStringLiteral(".sarc");
-    QString name = name_->text().trimmed();
-    if (name.size() > extension.size() && name.endsWith(extension, Qt::CaseInsensitive)) {
-        name.chop(extension.size());
+    if (isInvalid(name_) || isInvalid(folder_) || name_->text().trimmed().isEmpty()) {
+        return {};
     }
-    const QString folder = QDir::fromNativeSeparators(folder_->text().trimmed());
-    return isInvalid(name_) || isInvalid(folder_) || name.isEmpty()
-               ? QString()
-               : freeOutputPath({folder, name}, extension);
+    ensureProbed();
+    return probed_->path;
 }
 
 QString OutputFields::note() const {

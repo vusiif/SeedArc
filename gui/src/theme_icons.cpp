@@ -2,7 +2,6 @@
 #include "theme.hpp"
 
 #include "motion.hpp"
-#include "pack_queue_model.hpp"
 
 #include <QAbstractItemView>
 #include <QCheckBox>

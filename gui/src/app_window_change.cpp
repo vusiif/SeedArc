@@ -371,12 +371,14 @@ void AppWindow::onChanged(const ChangeOutcome &outcome) {
         }
         return;
     }
+    if (!outcome.leftover.isEmpty()) {
+        showProblem(outcome.waiting ? QStringLiteral("临时文件没删干净")
+                                    : QStringLiteral("压缩包改好了，但有临时文件没删干净"),
+                    outcome.leftover);
+    }
     if (outcome.waiting) {
         askWaiting(outcome);
         return;
-    }
-    if (!outcome.leftover.isEmpty()) {
-        showProblem(QStringLiteral("压缩包改好了，但有临时文件没删干净"), outcome.leftover);
     }
     QString text =
         change_.recompress ? QStringLiteral("重新压缩好了：%1 → %2")
@@ -400,7 +402,8 @@ void AppWindow::onChanged(const ChangeOutcome &outcome) {
 }
 
 void AppWindow::undoLastChange() {
-    if (closing_ || runner_->isRunning() || !undo_ || undo_->archive != archivePath_) {
+    if (closing_ || runner_->isRunning() || !canChange() || !undo_ ||
+        undo_->archive != archivePath_) {
         return;
     }
     if (const auto drag = drag_.lock(); drag && drag->isBusy()) {

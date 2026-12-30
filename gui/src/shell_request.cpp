@@ -85,6 +85,8 @@ struct Volume {
     bool first = false;
 };
 
+// Only RAR 5+ `.partN.rar` multi-volume naming is deduplicated here (ADR-0024); legacy `.rar` /
+// `.r00` volume sets are intentionally excluded from Explorer selection collapsing.
 std::optional<Volume> volumeOf(const QString &archive) {
     static const QRegularExpression pattern(QStringLiteral("^(.*)\\.part([0-9]{1,9})\\.rar$"),
                                             QRegularExpression::CaseInsensitiveOption |

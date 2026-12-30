@@ -4,6 +4,7 @@
 // frame is decoded and every file checked against its CRC32C, all in memory.
 #include "solid/decode.hpp"
 #include "solid/inspect.hpp"
+#include "solid/remove.hpp"
 #include "solid/splice.hpp"
 
 #include <algorithm>
@@ -73,6 +74,104 @@ void split_property(std::span<const std::byte> bytes, const solid::Index &m) {
     require(reread.has_value() && reread->index.generations == moved->generations &&
             reread->index.entries == moved->entries && reread->index.frames == moved->frames &&
             reread->index.directories == moved->directories);
+}
+
+// ADR-0020: two-archive splice in memory. When an archive has at least two generations, split it
+// into two independent archives and splice their generations back together via moved_index.
+void splice_two_property(std::span<const std::byte> bytes, const solid::Index &m) {
+    if (m.generations.size() < 2) {
+        return;
+    }
+    const auto mid = static_cast<std::uint32_t>(m.generations.size() / 2);
+    auto build_slice = [&](std::uint32_t first, std::uint32_t last) -> std::vector<std::byte> {
+        std::vector<solid::GenerationRef> parts;
+        for (std::uint32_t g = first; g < last; ++g) {
+            parts.push_back({&m, g});
+        }
+        auto moved = solid::moved_index(parts);
+        require(moved.has_value());
+        moved->directories = solid::split_directories(*moved, m.directories);
+        if (moved->entries.empty() && moved->directories.empty()) {
+            return {};
+        }
+        const auto head = solid::header(moved->trailer_level);
+        std::vector<std::byte> out(head.begin(), head.end());
+        for (std::size_t n = 0; n < parts.size(); ++n) {
+            const auto &old = m.generations[parts[n].generation];
+            const auto record = solid::gen_record(moved->generations[n].body);
+            out.insert(out.end(), record.begin(), record.end());
+            const auto end =
+                old.end_frame > old.first_frame
+                    ? m.frames[old.end_frame - 1].offset + m.frames[old.end_frame - 1].stored
+                    : old.data_start();
+            const auto frames = bytes.subspan(static_cast<std::size_t>(old.data_start()),
+                                              static_cast<std::size_t>(end - old.data_start()));
+            out.insert(out.end(), frames.begin(), frames.end());
+        }
+        const auto tail = solid::tail(*moved);
+        require(tail.has_value());
+        out.insert(out.end(), tail->begin(), tail->end());
+        return out;
+    };
+    const auto left_bytes = build_slice(0, mid);
+    const auto right_bytes = build_slice(mid, static_cast<std::uint32_t>(m.generations.size()));
+    if (left_bytes.empty() || right_bytes.empty()) {
+        return;
+    }
+    const auto left = solid::open_archive_bytes(left_bytes);
+    const auto right = solid::open_archive_bytes(right_bytes);
+    require(left.has_value() && right.has_value());
+
+    std::vector<solid::GenerationRef> parts;
+    for (std::uint32_t g = 0; g < left->index.generations.size(); ++g) {
+        parts.push_back({&left->index, g});
+    }
+    for (std::uint32_t g = 0; g < right->index.generations.size(); ++g) {
+        parts.push_back({&right->index, g});
+    }
+    auto spliced = solid::moved_index(parts);
+    require(spliced.has_value());
+    spliced->directories = m.directories;
+    const auto head = solid::header(spliced->trailer_level);
+    std::vector<std::byte> out(head.begin(), head.end());
+    for (std::size_t n = 0; n < parts.size(); ++n) {
+        const auto &src_idx = *parts[n].index;
+        const std::span<const std::byte> src_bytes = parts[n].index == &left->index
+                                                         ? std::span<const std::byte>{left_bytes}
+                                                         : std::span<const std::byte>{right_bytes};
+        const auto &old = src_idx.generations[parts[n].generation];
+        const auto record = solid::gen_record(spliced->generations[n].body);
+        require(out.size() == spliced->generations[n].record_offset);
+        out.insert(out.end(), record.begin(), record.end());
+        const auto end = old.end_frame > old.first_frame
+                             ? src_idx.frames[old.end_frame - 1].offset +
+                                   src_idx.frames[old.end_frame - 1].stored
+                             : old.data_start();
+        const auto frames = src_bytes.subspan(static_cast<std::size_t>(old.data_start()),
+                                              static_cast<std::size_t>(end - old.data_start()));
+        out.insert(out.end(), frames.begin(), frames.end());
+    }
+    require(out.size() == spliced->trailer_offset);
+    const auto tail = solid::tail(*spliced);
+    require(tail.has_value());
+    out.insert(out.end(), tail->begin(), tail->end());
+    const auto reread = solid::open_archive_bytes(out);
+    require(reread.has_value() && reread->index.generations == spliced->generations &&
+            reread->index.entries == spliced->entries && reread->index.frames == spliced->frames &&
+            reread->index.directories == spliced->directories);
+}
+
+// ADR-0021: pure removal planning invariants on any accepted index.
+void remove_plan_property(const solid::Index &m, std::span<const std::string> paths) {
+    const auto sel = solid::plan_removal(m, paths);
+    require(sel.removed_files.size() == m.entries.size() &&
+            sel.removed_dirs.size() == m.directories.size());
+    if (sel.issues.empty()) {
+        require(sel.removed_file_count + sel.kept_files == m.entries.size());
+        require(sel.kept_files > 0 || !sel.new_directories.empty());
+        require(sel.new_directories.size() <= max_archive_files);
+        require(sel.generations.size() == m.generations.size());
+    }
 }
 } // namespace
 
@@ -192,6 +291,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     }
     if (visited) {
         split_property(bytes, m);
+        splice_two_property(bytes, m);
     }
 
     // A selection, as extract builds it: input bytes choose which paths to name, whole or cut to
@@ -215,6 +315,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t *data, std::size_t size
     }
     const auto picked = solid::pick(m, paths);
     require(picked.has_value()); // every name was taken from the archive
+    remove_plan_property(m, paths);
     std::uint64_t picked_files = 0;
     for (std::size_t i = 0; i < m.entries.size(); ++i) {
         if (picked->files[i] != 0) {

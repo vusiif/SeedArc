@@ -37,6 +37,14 @@ std::string joined(std::span<const std::string> components) {
     }
     return out;
 }
+
+// Makes the next push_back unable to fail. Grows by doubling: reserve(size() + 1) would move the
+// whole vector for every directory.
+template <class T> void room_for_one(std::vector<T> &v) {
+    if (v.size() == v.capacity()) {
+        v.reserve(std::max<std::size_t>(4, v.size() * 2));
+    }
+}
 } // namespace
 
 std::expected<std::size_t, Error> OutputTree::directory(std::span<const std::string> components,
@@ -67,11 +75,23 @@ std::expected<std::size_t, Error> OutputTree::directory(std::span<const std::str
         if (!child) {
             return std::unexpected(child.error());
         }
+        struct UndoChild {
+            SafeOutputDirectory &dir;
+            bool linked = false;
+            ~UndoChild() {
+                if (!linked) {
+                    (void)dir.discard_empty();
+                }
+            }
+        } undo{*child};
         const auto id = child->identity();
         if (!id) {
-            (void)child->discard_empty(); // not recorded yet, so remove it here
             return std::unexpected(id.error());
         }
+        room_for_one(nodes_);
+        room_for_one(children_);
+        auto &siblings = parent == root ? top_ : children_[parent];
+        room_for_one(siblings);
         Node n;
         n.name = components[i];
         n.parent = parent;
@@ -81,7 +101,8 @@ std::expected<std::size_t, Error> OutputTree::directory(std::span<const std::str
         nodes_.push_back(std::move(n));
         children_.emplace_back();
         const auto k = nodes_.size() - 1;
-        (parent == root ? top_ : children_[parent]).push_back(k);
+        siblings.push_back(k);
+        undo.linked = true;
         index_.emplace(key, k);
         ++made;
         chain_.emplace_back(k, std::move(*child)); // the next component goes below it

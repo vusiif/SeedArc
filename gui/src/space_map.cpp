@@ -227,7 +227,9 @@ void SpaceMap::fill(Block &block) {
         sizes.push_back(child.bytes);
         left -= std::min(left, child.bytes);
     }
-    sizes.push_back(left); // of all others
+    if (left > 0) {
+        sizes.push_back(left); // of all others
+    }
     for (const SpaceMapBox &at : layoutSpaceMap(sizes, room)) {
         Inside inside;
         inside.box = at.box;

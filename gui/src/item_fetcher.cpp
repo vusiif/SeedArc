@@ -92,6 +92,10 @@ void removeLeftDirectories(const QString &root) {
 } // namespace
 
 QString ItemFetcher::defaultRoot() {
+    const QString custom = qEnvironmentVariable("SEEDARC_GUI_TEMP_ROOT").trimmed();
+    if (!custom.isEmpty()) {
+        return custom;
+    }
     return QDir(QDir::tempPath()).filePath(QStringLiteral("SeedArc"));
 }
 
@@ -176,6 +180,7 @@ QString ItemFetcher::newDirectory() {
 
 quint64 ItemFetcher::fetch(FetchRequest request) {
     if (archive_.isEmpty() || request.item.isEmpty()) {
+        wipePassword(request.password);
         return 0;
     }
     cancel();
@@ -191,6 +196,7 @@ quint64 ItemFetcher::fetch(FetchRequest request) {
 void ItemFetcher::start(quint64 id, FetchRequest request) {
     auto outcome = std::make_shared<Outcome>();
     if (!openDirectory()) {
+        wipePassword(request.password);
         outcome->problem = QStringLiteral("建不了临时文件夹：") + QDir::toNativeSeparators(root_);
         running_ = true;
         runningArchive_ = archiveNumber_;
@@ -216,6 +222,10 @@ void ItemFetcher::start(quint64 id, FetchRequest request) {
     }
     worker_ = std::jthread([this, id, outcome, directory, archive = archive_,
                             request = std::move(request)](const std::stop_token &token) mutable {
+        struct PasswordGuard {
+            std::optional<QString> &password;
+            ~PasswordGuard() { wipePassword(password); }
+        } passwordGuard{request.password};
         try {
             if (!outcome->entry) {
                 std::stop_source stop;
@@ -254,6 +264,8 @@ void ItemFetcher::start(quint64 id, FetchRequest request) {
             }
         } catch (const std::exception &e) {
             outcome->problem = QString::fromUtf8(e.what());
+        } catch (...) {
+            outcome->problem = QStringLiteral("取出文件时发生未知错误。");
         }
         QMetaObject::invokeMethod(
             this, [this, id, outcome]() { finish(id, outcome); }, Qt::QueuedConnection);

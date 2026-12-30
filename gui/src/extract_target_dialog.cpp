@@ -24,7 +24,6 @@ namespace seedarc::gui {
 namespace {
 
 constexpr int kHeadingChars = 60;
-constexpr int kMaxSuggestedSuffix = 200;
 
 } // namespace
 

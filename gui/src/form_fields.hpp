@@ -67,6 +67,8 @@ class OutputFields final : public QWidget {
     void suggest(const OutputPlace &place);
     // Marks what is wrong with the fields, and tells it.
     [[nodiscard]] FormProblem check();
+    // Forces a fresh disk probe on the next check()/path() call (e.g. right before starting).
+    void invalidateProbe();
     // Free, with native separators; empty when there is none.
     [[nodiscard]] QString path() const;
     // When the name is taken: which one it will be instead.
@@ -76,11 +78,20 @@ class OutputFields final : public QWidget {
     void changed();
 
   private:
+    struct Probed {
+        QString folder;
+        QString name;
+        bool folderValid = false;
+        QString path;
+    };
+
     void chooseFolder();
+    void ensureProbed() const;
 
     QLineEdit *name_ = nullptr;
     QLineEdit *folder_ = nullptr;
     bool folderChosen_ = false;
+    mutable std::optional<Probed> probed_;
 };
 
 // What a tier can be bound to, and the 1 ns times.

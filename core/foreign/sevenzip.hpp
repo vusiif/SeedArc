@@ -78,9 +78,13 @@ class FileInStream final : public IInStream, public IStreamGetSize, public CMyUn
 
   private:
     FileInStream() = default;
-    ~FileInStream() = default;
+    ~FileInStream();
     solid::ProgressReporter *progress_ = nullptr;
+#ifdef _WIN32
     std::ifstream file_;
+#else
+    int fd_ = -1;
+#endif
     std::uint64_t base_ = 0; // the file offset of the stream's first byte
     std::uint64_t size_ = 0;
     std::uint64_t position_ = 0;

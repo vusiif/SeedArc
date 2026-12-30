@@ -644,13 +644,22 @@ std::expected<void, Error> with_stream(ForeignFormat format, FileInStream *file,
             writer = std::thread([&, log = refusal_log()] {
                 const RefusalScope scope(log);
                 const UInt32 index = 0;
-                outer_hr = (*archive)->Extract(&index, 1, 0, callback.get());
+                try {
+                    outer_hr = (*archive)->Extract(&index, 1, 0, callback.get());
+                } catch (const std::bad_alloc &) {
+                    outer_hr = E_OUTOFMEMORY;
+                } catch (...) {
+                    outer_hr = E_FAIL;
+                }
                 // Drops the last reference to the pipe's out-stream, whose destructor closes the
                 // writing side once (CBinderOutStream). A second CloseWrite here raced with the
                 // reader (TSan, 2026-12-19).
                 callback->release();
             });
-        } catch (const std::system_error &) {
+        } catch (const std::bad_alloc &) {
+            callback->release();
+            return std::unexpected(Error{ErrorCode::resource_limit, "out of memory"});
+        } catch (...) {
             callback->release();
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "cannot start the decompression thread"});

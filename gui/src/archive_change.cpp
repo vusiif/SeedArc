@@ -420,6 +420,10 @@ addToArchive(const ChangeRequest &request, const seedarc::experimental::Progress
         std::optional<OwnFile> without;
         if (!same.empty()) {
             without.emplace(freeNameBeside(request.archive, QStringLiteral("处理中")));
+            if (without->path().isEmpty()) {
+                return failure(ErrorCode::output_conflict,
+                               QStringLiteral("找不到可用的临时文件名。"));
+            }
             RemoveOptions removing;
             removing.jobs = request.runtime.packJobs;
             removing.memory_budget = request.runtime.memoryBudgetBytes;

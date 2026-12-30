@@ -18,7 +18,8 @@ function(seedarc_add_gui_test target_name test_name source_file)
     add_test(NAME ${test_name} COMMAND ${target_name}
         -o "${CMAKE_CURRENT_BINARY_DIR}/${test_name}.txt,txt")
     set_tests_properties(${test_name} PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;SEEDARC_GUI_TEMP_ROOT=${CMAKE_CURRENT_BINARY_DIR}/tmp-${test_name}"
+        TIMEOUT 300
     )
     if(WIN32)
         set_property(TEST ${test_name} APPEND PROPERTY ENVIRONMENT_MODIFICATION

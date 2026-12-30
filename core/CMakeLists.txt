@@ -96,10 +96,16 @@ if(WIN32)
     target_compile_definitions(seedarc_7zip_c PRIVATE UNICODE _UNICODE)
 endif()
 
+# foreign/decoder_alloc.cpp: the capped allocators that patch 0007 gives 7-Zip's decoders. Built
+# as its own static library so it keeps C++23 and the project warning flags instead of inheriting
+# 7-Zip's C++17 / warning-free settings, while still appearing after seedarc_7zip on the link line.
+add_library(seedarc_decoder_alloc STATIC foreign/decoder_alloc.cpp)
+target_link_libraries(seedarc_decoder_alloc PRIVATE seedarc_7zip_c)
+seedarc_target_defaults(seedarc_decoder_alloc)
+
 # The archive formats and codecs register themselves from static constructors in files nothing
 # else references, so the library is linked whole (WHOLE_ARCHIVE) or the linker drops them.
-# foreign/decoder_alloc.cpp: the capped allocators that patch 0007 gives 7-Zip's decoders.
-add_library(seedarc_7zip STATIC ${sevenzip_cpp_sources} foreign/sevenzip_guids.cpp foreign/decoder_alloc.cpp)
+add_library(seedarc_7zip STATIC ${sevenzip_cpp_sources} foreign/sevenzip_guids.cpp)
 target_include_directories(seedarc_7zip SYSTEM PUBLIC "${sevenzip_root}/CPP")
 target_compile_features(seedarc_7zip PRIVATE cxx_std_17)
 target_compile_definitions(seedarc_7zip PRIVATE Z7_ZIP_LZFSE_DISABLE)
@@ -109,7 +115,7 @@ endif()
 if(NOT MSVC)
     target_compile_options(seedarc_7zip PRIVATE -fno-strict-aliasing)
 endif()
-target_link_libraries(seedarc_7zip PUBLIC seedarc_7zip_c)
+target_link_libraries(seedarc_7zip PUBLIC seedarc_7zip_c seedarc_decoder_alloc)
 if(WIN32)
     # Kept private so the rest of libseedarc is unchanged; the foreign/ sources that include
     # 7-Zip headers get the same definitions through their source properties.

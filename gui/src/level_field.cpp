@@ -59,8 +59,9 @@ void AxisTrack::setPlaces(std::vector<double> places) {
 }
 
 int AxisTrack::xOf(int value) const {
-    const double place =
-        std::cmp_less(value, places_.size()) ? places_[static_cast<std::size_t>(value)] : 0.0;
+    const double place = value >= 0 && std::cmp_less(value, places_.size())
+                             ? places_[static_cast<std::size_t>(value)]
+                             : 0.0;
     return kKnob / 2 + static_cast<int>(std::lround(place * (width() - kKnob)));
 }
 

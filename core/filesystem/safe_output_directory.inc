@@ -61,8 +61,15 @@ SafeOutputDirectory::open_existing(const std::filesystem::path &path) {
     while (begin < native.size()) {
         const auto end = native.find_first_of(L"\\/", begin);
         const auto component = native.substr(begin, end == std::wstring::npos ? end : end - begin);
-        if (component.empty() || component == L"." || component == L".." ||
-            component.size() > 255 || component.back() == L'.' || component.back() == L' ' ||
+        if (component == L".") {
+            if (end == std::wstring::npos) {
+                break;
+            }
+            begin = end + 1;
+            continue;
+        }
+        if (component.empty() || component == L".." || component.size() > 255 ||
+            component.back() == L'.' || component.back() == L' ' ||
             component.find_first_of(L":<>\"|?*") != std::wstring::npos || current->depth + 1 > 64) {
             return std::unexpected(Error{ErrorCode::unsafe_path, "unsafe output root component"});
         }

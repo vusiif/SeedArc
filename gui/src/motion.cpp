@@ -4,6 +4,7 @@
 #include "theme.hpp"
 
 #include <QEasingCurve>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QPixmap>
 #include <QProgressBar>
@@ -136,7 +137,14 @@ void resizeOnScreen(QWidget *window, int height) {
     if (!window->isVisible()) {
         return; // placed when it is shown
     }
-    const QRect screen = window->screen()->availableGeometry();
+    const QScreen *screenObj = window->screen();
+    if (screenObj == nullptr) {
+        screenObj = QGuiApplication::primaryScreen();
+    }
+    if (screenObj == nullptr) {
+        return;
+    }
+    const QRect screen = screenObj->availableGeometry();
     const QRect frame = window->frameGeometry();
     if (const int below = std::min(frame.bottom() - screen.bottom(), frame.top() - screen.top());
         below > 0) {

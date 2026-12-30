@@ -124,7 +124,8 @@ inline constexpr std::uint32_t recipe_count = 2 * recipe_count_r5;
 // Part of the seed mapping since revision 3 amendment 2 (ADR-0006 §7, ADR-0014 decision 6; kept
 // by revision 4, ADR-0015 decision 6): the Zstandard level of a SeedArc format-version-1 trailer
 // is part of what a recipe means, so one Seed gives one archive (the strict-seed rule). The five
-// tier recipes map to 19 / 19 / 9 / 9 / 3 (smallest to fastest); every other recipe to 19.
+// current tier recipes map to 19 / 19 / 9 / 19 / 3 (smallest to fastest: faster moved from
+// zstd-17 to zstd-15 while the frozen table kept zstd-17 at 9); every other recipe to 19.
 // Revisions 5 / 6 (ADR-0019 / ADR-0022): filter and store do not change the trailer level.
 // Changing this table changes archive bytes for the same Seed and needs a new mapping revision.
 inline constexpr std::uint32_t default_trailer_level = 19;

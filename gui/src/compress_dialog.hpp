@@ -71,6 +71,7 @@ class CompressDialog final : public QDialog {
     void takeExtensionFromName();
     void showTotal();
     void updateEstimate();
+    void probeOutput(bool force = false);
     void refresh();
     void start();
 
@@ -82,11 +83,19 @@ class CompressDialog final : public QDialog {
     [[nodiscard]] QString outputPath() const;
 
     enum class EncryptionDrop { None, StopNextStart, Shown };
+    struct ProbedOutput {
+        QString folder;
+        QString name;
+        QString format;
+        bool folderValid = false;
+        QString path;
+    };
 
     AppSettings settings_;
     PackQueueModel *inputs_ = nullptr; // what to compress; counts it in the background
     SizeEstimator *estimator_ = nullptr;
     QStringList estimatedFor_; // what the estimate, or the one under way, is about
+    std::optional<ProbedOutput> probedOutput_;
     bool busy_ = false;
     bool wholeDrive_ = false; // has no place next to it
     bool nameChosen_ = false; // by the user, as the next one
