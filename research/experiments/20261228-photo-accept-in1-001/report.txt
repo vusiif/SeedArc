@@ -1,0 +1,13 @@
+all {"files": 533, "raw": 435507766, "egg": 344561177, "medium": 435526650, "smaller_pct": 20.89, "pack_mb_s": 4.19, "extract_mb_s": [9.67, 9.38, 9.48], "extract_median": 9.48, "verify_median": 10.12, "pack_peak_mib": 172, "decode_peak_mib": 353, "sha256": "5aec7b59d4a99b7928a44ad2d9cd27583e7b0b70d4a9e285326f3afbe87a32ca", "medium_sha256": "4902bc22fe80ce02f5b3ce4d0932ab38583ad9279d4dffdb067be892562d77a1"}
+camera {"files": 54, "raw": 230342164, "egg": 180181916, "medium": 230345672, "smaller_pct": 21.78, "pack_mb_s": 4.25, "extract_mb_s": [10.17, 9.76, 9.5], "extract_median": 9.76, "verify_median": 9.94, "pack_peak_mib": 444, "decode_peak_mib": 444, "sha256": "311a88d336929173b078dd40347d5743229a088916c4f98584f639aac85f629a", "medium_sha256": "3cebeed0dc214ea5a1db4f5dc708ac978e6014250df6efa3903c6f270a6b9921"}
+png {"files": 8, "raw": 10236348, "egg": 7986285, "medium": 10237070, "smaller_pct": 21.99, "pack_mb_s": 3.3, "extract_mb_s": [7.92, 7.99, 7.94], "extract_median": 7.94, "verify_median": 8.09, "pack_peak_mib": 444, "decode_peak_mib": 444, "sha256": "2b4d4e8e5b486c75ed7fd975b6ee20c941defaa2a4eb311742cc66a000293c5e", "medium_sha256": "f450f413b0589de3f0cd36130dce04a6a03e73ecb9ab305efa2ea32ace9159e4"}
+tieba {"files": 452, "raw": 182075894, "egg": 145826757, "medium": 182090572, "smaller_pct": 19.92, "pack_mb_s": 4.08, "extract_mb_s": [9.11, 9.01, 9.21], "extract_median": 9.11, "verify_median": 9.42, "pack_peak_mib": 444, "decode_peak_mib": 444, "sha256": "43fb1def35424cf08232e8f919d20fe797606381548a2b321c60dbcd5df7817c", "medium_sha256": "81276f5dac26f328cb3903a89d5a41356e71ce4a23db0cae6ea76e5d32a7d3b8"}
+weixin {"files": 19, "raw": 12853360, "egg": 10563899, "medium": 12854453, "smaller_pct": 17.82, "pack_mb_s": 4.67, "extract_mb_s": [10.51, 10.45, 10.8], "extract_median": 10.51, "verify_median": 9.88, "pack_peak_mib": 444, "decode_peak_mib": 444, "sha256": "c66f09e79a5a2cb10760036c82e087305bdaf629eafad823e9d52deba21fe9ee", "medium_sha256": "9e25675ebd86f936a74e4ebe5efe83ff915b1084e88836fd83fc9b69ba4d3fc7"}
+alone all photos 533 saved % min/median/max 5.2 21.1 37.7 | gained nothing: 0
+alone camera photos 54 saved % min/median/max 17.7 21.9 27.5 | gained nothing: 0
+alone png photos 8 saved % min/median/max 17.5 21.3 27.8 | gained nothing: 0
+alone tieba photos 452 saved % min/median/max 5.2 20.9 37.7 | gained nothing: 0
+alone weixin photos 19 saved % min/median/max 13.0 17.5 33.6 | gained nothing: 0
+PASS 15% smaller than medium
+PASS extract 5 MB/s
+PASS nothing wrong, no crash, memory, same bytes
