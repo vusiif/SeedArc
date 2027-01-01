@@ -263,7 +263,8 @@ void ItemFetcher::start(quint64 id, FetchRequest request) {
                 }
             }
         } catch (const std::exception &e) {
-            outcome->problem = QString::fromUtf8(e.what());
+            outcome->problem = QStringLiteral("取出文件时发生未知错误。");
+            outcome->details = QString::fromUtf8(e.what());
         } catch (...) {
             outcome->problem = QStringLiteral("取出文件时发生未知错误。");
         }

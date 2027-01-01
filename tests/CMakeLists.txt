@@ -75,6 +75,12 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
     add_test(NAME foreign.out_of_memory COMMAND seedarc_foreign_alloc_tests
         "${CMAKE_CURRENT_SOURCE_DIR}/foreign/fixtures" "${CMAKE_CURRENT_BINARY_DIR}/foreign-alloc-$<CONFIG>")
     set_tests_properties(foreign.out_of_memory PROPERTIES TIMEOUT 600)
+    add_executable(seedarc_solid_alloc_tests solid_alloc_tests.cpp)
+    target_link_libraries(seedarc_solid_alloc_tests PRIVATE SeedArc::core)
+    seedarc_target_defaults(seedarc_solid_alloc_tests)
+    add_test(NAME solid.out_of_memory COMMAND seedarc_solid_alloc_tests
+        "${CMAKE_CURRENT_BINARY_DIR}/solid-alloc-$<CONFIG>")
+    set_tests_properties(solid.out_of_memory PROPERTIES TIMEOUT 120)
 endif()
 
 # The codec boundary (internal header): block encode / decode, limits and errors; in memory only.

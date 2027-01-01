@@ -1,10 +1,12 @@
 # SeedArc 当前状态与协作交接
 
-更新日期：2026-12-27。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
+更新日期：2027-01-01。此文件是当前进度入口；[开发计划](docs/development-plan.md) 保存长期路线，[research](research/README.md) 保存研究证据。
 
-接续阅读可从各线交接快照开始。v1 看 [HANDOFF.md](HANDOFF.md)（2026-12-27，最新发布版 v1.1.4、REV-1227 全项目审查发现与整改交接），v2 看 [HANDOFF-v2.md](HANDOFF-v2.md)，网站看 [HANDOFF-site.md](HANDOFF-site.md)。当前状态以本文件为准。
+接续阅读可从各线交接快照开始。v1 看 [HANDOFF.md](HANDOFF.md)（2027-01-01，最新发布版 v1.1.4、REV-0101 全项目审查），v2 看 [HANDOFF-v2.md](HANDOFF-v2.md)，网站看 [HANDOFF-site.md](HANDOFF-site.md)。当前状态以本文件为准。
 
 用户思想统一阅读入口：[用户思想汇总](docs/user-vision.md)（2026-11-25，保留原稿及测试后方向演变，最新明确意见优先）。本次原稿两份SHA与已读快照一致；新增汇总采用联合取舍、用户选择、追加/单文件提取并列及中文支持要求，早期位宽、搜索、外置Seed和加密设想保留其候选/修正边界。仅整理文档，没有新增实验或独立审计DEV-023结果。
+
+**全项目审查 REV-0101（2027-01-01）**：对已发布的 v1.1.4（`bc1a343`）做只读审查，报告见 [SeedArc_全项目审查_2027-01-01.md](docs/review_results/SeedArc_全项目审查_2027-01-01.md)，交接见 [HANDOFF 第 10 节](HANDOFF.md#10-rev-0101-全项目审查2027-01-01)。没有新的 Critical / High。Medium：Windows 打开 `.sarc` 不检查普通文件；Windows 外来格式打开仍有检查与打开之间的窗口；unrarun 仍阻塞打开；正式发布门槛未达到。Windows GUI Release 重建成功；全量 CTest 并行 2 为 54/55，`gui.controller` 事件循环门槛失败，单独重跑通过。WSL GCC Release 构建完成，Linux CTest 未跑。用户随后要求停止继续跑命令。审查本身未改产品代码；同日由 v1 会话核实并修复，四条 Medium 都写重了，见任务表 REV-0101-FIX。`docs/users_idea/` 两份原稿 SHA256 未变（`368ad5b9…`、`550dd2ba…`）。
 
 ## 会话交接（2026-12-15）
 
@@ -877,7 +879,7 @@
 | UI-1 | 轻量 Qt GUI（GUI-001） | 已合并到 `main`（2026-12-13，`ee0469a`，用户"Merge with fix"）；人工使用检查和 Linux 构建尚未做 | 由外部 Agent 实现，协调者审查（见上方"GUI-001 合并"条目）：0 警告，`gui.controller`、`gui.models` 通过，往返、冲突、坏包、取消都有测试；范围超出基础五项（包内浏览、主题、Seed 界面等），用户合并即接受 |
 | M5 | 公平基准与预算搜索 | 待开始：档位加约束已能给出确定的配方，但按预算搜索 Seed 还没做；与 7-Zip 的差距对比和各档测量已经做过，可作基线参考 | 可复现实验、取消与最优结果保留 |
 | UI-2 | M5 后的搜索界面 | 待开始 | 预算、真实搜索曲线与结果对比 |
-| M6 | 结构化研究与产品化 | 部分研究已做（固实压缩、去重、字典、过滤器、帧排序，以研究记录为准）；发布门槛（威胁模型、依赖与许可审查、安装包与部署测试）都还没做 | 按实验收益及发布门槛逐项推进 |
+| M6 | 结构化研究与产品化 | 部分研究已做（固实压缩、去重、字典、过滤器、帧排序，以研究记录为准）。安装包、第三方许可附件和沙盒安装测试已经有了；正式发布门槛里的完整威胁模型、公开不可信输入审查和安装包签名还没做。软件仍是 Alpha | 按实验收益及发布门槛逐项推进 |
 
 ## 任务表
 
@@ -885,6 +887,8 @@
 
 | 任务 ID | 任务 | 负责人 | 写入范围 | 状态 | 验收 / 证据 |
 | --- | --- | --- | --- | --- | --- |
+| REV-0101-FIX | 核实 REV-0101 并修 M1、M2、L5、L8–L13（用户 2027-01-01“修这几条”） | v1 会话（Claude） | `core/filesystem/`、`core/solid/decode.cpp`、`core/foreign/sevenzip.cpp`、`gui/src/`、`tests/`、`gui/tests/`、文档、[HANDOFF §10](HANDOFF.md#10-rev-0101-全项目审查2027-01-01)、本行 | **完成**（已提交，未改版本号、未发布） | 四条 Medium 都写重了，逐条结论和修法见 HANDOFF §10。另修一处 Linux 上内存不足时不关目录流的问题。MSVC Release 56/56；Linux GCC 52/52、ASan+UBSan 52/52、TSan 50/50，0 报告、0 警告。沙盒、模糊测试和 CLion 没有重跑，也没有在 Windows 上实际做过“打开时中途换文件” |
+| REV-0101 | v1.1.4 全项目只读审查，基线 `bc1a343`（用户 2027-01-01“完整审查……给出一份审查报告……然后更新交接文档”） | 主 Agent（Grok 4.7） | [审查报告](docs/review_results/SeedArc_全项目审查_2027-01-01.md)、[HANDOFF §10](HANDOFF.md#10-rev-0101-全项目审查2027-01-01)、本行、STATUS 文首与 M6 | 完成 | 0 Critical、0 新 High、4 Medium，以及 Low / 文档漂移。REV-1227 已修项在源码中复核仍在。Windows MSVC GUI Release 重建成功；全量 CTest 并行 2 为 **54/55**（398.63 s），失败项 `gui.controller` 报 `maxTickGapMs=1863`，单独重跑 **通过**（16.39 s，`max_gap=24 ms`）。CLI 小目录往返通过。Windows 对 `CON` / `NUL` / 命名管道的 `describe`/`verify` 在 5 s 内返回，未复现挂死。安装包 SHA256 与 v1.1.4 说明一致。WSL GCC 15.2 Release 构建完成；**Linux CTest 未跑**（用户要求停止继续跑命令）。未跑：Sanitizer、新 fuzz、沙盒、CLion、正式性能基准。未改产品代码，未提交。用户想法两份 SHA256 未变 |
 | REV-1227 | v1.1.3 全项目只读审查，基线 `6e36bdb` | 主 Agent（Gemini Neon）+ 6 路只读 Swarm | [审查报告](docs/review_results/SeedArc_全项目审查_2026-12-27.md)、[HANDOFF §9](HANDOFF.md#9-rev-1227-整改任务待修)、本行 | 完成 | 8 项 High、19 项 Medium、16 项 Low / Optional，覆盖 `core/`、`cli/`、`gui/`、`shell/`、`installer/`、`tests/`、`fuzz/`、`CMake*` 及 `third_party/` 集成。Windows MSVC GUI Release 全量 CTest **54/54 通过**（135.15 s）；**H1**（默认 `medium` 打包两份 18 MiB `.gz` 报 `solid archive: bad frame`）与 **H2**（多目录共享子目录名打 `.zip` 报 `Windows error 2`）已在 `v1.1.3` 实机复现。未改产品代码；WSL Linux、Sanitizer、沙盒安装、新 fuzz 与 CLion 诊断未运行。`docs/users_idea/` 两份原稿 SHA256 未变（`368ad5b9…`、`550dd2ba…`）。 |
 | REV-1227-CHECK | 核实 REV-1227 的 43 条（用户 2026-12-27“看看问题是否真实存在”） | v1 会话（Claude） | [HANDOFF §9](HANDOFF.md#9-rev-1227-整改任务待修)、报告页首说明、本行 | 完成 | 对照 `6e36bdb` 的代码。复现 H1、H2、H3、M3、M10、M12，以及 H5 在换掉文件时的卡住；M7、M8 实测不成立，M9 在 Windows 上碰不到；H5、M11 等写重了。其余只读代码，L8 没能确认。没有改产品代码，没有重跑全套测试、Sanitizer、模糊测试和安装器沙盒。用户想法两份 SHA256 未变 |
 | REV-1227-FIX | 修 REV-1227 核实后的问题。第一批（9 条）：H3、H1、H2、M12、M10、M3、M6、M14、H7；第二批：OOM/FIFO/GUI/安装器/构建/测试/Fuzz 等核实项；M7、M8、M9 不修 | 外部 Agent（Gemini Neon，2026-12-27） | `core/`、`cli/`、`gui/`、`shell/`、`installer/`、`tests/`、`fuzz/`、`CMake*`、`docs/testing.md`、`third_party/README.md`、[HANDOFF §9](HANDOFF.md#9-rev-1227-整改任务与结果)、本行 | **完成，已验收**（第一批 `35da05f`，第二批 `bc044df`，未改版本号） | **第一批（`35da05f`）**：9 条按序完成，前 7 条 TDD 先失败后修复；H1 经已发布 `v1.1.3` CLI `verify`+`extract` 逐字节通过；Windows 0 警告 54/54，WSL GCC 50/50 / ASan+UBSan 50/50 / TSan 49/49。<br>**第二批（`bc044df`）**：完成 H4/M1/M4/M5/H6、H5（仅 `sevenzip.cpp`，未动 `unrarun`）、M2、M11、M13、M15、M16（保 `-o` 文件加 `TIMEOUT 300`）、M17（拆 `seedarc_decoder_alloc` 复 C++23+`/W4`）、M18、M19、H8（新增 `kind` 靶点 + 扩充 `foreign`/`solid`）、L1–L3/L5–L7/L9–L16 核实项；45 个 C++ 文件 `clang-format` 通过。Windows MSVC GUI Release 0 警告、CTest `-j 4` **55/55**（154.37 s，金样本不变）；WSL GCC 15.2 Release 0 警告 **51/51**（40.13 s）；WSL Clang 21.1.8 ASan+UBSan 0 警告 **51/51**（1054.91 s，0 报告）；WSL Clang 21.1.8 TSan 0 警告 **50/50**（219.87 s，0 竞态）；WSL `clang-linux-fuzz` 0 警告编完 7 靶点，`kind`/`foreign`/`solid` 各 5 s 冒烟（7,974 次）0 崩溃；`installer/build.ps1` 在独立目录 `build/installer-rev1227-b2` 编译测试安装包通过（未动已发布包），`installer/sandbox-test.ps1`（`1.1.2 -> 1.1.3`）**53/53 全部通过**（3 分 53 秒，0 FAIL/0 ERROR）。临时 WSL worktree 与临时 ref 已清理。**未验证**：M15 跨 `/DIR=` 实机沙盒用例（`sandbox-run.ps1` 走默认目录）、CLion MCP 诊断、长时 fuzz 与人工桌面点击复核。逐条见 [HANDOFF §9](HANDOFF.md#9-rev-1227-整改任务与结果)。`docs/users_idea/` 两份原稿 SHA256 未变 |
@@ -1069,7 +1073,7 @@
 
 ## 用户想法已读快照
 
-读取日期：2026-11-11；读取者：主 Agent（2026-11-12 种子路线调整前复核：文件清单与两份 SHA256 均未变化）。目录：[docs/users_idea/](docs/users_idea/)。这是一份已读基线，不代表后台监控。后续开发 / 规划、关键决定和交接时重新比较文件清单及 SHA256，变化后阅读并覆盖更新本节，不修改用户原稿。
+读取日期：2026-11-11；读取者：主 Agent（2026-11-12 种子路线调整前复核：文件清单与两份 SHA256 均未变化）。2027-01-01 REV-0101 再核：目录仍是这两份文件，SHA256 未变。目录：[docs/users_idea/](docs/users_idea/)。这是一份已读基线，不代表后台监控。后续开发 / 规划、关键决定和交接时重新比较文件清单及 SHA256，变化后阅读并覆盖更新本节，不修改用户原稿。
 
 | 文件 | 已读 SHA256 | 评估与处理 |
 | --- | --- | --- |

@@ -167,8 +167,8 @@ std::expected<std::vector<std::string>, Error> list_names(int directory) {
     if (duplicate < 0) {
         return std::unexpected(posix_error("list directory"));
     }
-    DIR *stream = ::fdopendir(duplicate);
-    if (stream == nullptr) {
+    const DirectoryStream stream{::fdopendir(duplicate)};
+    if (!stream) {
         const auto code = errno;
         ::close(duplicate);
         return std::unexpected(posix_error("list directory", code));
@@ -176,10 +176,9 @@ std::expected<std::vector<std::string>, Error> list_names(int directory) {
     std::vector<std::string> names;
     for (;;) {
         errno = 0;
-        const dirent *entry = ::readdir(stream);
+        const dirent *entry = ::readdir(stream.get());
         if (entry == nullptr) {
             const auto code = errno;
-            ::closedir(stream);
             if (code != 0) {
                 return std::unexpected(posix_error("list directory", code));
             }
@@ -188,7 +187,6 @@ std::expected<std::vector<std::string>, Error> list_names(int directory) {
         const std::string_view name{entry->d_name};
         if (name != "." && name != "..") {
             if (names.size() >= 1'000'000) {
-                ::closedir(stream);
                 return std::unexpected(
                     Error{ErrorCode::resource_limit, "directory has too many entries"});
             }

@@ -88,10 +88,10 @@ void describe(Taken &taken, const seedarc::Error &error, bool withPassword) {
     const QString message = QString::fromStdString(error.message);
     if (const auto plain = archiveProblem(error.code, message, false, withPassword)) {
         taken.problem = *plain;
-        taken.details = message;
     } else {
-        taken.problem = errorTitle(error.code) + QStringLiteral("：") + message;
+        taken.problem = errorTitle(error.code) + QStringLiteral("。");
     }
+    taken.details = message; // the core's, in English
 }
 
 QString overOwnLimit() { return QStringLiteral("解出来会超过设置里的“一次最多解压出多少”。"); }

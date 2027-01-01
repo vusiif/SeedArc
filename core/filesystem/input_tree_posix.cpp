@@ -89,8 +89,8 @@ std::expected<std::vector<std::string>, Error> list_directory(int directory,
     if (duplicate < 0) {
         return std::unexpected(posix_error("enumerate input directory"));
     }
-    DIR *stream = ::fdopendir(duplicate);
-    if (stream == nullptr) {
+    const DirectoryStream stream{::fdopendir(duplicate)};
+    if (!stream) {
         const auto code = errno;
         ::close(duplicate);
         return std::unexpected(posix_error("enumerate input directory", code));
@@ -98,10 +98,9 @@ std::expected<std::vector<std::string>, Error> list_directory(int directory,
     std::vector<std::string> names;
     for (;;) {
         errno = 0;
-        const dirent *entry = ::readdir(stream);
+        const dirent *entry = ::readdir(stream.get());
         if (entry == nullptr) {
             const auto code = errno;
-            ::closedir(stream);
             if (code != 0) {
                 return std::unexpected(posix_error("enumerate input directory", code));
             }
@@ -112,7 +111,6 @@ std::expected<std::vector<std::string>, Error> list_directory(int directory,
             continue;
         }
         if (names.size() >= max_names) {
-            ::closedir(stream);
             return std::unexpected(
                 Error{ErrorCode::resource_limit, "input has more entries than the limit"});
         }

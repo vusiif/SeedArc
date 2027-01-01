@@ -76,7 +76,7 @@ LZMA2 是编码方式，不等于 `.xz` 容器；编码流形式必须记录解�
 - **UI 安排**：按用户人工交互测试需要启动轻量 Qt GUI，不绑定 M4 完成时间；先用 CLI / JSON / 报告比较种子计划，必要时提供交互界面，搜索相关界面随核心实际能力补齐。GUI 复用核心逻辑，作为可选构建，不阻塞 CLI。详见[开发计划](development-plan.md)。
 - **阶段 4–5**：新算法、生态 / 插件、GUI 产品化、可选认证加密、发布与跨平台兼容。加密应采用成熟认证加密和 KDF：先压缩再加密；解密后再解压。
 
-CLI 已有 `compress`、`append`、`consolidate`、`describe`、`list`、`verify`、`extract`（见 `seedarc --help`）；`seedarc search`、`seedarc benchmark` 仍是**计划接口，尚不存在**。
+CLI 已有 `compress`、`append`、`consolidate`、`splice`、`split`、`remove`、`describe`、`list`、`verify`、`extract`（见 `seedarc --help`）；`seedarc search`、`seedarc benchmark` 仍是**计划接口，尚不存在**。
 
 ## 6. 最小必要复杂度
 

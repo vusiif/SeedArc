@@ -927,6 +927,10 @@ void GuiArchiveChangeTests::deleteKeyRemoves() {
     QVERIFY(button->isEnabled());
     shot(*window, "change-selected");
     QTest::keyClick(table, Qt::Key_Delete);
+    QMessageBox *box = nullptr;
+    QTRY_VERIFY_WITH_TIMEOUT((box = window->findChild<QMessageBox *>()) != nullptr, 30'000);
+    QVERIFY(box->text().contains(QStringLiteral("a.txt"))); // asked once, not in the title too
+    QVERIFY(!box->text().contains(box->windowTitle()));
     press(*window, QStringLiteral("取消"));
     QVERIFY(!window->isBusy());
     QVERIFY(readBytes(toFsPath(archive_)) == before_);

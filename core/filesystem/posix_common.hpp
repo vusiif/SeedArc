@@ -11,11 +11,13 @@
 #include <cerrno>
 #include <cstring>
 #include <expected>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 
+#include <dirent.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <unistd.h>
@@ -49,6 +51,12 @@ class Fd {
   private:
     int value_;
 };
+
+// Closes a directory stream, also when a name read from it finds no memory.
+struct CloseDirectory {
+    void operator()(DIR *stream) const noexcept { ::closedir(stream); }
+};
+using DirectoryStream = std::unique_ptr<DIR, CloseDirectory>;
 
 // EEXIST is an output conflict; everything else an I/O error. The text comes from
 // generic_category(), which is safe to call from several threads; std::strerror is not

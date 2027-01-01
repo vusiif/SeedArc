@@ -260,7 +260,8 @@ void AppWindow::askRemove(const seedarc::experimental::RemovePlan &plan,
                               "临时空间。")
                    .arg(formatBytes(again), formatBytes(plan.staging_bytes));
     }
-    QMessageBox *box = question(what, what + QStringLiteral("\n\n") + why);
+    // Asked in the text: a title bar cuts a long name off.
+    QMessageBox *box = question(QStringLiteral("确认删除"), what + QStringLiteral("\n\n") + why);
     QPushButton *go = box->addButton(QStringLiteral("删除"), QMessageBox::DestructiveRole);
     QPushButton *no = box->addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
     box->setDefaultButton(no);

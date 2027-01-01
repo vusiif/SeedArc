@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "seedarc/safe_output.hpp"
 
+#include "filesystem/held_file.hpp"
 #include "safe_output_internal.hpp"
 #include "seedarc/archive_path.hpp"
 #include "seedarc/crc32c.hpp"
@@ -96,6 +97,24 @@ Error nt_error(std::string stage, NTSTATUS status) {
     auto error = win_error(std::move(stage), RtlNtStatusToDosError(status));
     error.message += " (NTSTATUS " + std::string{hex.data()} + ")";
     return error;
+}
+
+void CloseHeld::operator()(void *handle) const noexcept { CloseHandle(handle); }
+
+std::expected<HeldFile, Error> hold_archive_file(const std::filesystem::path &path) {
+    // The sharing of std::ifstream.
+    const HANDLE handle =
+        CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return std::unexpected(Error{ErrorCode::io_error, "cannot open the archive"});
+    }
+    HeldFile file{handle};
+    if (GetFileType(handle) != FILE_TYPE_DISK) {
+        return std::unexpected(
+            Error{ErrorCode::io_error, "cannot open the archive (not a regular file)"});
+    }
+    return file;
 }
 
 std::string ascii_for_message(std::wstring_view text) {

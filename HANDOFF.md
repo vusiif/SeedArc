@@ -1,6 +1,6 @@
 # SeedArc 交接快照
 
-更新于 2026-12-31。**最新已发布版本为 v1.1.4**（标签 `v1.1.4`）。12 月 27 日的全项目审查（REV-1227，基线 `6e36bdb`）报了 43 条，v1 会话逐条核实后定下第一批先修 9 条（M7、M8、M9 不成立）。**两批都已修复、验收并提交，结果见[第 9 节](#9-rev-1227-整改任务与结果)，随 v1.1.4 发布**，见 [STATUS.md](STATUS.md) 的 REL-114 行。此前 12 月 26 日全项目审查（REV-1226）的 19 条已修 18 条并随 v1.1.3 发布（B6 保持现状、改了 ADR），结果见[第 8 节](#8-rev-1226-整改结果)。
+更新于 2027-01-01。**最新已发布版本为 v1.1.4**（标签 `v1.1.4`）。当天对这一版做了只读全项目审查（REV-0101，基线 `bc1a343`），没有新的 Critical / High；核实后该修的已修好并提交，还没有发布，见 [第 10 节](#10-rev-0101-全项目审查2027-01-01)。12 月 27 日的全项目审查（REV-1227，基线 `6e36bdb`）报了 43 条，v1 会话逐条核实后定下第一批先修 9 条（M7、M8、M9 不成立）。**两批都已修复、验收并提交，结果见[第 9 节](#9-rev-1227-整改任务与结果)，随 v1.1.4 发布**，见 [STATUS.md](STATUS.md) 的 REL-114 行。此前 12 月 26 日全项目审查（REV-1226）的 19 条已修 18 条并随 v1.1.3 发布（B6 保持现状、改了 ADR），结果见[第 8 节](#8-rev-1226-整改结果)。
 
 12 月 24 日已完成界面重做（GUI-006）的三个阶段、双轴选档（AXIS-001）和进度详细信息（PROG-001），并发布 v1.1.0。基线 `a37d47a` 的 [REV-V1-1224 审查](docs/review_results/SeedArc_v1全面审查报告_2026-12-24.md)有部分发现经复核调整。五处确认问题随 v1.1.1 修复，另六条 Medium 随 v1.1.2 修复，逐条结论见 [STATUS.md](STATUS.md) 的 REV-V1-1224 行和[核实记录](docs/review_results/SeedArc_v1审查核实_2026-12-24.md)。
 
@@ -12,8 +12,8 @@
 
 ## 0. 五分钟上手
 
-1. 读 [AGENTS.md](AGENTS.md)、[STATUS.md](STATUS.md) 和[第 9 节的整改结果](#9-rev-1227-整改任务与结果)（前序 v1.1.3 变更见[第 8 节](#8-rev-1226-整改结果)）。接手界面任务时再读[界面重做计划](docs/gui-redesign-plan.md)第 1、2、6 节和第 7 节的“第三阶段”，界面原型见 [HTML 原型](docs/ui-prototypes/index.html)的“合一”。
-2. 用 `git log -5 --oneline` 和 `git status --short --branch` 确认当前检出和工作区。`6e36bdb`（`v1.1.3`）是 REV-1227 审查基线，后续修改以实际 Git 状态为准。
+1. 读 [AGENTS.md](AGENTS.md)、[STATUS.md](STATUS.md)、[第 10 节的 REV-0101 审查](#10-rev-0101-全项目审查2027-01-01)和[第 9 节的整改结果](#9-rev-1227-整改任务与结果)（前序 v1.1.3 变更见[第 8 节](#8-rev-1226-整改结果)）。接手界面任务时再读[界面重做计划](docs/gui-redesign-plan.md)第 1、2、6 节和第 7 节的“第三阶段”，界面原型见 [HTML 原型](docs/ui-prototypes/index.html)的“合一”。
+2. 用 `git log -5 --oneline` 和 `git status --short --branch` 确认当前检出和工作区。`bc1a343`（`v1.1.4`）是 REV-0101 审查基线，后续修改以实际 Git 状态为准。
 3. 核对 `docs/users_idea/` 两份原稿的 SHA256 是否仍是 `368ad5b9…`、`550dd2ba…`（2026-12-26 复核，与 STATUS 的已读快照一致）。变了先读新内容。
 4. 构建与测试使用已有的 `build/msvc-vs2026-gui-release`。新检出先设置下列环境变量，再运行 `cmake --preset msvc-vs2026-gui-release` 配置。
 
@@ -24,7 +24,7 @@ $env:PATH = "$env:SEEDARC_QT_ROOT\bin;$env:PATH"
 cmake --build build/msvc-vs2026-gui-release --config Release --parallel 4
 ```
 
-GUI Release 构建现在注册 54 项测试。使用普通 Windows 用户权限从同一个 CTest 进程运行全套，避免不同批次同时写入 GUI 日志。
+GUI Release 构建现在注册 56 项测试。使用普通 Windows 用户权限从同一个 CTest 进程运行全套，避免不同批次同时写入 GUI 日志。`gui.controller` 的事件循环门槛在机器忙时可能失败，先单独重跑再下结论。
 
 ```powershell
 ctest --test-dir build/msvc-vs2026-gui-release -C Release --parallel 2 --output-on-failure --no-tests=error
@@ -272,3 +272,36 @@ v1 会话验收，对象是 `35da05f`、工作区里的第二批和远端 `ff5c7
 改后对同样合并的代码重跑：Windows 55/55、GCC Release 51/51、ASan+UBSan 51/51（0 报告），0 警告。TSan、模糊测试和沙盒没有重跑。
 
 **没有验证**：M14 连续弹出两个错误框、H5 在检查和打开之间换掉文件、CLion 诊断、人工点击。
+
+---
+
+## 10. REV-0101 全项目审查（2027-01-01）
+
+用户要求完整审查项目，把报告放进 `docs/`，并更新交接。对象是已发布的 v1.1.4（`bc1a343`），只读产品代码。报告：[SeedArc_全项目审查_2027-01-01.md](docs/review_results/SeedArc_全项目审查_2027-01-01.md)。任务表：STATUS 的 REV-0101。
+
+**结论**：没有新的 Critical / High。REV-1227 已修项在源码里仍在。软件仍是 Alpha。Medium 四条：
+
+1. Windows `open_archive` 不检查普通文件。`list` / `extract` 会先经 `FileInStream` 拒绝非普通文件；`describe` / `verify` 等直接打开。本轮对 `CON` / `NUL` / 命名管道限时探测，5 s 内返回，没有复现挂死。
+2. Windows `FileInStream::open` 仍是先 `is_regular_file` 再 `ifstream::open`。
+3. unrarun `FileStream::open` 仍阻塞打开；按 ADR-0024 应先修上游。
+4. 正式发布门槛未达到：完整威胁模型、公开不可信输入审查、安装包签名都还没有。
+
+**本轮跑过的**：MSVC GUI Release 重建；Windows 全量 CTest 并行 2 为 54/55（398.63 s），`gui.controller` 事件循环门槛失败后单独重跑通过；CLI 小往返；安装包哈希与发布说明一致；WSL GCC 15.2 Release 构建完成。用户随后要求停止继续跑命令，因此 **Linux CTest 没有跑**。Sanitizer、新 fuzz、沙盒、CLion、正式性能基准也没有跑。WSL 分离 worktree `~/rev0101` 还在，没有删。
+
+**核实**（v1 会话，同日）：四条 Medium 都写重了，没有影响日常使用的问题。M1、M2 在 Windows 上试了命名管道（有数据、没数据、多实例）、`NUL` 和 `CON`，都在 0.2 秒内报错，降为 Low；`is_regular_file` 在 Windows 上会放过命名管道，所以不能照报告的写法修。M3 在 Linux 上不断换文件时约 120 次里卡住 3 次；直接给 FIFO，或某个分卷是 FIFO，都正常报错。L3、L4 不成问题。
+
+**已修**（用户“修这几条”）：
+
+| 编号 | 怎么修的 | 测试 |
+| --- | --- | --- |
+| M1、M2 | `core/filesystem/held_file.hpp` 的 `hold_archive_file`：打开后查句柄类型，只接受磁盘文件；占着句柄再开流，期间文件不能被改名、替换或删除 | `solid.archive`：管道和 `NUL`，describe / verify / detect / list |
+| L5 | 读帧也放进 `catching`；解好的帧用指针交回，因为 MSVC 移动 `std::map` 要申请内存，**这里申请失败一次就会直接退出** | 新的 `solid.out_of_memory` |
+| L8 | 删除确认框标题改为“确认删除” | `gui.archive_change` |
+| L9 | 取出失败时正文只说中文，核心的英文放进详细信息；预览只显示中文 | `gui.preview` |
+| L10 | `foreign.out_of_memory` 加了 zip 和 7z 创建，单线程 | 同左 |
+| 新发现 | Linux 上列文件夹时内存不足，打开的目录流没有关（`input_tree_posix.cpp`、`safe_output_posix_tools.inc`），改成离开作用域必关 | 扩充后的 `foreign.out_of_memory` 在 ASan 下查出 |
+| L11–L13 | 改了 `docs/architecture.md`、README、`docs/testing.md` | 无 |
+
+**没修**：M3 要先修 unrarun 上游（用户的仓库）。L1、L2、L7、L15 维持原状。L14 的 `HANDOFF-v2.md` 归 v2 会话，`v2` 分支上已重写。补 L10 时又确认一处：多线程创建 zip 时，7-Zip 自己的线程申请不到内存会让程序直接退出（`ZipUpdate.cpp` 的 `CoderThread` 不接 `bad_alloc`）。这是发布说明里写过的已知限制，要给 7-Zip 打补丁，先问用户。
+
+**验证**：MSVC Release 56/56；Linux GCC 52/52、ASan+UBSan 52/52、TSan 50/50，0 报告、0 警告。新测试在旧代码上都先失败过（Linux 的目录流是 ASan 报出来的）。沙盒、模糊测试和 CLion 没有重跑，也没有在 Windows 上实际做过“打开时中途换文件”。已提交，未改版本号、未发布。

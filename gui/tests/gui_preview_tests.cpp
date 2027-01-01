@@ -17,6 +17,7 @@
 #include <QSignalSpy>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <memory>
@@ -183,6 +184,16 @@ void GuiPreviewTests::takeOutHonorsOutputLimit() {
     QVERIFY(!rejection.problem.isEmpty());
     QCOMPARE(rejection.bytes, std::uint64_t{0});
     QVERIFY(!QFileInfo::exists(refused));
+
+    // The preview shows only the problem: the core's English goes into the details (REV-0101 L9).
+    request.archive = temp_->filePath(QStringLiteral("gone"));
+    std::stop_source goneStop;
+    const Taken gone = takeOut(request, refused, goneStop, progress);
+    QVERIFY(!gone.problem.isEmpty() && !gone.details.isEmpty());
+    QVERIFY2(!gone.problem.contains(gone.details), qPrintable(gone.problem));
+    QVERIFY2(
+        std::ranges::none_of(gone.problem, [](QChar c) { return c.isLetter() && c < u'\x80'; }),
+        qPrintable(gone.problem));
 }
 
 void GuiPreviewTests::onlyTheLastRequestAnswers() {

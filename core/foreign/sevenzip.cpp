@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "foreign/sevenzip.hpp"
 
+#include "filesystem/held_file.hpp"
+
 #include "7zip/PropID.h"
 
 #include <algorithm>
@@ -140,10 +142,9 @@ std::expected<FileRef, Error> FileInStream::open(const std::filesystem::path &pa
         return std::unexpected(Error{ErrorCode::resource_limit, "out of memory opening archive"});
     }
 #ifdef _WIN32
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(path, ec)) {
-        return std::unexpected(
-            Error{ErrorCode::io_error, "cannot open the archive (not a regular file)"});
+    const auto held = internal::hold_archive_file(path);
+    if (!held) {
+        return std::unexpected(held.error());
     }
     stream->file_.open(path, std::ios::in | std::ios::binary);
     if (!stream->file_.is_open()) {

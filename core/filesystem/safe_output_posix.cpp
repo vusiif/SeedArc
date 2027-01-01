@@ -31,6 +31,7 @@
 
 namespace seedarc::experimental {
 namespace {
+using internal::DirectoryStream;
 using internal::Fd;
 using internal::object_id;
 using internal::posix_error;

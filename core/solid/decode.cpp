@@ -3,6 +3,7 @@
 
 #include "codec/solid.hpp"
 #include "codec/x86_filter.hpp"
+#include "filesystem/held_file.hpp"
 #include "seedarc/crc32c.hpp"
 #include "solid/encode.hpp"
 #include "solid/worker_errors.hpp"
@@ -90,6 +91,12 @@ std::expected<ArchiveFile, Error> open_archive(const std::filesystem::path &path
         return std::unexpected(opened.error());
     }
 #else
+#ifdef _WIN32
+    const auto held = internal::hold_archive_file(path);
+    if (!held) {
+        return std::unexpected(held.error());
+    }
+#endif
     a.stream.open(path, std::ios::binary);
 #endif
     if (!a.stream) {
@@ -477,7 +484,8 @@ visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std:
         std::size_t claimed = 0;   // next position of `order` to read
         std::size_t delivered = 0; // next position to hand over
         bool abort = false;
-        std::vector<std::optional<std::expected<DecodedFrame, Error>>> slots;
+        // By pointer: moving a std::map may allocate (MSVC), and a worker moves into its slot.
+        std::vector<std::optional<std::expected<std::unique_ptr<DecodedFrame>, Error>>> slots;
     };
     Shared s;
     try {
@@ -497,15 +505,20 @@ visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std:
             }
             const auto i = s.claimed++;
             const auto f = order[i];
-            auto stored = read_at(archive, m.frames[f].offset, m.frames[f].stored);
+            auto stored = catching("reading a frame", [&] {
+                return read_at(archive, m.frames[f].offset, m.frames[f].stored);
+            });
             lock.unlock();
-            auto result = [&]() -> std::expected<DecodedFrame, Error> {
+            auto result = [&]() -> std::expected<std::unique_ptr<DecodedFrame>, Error> {
                 if (!stored) {
-                    return std::unexpected(stored.error());
+                    return std::unexpected(std::move(stored).error()); // a copy could throw
                 }
                 return catching("decoding a frame", [&] {
                     return decode_frame(m, f, std::move(*stored), members[owner[f]], keep_stored,
-                                        options, stop);
+                                        options, stop)
+                        .transform([](DecodedFrame &&frame) {
+                            return std::make_unique<DecodedFrame>(std::move(frame));
+                        });
                 });
             }();
             lock.lock();
@@ -542,7 +555,7 @@ visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std:
         if (stop.stop_requested()) {
             return std::unexpected(cancelled());
         }
-        std::optional<std::expected<DecodedFrame, Error>> result;
+        std::optional<std::expected<std::unique_ptr<DecodedFrame>, Error>> result;
         {
             std::unique_lock lock(s.mutex);
             if (!s.changed.wait(lock, stop, [&] { return s.slots[i].has_value(); })) {
@@ -557,9 +570,9 @@ visit_parallel(ArchiveFile &archive, const std::vector<std::size_t> &order, std:
             return std::unexpected(result->error());
         }
         if (options.progress != nullptr) {
-            options.progress->settle((*result)->ahead);
+            options.progress->settle((**result)->ahead);
         }
-        if (auto r = delivery.frame(order[i], **result); !r) {
+        if (auto r = delivery.frame(order[i], ***result); !r) {
             return r;
         }
     }

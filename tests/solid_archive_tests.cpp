@@ -6,6 +6,7 @@
 
 #include "filesystem/input_tree.hpp"
 #include "filesystem/safe_output_internal.hpp"
+#include "seedarc/foreign_archive.hpp"
 
 #include <initializer_list>
 #include <set>
@@ -493,6 +494,33 @@ void deep_tests(const fs::path &work) {
     fs::remove_all(native(chain_root), ignored);
 
 #ifdef _WIN32
+    // REV-0101 M1, M2: an archive is a file on a disk. std::filesystem takes a pipe for a regular
+    // file, so the handle is asked. Several instances: each look at the pipe uses one up.
+    {
+        const auto pipe = L"\\\\.\\pipe\\seedarc-test-" + std::to_wstring(GetCurrentProcessId());
+        std::vector<HANDLE> servers;
+        for (int i = 0; i < 16; ++i) {
+            servers.push_back(CreateNamedPipeW(pipe.c_str(), PIPE_ACCESS_DUPLEX,
+                                               PIPE_TYPE_BYTE | PIPE_NOWAIT, 16, 4096, 4096, 0,
+                                               nullptr));
+            check(servers.back() != INVALID_HANDLE_VALUE, "create a pipe");
+        }
+        for (const auto &path : {fs::path{pipe}, fs::path{L"\\\\.\\NUL"}}) {
+            const auto refused = [&](const auto &result, const std::string &what) {
+                check(!result && result.error().code == ErrorCode::io_error &&
+                          result.error().message.contains("not a regular file"),
+                      what + " refuses what is not a file on a disk" +
+                          (result ? std::string{} : ": " + result.error().message));
+            };
+            refused(describe_archive(path), "describe");
+            refused(verify_archive(path), "verify");
+            refused(detect_foreign_archive(path), "detect");
+            refused(list_foreign_archive(path), "list of another program's archive");
+        }
+        for (const HANDLE server : servers) {
+            CloseHandle(server);
+        }
+    }
     // Review 2026-12-14 R9: device paths are refused before they are opened, and a trailing
     // separator after "\\?\X:" is kept (stripping it named the volume device).
     for (const auto *device : {L"\\\\.\\NUL", L"\\\\.\\pipe\\seedarc-none", L"//./NUL",

@@ -12,6 +12,7 @@
 #include <iostream>
 #include <new>
 #include <string>
+#include <utility>
 
 #ifdef _WIN32
 #include <malloc.h>
@@ -146,7 +147,8 @@ bool every_failure(const char *name, const fs::path &work,
         }
         fs::remove_all(out);
         if (!reached) {
-            std::cout << name << ": " << n - 1 << " allocations, " << failed << " runs failed\n";
+            std::cout << name << ": " << n - 1 << " allocations, " << failed << " runs failed"
+                      << std::endl; // kept if a later run ends the process
             return clean && done && failed > 0;
         }
     }
@@ -166,6 +168,11 @@ int main(int argc, char **argv) {
     fs::create_directories(work);
     const fs::path input = base / "input.txt";
     std::ofstream(input, std::ios::binary) << std::string(100'000, 'x');
+    const fs::path many = base / "many"; // enough entries for lists of them to be large
+    fs::create_directories(many);
+    for (int i = 0; i < 200; ++i) {
+        std::ofstream(many / (std::to_string(i) + ".txt"), std::ios::binary) << i;
+    }
 
     bool ok = every_failure("extract tar.gz", work, [&](const fs::path &out) {
         return extract_foreign_archive(fixtures / "tree.tar.gz", out).has_value();
@@ -175,13 +182,21 @@ int main(int argc, char **argv) {
                            return list_foreign_archive(fixtures / "tree.tar.gz").has_value();
                        }) &&
          ok;
-    for (const auto format : {ForeignFormat::gzip, ForeignFormat::zstd}) {
+    const std::pair<const char *, ForeignLayers> created[] = {
+        {"create tar.gz", {ForeignFormat::gzip, ForeignFormat::tar}},
+        {"create tar.zst", {ForeignFormat::zstd, ForeignFormat::tar}},
+        {"create zip", {ForeignFormat::zip, {}}},
+        {"create 7z", {ForeignFormat::seven_zip, {}}}};
+    for (const auto &[name, format] : created) {
         ForeignCreateOptions options;
-        options.format = {format, ForeignFormat::tar};
+        options.format = format;
         options.tier = "fastest";
-        ok = every_failure(format == ForeignFormat::gzip ? "create tar.gz" : "create tar.zst", work,
+        // 7-Zip's zip writer lets a failure on a thread of its own end the process (known, needs a
+        // patch to 7-Zip); on one thread the error comes back.
+        options.threads = 1;
+        ok = every_failure(name, work,
                            [&](const fs::path &out) {
-                               const fs::path inputs[] = {input};
+                               const fs::path inputs[] = {input, many};
                                return create_foreign_archive(inputs, out, options).has_value();
                            }) &&
              ok;
