@@ -256,3 +256,21 @@ mkdir -p /tmp/fz/solid && cp tests/golden/v1/spliced.sarc /tmp/fz/solid/ && buil
 - WSL 是 glibc 2.43，计划中的远端服务器（Ubuntu 24.04）是 glibc 2.39。在新 glibc 上链接的可执行文件通常不能在旧 glibc 上运行（符号版本 `GLIBC_2.4x`）。
 - 用户已说明会自行在服务器上安装所需的 glibc / 工具链；Agent 不处理系统 glibc。较稳妥的做法是在服务器（或同版本容器）上用同一 baseline 重新配置构建，而不是拷贝 WSL 二进制。
 - vcpkg 依赖是静态库，但 C++ 运行时与 libc 仍动态链接；跨机器比较压缩输出时记录 glibc、编译器与依赖版本。
+
+## 8. 加固编译选项
+
+自己编译、尤其要解压来路不明的归档时，建议确认。这些选项不修正 bug，而是让潜在的内存错误更难被利用（多半变成程序直接退出）。Linux 上项目的 CMake 不显式添加它们，因为常见工具链大多已默认开启；MSVC 的 `/guard:cf` 从 v1.0 起由 CMake 默认加上（见下）。
+
+- Ubuntu 的 GCC（实测 24.04 的 GCC 14）：默认已开 `_FORTIFY_SOURCE=3`、`-fstack-protector-strong`、`-fstack-clash-protection`、`-fcf-protection`、PIE、`-z relro -z now`。显式写出后编出的程序逐字节相同，无需再加。
+- 其他发行版的 GCC 或自己安装的 Clang 未必默认开启，可以在配置时补上：
+
+  ```sh
+  cmake --preset gcc-linux-release \
+    -DCMAKE_C_FLAGS="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection -fcf-protection=full -fPIE" \
+    -DCMAKE_CXX_FLAGS="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection -fcf-protection=full -fPIE" \
+    -DCMAKE_EXE_LINKER_FLAGS="-pie -Wl,-z,relro -Wl,-z,now"
+  ```
+
+  用 `readelf -h -l -d` 可以核对：类型应为 `DYN`，并有 `GNU_RELRO` 和 `BIND_NOW`。
+- MSVC 默认已开 ASLR（`/DYNAMICBASE`）、DEP（`/NXCOMPAT`）和 `/GS` 栈保护。从 v1.0 起，本项目在 MSVC 下默认开启控制流防护 `/guard:cf`（选项 `SEEDARC_MSVC_GUARD_CF`，默认 `ON`；`msvc-fuzz` 预设关闭）：本机粗测打包慢约 1–2%，解压和 verify 无差别。vcpkg 的 zstd、liblzma 没有用它重编。用 `dumpbin /headers /loadconfig seedarc.exe` 核对：DLL characteristics 里应有 `Control Flow Guard`，load config 的 Guard Flags 里有 `CF instrumented`。
+- 依据：[review-followup 实验记录](../research/experiments/20261214-review-followup-main-001/record.md)。

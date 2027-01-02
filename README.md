@@ -1,84 +1,88 @@
 # SeedArc
 
-Seed-Driven Adaptive Compression：使用 C++23 开发的实验性文件与目录混合压缩项目。
+<img src="installer/images/icon-250.png" width="72" align="right" alt="">
 
-基于成熟压缩库，通过版本化种子映射生成策略，研究在有限预算内能否缩小**完整归档**。种子不是文件内容或加密密钥。五个档位的体积和时间已经实测过；按预算自动搜索种子还没有做。
+**压得快，还是压得小？拖一下就行。** SeedArc 是免费开源的压缩软件。它把“要等多久”和“压缩包多大”做成连在一起的两条滑杆：你拖一条，另一条跟着动，停在你觉得划算的地方就好。
 
-## 状态与文档
+[官网](https://icelolly.org/zh/seedarc/) · [下载 Windows 安装包](https://github.com/vusiif/SeedArc/releases/latest) · [反馈问题](https://github.com/vusiif/SeedArc/issues) · [English](#english)
 
-**当前进度以 [STATUS.md](STATUS.md) 为准**，本节只做简述。项目处于 Alpha。早期的分块归档容器（M1–M3）已于 2026-12-02 删除；种子驱动的固实配方格式已按[搬进 core 的计划](docs/core-port-plan.md)移入 `libseedarc`（P2），CLI 的 `compress`、`describe`、`verify`、`extract` 在这个格式上可用（P3）。格式版本 1 已于 2026-12-10 冻结（[ADR-0017](docs/decisions/0017-freeze-format-version-1.md)）：v1 包承诺永远能解，以后改格式只出新版本。2026-12-19 标记版本 **v1.0.0**（[发布说明](docs/release-notes/v1.0.0.md)）：格式 v1 与五档配方定型，软件本身仍是 Alpha，C++ 接口和 CLI 输出还会变，**重要数据请另留备份**。2026-12-24 发布 **v1.1.0**（[发布说明](docs/release-notes/v1.1.0.md)）：归档格式不变，Windows 界面重做，新增[安装包](https://github.com/vusiif/SeedArc/releases/tag/v1.1.0)和右键菜单，能解压和制作 zip、7z、tar 等格式（RAR 只能解压）。同日发布 **v1.1.1**（[发布说明](docs/release-notes/v1.1.1.md)、[安装包](https://github.com/vusiif/SeedArc/releases/tag/v1.1.1)）和 **v1.1.2**（[发布说明](docs/release-notes/v1.1.2.md)、[安装包](https://github.com/vusiif/SeedArc/releases/tag/v1.1.2)），只修问题。2026-12-27 发布 **v1.1.3**（[发布说明](docs/release-notes/v1.1.3.md)、[安装包](https://github.com/vusiif/SeedArc/releases/tag/v1.1.3)）：修问题，换了安装向导。2026-12-31 发布 **v1.1.4**（[发布说明](docs/release-notes/v1.1.4.md)）：修问题。2027-01-01 发布 **v1.1.5**（[发布说明](docs/release-notes/v1.1.5.md)、[安装包](https://github.com/vusiif/SeedArc/releases/tag/v1.1.5)）：修问题。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.webp">
+  <img src="docs/images/window-light.webp" alt="SeedArc 打开一个压缩包，用缩略图显示里面的照片，右侧预览选中的一张">
+</picture>
 
-在项目根目录使用 MSVC / VS 2026 构建。这套预设要用 CMake 4.2 或更新的版本（VS 2026 的生成器从 4.2 起才有），并先把 `VCPKG_ROOT` 指向本机的 vcpkg：
+> **软件还在 Alpha 阶段。** 现在做的 `.sarc` 以后的版本都能打开，但界面和命令行还会变。重要的数据请另外留一份备份。
+
+## 能做什么
+
+- **自己选快慢和大小**：11 个位置，其中五个有名字（极速、较快、均衡、较小、最小）。开始之前先试压一小部分，估出大约压到多大。
+- **不解压就能看**：列表、缩略图、空间图随时切换，图片和文字直接预览。
+- **直接修改 `.sarc`**：拖进来就是添加，也能删除和撤销，还能回头看每次添加之后的样子。
+- **打开常见格式**：见下表。没标明编码的中文、日文、韩文文件名会自动猜。
+- **不联网**：不收集也不上传任何信息。
+
+| 格式 | 打开和解压 | 制作 | 加密码 | 直接修改 |
+| --- | --- | --- | --- | --- |
+| .sarc | 能 | 能 | 不能 | 能 |
+| zip、7z | 能 | 能 | AES-256 | 不能 |
+| tar、tar.gz、tar.bz2、tar.xz、tar.zst | 能 | 能 | 不能 | 不能 |
+| gz、bz2、xz、zst | 能 | 只能放一个文件 | 不能 | 不能 |
+| RAR 1.5–7 | 能，包括分卷和加密的 | 不能 | 不能 | 不能 |
+
+## 安装
+
+- **Windows 10 1809 或更新，64 位**：到[官网](https://icelolly.org/zh/seedarc/#download)或[发布页](https://github.com/vusiif/SeedArc/releases/latest)下载安装包。安装包没有数字签名，Windows 可能会拦一下：点“更多信息”，再点“仍要运行”。发布页上有 SHA256 可以核对。
+- **Linux**：只有命令行，没有现成的程序，要[自己编译](#从源码编译)。
+
+界面目前只有中文。每一版改了什么，见[发布说明](docs/release-notes/)。
+
+## 命令行
+
+```powershell
+seedarc compress 照片 -o 照片.sarc --tier smaller
+seedarc list 照片.sarc
+seedarc verify 照片.sarc
+seedarc extract 照片.sarc -o 解出来的照片
+```
+
+档位从快到小是 `fastest`、`faster`、`medium`、`smaller`、`smallest`，不写就是 `medium`。已有的文件不会被覆盖。Windows 上要在任意位置使用，安装时勾选“把命令行程序 seedarc 加入 PATH”（默认不勾）。全部命令和选项见[命令行用法](docs/cli.md)。
+
+## Seed 是什么
+
+Seed 是一个数字，写在 `.sarc` 里，决定这批文件怎么压：用哪种算法（Zstandard 或 LZMA2）、压多狠、怎么分组。在滑杆上选位置，其实就是在选 Seed。
+
+文件（连同名字和修改时间）和 Seed 都相同，同一版 SeedArc 压出来的包就一模一样，在 Windows 和 Linux 上也是如此。Seed 不是密码，也不能凭它变出文件。
+
+格式版本 1 已于 2026-12-10 [冻结](docs/decisions/0017-freeze-format-version-1.md)：这种包以后永远能解，要改格式只会出新版本。
+
+## 从源码编译
+
+需要支持 C++23 的编译器、CMake 和 [vcpkg](https://github.com/microsoft/vcpkg)。Windows 用 Visual Studio 2026 时，CMake 要 4.2 或更新：
 
 ```powershell
 $env:VCPKG_ROOT = '<vcpkg 所在文件夹>'
-cmake --preset msvc-vs2026-debug
-cmake --build --preset msvc-vs2026-debug --parallel
-ctest --preset msvc-vs2026-debug
-./build/msvc-vs2026-debug/cli/Debug/seedarc.exe --help
+cmake --preset msvc-vs2026-release
+cmake --build --preset msvc-vs2026-release --parallel
+ctest --preset msvc-vs2026-release
+./build/msvc-vs2026-release/cli/Release/seedarc.exe --help
 ```
 
-```text
-seedarc compress <输入>... -o out.sarc [--tier smallest|smaller|medium|faster|fastest [约束] | --recipe <配方>]
-                 [--jobs N|auto] [--memory-budget <字节>] [--max-files N] [--exact-times]
-seedarc compress <输入>... -o out.zip [--format zip|7z|tar|tar.gz|tar.bz2|tar.xz|tar.zst|gz|bz2|xz|zst] [--tier ...] [--jobs N|auto] [--max-files N]
-                 [--encrypt [--encrypt-names] [--password-stdin]]
-seedarc append out.sarc <输入>... -o new.sarc [--into <包内文件夹>] [同上的 --tier / --recipe 与选项]
-seedarc consolidate out.sarc -o new.sarc [--tier ... | --recipe ...] [--jobs N|auto] [--memory-budget <字节>] [--max-files N]
-seedarc splice a.sarc b.sarc... -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
-seedarc split out.sarc --generations <i,j,...> -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
-seedarc remove out.sarc <路径>... -o new.sarc [--check] [--json] [--jobs N|auto] [--memory-budget <字节>]
-seedarc describe out.sarc
-seedarc list <归档> [--name-encoding <编码>] [--password-stdin]
-seedarc verify out.sarc [--jobs N|auto] [--memory-budget <字节>]
-seedarc extract out.sarc -o <新目录> [--max-output <字节>] [--no-recheck] [--jobs N|auto] [--memory-budget <字节>]
-                [--name-encoding <编码>] [--password-stdin] [<路径>...]
-```
+这样编出的是命令行。图形界面见 [gui/README](gui/README.md)，Linux、Clang 和加固选项见[开发环境](docs/development.md)。
 
-以 `-` 开头的路径写在 `--` 之后，例如 `seedarc extract out.sarc -o dir -- -name.txt`。
+## 更多文档
 
-- 输入可以是文件或目录，可以给多个。只给一个目录时，包里存的是目录里面的内容（路径从目录下一层算起）；只给一个文件，或给多个输入时，每个输入以自己的名字放在包的顶层（目录的内容在 `名字/` 下面，空目录也保留）。两个输入同名或只差大小写时拒绝；输入的先后顺序不影响归档字节。
-- 不写 `--tier` / `--recipe` 时用 `medium`。约束 `--fast-decode`、`--max-extract`、`--max-decode-memory`、`--max-pack-memory` 按固定规则改档位的配方，满足不了就不打包。
-- `--jobs`、`--memory-budget` 只影响速度和内存，不改变归档字节。extract / verify 默认 `--jobs auto`。
-- `extract` 默认在新目录启用前把写出的每个文件重新读一遍、和归档的校验和比对；`--no-recheck` 跳过这次重读（印度 Linux 上重读占解压时间的 22–36%；Windows 本机写文件本身更慢，三轮粗测看不出差别）。解码出的数据在写出前照样校验，写出的文件名、大小、链接数照样检查。
-- `--max-files` 限制打包的文件与空目录数（默认 200 万，最多 400 万）。
-- 修改时间默认取整到 100 ns，这样 Windows 和 Linux 打出的字节相同；`--exact-times` 保留文件系统给出的全部纳秒。
-- `append` 写出新包：旧包原样保留，再加一代新文件，路径重复会被拒绝。`consolidate` 把所有代重新打成一代。`splice` 把几个包的代按顺序原样拼进一个新包，`split` 把选中的代原样拆进一个新包；两者都不重新压缩。`remove` 写出去掉给定路径的新包。这三个命令的 `--check` 只检查、不写出。
-- `list` 只读索引，列出每个文件的大小、修改时间、所在的代和帧，以及单独取出它要解压多少字节。`extract` 后面给出路径时只取这些文件或目录。
-- 输出不覆盖已有文件或目录，失败不留半成品；空目录会记录，符号链接 / 重解析点拒绝。
-- 其他程序的归档（[ADR-0023](docs/decisions/0023-foreign-archive-formats.md)、[ADR-0024](docs/decisions/0024-rar-extraction-unrarun.md)）：`list` / `extract` 按内容识别 zip、7z、tar、gz、bz2、xz、zst 和 RAR 1.5–7，可以整包解压，也可以只解指定的路径，规则与 .sarc 相同（不覆盖、路径与资源上限）。`compress` 按输出名（`.zip`、`.7z`、`.tar.gz` / `.tgz` 等）或 `--format` 写这些格式，档位决定级别，权限记为 0644 / 0755；gz / bz2 / xz / zst 只放一个文件。RAR 永远只解压。图形界面也有同样的功能。`--format sarc` 可以让任何名字的输出都是 .sarc。
-- 加密只用于其他程序的格式，`.sarc` 不加密。zip 和 7z 可以用 `--encrypt` 加密（AES-256），7z 还可以用 `--encrypt-names` 连文件名一起加密；zip 的文件名和大小仍看得见。密码在终端里输入，不显示；`--password-stdin` 改从标准输入的第一行读。密码不能写在命令行参数里。
-- 外来 zip 里没标明编码的文件名会自动猜；猜错时用 `--name-encoding` 指定 `utf-8`、`gbk`、`big5`、`shift_jis`、`euc-kr` 或 `cp437`。
-- 完整说明见 `seedarc --help`。
+- 使用：[命令行用法](docs/cli.md)、[发布说明](docs/release-notes/)
+- 格式与设计：[归档格式](docs/archive-format.md)、[确定性](docs/reproducibility.md)、[架构](docs/architecture.md)、[设计决定](docs/decisions/)
+- 安全与测试：[内存与路径安全](docs/memory-safety.md)、[测试](docs/testing.md)
+- 开发：[当前进度](STATUS.md)、[开发计划](docs/development-plan.md)、[研究记录](research/README.md)、[第三方源码](third_party/README.md)、[Agent 约定](AGENTS.md)
 
-Release 将上述 preset 名替换为 `msvc-vs2026-release`，可执行文件位于对应目录的 `cli/Release/`。GCC / Clang 用法及检查命令见[开发环境](docs/development.md)，各里程碑验证记录由 STATUS 链接。
+## English
 
-**加固编译选项（自己编译、尤其要解压来路不明的归档时建议确认）**：这些选项不修正 bug，而是让潜在的内存错误更难被利用（多半变成程序直接退出）。Linux 上项目的 CMake 不显式添加它们，因为常见工具链大多已默认开启；MSVC 的 `/guard:cf` 从 v1.0 起由 CMake 默认加上（见下）。
-- Ubuntu 的 GCC（实测 24.04 的 GCC 14）：默认已开 `_FORTIFY_SOURCE=3`、`-fstack-protector-strong`、`-fstack-clash-protection`、`-fcf-protection`、PIE、`-z relro -z now`。显式写出后编出的程序逐字节相同，无需再加。
-- 其他发行版的 GCC 或自己安装的 Clang 未必默认开启，可以在配置时补上：
+SeedArc is a free, open-source file archiver for Windows with linked time and size sliders: drag one, the other moves, and you stop where the trade looks right. It previews and edits its own `.sarc` archives, and opens zip, 7z, tar, RAR and more. The same files with the same Seed give the same archive, byte for byte, on Windows and Linux.
 
-  ```sh
-  cmake --preset gcc-linux-release \
-    -DCMAKE_C_FLAGS="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection -fcf-protection=full -fPIE" \
-    -DCMAKE_CXX_FLAGS="-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection -fcf-protection=full -fPIE" \
-    -DCMAKE_EXE_LINKER_FLAGS="-pie -Wl,-z,relro -Wl,-z,now"
-  ```
+It is alpha software, so keep another copy of anything important. The app's interface is in Chinese; the command line is in English and also builds on Linux.
 
-  用 `readelf -h -l -d` 可以核对：类型应为 `DYN`，并有 `GNU_RELRO` 和 `BIND_NOW`。
-- MSVC 默认已开 ASLR（`/DYNAMICBASE`）、DEP（`/NXCOMPAT`）和 `/GS` 栈保护。从 v1.0 起，本项目在 MSVC 下默认开启控制流防护 `/guard:cf`（选项 `SEEDARC_MSVC_GUARD_CF`，默认 `ON`；`msvc-fuzz` 预设关闭）：本机粗测打包慢约 1–2%，解压和 verify 无差别。vcpkg 的 zstd、liblzma 没有用它重编。用 `dumpbin /headers /loadconfig seedarc.exe` 核对：DLL characteristics 里应有 `Control Flow Guard`，load config 的 Guard Flags 里有 `CF instrumented`。
-- 依据：[review-followup 实验记录](research/experiments/20261214-review-followup-main-001/record.md)。
-
-- [开发计划](docs/development-plan.md)
-- [当前进度与协作交接](STATUS.md)
-- [研究归档](research/README.md)：探索思路、配置、数据集清单、实验记录、基准和分析脚本。
-- [第三方源码](third_party/README.md)：来源、版本、许可与本地修改约定。
-- [架构](docs/architecture.md)与[开发环境](docs/development.md)
-- [归档要求](docs/archive-format.md)与[确定性](docs/reproducibility.md)
-- [安全](docs/memory-safety.md)与[测试](docs/testing.md)
-- [Agent 约定](AGENTS.md)与[执行流程](docs/agent-workflow.md)
-- [用户想法](docs/users_idea/)：开发时检查更新并评估，包含[历史构想](docs/users_idea/SeedPack_项目设计方案_v2.md)和[结构化种子草案](docs/users_idea/SeedArc_结构化种子设计草案.md)。当前统一命名为 SeedArc。
-
-远程仓库：<https://github.com/vusiif/SeedArc>。
+[Website](https://icelolly.org/en/seedarc/) · [Download](https://github.com/vusiif/SeedArc/releases/latest)
 
 ## 许可证
 
